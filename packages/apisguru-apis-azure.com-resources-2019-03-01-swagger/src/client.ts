@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-resources-2019-03-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one short row in {@link ROWS}; a single generic request
+ * function performs the HTTP work and one dispatcher turns each row into the
+ * typed method described by the merged `OrchidClient` interface.
  */
 import { linkAbort } from "./abort";
 
@@ -13,61 +16,93 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/* Path templates, declared once and referenced by every row that needs them. */
+const pSubDepN = "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}";
+const pRg = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}";
+const pRgProvDepN = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}";
+const pNested = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}";
+const pTag = "/subscriptions/{subscriptionId}/tagNames/{tagName}";
+const pTagValue = "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}";
+const pResourceId = "/{resourceId}";
+
+/** Path parameters shared by the nested-resource rows. */
+const nestedKeys = ["resourceGroupName", "resourceProviderNamespace", "parentResourcePath", "resourceType", "resourceName"];
+/** Path parameters shared by the resource-group deployment rows. */
+const depKeys = ["resourceGroupName", "deploymentName"];
+
+/**
+ * One row of the SDK table: HTTP method, path template, OpenAPI operation id,
+ * extra path parameters, and `1` when the operation takes a request body.
+ * The public method name is derived from the operation id.
+ */
+type Row = readonly [string, string, string, readonly string[], (1 | undefined)?];
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/providers/Microsoft.Resources/calculateTemplateHash", operationId: "Deployments_CalculateTemplateHash" },
-  { method: "GET", path: "/providers/Microsoft.Resources/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers", operationId: "Providers_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/", operationId: "Deployments_ListAtSubscriptionScope" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_DeleteAtSubscriptionScope" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_GetAtSubscriptionScope" },
-  { method: "HEAD", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_CheckExistenceAtSubscriptionScope" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_CreateOrUpdateAtSubscriptionScope" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", operationId: "Deployments_CancelAtSubscriptionScope" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", operationId: "Deployments_ExportTemplateAtSubscriptionScope" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations", operationId: "DeploymentOperations_ListAtSubscriptionScope" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations/{operationId}", operationId: "DeploymentOperations_GetAtSubscriptionScope" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", operationId: "Deployments_ValidateAtSubscriptionScope" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}", operationId: "Providers_Get" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register", operationId: "Providers_Register" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister", operationId: "Providers_Unregister" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources", operationId: "Resources_ListByResourceGroup" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources", operationId: "Resources_MoveResources" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/validateMoveResources", operationId: "Resources_ValidateMoveResources" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups", operationId: "ResourceGroups_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", operationId: "ResourceGroups_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", operationId: "ResourceGroups_Get" },
-  { method: "HEAD", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", operationId: "ResourceGroups_CheckExistence" },
-  { method: "PATCH", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", operationId: "ResourceGroups_Update" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", operationId: "ResourceGroups_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations", operationId: "DeploymentOperations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}", operationId: "DeploymentOperations_Get" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/exportTemplate", operationId: "ResourceGroups_ExportTemplate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/", operationId: "Deployments_ListByResourceGroup" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_Get" },
-  { method: "HEAD", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_CheckExistence" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", operationId: "Deployments_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", operationId: "Deployments_Cancel" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", operationId: "Deployments_ExportTemplate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", operationId: "Deployments_Validate" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", operationId: "Resources_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", operationId: "Resources_Get" },
-  { method: "HEAD", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", operationId: "Resources_CheckExistence" },
-  { method: "PATCH", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", operationId: "Resources_Update" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", operationId: "Resources_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resources", operationId: "Resources_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/tagNames", operationId: "Tags_List" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/tagNames/{tagName}", operationId: "Tags_Delete" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/tagNames/{tagName}", operationId: "Tags_CreateOrUpdate" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", operationId: "Tags_DeleteValue" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", operationId: "Tags_CreateOrUpdateValue" },
-  { method: "DELETE", path: "/{resourceId}", operationId: "Resources_DeleteById" },
-  { method: "GET", path: "/{resourceId}", operationId: "Resources_GetById" },
-  { method: "HEAD", path: "/{resourceId}", operationId: "Resources_CheckExistenceById" },
-  { method: "PATCH", path: "/{resourceId}", operationId: "Resources_UpdateById" },
-  { method: "PUT", path: "/{resourceId}", operationId: "Resources_CreateOrUpdateById" },
+const ROWS: readonly Row[] = [
+  ["POST", "/providers/Microsoft.Resources/calculateTemplateHash", "Deployments_CalculateTemplateHash", [], 1],
+  ["GET", "/providers/Microsoft.Resources/operations", "Operations_List", []],
+  ["GET", "/subscriptions/{subscriptionId}/providers", "Providers_List", []],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/", "Deployments_ListAtSubscriptionScope", []],
+  ["DELETE", pSubDepN, "Deployments_DeleteAtSubscriptionScope", ["deploymentName"]],
+  ["GET", pSubDepN, "Deployments_GetAtSubscriptionScope", ["deploymentName"]],
+  ["HEAD", pSubDepN, "Deployments_CheckExistenceAtSubscriptionScope", ["deploymentName"]],
+  ["PUT", pSubDepN, "Deployments_CreateOrUpdateAtSubscriptionScope", ["deploymentName"], 1],
+  ["POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", "Deployments_CancelAtSubscriptionScope", ["deploymentName"]],
+  ["POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", "Deployments_ExportTemplateAtSubscriptionScope", ["deploymentName"]],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations", "DeploymentOperations_ListAtSubscriptionScope", ["deploymentName"]],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations/{operationId}", "DeploymentOperations_GetAtSubscriptionScope", ["deploymentName", "operationId"]],
+  ["POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", "Deployments_ValidateAtSubscriptionScope", ["deploymentName"], 1],
+  ["GET", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}", "Providers_Get", ["resourceProviderNamespace"]],
+  ["POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register", "Providers_Register", ["resourceProviderNamespace"]],
+  ["POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister", "Providers_Unregister", ["resourceProviderNamespace"]],
+  ["GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources", "Resources_ListByResourceGroup", ["resourceGroupName"]],
+  ["POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources", "Resources_MoveResources", ["sourceResourceGroupName"], 1],
+  ["POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/validateMoveResources", "Resources_ValidateMoveResources", ["sourceResourceGroupName"], 1],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups", "ResourceGroups_List", []],
+  ["DELETE", pRg, "ResourceGroups_Delete", ["resourceGroupName"]],
+  ["GET", pRg, "ResourceGroups_Get", ["resourceGroupName"]],
+  ["HEAD", pRg, "ResourceGroups_CheckExistence", ["resourceGroupName"]],
+  ["PATCH", pRg, "ResourceGroups_Update", ["resourceGroupName"], 1],
+  ["PUT", pRg, "ResourceGroups_CreateOrUpdate", ["resourceGroupName"], 1],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations", "DeploymentOperations_List", depKeys],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}", "DeploymentOperations_Get", [...depKeys, "operationId"]],
+  ["POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/exportTemplate", "ResourceGroups_ExportTemplate", ["resourceGroupName"], 1],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/", "Deployments_ListByResourceGroup", ["resourceGroupName"]],
+  ["DELETE", pRgProvDepN, "Deployments_Delete", depKeys],
+  ["GET", pRgProvDepN, "Deployments_Get", depKeys],
+  ["HEAD", pRgProvDepN, "Deployments_CheckExistence", depKeys],
+  ["PUT", pRgProvDepN, "Deployments_CreateOrUpdate", depKeys, 1],
+  ["POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", "Deployments_Cancel", depKeys],
+  ["POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", "Deployments_ExportTemplate", depKeys],
+  ["POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", "Deployments_Validate", depKeys, 1],
+  ["DELETE", pNested, "Resources_Delete", nestedKeys],
+  ["GET", pNested, "Resources_Get", nestedKeys],
+  ["HEAD", pNested, "Resources_CheckExistence", nestedKeys],
+  ["PATCH", pNested, "Resources_Update", nestedKeys, 1],
+  ["PUT", pNested, "Resources_CreateOrUpdate", nestedKeys, 1],
+  ["GET", "/subscriptions/{subscriptionId}/resources", "Resources_List", []],
+  ["GET", "/subscriptions/{subscriptionId}/tagNames", "Tags_List", []],
+  ["DELETE", pTag, "Tags_Delete", ["tagName"]],
+  ["PUT", pTag, "Tags_CreateOrUpdate", ["tagName"]],
+  ["DELETE", pTagValue, "Tags_DeleteValue", ["tagName", "tagValue"]],
+  ["PUT", pTagValue, "Tags_CreateOrUpdateValue", ["tagName", "tagValue"]],
+  ["DELETE", pResourceId, "Resources_DeleteById", ["resourceId"]],
+  ["GET", pResourceId, "Resources_GetById", ["resourceId"]],
+  ["HEAD", pResourceId, "Resources_CheckExistenceById", ["resourceId"]],
+  ["PATCH", pResourceId, "Resources_UpdateById", ["resourceId"], 1],
+  ["PUT", pResourceId, "Resources_CreateOrUpdateById", ["resourceId"], 1],
 ];
+
+/** Public method name of an operation id (`ResourceGroups_Get` -> `resourceGroupsGet`). */
+const methodName = (operationId: string): string =>
+  operationId.charAt(0).toLowerCase() + operationId.slice(1).replace(/_/g, "");
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -330,6 +365,7 @@ export interface MoveResourcesOptions extends SubscriptionOptions {
   readonly sourceResourceGroupName: string;
 }
 
+/** Everything a single request can carry. */
 interface SendOptions {
   readonly path?: Record<string, string | undefined>;
   readonly query?: Record<string, QueryValue>;
@@ -353,16 +389,16 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-03-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set([429, 502, 503, 504]);
 /** Path parameters the specification marks with `x-ms-skip-url-encoding`. */
-const SKIP_URL_ENCODING = new Set<string>(["parentResourcePath", "resourceType", "resourceId"]);
+const RAW_PATH_KEYS = new Set(["parentResourcePath", "resourceType", "resourceId"]);
 /** Keys that can pollute object prototypes when merged. */
-const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_HEADER_LENGTH = 8192;
 const MAX_PAYLOAD_DEPTH = 64;
-const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/;
 
-function assertNoControlChars(value: string, label: string): void {
+function noControls(value: string, label: string): void {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code < 0x20 || code === 0x7f) {
@@ -371,15 +407,15 @@ function assertNoControlChars(value: string, label: string): void {
   }
 }
 
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
+function headerName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
     throw new Error("Invalid header name");
   }
   return name;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  assertNoControlChars(value, "header value");
+function headerValue(value: string): string {
+  noControls(value, "header value");
   if (value.length > MAX_HEADER_LENGTH) {
     throw new Error("Header value too long");
   }
@@ -404,10 +440,10 @@ function decodeFully(value: string): string {
   return current;
 }
 
-function assertSafePathValue(name: string, value: string): void {
-  assertNoControlChars(value, `path parameter ${name}`);
+function safePath(name: string, value: string): void {
+  noControls(value, `path parameter ${name}`);
   const decoded = decodeFully(value);
-  assertNoControlChars(decoded, `path parameter ${name}`);
+  noControls(decoded, `path parameter ${name}`);
   if (decoded.includes("\\")) {
     throw new Error(`Path traversal blocked in ${name}`);
   }
@@ -418,16 +454,16 @@ function assertSafePathValue(name: string, value: string): void {
   }
 }
 
-function assertSafeQuery(name: string, value: string): void {
-  if (DANGEROUS_KEYS.has(name)) {
+function safeQuery(name: string, value: string): void {
+  if (BAD_KEYS.has(name)) {
     throw new Error(`Unsafe query parameter: ${name}`);
   }
-  assertNoControlChars(name, "query parameter name");
-  assertNoControlChars(value, `query parameter ${name}`);
+  noControls(name, "query parameter name");
+  noControls(value, `query parameter ${name}`);
 }
 
 /** Reject prototype-polluting keys and unbounded nesting before serialisation. */
-function assertSafePayload(value: unknown, depth: number): void {
+function safePayload(value: unknown, depth: number): void {
   if (depth > MAX_PAYLOAD_DEPTH) {
     throw new Error("Payload nesting too deep");
   }
@@ -436,16 +472,16 @@ function assertSafePayload(value: unknown, depth: number): void {
   }
   if (Array.isArray(value)) {
     for (const item of value) {
-      assertSafePayload(item, depth + 1);
+      safePayload(item, depth + 1);
     }
     return;
   }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (DANGEROUS_KEYS.has(key)) {
+    if (BAD_KEYS.has(key)) {
       throw new Error(`Unsafe object key: ${key}`);
     }
-    assertSafePayload(record[key], depth + 1);
+    safePayload(record[key], depth + 1);
   }
 }
 
@@ -476,23 +512,25 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function nestedPath(options: NestedResourceOptions): Record<string, string | undefined> {
-  return {
-    subscriptionId: options.subscriptionId,
-    resourceGroupName: options.resourceGroupName,
-    resourceProviderNamespace: options.resourceProviderNamespace,
-    parentResourcePath: options.parentResourcePath,
-    resourceType: options.resourceType,
-    resourceName: options.resourceName,
-  };
+/** Query parameters a row forwards when the caller supplies them. */
+const QUERY: Readonly<Record<string, string>> = {
+  filter: "$filter",
+  expand: "$expand",
+  top: "$top",
+};
+
+/** Per-call arguments of a generated method: optional body, then options. */
+interface Call {
+  readonly body?: unknown;
+  readonly options: Record<string, unknown>;
 }
 
 /**
  * Typed client for the Azure Resource Management API.
  *
- * @example
- * const client = new OrchidClient({ subscriptionId, token });
- * const groups = await client.resourceGroupsList();
+ * Every method below is generated from {@link ROWS}: the row supplies the HTTP
+ * method, the path template and the path parameters, and {@link request} does
+ * the actual work. The signatures are declared through the merged interface.
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -518,6 +556,15 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [method, path, operationId, keys, hasBody] of ROWS) {
+      (this as Record<string, unknown>)[methodName(operationId)] = async (...args: unknown[]) => {
+        const body = hasBody === 1 ? args[0] : undefined;
+        const options = (hasBody === 1 ? args[1] : args[0]) as Record<string, unknown> | undefined;
+        const call: Call = { body, options: options ?? {} };
+        const result = await this.dispatch(method, path, keys, call);
+        return method === "HEAD" ? true : result;
+      };
+    }
   }
 
   /** Build a same-origin URL for an endpoint path. */
@@ -530,8 +577,7 @@ export class OrchidClient {
     if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
       throw new Error("Credentials in base URL are not allowed");
     }
-    const relative = `/${path.replace(/^\/+/, "")}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}/${path.replace(/^\/+/, "")}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -540,7 +586,7 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        assertSafeQuery(key, String(value));
+        safeQuery(key, String(value));
         url.searchParams.set(key, String(value));
       }
     }
@@ -553,8 +599,8 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      assertSafePathValue(key, value);
-      return SKIP_URL_ENCODING.has(key) ? value : encodeURIComponent(value);
+      safePath(key, value);
+      return RAW_PATH_KEYS.has(key) ? value : encodeURIComponent(value);
     });
   }
 
@@ -581,26 +627,55 @@ export class OrchidClient {
     return this.pendingToken;
   }
 
-  private async send<T>(method: string, template: string, options: SendOptions = {}): Promise<T> {
-    const params: Record<string, string> = {};
-    const subscriptionId = options.path?.subscriptionId ?? this.subscriptionId;
-    if (subscriptionId !== undefined) {
-      params["subscriptionId"] = subscriptionId;
+  /** Collect the path parameters of one row from the call options. */
+  private rowPath(keys: readonly string[], options: Record<string, unknown>): Record<string, string | undefined> {
+    const path: Record<string, string | undefined> = { subscriptionId: this.subscriptionId };
+    const given = options["subscriptionId"];
+    if (typeof given === "string") {
+      path["subscriptionId"] = given;
     }
+    for (const key of keys) {
+      const value = options[key];
+      if (typeof value === "string") {
+        path[key] = value;
+      }
+    }
+    return path;
+  }
+
+  /** Execute one row: path parameters, forwarded query values and body. */
+  private dispatch(method: string, template: string, keys: readonly string[], call: Call): Promise<unknown> {
+    const options = call.options;
+    const query: Record<string, QueryValue> = {};
+    for (const [field, name] of Object.entries(QUERY)) {
+      const value = options[field];
+      if (typeof value === "string" || typeof value === "number") {
+        query[name] = value;
+      }
+    }
+    const apiVersion = options["apiVersion"];
+    return this.request(method, template, {
+      path: this.rowPath(keys, options),
+      query,
+      body: call.body,
+      signal: options["signal"] as AbortSignal | undefined,
+      apiVersion: typeof apiVersion === "string" ? apiVersion : undefined,
+    });
+  }
+
+  /** One generic request: path filling, query, auth, retries and timeouts. */
+  async request<T>(method: string, template: string, options: SendOptions = {}): Promise<T> {
+    const params: Record<string, string> = {};
     for (const [key, value] of Object.entries(options.path ?? {})) {
       if (value !== undefined) {
         params[key] = value;
       }
     }
     const path = this.fillPath(template, params);
-    const query: Record<string, QueryValue> = {
-      "api-version": options.apiVersion ?? this.apiVersion,
-      ...(options.query ?? {}),
-    };
-    const url = this.buildUrl(path, query);
+    const url = this.buildUrl(path, { "api-version": options.apiVersion ?? this.apiVersion, ...(options.query ?? {}) });
     const hasBody = options.body !== undefined;
     if (hasBody) {
-      assertSafePayload(options.body, 0);
+      safePayload(options.body, 0);
     }
     const token = await this.resolveToken();
     let lastError: unknown = null;
@@ -612,11 +687,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers.set(headerName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+          headers.set("Authorization", `Bearer ${headerValue(token)}`);
         }
         if (hasBody) {
           headers.set("Content-Type", "application/json");
@@ -627,13 +702,12 @@ export class OrchidClient {
           init.body = JSON.stringify(options.body);
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -670,493 +744,62 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /** `POST /providers/Microsoft.Resources/calculateTemplateHash` */
-  deploymentsCalculateTemplateHash(template: JsonObject, options: RequestOptions = {}): Promise<TemplateHashResult> {
-    return this.send("POST", "/providers/Microsoft.Resources/calculateTemplateHash", { body: template, ...options });
-  }
-
-  /** `GET /providers/Microsoft.Resources/operations` */
-  operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send("GET", "/providers/Microsoft.Resources/operations", { ...options });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers` */
-  providersList(options: ListOptions = {}): Promise<ProviderListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers", {
-      path: { subscriptionId: options.subscriptionId },
-      query: { $top: options.top, $expand: options.expand },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/` */
-  deploymentsListAtSubscriptionScope(options: ListOptions = {}): Promise<DeploymentListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/", {
-      path: { subscriptionId: options.subscriptionId },
-      query: { $filter: options.filter, $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsDeleteAtSubscriptionScope(options: DeploymentOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsGetAtSubscriptionScope(options: DeploymentOptions): Promise<DeploymentExtended> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `HEAD /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsCheckExistenceAtSubscriptionScope(options: DeploymentOptions): Promise<boolean> {
-    return this.send("HEAD", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    }).then(() => true);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsCreateOrUpdateAtSubscriptionScope(parameters: Deployment, options: DeploymentOptions): Promise<DeploymentExtended> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel` */
-  deploymentsCancelAtSubscriptionScope(options: DeploymentOptions): Promise<void> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate` */
-  deploymentsExportTemplateAtSubscriptionScope(options: DeploymentOptions): Promise<DeploymentExportResult> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations` */
-  deploymentOperationsListAtSubscriptionScope(options: DeploymentOptions & { top?: number }): Promise<DeploymentOperationsListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      query: { $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations/{operationId}` */
-  deploymentOperationsGetAtSubscriptionScope(options: DeploymentOperationOptions): Promise<DeploymentOperation> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/operations/{operationId}", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName, operationId: options.operationId },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/validate` */
-  deploymentsValidateAtSubscriptionScope(parameters: Deployment, options: DeploymentOptions): Promise<DeploymentValidateResult> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", {
-      path: { subscriptionId: options.subscriptionId, deploymentName: options.deploymentName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}` */
-  providersGet(options: ProviderOptions): Promise<JsonObject> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}", {
-      path: { subscriptionId: options.subscriptionId, resourceProviderNamespace: options.resourceProviderNamespace },
-      query: { $expand: options.expand },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register` */
-  providersRegister(options: ProviderOptions): Promise<JsonObject> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register", {
-      path: { subscriptionId: options.subscriptionId, resourceProviderNamespace: options.resourceProviderNamespace },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister` */
-  providersUnregister(options: ProviderOptions): Promise<JsonObject> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister", {
-      path: { subscriptionId: options.subscriptionId, resourceProviderNamespace: options.resourceProviderNamespace },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources` */
-  resourcesListByResourceGroup(options: ResourceGroupOptions & { filter?: string; expand?: string; top?: number }): Promise<ResourceListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      query: { $filter: options.filter, $expand: options.expand, $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources` */
-  resourcesMoveResources(parameters: ResourcesMoveInfo, options: MoveResourcesOptions): Promise<void> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources", {
-      path: { subscriptionId: options.subscriptionId, sourceResourceGroupName: options.sourceResourceGroupName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/validateMoveResources` */
-  resourcesValidateMoveResources(parameters: ResourcesMoveInfo, options: MoveResourcesOptions): Promise<void> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/validateMoveResources", {
-      path: { subscriptionId: options.subscriptionId, sourceResourceGroupName: options.sourceResourceGroupName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups` */
-  resourceGroupsList(options: ListOptions = {}): Promise<ResourceGroupListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups", {
-      path: { subscriptionId: options.subscriptionId },
-      query: { $filter: options.filter, $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` */
-  resourceGroupsDelete(options: ResourceGroupOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` */
-  resourceGroupsGet(options: ResourceGroupOptions): Promise<ResourceGroup> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` */
-  resourceGroupsCheckExistence(options: ResourceGroupOptions): Promise<boolean> {
-    return this.send("HEAD", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    }).then(() => true);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` */
-  resourceGroupsUpdate(parameters: ResourceGroupPatchable, options: ResourceGroupOptions): Promise<ResourceGroup> {
-    return this.send("PATCH", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` */
-  resourceGroupsCreateOrUpdate(parameters: ResourceGroup, options: ResourceGroupOptions): Promise<ResourceGroup> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations` */
-  deploymentOperationsList(options: ResourceGroupDeploymentOptions & { top?: number }): Promise<DeploymentOperationsListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      query: { $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}` */
-  deploymentOperationsGet(options: ResourceGroupDeploymentOperationOptions): Promise<DeploymentOperation> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}", {
-      path: {
-        subscriptionId: options.subscriptionId,
-        resourceGroupName: options.resourceGroupName,
-        deploymentName: options.deploymentName,
-        operationId: options.operationId,
-      },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/exportTemplate` */
-  resourceGroupsExportTemplate(parameters: ExportTemplateRequest, options: ResourceGroupOptions): Promise<ResourceGroupExportResult> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/exportTemplate", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/` */
-  deploymentsListByResourceGroup(options: ResourceGroupOptions & { filter?: string; top?: number }): Promise<DeploymentListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName },
-      query: { $filter: options.filter, $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsDelete(options: ResourceGroupDeploymentOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsGet(options: ResourceGroupDeploymentOptions): Promise<DeploymentExtended> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsCheckExistence(options: ResourceGroupDeploymentOptions): Promise<boolean> {
-    return this.send("HEAD", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    }).then(() => true);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}` */
-  deploymentsCreateOrUpdate(parameters: Deployment, options: ResourceGroupDeploymentOptions): Promise<DeploymentExtended> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel` */
-  deploymentsCancel(options: ResourceGroupDeploymentOptions): Promise<void> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate` */
-  deploymentsExportTemplate(options: ResourceGroupDeploymentOptions): Promise<DeploymentExportResult> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/exportTemplate", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate` */
-  deploymentsValidate(parameters: Deployment, options: ResourceGroupDeploymentOptions): Promise<DeploymentValidateResult> {
-    return this.send("POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate", {
-      path: { subscriptionId: options.subscriptionId, resourceGroupName: options.resourceGroupName, deploymentName: options.deploymentName },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}` */
-  resourcesDelete(options: NestedResourceOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", {
-      path: nestedPath(options),
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}` */
-  resourcesGet(options: NestedResourceOptions): Promise<GenericResource> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", {
-      path: nestedPath(options),
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}` */
-  resourcesCheckExistence(options: NestedResourceOptions): Promise<boolean> {
-    return this.send("HEAD", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", {
-      path: nestedPath(options),
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    }).then(() => true);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}` */
-  resourcesUpdate(parameters: GenericResource, options: NestedResourceOptions): Promise<GenericResource> {
-    return this.send("PATCH", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", {
-      path: nestedPath(options),
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}` */
-  resourcesCreateOrUpdate(parameters: GenericResource, options: NestedResourceOptions): Promise<GenericResource> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}", {
-      path: nestedPath(options),
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resources` */
-  resourcesList(options: ListOptions = {}): Promise<ResourceListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/resources", {
-      path: { subscriptionId: options.subscriptionId },
-      query: { $filter: options.filter, $expand: options.expand, $top: options.top },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/tagNames` */
-  tagsList(options: SubscriptionOptions = {}): Promise<TagsListResult> {
-    return this.send("GET", "/subscriptions/{subscriptionId}/tagNames", {
-      path: { subscriptionId: options.subscriptionId },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}` */
-  tagsDelete(options: TagOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/tagNames/{tagName}", {
-      path: { subscriptionId: options.subscriptionId, tagName: options.tagName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}` */
-  tagsCreateOrUpdate(options: TagOptions): Promise<TagDetails> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/tagNames/{tagName}", {
-      path: { subscriptionId: options.subscriptionId, tagName: options.tagName },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}` */
-  tagsDeleteValue(options: TagValueOptions): Promise<void> {
-    return this.send("DELETE", "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", {
-      path: { subscriptionId: options.subscriptionId, tagName: options.tagName, tagValue: options.tagValue },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}` */
-  tagsCreateOrUpdateValue(options: TagValueOptions): Promise<TagValue> {
-    return this.send("PUT", "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", {
-      path: { subscriptionId: options.subscriptionId, tagName: options.tagName, tagValue: options.tagValue },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `DELETE /{resourceId}` */
-  resourcesDeleteById(options: ResourceIdOptions): Promise<void> {
-    return this.send("DELETE", "/{resourceId}", {
-      path: { resourceId: options.resourceId },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `GET /{resourceId}` */
-  resourcesGetById(options: ResourceIdOptions): Promise<GenericResource> {
-    return this.send("GET", "/{resourceId}", {
-      path: { resourceId: options.resourceId },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `HEAD /{resourceId}` */
-  resourcesCheckExistenceById(options: ResourceIdOptions): Promise<boolean> {
-    return this.send("HEAD", "/{resourceId}", {
-      path: { resourceId: options.resourceId },
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    }).then(() => true);
-  }
-
-  /** `PATCH /{resourceId}` */
-  resourcesUpdateById(parameters: GenericResource, options: ResourceIdOptions): Promise<GenericResource> {
-    return this.send("PATCH", "/{resourceId}", {
-      path: { resourceId: options.resourceId },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
-
-  /** `PUT /{resourceId}` */
-  resourcesCreateOrUpdateById(parameters: GenericResource, options: ResourceIdOptions): Promise<GenericResource> {
-    return this.send("PUT", "/{resourceId}", {
-      path: { resourceId: options.resourceId },
-      body: parameters,
-      signal: options.signal,
-      apiVersion: options.apiVersion,
-    });
-  }
+/** Typed signatures of every generated method, merged into {@link OrchidClient}. */
+export interface OrchidClient {
+  deploymentsCalculateTemplateHash(template: JsonObject, options?: RequestOptions): Promise<TemplateHashResult>;
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  providersList(options?: ListOptions): Promise<ProviderListResult>;
+  deploymentsListAtSubscriptionScope(options?: ListOptions): Promise<DeploymentListResult>;
+  deploymentsDeleteAtSubscriptionScope(options: DeploymentOptions): Promise<void>;
+  deploymentsGetAtSubscriptionScope(options: DeploymentOptions): Promise<DeploymentExtended>;
+  deploymentsCheckExistenceAtSubscriptionScope(options: DeploymentOptions): Promise<boolean>;
+  deploymentsCreateOrUpdateAtSubscriptionScope(parameters: Deployment, options: DeploymentOptions): Promise<DeploymentExtended>;
+  deploymentsCancelAtSubscriptionScope(options: DeploymentOptions): Promise<void>;
+  deploymentsExportTemplateAtSubscriptionScope(options: DeploymentOptions): Promise<DeploymentExportResult>;
+  deploymentOperationsListAtSubscriptionScope(options: DeploymentOptions & { top?: number }): Promise<DeploymentOperationsListResult>;
+  deploymentOperationsGetAtSubscriptionScope(options: DeploymentOperationOptions): Promise<DeploymentOperation>;
+  deploymentsValidateAtSubscriptionScope(parameters: Deployment, options: DeploymentOptions): Promise<DeploymentValidateResult>;
+  providersGet(options: ProviderOptions): Promise<JsonObject>;
+  providersRegister(options: ProviderOptions): Promise<JsonObject>;
+  providersUnregister(options: ProviderOptions): Promise<JsonObject>;
+  resourcesListByResourceGroup(options: ResourceGroupOptions & { filter?: string; expand?: string; top?: number }): Promise<ResourceListResult>;
+  resourcesMoveResources(parameters: ResourcesMoveInfo, options: MoveResourcesOptions): Promise<void>;
+  resourcesValidateMoveResources(parameters: ResourcesMoveInfo, options: MoveResourcesOptions): Promise<void>;
+  resourceGroupsList(options?: ListOptions): Promise<ResourceGroupListResult>;
+  resourceGroupsDelete(options: ResourceGroupOptions): Promise<void>;
+  resourceGroupsGet(options: ResourceGroupOptions): Promise<ResourceGroup>;
+  resourceGroupsCheckExistence(options: ResourceGroupOptions): Promise<boolean>;
+  resourceGroupsUpdate(parameters: ResourceGroupPatchable, options: ResourceGroupOptions): Promise<ResourceGroup>;
+  resourceGroupsCreateOrUpdate(parameters: ResourceGroup, options: ResourceGroupOptions): Promise<ResourceGroup>;
+  deploymentOperationsList(options: ResourceGroupDeploymentOptions & { top?: number }): Promise<DeploymentOperationsListResult>;
+  deploymentOperationsGet(options: ResourceGroupDeploymentOperationOptions): Promise<DeploymentOperation>;
+  resourceGroupsExportTemplate(parameters: ExportTemplateRequest, options: ResourceGroupOptions): Promise<ResourceGroupExportResult>;
+  deploymentsListByResourceGroup(options: ResourceGroupOptions & { filter?: string; top?: number }): Promise<DeploymentListResult>;
+  deploymentsDelete(options: ResourceGroupDeploymentOptions): Promise<void>;
+  deploymentsGet(options: ResourceGroupDeploymentOptions): Promise<DeploymentExtended>;
+  deploymentsCheckExistence(options: ResourceGroupDeploymentOptions): Promise<boolean>;
+  deploymentsCreateOrUpdate(parameters: Deployment, options: ResourceGroupDeploymentOptions): Promise<DeploymentExtended>;
+  deploymentsCancel(options: ResourceGroupDeploymentOptions): Promise<void>;
+  deploymentsExportTemplate(options: ResourceGroupDeploymentOptions): Promise<DeploymentExportResult>;
+  deploymentsValidate(parameters: Deployment, options: ResourceGroupDeploymentOptions): Promise<DeploymentValidateResult>;
+  resourcesDelete(options: NestedResourceOptions): Promise<void>;
+  resourcesGet(options: NestedResourceOptions): Promise<GenericResource>;
+  resourcesCheckExistence(options: NestedResourceOptions): Promise<boolean>;
+  resourcesUpdate(parameters: GenericResource, options: NestedResourceOptions): Promise<GenericResource>;
+  resourcesCreateOrUpdate(parameters: GenericResource, options: NestedResourceOptions): Promise<GenericResource>;
+  resourcesList(options?: ListOptions): Promise<ResourceListResult>;
+  tagsList(options?: SubscriptionOptions): Promise<TagsListResult>;
+  tagsDelete(options: TagOptions): Promise<void>;
+  tagsCreateOrUpdate(options: TagOptions): Promise<TagDetails>;
+  tagsDeleteValue(options: TagValueOptions): Promise<void>;
+  tagsCreateOrUpdateValue(options: TagValueOptions): Promise<TagValue>;
+  resourcesDeleteById(options: ResourceIdOptions): Promise<void>;
+  resourcesGetById(options: ResourceIdOptions): Promise<GenericResource>;
+  resourcesCheckExistenceById(options: ResourceIdOptions): Promise<boolean>;
+  resourcesUpdateById(parameters: GenericResource, options: ResourceIdOptions): Promise<GenericResource>;
+  resourcesCreateOrUpdateById(parameters: GenericResource, options: ResourceIdOptions): Promise<GenericResource>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
