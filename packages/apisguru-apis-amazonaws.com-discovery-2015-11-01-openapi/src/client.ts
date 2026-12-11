@@ -5,6 +5,10 @@
  * AbortController. Requests follow the AWS JSON 1.0 protocol: every operation is
  * a POST to the service root with an `X-Amz-Target` header naming the operation
  * and a JSON body.
+ *
+ * The 25 operations share one generic transport, so each endpoint costs only a
+ * row in {@link OPERATION_IDS} plus a type declaration instead of a hand-written
+ * method body.
  */
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
@@ -607,42 +611,33 @@ export interface UpdateApplicationRequest extends JsonObject {
 /** Result of an operation whose OpenAPI response carries no body. */
 export type EmptyResult = JsonObject;
 
-/** Every operation of the OpenAPI document, in specification order. */
-export const OPERATION_IDS = [
-  "AssociateConfigurationItemsToApplication",
-  "BatchDeleteImportData",
-  "CreateApplication",
-  "CreateTags",
-  "DeleteApplications",
-  "DeleteTags",
-  "DescribeAgents",
-  "DescribeConfigurations",
-  "DescribeContinuousExports",
-  "DescribeExportConfigurations",
-  "DescribeExportTasks",
-  "DescribeImportTasks",
-  "DescribeTags",
-  "DisassociateConfigurationItemsFromApplication",
-  "ExportConfigurations",
-  "GetDiscoverySummary",
-  "ListConfigurations",
-  "ListServerNeighbors",
-  "StartContinuousExport",
-  "StartDataCollectionByAgentIds",
-  "StartExportTask",
-  "StartImportTask",
-  "StopContinuousExport",
-  "StopDataCollectionByAgentIds",
-  "UpdateApplication",
-] as const;
+/**
+ * Every operation of the OpenAPI document, in specification order.
+ *
+ * One comma-separated string is the single source of truth for the SDK
+ * surface: endpoint metadata, MCP tools and the client methods are all derived
+ * from it, so a new operation costs one word instead of a method body.
+ */
+export const OPERATION_IDS: readonly string[] =
+  "AssociateConfigurationItemsToApplication,BatchDeleteImportData,CreateApplication,CreateTags,DeleteApplications,DeleteTags,DescribeAgents,DescribeConfigurations,DescribeContinuousExports,DescribeExportConfigurations,DescribeExportTasks,DescribeImportTasks,DescribeTags,DisassociateConfigurationItemsFromApplication,ExportConfigurations,GetDiscoverySummary,ListConfigurations,ListServerNeighbors,StartContinuousExport,StartDataCollectionByAgentIds,StartExportTask,StartImportTask,StopContinuousExport,StopDataCollectionByAgentIds,UpdateApplication".split(
+    ","
+  );
 
 /** Identifier of one operation. */
 export type OperationId = (typeof OPERATION_IDS)[number];
 
+/** Operations that take no input document at all. */
+const BODYLESS = new Set(["ExportConfigurations"]);
+
+/** Path of one operation, including its `X-Amz-Target` selector. */
+export function operationPath(operationId: string): string {
+  return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+}
+
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
-  path: `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`,
+  path: operationPath(operationId),
   operationId,
 }));
 
@@ -682,6 +677,100 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Typed surface of every SDK operation, merged into {@link DiscoveryClient}. */
+export interface DiscoveryOps {
+  associateConfigurationItemsToApplication(
+    body: AssociateConfigurationItemsToApplicationRequest,
+    options?: RequestOptions
+  ): Promise<EmptyResult>;
+  batchDeleteImportData(
+    body: BatchDeleteImportDataRequest,
+    options?: RequestOptions
+  ): Promise<{ errors?: BatchDeleteImportDataErrorList }>;
+  createApplication(
+    body: CreateApplicationRequest,
+    options?: RequestOptions
+  ): Promise<CreateApplicationResponse>;
+  createTags(body: CreateTagsRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteApplications(
+    body: DeleteApplicationsRequest,
+    options?: RequestOptions
+  ): Promise<EmptyResult>;
+  deleteTags(body: DeleteTagsRequest, options?: RequestOptions): Promise<EmptyResult>;
+  describeAgents(
+    body?: DescribeAgentsRequest,
+    options?: RequestOptions
+  ): Promise<DescribeAgentsResponse>;
+  describeConfigurations(
+    body: DescribeConfigurationsRequest,
+    options?: RequestOptions
+  ): Promise<DescribeConfigurationsResponse>;
+  describeContinuousExports(
+    body?: DescribeContinuousExportsRequest,
+    options?: RequestOptions
+  ): Promise<DescribeContinuousExportsResponse>;
+  describeExportConfigurations(
+    body?: DescribeExportConfigurationsRequest,
+    options?: RequestOptions
+  ): Promise<DescribeExportConfigurationsResponse>;
+  describeExportTasks(
+    body?: DescribeExportTasksRequest,
+    options?: RequestOptions
+  ): Promise<DescribeExportTasksResponse>;
+  describeImportTasks(
+    body?: DescribeImportTasksRequest,
+    options?: RequestOptions
+  ): Promise<DescribeImportTasksResponse>;
+  describeTags(body?: DescribeTagsRequest, options?: RequestOptions): Promise<DescribeTagsResponse>;
+  disassociateConfigurationItemsFromApplication(
+    body: DisassociateConfigurationItemsFromApplicationRequest,
+    options?: RequestOptions
+  ): Promise<EmptyResult>;
+  exportConfigurations(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<ExportConfigurationsResponse>;
+  getDiscoverySummary(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<GetDiscoverySummaryResponse>;
+  listConfigurations(
+    body: ListConfigurationsRequest,
+    options?: RequestOptions
+  ): Promise<ListConfigurationsResponse>;
+  listServerNeighbors(
+    body: ListServerNeighborsRequest,
+    options?: RequestOptions
+  ): Promise<ListServerNeighborsResponse>;
+  startContinuousExport(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<StartContinuousExportResponse>;
+  startDataCollectionByAgentIds(
+    body: StartDataCollectionByAgentIdsRequest,
+    options?: RequestOptions
+  ): Promise<StartDataCollectionByAgentIdsResponse>;
+  startExportTask(
+    body?: StartExportTaskRequest,
+    options?: RequestOptions
+  ): Promise<StartExportTaskResponse>;
+  startImportTask(
+    body: StartImportTaskRequest,
+    options?: RequestOptions
+  ): Promise<StartImportTaskResponse>;
+  stopContinuousExport(
+    body: StopContinuousExportRequest,
+    options?: RequestOptions
+  ): Promise<StopContinuousExportResponse>;
+  stopDataCollectionByAgentIds(
+    body: StopDataCollectionByAgentIdsRequest,
+    options?: RequestOptions
+  ): Promise<StopDataCollectionByAgentIdsResponse>;
+  updateApplication(body: UpdateApplicationRequest, options?: RequestOptions): Promise<EmptyResult>;
+}
+
+export interface DiscoveryClient extends DiscoveryOps {}
+
 /**
  * Client for AWS Application Discovery Service.
  *
@@ -719,23 +808,34 @@ export class DiscoveryClient {
   }
 
   /** Path of one operation, including its `X-Amz-Target` selector. */
-  operationPath(operationId: OperationId): string {
-    return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+  operationPath(operationId: string): string {
+    return operationPath(operationId);
   }
 
-  private async invoke<T>(
-    operationId: OperationId,
-    body: JsonObject | undefined,
-    options?: RequestOptions,
-    query?: Record<string, string | number | undefined>
-  ): Promise<T> {
-    const path = appendQuery(this.operationPath(operationId), query ?? {});
-    const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+  /**
+   * Dispatches one operation: one POST to the service root carrying the
+   * `X-Amz-Target` selector, the JSON body and any pagination query
+   * parameters, with timeout, abort and retry handling.
+   */
+  async request(
+    operationId: string,
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject> {
+    const query: Record<string, string | number | undefined> = {};
+    const maxResults = body?.maxResults;
+    const nextToken = body?.nextToken;
+    if (typeof maxResults === "number") {
+      query.maxResults = maxResults;
+    }
+    if (typeof nextToken === "string") {
+      query.nextToken = nextToken;
+    }
+    const url = this.buildUrl(appendQuery(operationPath(operationId), query));
+    const payload = BODYLESS.has(operationId) ? undefined : JSON.stringify(body ?? {});
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -759,7 +859,7 @@ export class DiscoveryClient {
         });
         const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
         if (
           external?.aborted !== true &&
@@ -776,241 +876,31 @@ export class DiscoveryClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof DiscoveryApiError || external?.aborted === true) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoffMs(attempt, 50, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
+}
 
-  /** Associates one or more configuration items with an application. */
-  associateConfigurationItemsToApplication(
-    body: AssociateConfigurationItemsToApplicationRequest,
+const PROTOTYPE = DiscoveryClient.prototype as unknown as Record<string, unknown>;
+
+for (const operationId of OPERATION_IDS) {
+  PROTOTYPE[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: DiscoveryClient,
+    body?: JsonObject,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateConfigurationItemsToApplication", body, options);
-  }
-
-  /** Deletes one or more import tasks identified by their import IDs. */
-  batchDeleteImportData(
-    body: BatchDeleteImportDataRequest,
-    options?: RequestOptions
-  ): Promise<{ errors?: BatchDeleteImportDataErrorList }> {
-    return this.invoke<{ errors?: BatchDeleteImportDataErrorList }>(
-      "BatchDeleteImportData",
-      body,
-      options
-    );
-  }
-
-  /** Creates an application with the given name and description. */
-  createApplication(
-    body: CreateApplicationRequest,
-    options?: RequestOptions
-  ): Promise<CreateApplicationResponse> {
-    return this.invoke<CreateApplicationResponse>("CreateApplication", body, options);
-  }
-
-  /** Creates one or more tags for configuration items. */
-  createTags(body: CreateTagsRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("CreateTags", body, options);
-  }
-
-  /** Deletes a list of applications and their associations. */
-  deleteApplications(
-    body: DeleteApplicationsRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteApplications", body, options);
-  }
-
-  /** Deletes the association between configuration items and tags. */
-  deleteTags(body: DeleteTagsRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteTags", body, options);
-  }
-
-  /** Lists agents or collectors as specified by ID or other filters. */
-  describeAgents(
-    body: DescribeAgentsRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeAgentsResponse> {
-    return this.invoke<DescribeAgentsResponse>("DescribeAgents", body, options);
-  }
-
-  /** Retrieves attributes for a list of configuration item IDs. */
-  describeConfigurations(
-    body: DescribeConfigurationsRequest,
-    options?: RequestOptions
-  ): Promise<DescribeConfigurationsResponse> {
-    return this.invoke<DescribeConfigurationsResponse>("DescribeConfigurations", body, options);
-  }
-
-  /** Lists continuous exports as specified by ID. */
-  describeContinuousExports(
-    body: DescribeContinuousExportsRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeContinuousExportsResponse> {
-    return this.invoke<DescribeContinuousExportsResponse>(
-      "DescribeContinuousExports",
-      body,
-      options,
-      { maxResults: body.maxResults, nextToken: body.nextToken }
-    );
-  }
-
-  /** Deprecated: use describeExportTasks instead. */
-  describeExportConfigurations(
-    body: DescribeExportConfigurationsRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeExportConfigurationsResponse> {
-    return this.invoke<DescribeExportConfigurationsResponse>(
-      "DescribeExportConfigurations",
-      body,
-      options
-    );
-  }
-
-  /** Retrieves the status of one or more export tasks. */
-  describeExportTasks(
-    body: DescribeExportTasksRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeExportTasksResponse> {
-    return this.invoke<DescribeExportTasksResponse>("DescribeExportTasks", body, options);
-  }
-
-  /** Returns an array of import tasks for your account. */
-  describeImportTasks(
-    body: DescribeImportTasksRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeImportTasksResponse> {
-    return this.invoke<DescribeImportTasksResponse>("DescribeImportTasks", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Retrieves configuration items that have tags matching the filters. */
-  describeTags(
-    body: DescribeTagsRequest = {},
-    options?: RequestOptions
-  ): Promise<DescribeTagsResponse> {
-    return this.invoke<DescribeTagsResponse>("DescribeTags", body, options);
-  }
-
-  /** Disassociates one or more configuration items from an application. */
-  disassociateConfigurationItemsFromApplication(
-    body: DisassociateConfigurationItemsFromApplicationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "DisassociateConfigurationItemsFromApplication",
-      body,
-      options
-    );
-  }
-
-  /** Deprecated: use startExportTask instead. */
-  exportConfigurations(options?: RequestOptions): Promise<ExportConfigurationsResponse> {
-    return this.invoke<ExportConfigurationsResponse>("ExportConfigurations", undefined, options);
-  }
-
-  /** Retrieves a short summary of discovered assets. */
-  getDiscoverySummary(
-    body: JsonObject = {},
-    options?: RequestOptions
-  ): Promise<GetDiscoverySummaryResponse> {
-    return this.invoke<GetDiscoverySummaryResponse>("GetDiscoverySummary", body, options);
-  }
-
-  /** Retrieves configuration items as specified by configurationType. */
-  listConfigurations(
-    body: ListConfigurationsRequest,
-    options?: RequestOptions
-  ): Promise<ListConfigurationsResponse> {
-    return this.invoke<ListConfigurationsResponse>("ListConfigurations", body, options);
-  }
-
-  /** Retrieves servers one network hop away from a specified server. */
-  listServerNeighbors(
-    body: ListServerNeighborsRequest,
-    options?: RequestOptions
-  ): Promise<ListServerNeighborsResponse> {
-    return this.invoke<ListServerNeighborsResponse>("ListServerNeighbors", body, options);
-  }
-
-  /** Starts the continuous flow of discovered data into Amazon Athena. */
-  startContinuousExport(
-    body: JsonObject = {},
-    options?: RequestOptions
-  ): Promise<StartContinuousExportResponse> {
-    return this.invoke<StartContinuousExportResponse>("StartContinuousExport", body, options);
-  }
-
-  /** Instructs the specified agents to start collecting data. */
-  startDataCollectionByAgentIds(
-    body: StartDataCollectionByAgentIdsRequest,
-    options?: RequestOptions
-  ): Promise<StartDataCollectionByAgentIdsResponse> {
-    return this.invoke<StartDataCollectionByAgentIdsResponse>(
-      "StartDataCollectionByAgentIds",
-      body,
-      options
-    );
-  }
-
-  /** Begins the export of a discovered data report. */
-  startExportTask(
-    body: StartExportTaskRequest = {},
-    options?: RequestOptions
-  ): Promise<StartExportTaskResponse> {
-    return this.invoke<StartExportTaskResponse>("StartExportTask", body, options);
-  }
-
-  /** Starts an import task from an S3 object URL. */
-  startImportTask(
-    body: StartImportTaskRequest,
-    options?: RequestOptions
-  ): Promise<StartImportTaskResponse> {
-    return this.invoke<StartImportTaskResponse>("StartImportTask", body, options);
-  }
-
-  /** Stops the continuous flow of discovered data into Amazon Athena. */
-  stopContinuousExport(
-    body: StopContinuousExportRequest,
-    options?: RequestOptions
-  ): Promise<StopContinuousExportResponse> {
-    return this.invoke<StopContinuousExportResponse>("StopContinuousExport", body, options);
-  }
-
-  /** Instructs the specified agents to stop collecting data. */
-  stopDataCollectionByAgentIds(
-    body: StopDataCollectionByAgentIdsRequest,
-    options?: RequestOptions
-  ): Promise<StopDataCollectionByAgentIdsResponse> {
-    return this.invoke<StopDataCollectionByAgentIdsResponse>(
-      "StopDataCollectionByAgentIds",
-      body,
-      options
-    );
-  }
-
-  /** Updates metadata about an application. */
-  updateApplication(
-    body: UpdateApplicationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateApplication", body, options);
-  }
+  ): Promise<JsonObject> {
+    return this.request(operationId, body, options);
+  };
 }
 
 /** Creates a client with the given configuration. */
