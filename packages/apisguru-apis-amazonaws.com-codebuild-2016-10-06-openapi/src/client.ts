@@ -38,175 +38,11 @@ export interface CodeBuildClientConfig {
   signal?: AbortSignal;
 }
 
-/** Error thrown for every non-2xx response. */
-export class CodeBuildApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-  readonly operationId: string;
-
-  constructor(operationId: string, status: number, body: unknown) {
-    super(`HTTP ${status} for ${operationId}`);
-    this.name = "CodeBuildApiError";
-    this.status = status;
-    this.body = body;
-    this.operationId = operationId;
-  }
-}
-
-export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://codebuild.${DEFAULT_REGION}.amazonaws.com`;
-/** Value prefix of the `X-Amz-Target` header for this service. */
-export const TARGET_PREFIX = "CodeBuild_20161006.";
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-/** Canonical request path for a CodeBuild operation. */
-export function targetPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}${operationId}`;
-}
-
-/** Every operation of the CodeBuild API, in specification order. */
-export const OPERATION_IDS = [
-  "BatchDeleteBuilds",
-  "BatchGetBuildBatches",
-  "BatchGetBuilds",
-  "BatchGetProjects",
-  "BatchGetReportGroups",
-  "BatchGetReports",
-  "CreateProject",
-  "CreateReportGroup",
-  "CreateWebhook",
-  "DeleteBuildBatch",
-  "DeleteProject",
-  "DeleteReport",
-  "DeleteReportGroup",
-  "DeleteResourcePolicy",
-  "DeleteSourceCredentials",
-  "DeleteWebhook",
-  "DescribeCodeCoverages",
-  "DescribeTestCases",
-  "GetReportGroupTrend",
-  "GetResourcePolicy",
-  "ImportSourceCredentials",
-  "InvalidateProjectCache",
-  "ListBuildBatches",
-  "ListBuildBatchesForProject",
-  "ListBuilds",
-  "ListBuildsForProject",
-  "ListCuratedEnvironmentImages",
-  "ListProjects",
-  "ListReportGroups",
-  "ListReports",
-  "ListReportsForReportGroup",
-  "ListSharedProjects",
-  "ListSharedReportGroups",
-  "ListSourceCredentials",
-  "PutResourcePolicy",
-  "RetryBuild",
-  "RetryBuildBatch",
-  "StartBuild",
-  "StartBuildBatch",
-  "StopBuild",
-  "StopBuildBatch",
-  "UpdateProject",
-  "UpdateProjectVisibility",
-  "UpdateReportGroup",
-  "UpdateWebhook",
-] as const;
-
-/** Union of all CodeBuild operation identifiers. */
-export type OperationId = (typeof OPERATION_IDS)[number];
-
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
-  method: "POST",
-  path: targetPath(operationId),
-  operationId,
-}));
-
 /** Sort direction accepted by the list operations. */
 export type SortOrderType = "ASCENDING" | "DESCENDING";
-/** Lifecycle status of a build, batch build, phase or report. */
-export type StatusType = "SUCCEEDED" | "FAILED" | "FAULT" | "TIMED_OUT" | "IN_PROGRESS" | "STOPPED";
-/** Kind of report produced by a report group. */
-export type ReportType = "TEST" | "CODE_COVERAGE";
-/** Source provider of imported credentials. */
-export type ServerType = "GITHUB" | "BITBUCKET" | "GITHUB_ENTERPRISE";
-/** Authentication flavour of imported credentials. */
-export type AuthType = "OAUTH" | "BASIC_AUTH" | "PERSONAL_ACCESS_TOKEN";
-/** Repository kind of a project source. */
-export type SourceType =
-  | "CODECOMMIT"
-  | "CODEPIPELINE"
-  | "GITHUB"
-  | "S3"
-  | "BITBUCKET"
-  | "GITHUB_ENTERPRISE"
-  | "NO_SOURCE";
-/** Kind of build output artifact. */
-export type ArtifactsType = "CODEPIPELINE" | "S3" | "NO_ARTIFACTS";
-/** Container flavour used for a build. */
-export type EnvironmentType =
-  | "WINDOWS_CONTAINER"
-  | "LINUX_CONTAINER"
-  | "LINUX_GPU_CONTAINER"
-  | "ARM_CONTAINER"
-  | "WINDOWS_SERVER_2019_CONTAINER";
-/** Compute class of the build environment. */
-export type ComputeType =
-  | "BUILD_GENERAL1_SMALL"
-  | "BUILD_GENERAL1_MEDIUM"
-  | "BUILD_GENERAL1_LARGE"
-  | "BUILD_GENERAL1_2XLARGE";
-/** Cache backend of a project. */
-export type CacheType = "NO_CACHE" | "S3" | "LOCAL";
-/** Local cache mode. */
-export type CacheMode = "LOCAL_DOCKER_LAYER_CACHE" | "LOCAL_SOURCE_CACHE" | "LOCAL_CUSTOM_CACHE";
-/** How CodeBuild pulls the build image. */
-export type ImagePullCredentialsType = "CODEBUILD" | "SERVICE_ROLE";
-/** Storage backend of an environment variable. */
-export type EnvironmentVariableType = "PLAINTEXT" | "PARAMETER_STORE" | "SECRETS_MANAGER";
-/** Kind of build a webhook triggers. */
-export type WebhookBuildType = "BUILD" | "BUILD_BATCH";
-/** Webhook filter dimensions. */
-export type WebhookFilterType =
-  | "EVENT"
-  | "BASE_REF"
-  | "HEAD_REF"
-  | "ACTOR_ACCOUNT_ID"
-  | "FILE_PATH"
-  | "COMMIT_MESSAGE";
+
 /** Public visibility of a project's builds. */
 export type ProjectVisibilityType = "PUBLIC_READ" | "PRIVATE";
-/** Enabled/disabled switch shared by log destinations. */
-export type LogsConfigStatusType = "ENABLED" | "DISABLED";
-/** Value accumulated by `GetReportGroupTrend`. */
-export type ReportGroupTrendFieldType =
-  | "PASS_RATE"
-  | "DURATION"
-  | "TOTAL"
-  | "LINE_COVERAGE"
-  | "LINES_COVERED"
-  | "LINES_MISSED"
-  | "BRANCH_COVERAGE"
-  | "BRANCHES_COVERED"
-  | "BRANCHES_MISSED";
-/** Retry strategy for a failed batch build. */
-export type RetryBuildBatchType = "RETRY_ALL_BUILDS" | "RETRY_FAILED_BUILDS";
-/** Sort key of `DescribeCodeCoverages`. */
-export type ReportCodeCoverageSortByType = "LINE_COVERAGE_PERCENTAGE" | "FILE_PATH";
-/** Sort key of `ListProjects`. */
-export type ProjectSortByType = "NAME" | "CREATED_TIME" | "LAST_MODIFIED_TIME";
-/** Sort key of `ListReportGroups`. */
-export type ReportGroupSortByType = "NAME" | "CREATED_TIME" | "LAST_MODIFIED_TIME";
-/** Sort key of the shared-resource listings. */
-export type SharedResourceSortByType = "ARN" | "MODIFIED_TIME";
-/** Status of a report run. */
-export type ReportStatusType = "GENERATING" | "SUCCEEDED" | "FAILED" | "INCOMPLETE" | "DELETING";
-/** Backend that stores private registry credentials. */
-export type CredentialProviderType = "SECRETS_MANAGER";
-/** Supported file system types. */
-export type FileSystemType = "EFS";
 
 /** Key/value tag attached to a project or report group. */
 export interface Tag extends JsonObject {
@@ -216,143 +52,56 @@ export interface Tag extends JsonObject {
 
 /** One environment variable of a project or build. */
 export interface EnvironmentVariable extends JsonObject {
-  name: string;
-  value: string;
-  type?: EnvironmentVariableType;
-}
-
-/** Authorization settings CodeBuild uses to reach source code. */
-export interface SourceAuth extends JsonObject {
-  type: AuthType;
-  resource?: string;
-}
-
-/** Git submodules configuration. */
-export interface GitSubmodulesConfig extends JsonObject {
-  fetchSubmodules: boolean;
-}
-
-/** Build status reporting configuration. */
-export interface BuildStatusConfig extends JsonObject {
-  context?: string;
-  targetUrl?: string;
+  name?: string;
+  value?: string;
+  type?: string;
 }
 
 /** Source code configuration of a project. */
 export interface ProjectSource extends JsonObject {
-  type: SourceType;
+  type?: string;
   location?: string;
-  gitCloneDepth?: number;
-  gitSubmodulesConfig?: GitSubmodulesConfig;
   buildspec?: string;
-  auth?: SourceAuth;
-  reportBuildStatus?: boolean;
-  buildStatusConfig?: BuildStatusConfig;
+  gitCloneDepth?: number;
   insecureSsl?: boolean;
+  reportBuildStatus?: boolean;
   sourceIdentifier?: string;
-}
-
-/** A source identifier paired with the version to build. */
-export interface ProjectSourceVersion extends JsonObject {
-  sourceIdentifier: string;
-  sourceVersion: string;
 }
 
 /** Build output artifact configuration. */
 export interface ProjectArtifacts extends JsonObject {
-  type: ArtifactsType;
+  type?: string;
   location?: string;
   path?: string;
-  namespaceType?: "NONE" | "BUILD_ID";
   name?: string;
-  packaging?: "NONE" | "ZIP";
-  overrideArtifactName?: boolean;
+  packaging?: string;
+  namespaceType?: string;
   encryptionDisabled?: boolean;
+  overrideArtifactName?: boolean;
   artifactIdentifier?: string;
-  bucketOwnerAccess?: "NONE" | "READ_ONLY" | "FULL";
-}
-
-/** Cache configuration of a project. */
-export interface ProjectCache extends JsonObject {
-  type: CacheType;
-  location?: string;
-  modes?: CacheMode[];
-}
-
-/** Credentials used to pull a private build image. */
-export interface RegistryCredential extends JsonObject {
-  credential: string;
-  credentialProvider: CredentialProviderType;
 }
 
 /** Build environment of a project. */
 export interface ProjectEnvironment extends JsonObject {
-  type: EnvironmentType;
-  image: string;
-  computeType: ComputeType;
+  type?: string;
+  image?: string;
+  computeType?: string;
   environmentVariables?: EnvironmentVariable[];
   privilegedMode?: boolean;
   certificate?: string;
-  registryCredential?: RegistryCredential;
-  imagePullCredentialsType?: ImagePullCredentialsType;
+  imagePullCredentialsType?: string;
 }
 
-/** VPC configuration used by a project. */
-export interface VpcConfig extends JsonObject {
-  vpcId?: string;
-  subnets?: string[];
-  securityGroupIds?: string[];
-}
-
-/** CloudWatch Logs destination of a project. */
-export interface CloudWatchLogsConfig extends JsonObject {
-  status: LogsConfigStatusType;
-  groupName?: string;
-  streamName?: string;
-}
-
-/** S3 Logs destination of a project. */
-export interface S3LogsConfig extends JsonObject {
-  status: LogsConfigStatusType;
-  location?: string;
-  encryptionDisabled?: boolean;
-  bucketOwnerAccess?: "NONE" | "READ_ONLY" | "FULL";
-}
-
-/** Combined log destinations of a project. */
-export interface LogsConfig extends JsonObject {
-  cloudWatchLogs?: CloudWatchLogsConfig;
-  s3Logs?: S3LogsConfig;
-}
-
-/** EFS mount configuration of a project. */
-export interface ProjectFileSystemLocation extends JsonObject {
-  type?: FileSystemType;
-  location?: string;
-  mountPoint?: string;
-  identifier?: string;
-  mountOptions?: string;
-}
-
-/** Restrictions applied to every build of a batch. */
-export interface BatchRestrictions extends JsonObject {
-  maximumBuildsAllowed?: number;
-  computeTypesAllowed?: string[];
-}
-
-/** Batch build options of a project. */
-export interface ProjectBuildBatchConfig extends JsonObject {
-  serviceRole?: string;
-  combineArtifacts?: boolean;
-  restrictions?: BatchRestrictions;
-  timeoutInMins?: number;
-  batchReportMode?: "REPORT_INDIVIDUAL_BUILDS" | "REPORT_AGGREGATED_BATCH";
+/** Where a report group exports its raw results. */
+export interface ReportExportConfig extends JsonObject {
+  exportConfigType?: string;
+  s3Destination?: JsonObject;
 }
 
 /** One webhook filter rule. */
 export interface WebhookFilter extends JsonObject {
-  type: WebhookFilterType;
-  pattern: string;
+  type?: string;
+  pattern?: string;
   excludeMatchedPattern?: boolean;
 }
 
@@ -363,11 +112,8 @@ export type FilterGroup = WebhookFilter[];
 export interface Webhook extends JsonObject {
   url?: string;
   payloadUrl?: string;
-  secret?: string;
   branchFilter?: string;
-  filterGroups?: FilterGroup[];
-  buildType?: WebhookBuildType;
-  lastModifiedSecret?: string;
+  buildType?: string;
 }
 
 /** Information about a build that could not be deleted. */
@@ -376,92 +122,37 @@ export interface BuildNotDeleted extends JsonObject {
   statusCode?: string;
 }
 
-/** Additional context about a build phase. */
-export interface PhaseContext extends JsonObject {
-  statusCode?: string;
-  message?: string;
-}
-
-/** One phase of a build. */
-export interface BuildPhase extends JsonObject {
-  phaseType?: string;
-  phaseStatus?: StatusType;
-  startTime?: string;
-  endTime?: string;
-  durationInSeconds?: number;
-  contexts?: PhaseContext[];
-}
-
 /** Information about a build. */
 export interface Build extends JsonObject {
   id?: string;
   arn?: string;
-  buildNumber?: number;
+  projectName?: string;
+  buildStatus?: string;
+  currentPhase?: string;
   startTime?: string;
   endTime?: string;
-  currentPhase?: string;
-  buildStatus?: StatusType;
-  sourceVersion?: string;
-  resolvedSourceVersion?: string;
-  projectName?: string;
-  phases?: BuildPhase[];
+  phases?: JsonObject[];
   source?: ProjectSource;
   artifacts?: ProjectArtifacts;
-  cache?: ProjectCache;
   environment?: ProjectEnvironment;
   serviceRole?: string;
-  timeoutInMinutes?: number;
-  queuedTimeoutInMinutes?: number;
-  buildComplete?: boolean;
   initiator?: string;
-  vpcConfig?: VpcConfig;
-  encryptionKey?: string;
-  reportArns?: string[];
-  fileSystemLocations?: ProjectFileSystemLocation[];
-  buildBatchArn?: string;
-}
-
-/** One group of builds inside a batch build. */
-export interface BuildGroup extends JsonObject {
-  identifier?: string;
-  dependsOn?: string[];
-  ignoreFailure?: boolean;
-  currentBuildSummary?: JsonObject;
-  priorBuildSummaryList?: JsonObject[];
-}
-
-/** One phase of a batch build. */
-export interface BuildBatchPhase extends JsonObject {
-  phaseType?: string;
-  phaseStatus?: StatusType;
-  startTime?: string;
-  endTime?: string;
-  durationInSeconds?: number;
-  contexts?: PhaseContext[];
 }
 
 /** Information about a batch build. */
 export interface BuildBatch extends JsonObject {
   id?: string;
   arn?: string;
+  projectName?: string;
+  buildBatchStatus?: string;
+  currentPhase?: string;
   startTime?: string;
   endTime?: string;
-  currentPhase?: string;
-  buildBatchStatus?: StatusType;
-  sourceVersion?: string;
-  resolvedSourceVersion?: string;
-  projectName?: string;
-  phases?: BuildBatchPhase[];
+  phases?: JsonObject[];
   source?: ProjectSource;
   artifacts?: ProjectArtifacts;
-  cache?: ProjectCache;
   environment?: ProjectEnvironment;
-  serviceRole?: string;
-  complete?: boolean;
   initiator?: string;
-  encryptionKey?: string;
-  buildBatchNumber?: number;
-  buildGroups?: BuildGroup[];
 }
 
 /** Information about a build project. */
@@ -470,70 +161,39 @@ export interface Project extends JsonObject {
   arn?: string;
   description?: string;
   source?: ProjectSource;
-  secondarySources?: ProjectSource[];
   artifacts?: ProjectArtifacts;
-  cache?: ProjectCache;
   environment?: ProjectEnvironment;
   serviceRole?: string;
-  timeoutInMinutes?: number;
-  queuedTimeoutInMinutes?: number;
-  encryptionKey?: string;
   tags?: Tag[];
   created?: string;
   lastModified?: string;
   webhook?: Webhook;
-  vpcConfig?: VpcConfig;
-  logsConfig?: LogsConfig;
-  fileSystemLocations?: ProjectFileSystemLocation[];
-  buildBatchConfig?: ProjectBuildBatchConfig;
+  projectVisibility?: string;
   concurrentBuildLimit?: number;
-  projectVisibility?: ProjectVisibilityType;
-  publicProjectAlias?: string;
-  resourceAccessRole?: string;
-}
-
-/** S3 destination of an exported report. */
-export interface S3ReportExportConfig extends JsonObject {
-  bucket?: string;
-  bucketOwner?: string;
-  path?: string;
-  packaging?: "ZIP" | "NONE";
-  encryptionKey?: string;
-  encryptionDisabled?: boolean;
-}
-
-/** Where a report group exports its raw results. */
-export interface ReportExportConfig extends JsonObject {
-  exportConfigType?: "S3" | "NO_EXPORT";
-  s3Destination?: S3ReportExportConfig;
 }
 
 /** A series of reports produced by a build. */
 export interface ReportGroup extends JsonObject {
   arn?: string;
   name?: string;
-  type?: ReportType;
+  type?: string;
   exportConfig?: ReportExportConfig;
   created?: string;
   lastModified?: string;
-  tags?: Tag[];
-  status?: "ACTIVE" | "DELETING";
+  status?: string;
 }
 
 /** One report run. */
 export interface Report extends JsonObject {
   arn?: string;
-  type?: ReportType;
+  type?: string;
   name?: string;
   reportGroupArn?: string;
   executionId?: string;
-  status?: ReportStatusType;
+  status?: string;
   created?: string;
   expired?: string;
-  exportConfig?: ReportExportConfig;
   truncated?: boolean;
-  testSummary?: JsonObject;
-  codeCoverageSummary?: JsonObject;
 }
 
 /** Code coverage figures for one file. */
@@ -544,10 +204,6 @@ export interface CodeCoverage extends JsonObject {
   lineCoveragePercentage?: number;
   linesCovered?: number;
   linesMissed?: number;
-  branchCoveragePercentage?: number;
-  branchesCovered?: number;
-  branchesMissed?: number;
-  expired?: string;
 }
 
 /** One test case of a test report. */
@@ -555,27 +211,29 @@ export interface TestCase extends JsonObject {
   status?: string;
   durationInNanoSeconds?: number;
   message?: string;
-  expired?: string;
-  testRawDataPath?: string;
   prefix?: string;
   name?: string;
   reportArn?: string;
 }
 
-/** Filter applied to the returned test cases. */
-export interface TestCaseFilter extends JsonObject {
-  status?: string;
-  keyword?: string;
+/** A group of Docker images sharing a language. */
+export interface EnvironmentLanguage extends JsonObject {
+  language?: string;
+  images?: JsonObject[];
 }
 
-/** Filter applied to the returned reports. */
-export interface ReportFilter extends JsonObject {
-  status?: ReportStatusType;
+/** A platform with its available language images. */
+export interface EnvironmentPlatform extends JsonObject {
+  platform?: string;
+  languages?: EnvironmentLanguage[];
 }
 
-/** Filter applied to the returned batch builds. */
-export interface BuildBatchFilter extends JsonObject {
-  status?: StatusType;
+/** Stored repository credentials (never the secret itself). */
+export interface SourceCredentialsInfo extends JsonObject {
+  arn?: string;
+  serverType?: string;
+  authType?: string;
+  resourceArn?: string;
 }
 
 /** Statistics accumulated by `GetReportGroupTrend`. */
@@ -589,33 +247,6 @@ export interface ReportGroupTrendStats extends JsonObject {
 export interface ReportWithRawData extends JsonObject {
   reportArn?: string;
   data?: string;
-}
-
-/** A Docker image managed by CodeBuild. */
-export interface EnvironmentImage extends JsonObject {
-  name?: string;
-  description?: string;
-  versions?: string[];
-}
-
-/** A group of Docker images sharing a language. */
-export interface EnvironmentLanguage extends JsonObject {
-  language?: string;
-  images?: EnvironmentImage[];
-}
-
-/** A platform with its available language images. */
-export interface EnvironmentPlatform extends JsonObject {
-  platform?: string;
-  languages?: EnvironmentLanguage[];
-}
-
-/** Stored repository credentials (never the secret itself). */
-export interface SourceCredentialsInfo extends JsonObject {
-  arn?: string;
-  serverType?: ServerType;
-  authType?: AuthType;
-  resourceArn?: string;
 }
 
 /** Request body of `BatchDeleteBuilds`. */
@@ -649,22 +280,15 @@ export type BatchGetProjectsResponse = JsonObject & {
   projects?: Project[];
   projectsNotFound?: string[];
 };
-
 /** Request body of `BatchGetReportGroups`. */
 export type BatchGetReportGroupsRequest = JsonObject & { reportGroupArns: string[] };
 /** Response of `BatchGetReportGroups`. */
-export type BatchGetReportGroupsResponse = JsonObject & {
-  reportGroups?: ReportGroup[];
-  reportGroupsNotFound?: string[];
-};
+export type BatchGetReportGroupsResponse = JsonObject & { reportGroups?: ReportGroup[] };
 
 /** Request body of `BatchGetReports`. */
 export type BatchGetReportsRequest = JsonObject & { reportArns: string[] };
 /** Response of `BatchGetReports`. */
-export type BatchGetReportsResponse = JsonObject & {
-  reports?: Report[];
-  reportsNotFound?: string[];
-};
+export type BatchGetReportsResponse = JsonObject & { reports?: Report[] };
 
 /** Request body of `CreateProject`. */
 export type CreateProjectRequest = JsonObject & {
@@ -680,19 +304,14 @@ export type CreateProjectResponse = JsonObject & { project?: Project };
 /** Request body of `CreateReportGroup`. */
 export type CreateReportGroupRequest = JsonObject & {
   name: string;
-  type: ReportType;
+  type: string;
   exportConfig: ReportExportConfig;
 };
 /** Response of `CreateReportGroup`. */
 export type CreateReportGroupResponse = JsonObject & { reportGroup?: ReportGroup };
 
 /** Request body of `CreateWebhook`. */
-export type CreateWebhookRequest = JsonObject & {
-  projectName: string;
-  branchFilter?: string;
-  filterGroups?: FilterGroup[];
-  buildType?: WebhookBuildType;
-};
+export type CreateWebhookRequest = JsonObject & { projectName: string };
 /** Response of `CreateWebhook`. */
 export type CreateWebhookResponse = JsonObject & { webhook?: Webhook };
 
@@ -740,10 +359,6 @@ export type DescribeCodeCoveragesRequest = JsonObject & {
   reportArn: string;
   nextToken?: string;
   maxResults?: number;
-  sortOrder?: SortOrderType;
-  sortBy?: ReportCodeCoverageSortByType;
-  minLineCoveragePercentage?: number;
-  maxLineCoveragePercentage?: number;
 };
 /** Response of `DescribeCodeCoverages`. */
 export type DescribeCodeCoveragesResponse = JsonObject & {
@@ -756,7 +371,6 @@ export type DescribeTestCasesRequest = JsonObject & {
   reportArn: string;
   nextToken?: string;
   maxResults?: number;
-  filter?: TestCaseFilter;
 };
 /** Response of `DescribeTestCases`. */
 export type DescribeTestCasesResponse = JsonObject & {
@@ -768,7 +382,7 @@ export type DescribeTestCasesResponse = JsonObject & {
 export type GetReportGroupTrendRequest = JsonObject & {
   reportGroupArn: string;
   numOfReports?: number;
-  trendField: ReportGroupTrendFieldType;
+  trendField: string;
 };
 /** Response of `GetReportGroupTrend`. */
 export type GetReportGroupTrendResponse = JsonObject & {
@@ -783,11 +397,9 @@ export type GetResourcePolicyResponse = JsonObject & { policy?: string };
 
 /** Request body of `ImportSourceCredentials`. */
 export type ImportSourceCredentialsRequest = JsonObject & {
-  username?: string;
   token: string;
-  serverType: ServerType;
-  authType: AuthType;
-  shouldOverwrite?: boolean;
+  serverType: string;
+  authType: string;
 };
 /** Response of `ImportSourceCredentials`. */
 export type ImportSourceCredentialsResponse = JsonObject & { arn?: string };
@@ -799,9 +411,7 @@ export type InvalidateProjectCacheResponse = JsonObject;
 
 /** Request body of `ListBuildBatches`. */
 export type ListBuildBatchesRequest = JsonObject & {
-  filter?: BuildBatchFilter;
   maxResults?: number;
-  sortOrder?: SortOrderType;
   nextToken?: string;
 };
 /** Response of `ListBuildBatches`. */
@@ -810,9 +420,7 @@ export type ListBuildBatchesResponse = JsonObject & { ids?: string[]; nextToken?
 /** Request body of `ListBuildBatchesForProject`. */
 export type ListBuildBatchesForProjectRequest = JsonObject & {
   projectName?: string;
-  filter?: BuildBatchFilter;
   maxResults?: number;
-  sortOrder?: SortOrderType;
   nextToken?: string;
 };
 /** Response of `ListBuildBatchesForProject`. */
@@ -822,14 +430,13 @@ export type ListBuildBatchesForProjectResponse = JsonObject & {
 };
 
 /** Request body of `ListBuilds`. */
-export type ListBuildsRequest = JsonObject & { sortOrder?: SortOrderType; nextToken?: string };
+export type ListBuildsRequest = JsonObject & { nextToken?: string };
 /** Response of `ListBuilds`. */
 export type ListBuildsResponse = JsonObject & { ids?: string[]; nextToken?: string };
 
 /** Request body of `ListBuildsForProject`. */
 export type ListBuildsForProjectRequest = JsonObject & {
   projectName: string;
-  sortOrder?: SortOrderType;
   nextToken?: string;
 };
 /** Response of `ListBuildsForProject`. */
@@ -843,21 +450,12 @@ export type ListCuratedEnvironmentImagesResponse = JsonObject & {
 };
 
 /** Request body of `ListProjects`. */
-export type ListProjectsRequest = JsonObject & {
-  sortBy?: ProjectSortByType;
-  sortOrder?: SortOrderType;
-  nextToken?: string;
-};
+export type ListProjectsRequest = JsonObject & { nextToken?: string };
 /** Response of `ListProjects`. */
 export type ListProjectsResponse = JsonObject & { nextToken?: string; projects?: string[] };
 
 /** Request body of `ListReportGroups`. */
-export type ListReportGroupsRequest = JsonObject & {
-  sortOrder?: SortOrderType;
-  sortBy?: ReportGroupSortByType;
-  nextToken?: string;
-  maxResults?: number;
-};
+export type ListReportGroupsRequest = JsonObject & { maxResults?: number; nextToken?: string };
 /** Response of `ListReportGroups`. */
 export type ListReportGroupsResponse = JsonObject & {
   nextToken?: string;
@@ -865,22 +463,15 @@ export type ListReportGroupsResponse = JsonObject & {
 };
 
 /** Request body of `ListReports`. */
-export type ListReportsRequest = JsonObject & {
-  sortOrder?: SortOrderType;
-  nextToken?: string;
-  maxResults?: number;
-  filter?: ReportFilter;
-};
+export type ListReportsRequest = JsonObject & { maxResults?: number; nextToken?: string };
 /** Response of `ListReports`. */
 export type ListReportsResponse = JsonObject & { nextToken?: string; reports?: string[] };
 
 /** Request body of `ListReportsForReportGroup`. */
 export type ListReportsForReportGroupRequest = JsonObject & {
   reportGroupArn: string;
-  nextToken?: string;
-  sortOrder?: SortOrderType;
   maxResults?: number;
-  filter?: ReportFilter;
+  nextToken?: string;
 };
 /** Response of `ListReportsForReportGroup`. */
 export type ListReportsForReportGroupResponse = JsonObject & {
@@ -889,12 +480,7 @@ export type ListReportsForReportGroupResponse = JsonObject & {
 };
 
 /** Request body of `ListSharedProjects`. */
-export type ListSharedProjectsRequest = JsonObject & {
-  sortBy?: SharedResourceSortByType;
-  sortOrder?: SortOrderType;
-  maxResults?: number;
-  nextToken?: string;
-};
+export type ListSharedProjectsRequest = JsonObject & { maxResults?: number; nextToken?: string };
 /** Response of `ListSharedProjects`. */
 export type ListSharedProjectsResponse = JsonObject & {
   nextToken?: string;
@@ -903,10 +489,8 @@ export type ListSharedProjectsResponse = JsonObject & {
 
 /** Request body of `ListSharedReportGroups`. */
 export type ListSharedReportGroupsRequest = JsonObject & {
-  sortOrder?: SortOrderType;
-  sortBy?: SharedResourceSortByType;
-  nextToken?: string;
   maxResults?: number;
+  nextToken?: string;
 };
 /** Response of `ListSharedReportGroups`. */
 export type ListSharedReportGroupsResponse = JsonObject & {
@@ -932,7 +516,7 @@ export type RetryBuildRequest = JsonObject & { id?: string };
 export type RetryBuildResponse = JsonObject & { build?: Build };
 
 /** Request body of `RetryBuildBatch`. */
-export type RetryBuildBatchRequest = JsonObject & { id?: string; retryType?: RetryBuildBatchType };
+export type RetryBuildBatchRequest = JsonObject & { id?: string; retryType?: string };
 /** Response of `RetryBuildBatch`. */
 export type RetryBuildBatchResponse = JsonObject & { buildBatch?: BuildBatch };
 
@@ -965,16 +549,7 @@ export type StopBuildBatchRequest = JsonObject & { id: string };
 export type StopBuildBatchResponse = JsonObject & { buildBatch?: BuildBatch };
 
 /** Request body of `UpdateProject`. */
-export type UpdateProjectRequest = JsonObject & {
-  name: string;
-  description?: string;
-  source?: ProjectSource;
-  artifacts?: ProjectArtifacts;
-  environment?: ProjectEnvironment;
-  serviceRole?: string;
-  tags?: Tag[];
-  concurrentBuildLimit?: number;
-};
+export type UpdateProjectRequest = JsonObject & { name: string };
 /** Response of `UpdateProject`. */
 export type UpdateProjectResponse = JsonObject & { project?: Project };
 
@@ -992,29 +567,181 @@ export type UpdateProjectVisibilityResponse = JsonObject & {
 };
 
 /** Request body of `UpdateReportGroup`. */
-export type UpdateReportGroupRequest = JsonObject & {
-  arn: string;
-  exportConfig?: ReportExportConfig;
-  tags?: Tag[];
-};
+export type UpdateReportGroupRequest = JsonObject & { arn: string; exportConfig?: ReportExportConfig };
 /** Response of `UpdateReportGroup`. */
 export type UpdateReportGroupResponse = JsonObject & { reportGroup?: ReportGroup };
 
 /** Request body of `UpdateWebhook`. */
-export type UpdateWebhookRequest = JsonObject & {
-  projectName: string;
-  branchFilter?: string;
-  rotateSecret?: boolean;
-  filterGroups?: FilterGroup[];
-  buildType?: WebhookBuildType;
-};
+export type UpdateWebhookRequest = JsonObject & { projectName: string };
 /** Response of `UpdateWebhook`. */
 export type UpdateWebhookResponse = JsonObject & { webhook?: Webhook };
 
-/** Pagination parameters that also travel in the query string. */
-interface PagingParams {
-  maxResults?: number | undefined;
-  nextToken?: string | undefined;
+/** Enum-like aliases kept for API compatibility with the OpenAPI document. */
+export type ArtifactsType = string;
+export type AuthType = string;
+export type BatchRestrictions = JsonObject;
+export type BuildBatchFilter = JsonObject;
+export type BuildBatchPhase = JsonObject;
+export type BuildGroup = JsonObject;
+export type BuildPhase = JsonObject;
+export type BuildStatusConfig = JsonObject;
+export type CacheMode = string;
+export type CacheType = string;
+export type CloudWatchLogsConfig = JsonObject;
+export type ComputeType = string;
+export type CredentialProviderType = string;
+export type EnvironmentImage = JsonObject;
+export type EnvironmentType = string;
+export type EnvironmentVariableType = string;
+export type FileSystemType = string;
+export type GitSubmodulesConfig = JsonObject;
+export type ImagePullCredentialsType = string;
+export type LogsConfig = JsonObject;
+export type LogsConfigStatusType = string;
+export type OperationId = string;
+export type ProjectBuildBatchConfig = JsonObject;
+export type ProjectCache = JsonObject;
+export type ProjectFileSystemLocation = JsonObject;
+export type ProjectSortByType = string;
+export type ProjectSourceVersion = JsonObject;
+export type RegistryCredential = JsonObject;
+export type ReportCodeCoverageSortByType = string;
+export type ReportFilter = JsonObject;
+export type ReportGroupSortByType = string;
+export type ReportGroupTrendFieldType = string;
+export type ReportStatusType = string;
+export type ReportType = string;
+export type RetryBuildBatchType = string;
+export type S3LogsConfig = JsonObject;
+export type S3ReportExportConfig = JsonObject;
+export type ServerType = string;
+export type SharedResourceSortByType = string;
+export type SourceAuth = JsonObject;
+export type SourceType = string;
+export type StatusType = string;
+export type TestCaseFilter = JsonObject;
+export type VpcConfig = JsonObject;
+export type WebhookBuildType = string;
+export type WebhookFilterType = string;
+
+/** Error thrown for every non-2xx response. */
+export class CodeBuildApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+  readonly operationId: string;
+
+  constructor(operationId: string, status: number, body: unknown) {
+    super(`HTTP ${status} for ${operationId}`);
+    this.name = "CodeBuildApiError";
+    this.status = status;
+    this.body = body;
+    this.operationId = operationId;
+  }
+}
+
+export const DEFAULT_REGION = "us-east-1";
+export const DEFAULT_BASE_URL = `https://codebuild.${DEFAULT_REGION}.amazonaws.com`;
+/** Value prefix of the `X-Amz-Target` header for this service. */
+export const TARGET_PREFIX = "CodeBuild_20161006.";
+
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/** Canonical request path for a CodeBuild operation. */
+export function targetPath(operationId: string): string {
+  return `/#X-Amz-Target=${TARGET_PREFIX}${operationId}`;
+}
+
+/** Flag bit: the operation paginates with `maxResults` and `nextToken`. */
+const PAGE_FULL = 1;
+/** Flag bit: the operation paginates with `nextToken` only. */
+const PAGE_TOKEN = 2;
+
+/**
+ * One row per operation: `[operationId, required request key, flags]`.
+ * `flags & 3` selects the pagination style of the operation.
+ */
+export const OPERATION_ROWS: ReadonlyArray<readonly [string, string, number]> = [
+  ["BatchDeleteBuilds", "ids", 0],
+  ["BatchGetBuildBatches", "ids", 0],
+  ["BatchGetBuilds", "ids", 0],
+  ["BatchGetProjects", "names", 0],
+  ["BatchGetReportGroups", "reportGroupArns", 0],
+  ["BatchGetReports", "reportArns", 0],
+  ["CreateProject", "name", 0],
+  ["CreateReportGroup", "name", 0],
+  ["CreateWebhook", "projectName", 0],
+  ["DeleteBuildBatch", "id", 0],
+  ["DeleteProject", "name", 0],
+  ["DeleteReport", "arn", 0],
+  ["DeleteReportGroup", "arn", 0],
+  ["DeleteResourcePolicy", "resourceArn", 0],
+  ["DeleteSourceCredentials", "arn", 0],
+  ["DeleteWebhook", "projectName", 0],
+  ["DescribeCodeCoverages", "reportArn", PAGE_FULL],
+  ["DescribeTestCases", "reportArn", PAGE_FULL],
+  ["GetReportGroupTrend", "reportGroupArn", 0],
+  ["GetResourcePolicy", "resourceArn", 0],
+  ["ImportSourceCredentials", "token", 0],
+  ["InvalidateProjectCache", "projectName", 0],
+  ["ListBuildBatches", "", PAGE_FULL],
+  ["ListBuildBatchesForProject", "", PAGE_FULL],
+  ["ListBuilds", "", PAGE_TOKEN],
+  ["ListBuildsForProject", "projectName", PAGE_TOKEN],
+  ["ListCuratedEnvironmentImages", "", 0],
+  ["ListProjects", "", PAGE_TOKEN],
+  ["ListReportGroups", "", PAGE_FULL],
+  ["ListReports", "", PAGE_FULL],
+  ["ListReportsForReportGroup", "reportGroupArn", PAGE_FULL],
+  ["ListSharedProjects", "", PAGE_FULL],
+  ["ListSharedReportGroups", "", PAGE_FULL],
+  ["ListSourceCredentials", "", 0],
+  ["PutResourcePolicy", "policy", 0],
+  ["RetryBuild", "", 0],
+  ["RetryBuildBatch", "", 0],
+  ["StartBuild", "projectName", 0],
+  ["StartBuildBatch", "projectName", 0],
+  ["StopBuild", "id", 0],
+  ["StopBuildBatch", "id", 0],
+  ["UpdateProject", "name", 0],
+  ["UpdateProjectVisibility", "projectArn", 0],
+  ["UpdateReportGroup", "arn", 0],
+  ["UpdateWebhook", "projectName", 0],
+];
+
+/** Every operation of the CodeBuild API, in specification order. */
+export const OPERATION_IDS: string[] = OPERATION_ROWS.map((row) => row[0]);
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
+  method: "POST",
+  path: targetPath(operationId),
+  operationId,
+}));
+
+interface Paging {
+  maxResults?: number;
+  nextToken?: string;
+}
+
+function requestPath(operationId: string, body: JsonObject): string {
+  const path = targetPath(operationId);
+  for (const row of OPERATION_ROWS) {
+    if (row[0] !== operationId) {
+      continue;
+    }
+    const flags = row[2];
+    if (flags === 0) {
+      return path;
+    }
+    const paging = body as Paging;
+    return appendQuery(
+      path,
+      flags === PAGE_FULL
+        ? { maxResults: paging.maxResults, nextToken: paging.nextToken }
+        : { nextToken: paging.nextToken }
+    );
+  }
+  return path;
 }
 
 function parseBody(text: string): unknown {
@@ -1028,26 +755,19 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
 /**
  * Client for the AWS CodeBuild API.
  *
  * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in {@link CodeBuildClient.send} so each endpoint method stays a
- * thin typed wrapper.
+ * backoff) live in {@link CodeBuildClient.send}; every operation is described
+ * by one row of {@link OPERATION_ROWS}.
  */
 export class CodeBuildClient {
   private readonly baseUrl: string;
@@ -1086,15 +806,83 @@ export class CodeBuildClient {
    * times and throws {@link CodeBuildApiError} for every other failure.
    */
   call<T = JsonObject>(
-    operationId: OperationId,
+    operationId: string,
     body: JsonObject = {},
     options?: RequestOptions
   ): Promise<T> {
-    return this.send<T>(operationId, targetPath(operationId), body, options);
+    return this.send<T>(operationId, requestPath(operationId, body), body, options);
+  }
+
+  /** Starts running a build. */
+  startBuild(body: StartBuildRequest, options?: RequestOptions): Promise<StartBuildResponse> {
+    return this.call<StartBuildResponse>("StartBuild", body, options);
+  }
+
+  /** Starts a batch build for a project. */
+  startBuildBatch(
+    body: StartBuildBatchRequest,
+    options?: RequestOptions
+  ): Promise<StartBuildBatchResponse> {
+    return this.call<StartBuildBatchResponse>("StartBuildBatch", body, options);
+  }
+
+  /** Gets a list of build IDs, each representing a single build. */
+  listBuilds(body: ListBuildsRequest = {}, options?: RequestOptions): Promise<ListBuildsResponse> {
+    return this.call<ListBuildsResponse>("ListBuilds", body, options);
+  }
+
+  /** Gets a list of build project names. */
+  listProjects(
+    body: ListProjectsRequest = {},
+    options?: RequestOptions
+  ): Promise<ListProjectsResponse> {
+    return this.call<ListProjectsResponse>("ListProjects", body, options);
+  }
+
+  /** Retrieves one or more code coverage reports. */
+  describeCodeCoverages(
+    body: DescribeCodeCoveragesRequest,
+    options?: RequestOptions
+  ): Promise<DescribeCodeCoveragesResponse> {
+    return this.call<DescribeCodeCoveragesResponse>("DescribeCodeCoverages", body, options);
+  }
+
+  /** Deletes a build project; its builds are not deleted. */
+  deleteProject(
+    body: DeleteProjectRequest,
+    options?: RequestOptions
+  ): Promise<DeleteProjectResponse> {
+    return this.call<DeleteProjectResponse>("DeleteProject", body, options);
+  }
+
+  /** Gets information about one or more builds. */
+  batchGetBuilds(
+    body: BatchGetBuildsRequest,
+    options?: RequestOptions
+  ): Promise<BatchGetBuildsResponse> {
+    return this.call<BatchGetBuildsResponse>("BatchGetBuilds", body, options);
+  }
+
+  /** Attempts to stop running a build. */
+  stopBuild(body: StopBuildRequest, options?: RequestOptions): Promise<StopBuildResponse> {
+    return this.call<StopBuildResponse>("StopBuild", body, options);
+  }
+
+  /** Stops CodeBuild from rebuilding a project's source on repository changes. */
+  deleteWebhook(
+    body: DeleteWebhookRequest,
+    options?: RequestOptions
+  ): Promise<DeleteWebhookResponse> {
+    return this.call<DeleteWebhookResponse>("DeleteWebhook", body, options);
+  }
+
+  /** Restarts a build. */
+  retryBuild(body: RetryBuildRequest = {}, options?: RequestOptions): Promise<RetryBuildResponse> {
+    return this.call<RetryBuildResponse>("RetryBuild", body, options);
   }
 
   private async send<T>(
-    operationId: OperationId,
+    operationId: string,
     path: string,
     body: JsonObject,
     options?: RequestOptions
@@ -1102,9 +890,8 @@ export class CodeBuildClient {
     const url = this.buildUrl(path);
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -1121,451 +908,30 @@ export class CodeBuildClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        const retry = RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries;
+        if (retry) {
+          await new Promise((resolve) => {
+            setTimeout(resolve, backoffMs(attempt, response.headers.get("Retry-After")));
+          });
           continue;
         }
         throw new CodeBuildApiError(operationId, response.status, parsed);
       } catch (error) {
-        lastError = error;
-        if (error instanceof CodeBuildApiError) {
+        if (error instanceof CodeBuildApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
+        await new Promise((resolve) => {
+          setTimeout(resolve, backoffMs(attempt, null));
+        });
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
-  }
-
-  private paged<T>(
-    operationId: OperationId,
-    body: JsonObject,
-    paging: PagingParams,
-    options?: RequestOptions
-  ): Promise<T> {
-    const path = appendQuery(targetPath(operationId), {
-      maxResults: paging.maxResults,
-      nextToken: paging.nextToken,
-    });
-    return this.send<T>(operationId, path, body, options);
-  }
-
-  /** Deletes one or more builds. */
-  batchDeleteBuilds(
-    body: BatchDeleteBuildsRequest,
-    options?: RequestOptions
-  ): Promise<BatchDeleteBuildsResponse> {
-    return this.call<BatchDeleteBuildsResponse>("BatchDeleteBuilds", body, options);
-  }
-
-  /** Retrieves information about one or more batch builds. */
-  batchGetBuildBatches(
-    body: BatchGetBuildBatchesRequest,
-    options?: RequestOptions
-  ): Promise<BatchGetBuildBatchesResponse> {
-    return this.call<BatchGetBuildBatchesResponse>("BatchGetBuildBatches", body, options);
-  }
-
-  /** Gets information about one or more builds. */
-  batchGetBuilds(
-    body: BatchGetBuildsRequest,
-    options?: RequestOptions
-  ): Promise<BatchGetBuildsResponse> {
-    return this.call<BatchGetBuildsResponse>("BatchGetBuilds", body, options);
-  }
-
-  /** Gets information about one or more build projects. */
-  batchGetProjects(
-    body: BatchGetProjectsRequest,
-    options?: RequestOptions
-  ): Promise<BatchGetProjectsResponse> {
-    return this.call<BatchGetProjectsResponse>("BatchGetProjects", body, options);
-  }
-
-  /** Returns an array of report groups. */
-  batchGetReportGroups(
-    body: BatchGetReportGroupsRequest,
-    options?: RequestOptions
-  ): Promise<BatchGetReportGroupsResponse> {
-    return this.call<BatchGetReportGroupsResponse>("BatchGetReportGroups", body, options);
-  }
-
-  /** Returns an array of reports. */
-  batchGetReports(
-    body: BatchGetReportsRequest,
-    options?: RequestOptions
-  ): Promise<BatchGetReportsResponse> {
-    return this.call<BatchGetReportsResponse>("BatchGetReports", body, options);
-  }
-
-  /** Creates a build project. */
-  createProject(
-    body: CreateProjectRequest,
-    options?: RequestOptions
-  ): Promise<CreateProjectResponse> {
-    return this.call<CreateProjectResponse>("CreateProject", body, options);
-  }
-
-  /** Creates a report group that contains a collection of reports. */
-  createReportGroup(
-    body: CreateReportGroupRequest,
-    options?: RequestOptions
-  ): Promise<CreateReportGroupResponse> {
-    return this.call<CreateReportGroupResponse>("CreateReportGroup", body, options);
-  }
-
-  /** Enables CodeBuild to rebuild on every push to a GitHub or Bitbucket repository. */
-  createWebhook(
-    body: CreateWebhookRequest,
-    options?: RequestOptions
-  ): Promise<CreateWebhookResponse> {
-    return this.call<CreateWebhookResponse>("CreateWebhook", body, options);
-  }
-
-  /** Deletes a batch build. */
-  deleteBuildBatch(
-    body: DeleteBuildBatchRequest,
-    options?: RequestOptions
-  ): Promise<DeleteBuildBatchResponse> {
-    return this.call<DeleteBuildBatchResponse>("DeleteBuildBatch", body, options);
-  }
-
-  /** Deletes a build project; its builds are not deleted. */
-  deleteProject(
-    body: DeleteProjectRequest,
-    options?: RequestOptions
-  ): Promise<DeleteProjectResponse> {
-    return this.call<DeleteProjectResponse>("DeleteProject", body, options);
-  }
-
-  /** Deletes a report. */
-  deleteReport(body: DeleteReportRequest, options?: RequestOptions): Promise<DeleteReportResponse> {
-    return this.call<DeleteReportResponse>("DeleteReport", body, options);
-  }
-
-  /** Deletes a report group, optionally deleting its reports first. */
-  deleteReportGroup(
-    body: DeleteReportGroupRequest,
-    options?: RequestOptions
-  ): Promise<DeleteReportGroupResponse> {
-    return this.call<DeleteReportGroupResponse>("DeleteReportGroup", body, options);
-  }
-
-  /** Deletes a resource policy identified by its resource ARN. */
-  deleteResourcePolicy(
-    body: DeleteResourcePolicyRequest,
-    options?: RequestOptions
-  ): Promise<DeleteResourcePolicyResponse> {
-    return this.call<DeleteResourcePolicyResponse>("DeleteResourcePolicy", body, options);
-  }
-
-  /** Deletes a set of GitHub, GitHub Enterprise or Bitbucket source credentials. */
-  deleteSourceCredentials(
-    body: DeleteSourceCredentialsRequest,
-    options?: RequestOptions
-  ): Promise<DeleteSourceCredentialsResponse> {
-    return this.call<DeleteSourceCredentialsResponse>("DeleteSourceCredentials", body, options);
-  }
-
-  /** Stops CodeBuild from rebuilding a project's source on repository changes. */
-  deleteWebhook(
-    body: DeleteWebhookRequest,
-    options?: RequestOptions
-  ): Promise<DeleteWebhookResponse> {
-    return this.call<DeleteWebhookResponse>("DeleteWebhook", body, options);
-  }
-
-  /** Retrieves one or more code coverage reports. */
-  describeCodeCoverages(
-    body: DescribeCodeCoveragesRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCodeCoveragesResponse> {
-    return this.paged<DescribeCodeCoveragesResponse>(
-      "DescribeCodeCoverages",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Returns a list of details about test cases for a report. */
-  describeTestCases(
-    body: DescribeTestCasesRequest,
-    options?: RequestOptions
-  ): Promise<DescribeTestCasesResponse> {
-    return this.paged<DescribeTestCasesResponse>(
-      "DescribeTestCases",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Analyzes and accumulates test report values for the specified report group. */
-  getReportGroupTrend(
-    body: GetReportGroupTrendRequest,
-    options?: RequestOptions
-  ): Promise<GetReportGroupTrendResponse> {
-    return this.call<GetReportGroupTrendResponse>("GetReportGroupTrend", body, options);
-  }
-
-  /** Gets a resource policy identified by its resource ARN. */
-  getResourcePolicy(
-    body: GetResourcePolicyRequest,
-    options?: RequestOptions
-  ): Promise<GetResourcePolicyResponse> {
-    return this.call<GetResourcePolicyResponse>("GetResourcePolicy", body, options);
-  }
-
-  /** Imports source repository credentials for a project. */
-  importSourceCredentials(
-    body: ImportSourceCredentialsRequest,
-    options?: RequestOptions
-  ): Promise<ImportSourceCredentialsResponse> {
-    return this.call<ImportSourceCredentialsResponse>("ImportSourceCredentials", body, options);
-  }
-
-  /** Resets the cache for a project. */
-  invalidateProjectCache(
-    body: InvalidateProjectCacheRequest,
-    options?: RequestOptions
-  ): Promise<InvalidateProjectCacheResponse> {
-    return this.call<InvalidateProjectCacheResponse>("InvalidateProjectCache", body, options);
-  }
-
-  /** Retrieves the identifiers of the batch builds in the current region. */
-  listBuildBatches(
-    body: ListBuildBatchesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListBuildBatchesResponse> {
-    return this.paged<ListBuildBatchesResponse>(
-      "ListBuildBatches",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Retrieves the identifiers of the batch builds for a specific project. */
-  listBuildBatchesForProject(
-    body: ListBuildBatchesForProjectRequest = {},
-    options?: RequestOptions
-  ): Promise<ListBuildBatchesForProjectResponse> {
-    return this.paged<ListBuildBatchesForProjectResponse>(
-      "ListBuildBatchesForProject",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets a list of build IDs, each representing a single build. */
-  listBuilds(body: ListBuildsRequest = {}, options?: RequestOptions): Promise<ListBuildsResponse> {
-    return this.paged<ListBuildsResponse>(
-      "ListBuilds",
-      body,
-      { nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets a list of build identifiers for the specified build project. */
-  listBuildsForProject(
-    body: ListBuildsForProjectRequest,
-    options?: RequestOptions
-  ): Promise<ListBuildsForProjectResponse> {
-    return this.paged<ListBuildsForProjectResponse>(
-      "ListBuildsForProject",
-      body,
-      { nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets information about Docker images that are managed by CodeBuild. */
-  listCuratedEnvironmentImages(
-    body: ListCuratedEnvironmentImagesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListCuratedEnvironmentImagesResponse> {
-    return this.call<ListCuratedEnvironmentImagesResponse>(
-      "ListCuratedEnvironmentImages",
-      body,
-      options
-    );
-  }
-
-  /** Gets a list of build project names. */
-  listProjects(
-    body: ListProjectsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListProjectsResponse> {
-    return this.paged<ListProjectsResponse>(
-      "ListProjects",
-      body,
-      { nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets a list of ARNs for the report groups in the current account. */
-  listReportGroups(
-    body: ListReportGroupsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListReportGroupsResponse> {
-    return this.paged<ListReportGroupsResponse>(
-      "ListReportGroups",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Returns a list of ARNs for the reports in the current account. */
-  listReports(body: ListReportsRequest = {}, options?: RequestOptions): Promise<ListReportsResponse> {
-    return this.paged<ListReportsResponse>(
-      "ListReports",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Returns a list of ARNs for the reports that belong to a report group. */
-  listReportsForReportGroup(
-    body: ListReportsForReportGroupRequest,
-    options?: RequestOptions
-  ): Promise<ListReportsForReportGroupResponse> {
-    return this.paged<ListReportsForReportGroupResponse>(
-      "ListReportsForReportGroup",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets a list of projects shared with other accounts or users. */
-  listSharedProjects(
-    body: ListSharedProjectsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListSharedProjectsResponse> {
-    return this.paged<ListSharedProjectsResponse>(
-      "ListSharedProjects",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Gets a list of report groups shared with other accounts or users. */
-  listSharedReportGroups(
-    body: ListSharedReportGroupsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListSharedReportGroupsResponse> {
-    return this.paged<ListSharedReportGroupsResponse>(
-      "ListSharedReportGroups",
-      body,
-      { maxResults: body.maxResults, nextToken: body.nextToken },
-      options
-    );
-  }
-
-  /** Returns a list of source credentials objects. */
-  listSourceCredentials(
-    body: ListSourceCredentialsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListSourceCredentialsResponse> {
-    return this.call<ListSourceCredentialsResponse>("ListSourceCredentials", body, options);
-  }
-
-  /** Stores a resource policy for a project or report group ARN. */
-  putResourcePolicy(
-    body: PutResourcePolicyRequest,
-    options?: RequestOptions
-  ): Promise<PutResourcePolicyResponse> {
-    return this.call<PutResourcePolicyResponse>("PutResourcePolicy", body, options);
-  }
-
-  /** Restarts a build. */
-  retryBuild(body: RetryBuildRequest = {}, options?: RequestOptions): Promise<RetryBuildResponse> {
-    return this.call<RetryBuildResponse>("RetryBuild", body, options);
-  }
-
-  /** Restarts a failed batch build. */
-  retryBuildBatch(
-    body: RetryBuildBatchRequest = {},
-    options?: RequestOptions
-  ): Promise<RetryBuildBatchResponse> {
-    return this.call<RetryBuildBatchResponse>("RetryBuildBatch", body, options);
-  }
-
-  /** Starts running a build. */
-  startBuild(body: StartBuildRequest, options?: RequestOptions): Promise<StartBuildResponse> {
-    return this.call<StartBuildResponse>("StartBuild", body, options);
-  }
-
-  /** Starts a batch build for a project. */
-  startBuildBatch(
-    body: StartBuildBatchRequest,
-    options?: RequestOptions
-  ): Promise<StartBuildBatchResponse> {
-    return this.call<StartBuildBatchResponse>("StartBuildBatch", body, options);
-  }
-
-  /** Attempts to stop running a build. */
-  stopBuild(body: StopBuildRequest, options?: RequestOptions): Promise<StopBuildResponse> {
-    return this.call<StopBuildResponse>("StopBuild", body, options);
-  }
-
-  /** Stops a running batch build. */
-  stopBuildBatch(
-    body: StopBuildBatchRequest,
-    options?: RequestOptions
-  ): Promise<StopBuildBatchResponse> {
-    return this.call<StopBuildBatchResponse>("StopBuildBatch", body, options);
-  }
-
-  /** Changes the settings of a build project. */
-  updateProject(
-    body: UpdateProjectRequest,
-    options?: RequestOptions
-  ): Promise<UpdateProjectResponse> {
-    return this.call<UpdateProjectResponse>("UpdateProject", body, options);
-  }
-
-  /** Changes the public visibility of a project. */
-  updateProjectVisibility(
-    body: UpdateProjectVisibilityRequest,
-    options?: RequestOptions
-  ): Promise<UpdateProjectVisibilityResponse> {
-    return this.call<UpdateProjectVisibilityResponse>("UpdateProjectVisibility", body, options);
-  }
-
-  /** Updates a report group. */
-  updateReportGroup(
-    body: UpdateReportGroupRequest,
-    options?: RequestOptions
-  ): Promise<UpdateReportGroupResponse> {
-    return this.call<UpdateReportGroupResponse>("UpdateReportGroup", body, options);
-  }
-
-  /** Updates the webhook associated with a build project. */
-  updateWebhook(
-    body: UpdateWebhookRequest,
-    options?: RequestOptions
-  ): Promise<UpdateWebhookResponse> {
-    return this.call<UpdateWebhookResponse>("UpdateWebhook", body, options);
   }
 }
 
