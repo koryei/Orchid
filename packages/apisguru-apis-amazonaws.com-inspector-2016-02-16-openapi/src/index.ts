@@ -13,6 +13,29 @@ export { appendQuery, encodeSegment, resolveSameOrigin } from "./url";
 
 export type { QueryValue } from "./url";
 
+export { isAborted, makeAbortError, throwIfAborted } from "./abort";
+
+export { SingleFlightTokenSource } from "./auth";
+
+export type { SingleFlightOptions, TokenRefresher, TokenSet, TokenSource } from "./auth";
+
+export {
+  DeadlineError,
+  MAX_BACKOFF_MS,
+  abortError,
+  backoffDelay,
+  createResilientFetch,
+  normalizeRetryAfter,
+  parseRetryAfter,
+  raceWithDeadline,
+} from "./resilience";
+
+export type { ResilientFetchOptions } from "./resilience";
+
+export { createChaosClient } from "./transport";
+
+export type { ChaosClient, ChaosClientOptions } from "./transport";
+
 export type {
   AddAttributesToFindingsRequest,
   AddAttributesToFindingsResponse,

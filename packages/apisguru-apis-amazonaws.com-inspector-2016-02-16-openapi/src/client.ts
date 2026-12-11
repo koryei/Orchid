@@ -7,6 +7,7 @@
  * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
 import { appendQuery, resolveSameOrigin, type QueryValue } from "./url";
+import { makeAbortError, throwIfAborted } from "./abort";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -557,10 +558,10 @@ function sleep(ms: number): Promise<void> {
 
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
+  if (Number.isFinite(seconds) && seconds >= 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return Math.min(baseDelayMs * (attempt + 1), 2000);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -613,6 +614,7 @@ export class InspectorClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      throwIfAborted(external);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -654,6 +656,9 @@ export class InspectorClient {
         lastError = error;
         if (error instanceof InspectorApiError) {
           throw error;
+        }
+        if ((error as Error).name === "AbortError") {
+          throw external?.aborted === true ? makeAbortError() : error;
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));

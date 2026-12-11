@@ -8,11 +8,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
-    "./mcp": "./src/mcp.ts"
+    "./mcp": "./src/mcp.ts",
+    "./auth": "./src/auth.ts",
+    "./resilience": "./src/resilience.ts",
+    "./transport": "./src/transport.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "bench": "bun bench/bench.ts"
   },
   "dependencies": {
     "zod": "^3.24.2"
