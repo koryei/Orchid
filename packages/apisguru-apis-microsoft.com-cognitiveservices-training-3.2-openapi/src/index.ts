@@ -86,3 +86,25 @@ export {
   type McpToolListing,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  boundedSchema,
+  createHardenedMcpServer,
+  createHardenedMcpTools,
+  hardenTool,
+  redactResult,
+  safeToolText,
+  type BoundedSchema,
+} from "./mcp-hardening";
+
+export {
+  assertBoundedInput,
+  assertSafePath,
+  decodeSegment,
+  hasControlCharacters,
+  redactSecrets,
+  redactText,
+  safeJson,
+  safePathSegment,
+  sanitizePayload,
+} from "./security";

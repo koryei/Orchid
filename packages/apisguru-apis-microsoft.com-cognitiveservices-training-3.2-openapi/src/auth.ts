@@ -2,7 +2,11 @@
  * Single-flight bearer token source for OAuth style refresh races.
  *
  * Concurrent callers share one in-flight refresh, so a burst of requests can
- * never stampede the identity provider with parallel token exchanges.
+ * never stampede the identity provider with parallel token exchanges. An
+ * `invalidate()` (logout, revocation, 401) bumps a generation counter: a
+ * refresh that started before the invalidation is handed to the callers that
+ * were already waiting, but it can never repopulate the cache with the stale
+ * token afterwards.
  */
 
 /** Result of one token refresh. */
@@ -33,6 +37,8 @@ export function createTokenSource(refresh: () => Promise<TokenResult>, now: () =
   let cached: string | undefined;
   let expiresAt = 0;
   let inflight: Promise<string> | undefined;
+  let inflightGeneration = 0;
+  let generation = 0;
 
   const isFresh = (): boolean => cached !== undefined && now() < expiresAt;
 
@@ -44,25 +50,32 @@ export function createTokenSource(refresh: () => Promise<TokenResult>, now: () =
       if (isFresh() && cached !== undefined) {
         return Promise.resolve(cached);
       }
-      if (inflight !== undefined) {
+      if (inflight !== undefined && inflightGeneration === generation) {
         return inflight;
       }
+      const started = generation;
       const pending = (async (): Promise<string> => {
         try {
           const result = await refresh();
-          cached = result.token;
-          expiresAt = result.expiresInMs === undefined ? Number.POSITIVE_INFINITY : now() + result.expiresInMs;
+          if (started === generation) {
+            cached = result.token;
+            expiresAt = result.expiresInMs === undefined ? Number.POSITIVE_INFINITY : now() + result.expiresInMs;
+          }
           return result.token;
         } finally {
-          inflight = undefined;
+          if (inflightGeneration === started) {
+            inflight = undefined;
+          }
         }
       })();
       inflight = pending;
+      inflightGeneration = started;
       return pending;
     },
     invalidate(): void {
       cached = undefined;
       expiresAt = 0;
+      generation += 1;
     },
   };
 }
