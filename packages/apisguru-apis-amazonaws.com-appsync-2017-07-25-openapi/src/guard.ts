@@ -12,7 +12,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /** Control characters, including CR and LF, that enable header splitting. */
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /** Deepest object nesting accepted from a caller. */
 export const MAX_INPUT_DEPTH = 8;
@@ -36,10 +36,7 @@ export class UnsafeInputError extends Error {
 
 const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/(bearer\s+)[^\s,;]+/gi, "$1[redacted]"],
-  [
-    /((?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|api[_-]?key|secret|password|authorization)=)[^&\s]+/gi,
-    "$1[redacted]",
-  ],
+  [/((?:token|key|secret|password|authorization)=)[^&\s]+/gi, "$1[redacted]"],
 ];
 
 /** Strips credentials from text before it reaches a log or an error message. */
@@ -79,40 +76,35 @@ function walk(value: unknown, depth: number, budget: Budget): void {
   if (budget.nodes > MAX_INPUT_NODES) {
     throw new UnsafeInputError("Input has too many values");
   }
-  if (typeof value === "string") {
-    if (value.length > MAX_STRING_LENGTH) {
+  if (value === null || value === undefined) {
+    return;
+  }
+  const kind = typeof value;
+  if (kind === "string") {
+    const text = value as string;
+    budget.chars += text.length;
+    if (text.length > MAX_STRING_LENGTH) {
       throw new UnsafeInputError("Input string is too large");
     }
-    budget.chars += value.length;
     if (budget.chars > MAX_TOTAL_LENGTH) {
       throw new UnsafeInputError("Input payload is too large");
     }
-    return;
-  }
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      walk(item, depth + 1, budget);
-    }
-    return;
-  }
-  if (typeof value === "object") {
-    for (const key of Object.keys(value)) {
-      if (FORBIDDEN_KEYS.has(key)) {
-        throw new UnsafeInputError(`Unsafe object key: ${key}`);
+  } else if (kind === "object") {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        walk(item, depth + 1, budget);
       }
-      walk((value as Record<string, unknown>)[key], depth + 1, budget);
+    } else {
+      for (const key of Object.keys(value)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          throw new UnsafeInputError(`Unsafe object key: ${key}`);
+        }
+        walk((value as Record<string, unknown>)[key], depth + 1, budget);
+      }
     }
-    return;
+  } else if (kind !== "number" && kind !== "boolean") {
+    throw new UnsafeInputError("Unsupported input value");
   }
-  throw new UnsafeInputError("Unsupported input value");
 }
 
 /**
@@ -125,11 +117,7 @@ export function assertSafeInput(value: unknown): void {
 }
 
 /** Assigns an own property, bypassing inherited setters such as `__proto__`. */
-export function defineOwn(
-  target: Record<string, unknown>,
-  key: string,
-  value: unknown
-): void {
+export function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,

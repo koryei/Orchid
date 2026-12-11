@@ -88,10 +88,9 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.split("\n").map((li
   return { method, path: `/v1/${path}`, operationId };
 });
 
-const BY_ID: Record<string, EndpointSpec> = {};
-for (const spec of SDK_ENDPOINTS) {
-  BY_ID[spec.operationId] = spec;
-}
+const BY_ID: Record<string, EndpointSpec> = Object.fromEntries(
+  SDK_ENDPOINTS.map((spec) => [spec.operationId, spec])
+);
 
 /** Looks an endpoint up by its OpenAPI operation id. */
 export function endpoint(operationId: string): EndpointSpec {
@@ -118,31 +117,23 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 /** Path segments that would climb out of the routed prefix once decoded. */
 const DOT_SEGMENTS = new Set([".", ".."]);
 
-function decodeOnce(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-/**
- * Rejects path parameter values that could traverse outside their segment.
- *
- * `..`, `%2e%2e`, encoded or raw slashes and control characters are all
- * refused before the value is interpolated and encoded.
- *
- * @throws Error when `value` carries a traversal or injection sequence.
- */
+/** Rejects control characters and dot segments that could traverse a path. */
 export function assertSafePathParam(name: string, value: string): void {
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error(`Unsafe path parameter: ${name}`);
-  }
-  const decoded = decodeOnce(decodeOnce(value));
-  for (const segment of decoded.split(/[/\\]/)) {
-    if (DOT_SEGMENTS.has(segment.trim().toLowerCase())) {
-      throw new Error(`Unsafe path parameter: ${name}`);
+  let decoded = value;
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      break;
     }
+  }
+  const unsafe =
+    /[\u0000-\u001f\u007f]/.test(value) ||
+    decoded
+      .split(/[/\\]/)
+      .some((segment) => DOT_SEGMENTS.has(segment.trim().toLowerCase()));
+  if (unsafe) {
+    throw new Error(`Unsafe path parameter: ${name}`);
   }
 }
 
@@ -167,27 +158,24 @@ export function fillPath(template: string, params: Record<string, string>): stri
  * empty values are dropped so callers can pass optional fields directly.
  */
 export function appendQuery(path: string, params: QueryParams): string {
-  const entries: Array<[string, string]> = [];
+  const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === "") {
       continue;
     }
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      entries.push([key, String(value)]);
-      continue;
-    }
-    for (const item of value) {
-      entries.push([key, item]);
+    if (typeof value === "object") {
+      for (const item of value) {
+        search.append(key, item);
+      }
+    } else {
+      search.append(key, String(value));
     }
   }
-  if (entries.length === 0) {
-    return path;
-  }
-  const qs = new URLSearchParams(entries).toString();
+  const qs = search.toString();
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
+  return qs.length === 0 ? path : `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
 /**
@@ -202,15 +190,13 @@ export function appendQuery(path: string, params: QueryParams): string {
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const prefix = base.pathname.replace(/\/+$/, "");
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  const url = new URL(`${base.origin}${prefix}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  if (prefix.length > 0 && !url.pathname.startsWith(`${prefix}/`)) {
+  const url = new URL(`${base.origin}${prefix}${path.startsWith("/") ? "" : "/"}${path}`);
+  if (
+    url.origin !== base.origin ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    (prefix.length > 0 && !url.pathname.startsWith(`${prefix}/`))
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();

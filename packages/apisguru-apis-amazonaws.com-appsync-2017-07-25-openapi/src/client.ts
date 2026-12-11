@@ -5,15 +5,9 @@
  * every call goes through a single generic request function built on Web
  * Standards only (fetch, URL, Headers, AbortController).
  */
-import { assertSafeHeader, assertSafeInput, redact } from "./guard";
+import { assertSafeHeader, assertSafeInput } from "./guard";
 import { abortError, backoffDelay, sleep } from "./resilience";
-import {
-  appendQuery,
-  endpoint,
-  fillPath,
-  resolveSameOrigin,
-  type QueryParams,
-} from "./routes";
+import { appendQuery, endpoint, fillPath, resolveSameOrigin, type QueryParams } from "./routes";
 
 export { SDK_ENDPOINTS, appendQuery, endpoint, fillPath, resolveSameOrigin } from "./routes";
 export type { EndpointSpec, QueryParams, QueryValue } from "./routes";
@@ -88,8 +82,6 @@ function parseBody(text: string): unknown {
   }
 }
 
-const RETRYABLE = new Set([429, 500, 502, 503, 504]);
-
 /**
  * Client for the AWS AppSync API.
  *
@@ -106,7 +98,10 @@ export class AppSyncClient {
 
   constructor(config: AppSyncClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://appsync.${region}.amazonaws.com`).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL.replace(DEFAULT_REGION, region)).replace(
+      /\/+$/,
+      ""
+    );
     this.headers = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -150,109 +145,90 @@ export class AppSyncClient {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     const timeoutMs = this.timeoutMs;
-    const label = `${method} ${redact(path)}`;
 
     const once = async (): Promise<ApiResult> => {
       if (external?.aborted === true) {
         throw abortError();
       }
-      const controller = new AbortController();
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort, { once: true });
-      const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
-      try {
-        const headers = new Headers(this.headers);
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          assertSafeHeader(key, value);
-          headers.set(key, value);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          init.body = payload;
-        }
-        const response = await this.fetchImpl(url, init);
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return parsed as ApiResult;
-        }
-        throw new AppSyncApiError(
-          `HTTP ${response.status} for ${label}`,
-          response.status,
-          parsed,
-          response.headers.get("Retry-After")
-        );
-      } finally {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-        }
-        external?.removeEventListener("abort", onAbort);
+      const timeout = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+      const headers: Record<string, string> = { ...this.headers };
+      if (payload !== undefined) {
+        headers["Content-Type"] = "application/json";
       }
+      for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        assertSafeHeader(key, value);
+        headers[key] = value;
+      }
+      const init: RequestInit = {
+        method,
+        headers,
+        signal: external && timeout ? AbortSignal.any([external, timeout]) : (external ?? timeout),
+      };
+      if (payload !== undefined) {
+        init.body = payload;
+      }
+      const response = await this.fetchImpl(url, init);
+      const parsed = parseBody(await response.text());
+      if (response.ok) {
+        return parsed as ApiResult;
+      }
+      throw new AppSyncApiError(
+        `HTTP ${response.status} for ${method} ${path}`,
+        response.status,
+        parsed,
+        response.headers.get("Retry-After")
+      );
     };
 
-    let last: unknown = new Error(`Request failed: ${label}`);
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       try {
         return await once();
       } catch (error) {
         if (external?.aborted === true) {
           throw abortError();
         }
-        last = error;
-        const retryable = error instanceof AppSyncApiError ? RETRYABLE.has(error.status) : true;
-        if (!retryable || attempt >= this.maxRetries) {
+        const status = error instanceof AppSyncApiError ? error.status : 0;
+        if ((status !== 0 && status !== 429 && status < 500) || attempt >= this.maxRetries) {
           throw error;
         }
-        const retryAfter = error instanceof AppSyncApiError ? error.retryAfter : null;
-        await sleep(backoffDelay(attempt, 20, retryAfter), external);
+        await sleep(
+          backoffDelay(attempt, 20, error instanceof AppSyncApiError ? error.retryAfter : null),
+          external
+        );
       }
     }
-    throw last;
-  }
-
-  /** Shared body of the typed endpoint wrappers. */
-  private go(
-    operationId: string,
-    params?: Record<string, string>,
-    body?: JsonObject,
-    query?: QueryParams,
-    options?: RequestOptions
-  ): Promise<ApiResult> {
-    return this.call(operationId, { params, body, query, options });
   }
 
   createGraphqlApi(body: JsonObject, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("CreateGraphqlApi", undefined, body, undefined, o);
+    return this.call("CreateGraphqlApi", { body, options: o });
   }
 
   getGraphqlApi(apiId: string, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("GetGraphqlApi", { apiId }, undefined, undefined, o);
+    return this.call("GetGraphqlApi", { params: { apiId }, options: o });
   }
 
   listGraphqlApis(query: PageQuery = {}, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("ListGraphqlApis", undefined, undefined, query, o);
+    return this.call("ListGraphqlApis", { query, options: o });
   }
 
   deleteGraphqlApi(apiId: string, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("DeleteGraphqlApi", { apiId }, undefined, undefined, o);
+    return this.call("DeleteGraphqlApi", { params: { apiId }, options: o });
   }
 
   listApiKeys(apiId: string, query: PageQuery = {}, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("ListApiKeys", { apiId }, undefined, query, o);
+    return this.call("ListApiKeys", { params: { apiId }, query, options: o });
   }
 
   listFunctions(apiId: string, query: PageQuery = {}, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("ListFunctions", { apiId }, undefined, query, o);
+    return this.call("ListFunctions", { params: { apiId }, query, options: o });
   }
 
   getDomainName(domainName: string, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("GetDomainName", { domainName }, undefined, undefined, o);
+    return this.call("GetDomainName", { params: { domainName }, options: o });
   }
 
   getDataSource(apiId: string, name: string, o?: RequestOptions): Promise<ApiResult> {
-    return this.go("GetDataSource", { apiId, name }, undefined, undefined, o);
+    return this.call("GetDataSource", { params: { apiId, name }, options: o });
   }
 
   createResolver(
@@ -261,7 +237,7 @@ export class AppSyncClient {
     body: JsonObject,
     o?: RequestOptions
   ): Promise<ApiResult> {
-    return this.go("CreateResolver", { apiId, typeName }, body, undefined, o);
+    return this.call("CreateResolver", { params: { apiId, typeName }, body, options: o });
   }
 
   getResolver(
@@ -270,7 +246,7 @@ export class AppSyncClient {
     fieldName: string,
     o?: RequestOptions
   ): Promise<ApiResult> {
-    return this.go("GetResolver", { apiId, typeName, fieldName }, undefined, undefined, o);
+    return this.call("GetResolver", { params: { apiId, typeName, fieldName }, options: o });
   }
 
   getIntrospectionSchema(
@@ -279,7 +255,11 @@ export class AppSyncClient {
     includeDirectives?: boolean,
     o?: RequestOptions
   ): Promise<ApiResult> {
-    return this.go("GetIntrospectionSchema", { apiId }, undefined, { format, includeDirectives }, o);
+    return this.call("GetIntrospectionSchema", {
+      params: { apiId },
+      query: { format, includeDirectives },
+      options: o,
+    });
   }
 
   untagResource(
@@ -287,7 +267,7 @@ export class AppSyncClient {
     tagKeys: readonly string[],
     o?: RequestOptions
   ): Promise<ApiResult> {
-    return this.go("UntagResource", { resourceArn }, undefined, { tagKeys }, o);
+    return this.call("UntagResource", { params: { resourceArn }, query: { tagKeys }, options: o });
   }
 }
 

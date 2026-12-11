@@ -44,11 +44,8 @@ export function parseRetryAfter(
   header: string | null,
   now: number = Date.now()
 ): number | undefined {
-  if (header === null) {
-    return undefined;
-  }
-  const value = header.trim();
-  if (value.length === 0) {
+  const value = header?.trim();
+  if (!value) {
     return undefined;
   }
   const seconds = Number(value);
@@ -56,10 +53,7 @@ export function parseRetryAfter(
     return seconds >= 0 ? seconds * 1000 : undefined;
   }
   const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) {
-    return undefined;
-  }
-  return Math.max(0, timestamp - now);
+  return Number.isNaN(timestamp) ? undefined : Math.max(0, timestamp - now);
 }
 
 /**
@@ -75,10 +69,7 @@ export function backoffDelay(
   now: number = Date.now()
 ): number {
   const honoured = parseRetryAfter(retryAfter, now);
-  if (honoured !== undefined) {
-    return Math.min(honoured, capMs);
-  }
-  return Math.min(baseMs * 2 ** attempt, capMs);
+  return Math.min(honoured ?? baseMs * 2 ** attempt, capMs);
 }
 
 /**
