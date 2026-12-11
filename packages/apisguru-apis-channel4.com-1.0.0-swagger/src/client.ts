@@ -4,6 +4,8 @@
  *
  * Every operation of the OpenAPI document is exposed as a typed method backed
  * by pure Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Route paths live once in a table which generates the manifest and installs
+ * the typed methods, so the bundle carries each literal a single time.
  *
  * Caller supplied values are treated as hostile: path segments, query values,
  * header names/values and parameter keys are validated before they can
@@ -94,6 +96,23 @@ export class ApiError extends Error {
   }
 }
 
+/** Query parameters accepted by every operation. */
+type Base = { platform?: Platform };
+/** A page selector. */
+type Paged = { pageno: number };
+/** A category filter. */
+type Category = Base & { category: string };
+/** A channel filter. */
+type ChannelParam = { channel: Channel };
+/** A brand web-safe title. */
+type Brand = Base & { "brand-web-safe-title": string };
+/** A series number. */
+type Series = { series_number: string };
+/** An episode number. */
+type Episode = { episode_number: string };
+/** A broadcast date triple. */
+type BroadcastDate = Base & { yyyy: string; mm: string; dd: string };
+
 const DEFAULT_BASE_URL = "http://channel4.com/pmlsd";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const REDACTED = "[REDACTED]";
@@ -110,6 +129,9 @@ const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /** Percent-encoded traversal primitives. */
 const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+
+/** Placeholder syntax of the OpenAPI path templates. */
+const TEMPLATE = /\{([^{}]+)\}/g;
 
 const TOKEN_PATTERNS: readonly RegExp[] = [
   /([?&](?:apikey|api_key|access_token|refresh_token|token)=)[^&\s"']+/gi,
@@ -209,30 +231,300 @@ function toParamEntries(params: object): [string, string | number][] {
   return entries;
 }
 
-/** Query parameters accepted by every operation. */
-type Base = { platform?: Platform };
-/** A page selector. */
-type Paged = { pageno: number };
-/** A category filter. */
-type Category = Base & { category: string };
-/** A channel filter. */
-type ChannelParam = { channel: Channel };
-/** A brand web-safe title. */
-type Brand = Base & { "brand-web-safe-title": string };
-/** A series number. */
-type Series = { series_number: string };
-/** An episode number. */
-type Episode = { episode_number: string };
-/** A broadcast date triple. */
-type BroadcastDate = Base & { yyyy: string; mm: string; dd: string };
+/**
+ * The OpenAPI document as a table: `[path, operationId, methodName]`.
+ *
+ * Each templated path is stored exactly once; {@link SDK_ENDPOINTS} and the
+ * typed client methods are both derived from it.
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["/4od/episode-list/date/{yyyy}/{mm}/{dd}.atom", "4oD_Browse_by_Date_Feed", "browseByDate"],
+  ["/4od/episode-list/popular.atom", "4oD_Most_Popular_Episodes_Feed", "mostPopularEpisodes"],
+  ["/4od/recently-added/videos.atom", "4oD_Clips_Catch_Up_Feed", "clipsCatchUp"],
+  ["/atoz.atom", "A_to_Z_Landing_Feed", "aToZ"],
+  ["/atoz/{start_letter}.atom", "A_to_Z_Letter_Feed", "aToZLetter"],
+  ["/atoz/{start_letter}/page-{pageno}.atom", "A_to_Z_Letter_Feed(2)", "aToZLetterPage"],
+  ["/brands/4od.atom", "4oD_Title_All_Brands_Feed", "allBrands4od"],
+  ["/brands/4od/page-{pageno}.atom", "4oD_Title_All_Brands_Feed(2)", "allBrands4odPage"],
+  ["/brands/4od/popular.atom", "4oD_Popular_All_Brands_Feed", "popularBrands4od"],
+  ["/brands/4od/popular/page-{pageno}.atom", "4oD_Popular_All_Brands_Feed(2)", "popularBrands4odPage"],
+  ["/brands/popular.atom", "Popular_Brands_Feed", "popularBrands"],
+  ["/brands/popular/page-{pageno}.atom", "Popular_Brands_Feed(2)", "popularBrandsPage"],
+  ["/categories.atom", "Categories_Landing_Feed", "categories"],
+  ["/categories/{category}.atom", "All_Programmes_by_TX_Date", "category"],
+  ["/categories/{category}/4od.atom", "4oD_Programmes_by_TX_Date", "category4od"],
+  ["/categories/{category}/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(4)", "category4odPage"],
+  ["/categories/{category}/4od/popular.atom", "Most_Popular_Brands_Feed", "category4odPopular"],
+  ["/categories/{category}/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(5)", "category4odPopularPage"],
+  ["/categories/{category}/4od/title.atom", "4oD_Programmes_by_Title", "category4odTitle"],
+  ["/categories/{category}/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(4)", "category4odTitlePage"],
+  ["/categories/{category}/channel/{channel}.atom", "All_Programmes_by_TX_Date(2)", "categoryChannel"],
+  ["/categories/{category}/channel/{channel}/4od.atom", "4oD_Programmes_by_TX_Date(2)", "categoryChannel4od"],
+  ["/categories/{category}/channel/{channel}/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(5)", "categoryChannel4odPage"],
+  ["/categories/{category}/channel/{channel}/4od/popular.atom", "Most_Popular_Brands_Feed(3)", "categoryChannel4odPopular"],
+  ["/categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(7)", "categoryChannel4odPopularPage"],
+  ["/categories/{category}/channel/{channel}/4od/title.atom", "4oD_Programmes_by_Title(2)", "categoryChannel4odTitle"],
+  ["/categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(5)", "categoryChannel4odTitlePage"],
+  ["/categories/{category}/channel/{channel}/page-{pageno}.atom", "All_Programmes_by_TX_Date(5)", "categoryChannelPage"],
+  ["/categories/{category}/channel/{channel}/title.atom", "All_Programmes_by_Title(2)", "categoryChannelTitle"],
+  ["/categories/{category}/channel/{channel}/title/page-{pageno}.atom", "All_Programmes_by_Title(5)", "categoryChannelTitlePage"],
+  ["/categories/{category}/derived/ad.atom", "All_Programmes_by_TX_Date(3)", "categoryAd"],
+  ["/categories/{category}/derived/ad/4od.atom", "4oD_Programmes_by_TX_Date(3)", "categoryAd4od"],
+  ["/categories/{category}/derived/ad/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(6)", "categoryAd4odPage"],
+  ["/categories/{category}/derived/ad/4od/popular.atom", "Most_Popular_Brands_Feed(4)", "categoryAd4odPopular"],
+  ["/categories/{category}/derived/ad/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(8)", "categoryAd4odPopularPage"],
+  ["/categories/{category}/derived/ad/4od/title.atom", "4oD_Programmes_by_Title(3)", "categoryAd4odTitle"],
+  ["/categories/{category}/derived/ad/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(6)", "categoryAd4odTitlePage"],
+  ["/categories/{category}/derived/ad/page-{pageno}.atom", "All_Programmes_by_TX_Date(6)", "categoryAdPage"],
+  ["/categories/{category}/derived/ad/title.atom", "All_Programmes_by_Title(3)", "categoryAdTitle"],
+  ["/categories/{category}/derived/ad/title/page-{pageno}.atom", "All_Programmes_by_Title(6)", "categoryAdTitlePage"],
+  ["/categories/{category}/page-{pageno}.atom", "All_Programmes_by_TX_Date(4)", "categoryPage"],
+  ["/categories/{category}/popular.atom", "Most_Popular_Brands_Feed(2)", "categoryPopular"],
+  ["/categories/{category}/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(6)", "categoryPopularPage"],
+  ["/categories/{category}/title.atom", "All_Programmes_by_Title", "categoryTitle"],
+  ["/categories/{category}/title/page-{pageno}.atom", "All_Programmes_by_Title(4)", "categoryTitlePage"],
+  ["/collections/{collection_name}.atom", "Collections_Feed(2)", "collection"],
+  ["/collections/{collection_name}/4od.atom", "Collections_Feed", "collection4od"],
+  ["/collections/{collection_name}/flattened.atom", "Flattened_Collection_Feed(2)", "collectionFlattened"],
+  ["/collections/{collection_name}/flattened/4od.atom", "Flattened_Collection_Feed", "collectionFlattened4od"],
+  ["/coming-soon.atom", "Coming_Soon_feed", "comingSoon"],
+  ["/coming-soon/{category}.atom", "Coming_Soon_feed(2)", "comingSoonCategory"],
+  ["/programme/{programme-id}.atom", "Programme_Feed", "programme"],
+  ["/search.atom", "Search_Feed", "search"],
+  ["/search/page-{pageno}.atom", "Search_Feed(3)", "searchPage"],
+  ["/search/{q}.atom", "Search_Feed(2)", "searchByTerm"],
+  ["/search/{q}/page-{pageno}.atom", "Search_Feed(4)", "searchByTermPage"],
+  ["/tv-listings/daily/{yyyy}/{mm}/{dd}.atom", "TV_Listings_Feed", "tvListings"],
+  ["/tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom", "TV_Listings_Feed(2)", "tvListingsChannel"],
+  ["/{brand-web-safe-title}.atom", "Hub_Feed", "brand"],
+  ["/{brand-web-safe-title}/4od.atom", "4oD_Feed", "brand4od"],
+  ["/{brand-web-safe-title}/epg.atom", "Brand_EPG_Atom_Feed", "brandEpg"],
+  ["/{brand-web-safe-title}/episode-guide.atom", "Episode_Guide_Feed_Series_Landing", "brandEpisodeGuide"],
+  ["/{brand-web-safe-title}/episode-guide/series-{series_number}.atom", "Episode_Guide_Feed_Series_Detail", "brandEpisodeGuideSeries"],
+  ["/{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom", "Episode_Guide_Feed_Episode_Detail", "brandEpisodeGuideEpisode"],
+  ["/{brand-web-safe-title}/videos/all.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels", "brandVideos"],
+  ["/{brand-web-safe-title}/videos/series-{series_number}.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(2)", "brandVideosSeries"],
+  ["/{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(3)", "brandVideosEpisode"],
+  ["/{brand-web-safe-title}/videos/{clip-asset-id}.atom", "Clip_Detail_Atom_Feed", "brandClip"],
+];
+
+/** Shape of an installed route method. */
+type RouteMethod = (params?: object, options?: RequestOptions) => Promise<AtomDocument>;
 
 /**
  * Typed client for the Channel 4 Programmes API.
+ *
+ * Every operation of the OpenAPI document is a method; see {@link SDK_ENDPOINTS}.
  *
  * @example
  * const client = new OrchidClient({ apiKey: process.env.C4_API_KEY });
  * const feed = await client.aToZ({ platform: "c4" });
  */
+export interface OrchidClient {
+  /** `GET /4od/episode-list/date/{yyyy}/{mm}/{dd}.atom` */
+  browseByDate(params: BroadcastDate, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /4od/episode-list/popular.atom` */
+  mostPopularEpisodes(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /4od/recently-added/videos.atom` */
+  clipsCatchUp(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /atoz.atom` */
+  aToZ(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /atoz/{start_letter}.atom` */
+  aToZLetter(params: Base & { start_letter: string }, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /atoz/{start_letter}/page-{pageno}.atom` */
+  aToZLetterPage(
+    params: Base & { start_letter: string } & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /brands/4od.atom` */
+  allBrands4od(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /brands/4od/page-{pageno}.atom` */
+  allBrands4odPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /brands/4od/popular.atom` */
+  popularBrands4od(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /brands/4od/popular/page-{pageno}.atom` */
+  popularBrands4odPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /brands/popular.atom` */
+  popularBrands(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /brands/popular/page-{pageno}.atom` */
+  popularBrandsPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories.atom` */
+  categories(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}.atom` */
+  category(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od.atom` */
+  category4od(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od/page-{pageno}.atom` */
+  category4odPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od/popular.atom` */
+  category4odPopular(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od/popular/page-{pageno}.atom` */
+  category4odPopularPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od/title.atom` */
+  category4odTitle(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/4od/title/page-{pageno}.atom` */
+  category4odTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}.atom` */
+  categoryChannel(params: Category & ChannelParam, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od.atom` */
+  categoryChannel4od(
+    params: Category & ChannelParam,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od/page-{pageno}.atom` */
+  categoryChannel4odPage(
+    params: Category & ChannelParam & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od/popular.atom` */
+  categoryChannel4odPopular(
+    params: Category & ChannelParam,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom` */
+  categoryChannel4odPopularPage(
+    params: Category & ChannelParam & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od/title.atom` */
+  categoryChannel4odTitle(
+    params: Category & ChannelParam,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom` */
+  categoryChannel4odTitlePage(
+    params: Category & ChannelParam & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/page-{pageno}.atom` */
+  categoryChannelPage(
+    params: Category & ChannelParam & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/title.atom` */
+  categoryChannelTitle(
+    params: Category & ChannelParam,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/channel/{channel}/title/page-{pageno}.atom` */
+  categoryChannelTitlePage(
+    params: Category & ChannelParam & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad.atom` */
+  categoryAd(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od.atom` */
+  categoryAd4od(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od/page-{pageno}.atom` */
+  categoryAd4odPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od/popular.atom` */
+  categoryAd4odPopular(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od/popular/page-{pageno}.atom` */
+  categoryAd4odPopularPage(
+    params: Category & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od/title.atom` */
+  categoryAd4odTitle(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/4od/title/page-{pageno}.atom` */
+  categoryAd4odTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/page-{pageno}.atom` */
+  categoryAdPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/title.atom` */
+  categoryAdTitle(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/derived/ad/title/page-{pageno}.atom` */
+  categoryAdTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/page-{pageno}.atom` */
+  categoryPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/popular.atom` */
+  categoryPopular(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/popular/page-{pageno}.atom` */
+  categoryPopularPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/title.atom` */
+  categoryTitle(params: Category, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /categories/{category}/title/page-{pageno}.atom` */
+  categoryTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /collections/{collection_name}.atom` */
+  collection(
+    params: Base & { collection_name: string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /collections/{collection_name}/4od.atom` */
+  collection4od(
+    params: Base & { collection_name: string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /collections/{collection_name}/flattened.atom` */
+  collectionFlattened(
+    params: Base & { collection_name: string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /collections/{collection_name}/flattened/4od.atom` */
+  collectionFlattened4od(
+    params: Base & { collection_name: string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /coming-soon.atom` */
+  comingSoon(params?: Base, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /coming-soon/{category}.atom` */
+  comingSoonCategory(
+    params: Base & { category: string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /programme/{programme-id}.atom` */
+  programme(
+    params: Base & { "programme-id": string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /search.atom` */
+  search(params: Base & { q: string }, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /search/page-{pageno}.atom` */
+  searchPage(params: Base & { q: string } & Paged, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /search/{q}.atom` */
+  searchByTerm(params: Base & { q: string }, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /search/{q}/page-{pageno}.atom` */
+  searchByTermPage(
+    params: Base & { q: string } & Paged,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /tv-listings/daily/{yyyy}/{mm}/{dd}.atom` */
+  tvListings(params: BroadcastDate, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom` */
+  tvListingsChannel(
+    params: BroadcastDate & ChannelParam,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}.atom` */
+  brand(params: Brand, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/4od.atom` */
+  brand4od(params: Brand, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/epg.atom` */
+  brandEpg(params: Brand, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/episode-guide.atom` */
+  brandEpisodeGuide(params: Brand, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/episode-guide/series-{series_number}.atom` */
+  brandEpisodeGuideSeries(params: Brand & Series, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom` */
+  brandEpisodeGuideEpisode(
+    params: Brand & Series & Episode,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/videos/all.atom` */
+  brandVideos(params: Brand, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/videos/series-{series_number}.atom` */
+  brandVideosSeries(params: Brand & Series, options?: RequestOptions): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom` */
+  brandVideosEpisode(
+    params: Brand & Series & Episode,
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+  /** `GET /{brand-web-safe-title}/videos/{clip-asset-id}.atom` */
+  brandClip(
+    params: Brand & { "clip-asset-id": string },
+    options?: RequestOptions
+  ): Promise<AtomDocument>;
+}
+
 export class OrchidClient {
   readonly baseUrl: string;
   private apiKey: string | undefined;
@@ -295,7 +587,7 @@ export class OrchidClient {
     const entries = toParamEntries(params);
     const values = new Map<string, string | number>(entries);
     const used = new Set<string>();
-    const resolved = path.replace(/\{([^{}]+)\}/g, (_match: string, name: string): string => {
+    const resolved = path.replace(TEMPLATE, (_match: string, name: string): string => {
       used.add(name);
       const value = values.get(name);
       if (value === undefined) {
@@ -393,397 +685,18 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /** `GET /4od/episode-list/date/{yyyy}/{mm}/{dd}.atom` */
-  browseByDate(params: BroadcastDate, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/4od/episode-list/date/{yyyy}/{mm}/{dd}.atom", params, options);
-  }
-
-  /** `GET /4od/episode-list/popular.atom` */
-  mostPopularEpisodes(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/4od/episode-list/popular.atom", params, options);
-  }
-
-  /** `GET /4od/recently-added/videos.atom` */
-  clipsCatchUp(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/4od/recently-added/videos.atom", params, options);
-  }
-
-  /** `GET /atoz.atom` */
-  aToZ(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/atoz.atom", params, options);
-  }
-
-  /** `GET /atoz/{start_letter}.atom` */
-  aToZLetter(params: Base & { start_letter: string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/atoz/{start_letter}.atom", params, options);
-  }
-
-  /** `GET /atoz/{start_letter}/page-{pageno}.atom` */
-  aToZLetterPage(
-    params: Base & { start_letter: string } & Paged,
+/** Install one table-driven typed method per OpenAPI operation on the prototype. */
+const routeMethods = OrchidClient.prototype as unknown as Record<string, RouteMethod>;
+for (const [routePath, , methodName] of ROUTES) {
+  routeMethods[methodName] = function routeMethod(
+    this: OrchidClient,
+    params?: object,
     options?: RequestOptions
   ): Promise<AtomDocument> {
-    return this.request("/atoz/{start_letter}/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /brands/4od.atom` */
-  allBrands4od(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/4od.atom", params, options);
-  }
-
-  /** `GET /brands/4od/page-{pageno}.atom` */
-  allBrands4odPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/4od/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /brands/4od/popular.atom` */
-  popularBrands4od(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/4od/popular.atom", params, options);
-  }
-
-  /** `GET /brands/4od/popular/page-{pageno}.atom` */
-  popularBrands4odPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/4od/popular/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /brands/popular.atom` */
-  popularBrands(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/popular.atom", params, options);
-  }
-
-  /** `GET /brands/popular/page-{pageno}.atom` */
-  popularBrandsPage(params: Base & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/brands/popular/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories.atom` */
-  categories(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories.atom", params, options);
-  }
-
-  /** `GET /categories/{category}.atom` */
-  category(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od.atom` */
-  category4od(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od/page-{pageno}.atom` */
-  category4odPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od/popular.atom` */
-  category4odPopular(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od/popular.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od/popular/page-{pageno}.atom` */
-  category4odPopularPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od/popular/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od/title.atom` */
-  category4odTitle(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/4od/title/page-{pageno}.atom` */
-  category4odTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/4od/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}.atom` */
-  categoryChannel(params: Category & ChannelParam, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od.atom` */
-  categoryChannel4od(params: Category & ChannelParam, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/4od.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od/page-{pageno}.atom` */
-  categoryChannel4odPage(
-    params: Category & ChannelParam & Paged,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/4od/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od/popular.atom` */
-  categoryChannel4odPopular(
-    params: Category & ChannelParam,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/4od/popular.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom` */
-  categoryChannel4odPopularPage(
-    params: Category & ChannelParam & Paged,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request(
-      "/categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom",
-      params,
-      options
-    );
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od/title.atom` */
-  categoryChannel4odTitle(
-    params: Category & ChannelParam,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/4od/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom` */
-  categoryChannel4odTitlePage(
-    params: Category & ChannelParam & Paged,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/page-{pageno}.atom` */
-  categoryChannelPage(
-    params: Category & ChannelParam & Paged,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/title.atom` */
-  categoryChannelTitle(params: Category & ChannelParam, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/channel/{channel}/title/page-{pageno}.atom` */
-  categoryChannelTitlePage(
-    params: Category & ChannelParam & Paged,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/categories/{category}/channel/{channel}/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad.atom` */
-  categoryAd(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od.atom` */
-  categoryAd4od(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od/page-{pageno}.atom` */
-  categoryAd4odPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od/popular.atom` */
-  categoryAd4odPopular(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od/popular.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od/popular/page-{pageno}.atom` */
-  categoryAd4odPopularPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od/popular/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od/title.atom` */
-  categoryAd4odTitle(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/4od/title/page-{pageno}.atom` */
-  categoryAd4odTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/4od/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/page-{pageno}.atom` */
-  categoryAdPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/title.atom` */
-  categoryAdTitle(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/derived/ad/title/page-{pageno}.atom` */
-  categoryAdTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/derived/ad/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/page-{pageno}.atom` */
-  categoryPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/popular.atom` */
-  categoryPopular(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/popular.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/popular/page-{pageno}.atom` */
-  categoryPopularPage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/popular/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/title.atom` */
-  categoryTitle(params: Category, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/title.atom", params, options);
-  }
-
-  /** `GET /categories/{category}/title/page-{pageno}.atom` */
-  categoryTitlePage(params: Category & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/categories/{category}/title/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /collections/{collection_name}.atom` */
-  collection(params: Base & { collection_name: string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/collections/{collection_name}.atom", params, options);
-  }
-
-  /** `GET /collections/{collection_name}/4od.atom` */
-  collection4od(
-    params: Base & { collection_name: string },
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/collections/{collection_name}/4od.atom", params, options);
-  }
-
-  /** `GET /collections/{collection_name}/flattened.atom` */
-  collectionFlattened(
-    params: Base & { collection_name: string },
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/collections/{collection_name}/flattened.atom", params, options);
-  }
-
-  /** `GET /collections/{collection_name}/flattened/4od.atom` */
-  collectionFlattened4od(
-    params: Base & { collection_name: string },
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/collections/{collection_name}/flattened/4od.atom", params, options);
-  }
-
-  /** `GET /coming-soon.atom` */
-  comingSoon(params: Base = {}, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/coming-soon.atom", params, options);
-  }
-
-  /** `GET /coming-soon/{category}.atom` */
-  comingSoonCategory(params: Base & { category: string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/coming-soon/{category}.atom", params, options);
-  }
-
-  /** `GET /programme/{programme-id}.atom` */
-  programme(params: Base & { "programme-id": string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/programme/{programme-id}.atom", params, options);
-  }
-
-  /** `GET /search.atom` */
-  search(params: Base & { q: string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/search.atom", params, options);
-  }
-
-  /** `GET /search/page-{pageno}.atom` */
-  searchPage(params: Base & { q: string } & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/search/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /search/{q}.atom` */
-  searchByTerm(params: Base & { q: string }, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/search/{q}.atom", params, options);
-  }
-
-  /** `GET /search/{q}/page-{pageno}.atom` */
-  searchByTermPage(params: Base & { q: string } & Paged, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/search/{q}/page-{pageno}.atom", params, options);
-  }
-
-  /** `GET /tv-listings/daily/{yyyy}/{mm}/{dd}.atom` */
-  tvListings(params: BroadcastDate, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/tv-listings/daily/{yyyy}/{mm}/{dd}.atom", params, options);
-  }
-
-  /** `GET /tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom` */
-  tvListingsChannel(params: BroadcastDate & ChannelParam, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}.atom` */
-  brand(params: Brand, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/4od.atom` */
-  brand4od(params: Brand, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/4od.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/epg.atom` */
-  brandEpg(params: Brand, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/epg.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/episode-guide.atom` */
-  brandEpisodeGuide(params: Brand, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/episode-guide.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/episode-guide/series-{series_number}.atom` */
-  brandEpisodeGuideSeries(params: Brand & Series, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/episode-guide/series-{series_number}.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom` */
-  brandEpisodeGuideEpisode(
-    params: Brand & Series & Episode,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request(
-      "/{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom",
-      params,
-      options
-    );
-  }
-
-  /** `GET /{brand-web-safe-title}/videos/all.atom` */
-  brandVideos(params: Brand, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/videos/all.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/videos/series-{series_number}.atom` */
-  brandVideosSeries(params: Brand & Series, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/videos/series-{series_number}.atom", params, options);
-  }
-
-  /** `GET /{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom` */
-  brandVideosEpisode(params: Brand & Series & Episode, options?: RequestOptions): Promise<AtomDocument> {
-    return this.request(
-      "/{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom",
-      params,
-      options
-    );
-  }
-
-  /** `GET /{brand-web-safe-title}/videos/{clip-asset-id}.atom` */
-  brandClip(
-    params: Brand & { "clip-asset-id": string },
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request("/{brand-web-safe-title}/videos/{clip-asset-id}.atom", params, options);
-  }
+    return this.request(routePath, params ?? {}, options);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
@@ -792,73 +705,8 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/4od/episode-list/date/{yyyy}/{mm}/{dd}.atom", operationId: "4oD_Browse_by_Date_Feed" },
-  { method: "GET", path: "/4od/episode-list/popular.atom", operationId: "4oD_Most_Popular_Episodes_Feed" },
-  { method: "GET", path: "/4od/recently-added/videos.atom", operationId: "4oD_Clips_Catch_Up_Feed" },
-  { method: "GET", path: "/atoz.atom", operationId: "A_to_Z_Landing_Feed" },
-  { method: "GET", path: "/atoz/{start_letter}.atom", operationId: "A_to_Z_Letter_Feed" },
-  { method: "GET", path: "/atoz/{start_letter}/page-{pageno}.atom", operationId: "A_to_Z_Letter_Feed(2)" },
-  { method: "GET", path: "/brands/4od.atom", operationId: "4oD_Title_All_Brands_Feed" },
-  { method: "GET", path: "/brands/4od/page-{pageno}.atom", operationId: "4oD_Title_All_Brands_Feed(2)" },
-  { method: "GET", path: "/brands/4od/popular.atom", operationId: "4oD_Popular_All_Brands_Feed" },
-  { method: "GET", path: "/brands/4od/popular/page-{pageno}.atom", operationId: "4oD_Popular_All_Brands_Feed(2)" },
-  { method: "GET", path: "/brands/popular.atom", operationId: "Popular_Brands_Feed" },
-  { method: "GET", path: "/brands/popular/page-{pageno}.atom", operationId: "Popular_Brands_Feed(2)" },
-  { method: "GET", path: "/categories.atom", operationId: "Categories_Landing_Feed" },
-  { method: "GET", path: "/categories/{category}.atom", operationId: "All_Programmes_by_TX_Date" },
-  { method: "GET", path: "/categories/{category}/4od.atom", operationId: "4oD_Programmes_by_TX_Date" },
-  { method: "GET", path: "/categories/{category}/4od/page-{pageno}.atom", operationId: "4oD_Programmes_by_TX_Date(4)" },
-  { method: "GET", path: "/categories/{category}/4od/popular.atom", operationId: "Most_Popular_Brands_Feed" },
-  { method: "GET", path: "/categories/{category}/4od/popular/page-{pageno}.atom", operationId: "Most_Popular_Brands_Feed(5)" },
-  { method: "GET", path: "/categories/{category}/4od/title.atom", operationId: "4oD_Programmes_by_Title" },
-  { method: "GET", path: "/categories/{category}/4od/title/page-{pageno}.atom", operationId: "4oD_Programmes_by_Title(4)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}.atom", operationId: "All_Programmes_by_TX_Date(2)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od.atom", operationId: "4oD_Programmes_by_TX_Date(2)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od/page-{pageno}.atom", operationId: "4oD_Programmes_by_TX_Date(5)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od/popular.atom", operationId: "Most_Popular_Brands_Feed(3)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom", operationId: "Most_Popular_Brands_Feed(7)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od/title.atom", operationId: "4oD_Programmes_by_Title(2)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom", operationId: "4oD_Programmes_by_Title(5)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/page-{pageno}.atom", operationId: "All_Programmes_by_TX_Date(5)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/title.atom", operationId: "All_Programmes_by_Title(2)" },
-  { method: "GET", path: "/categories/{category}/channel/{channel}/title/page-{pageno}.atom", operationId: "All_Programmes_by_Title(5)" },
-  { method: "GET", path: "/categories/{category}/derived/ad.atom", operationId: "All_Programmes_by_TX_Date(3)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od.atom", operationId: "4oD_Programmes_by_TX_Date(3)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od/page-{pageno}.atom", operationId: "4oD_Programmes_by_TX_Date(6)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od/popular.atom", operationId: "Most_Popular_Brands_Feed(4)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od/popular/page-{pageno}.atom", operationId: "Most_Popular_Brands_Feed(8)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od/title.atom", operationId: "4oD_Programmes_by_Title(3)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/4od/title/page-{pageno}.atom", operationId: "4oD_Programmes_by_Title(6)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/page-{pageno}.atom", operationId: "All_Programmes_by_TX_Date(6)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/title.atom", operationId: "All_Programmes_by_Title(3)" },
-  { method: "GET", path: "/categories/{category}/derived/ad/title/page-{pageno}.atom", operationId: "All_Programmes_by_Title(6)" },
-  { method: "GET", path: "/categories/{category}/page-{pageno}.atom", operationId: "All_Programmes_by_TX_Date(4)" },
-  { method: "GET", path: "/categories/{category}/popular.atom", operationId: "Most_Popular_Brands_Feed(2)" },
-  { method: "GET", path: "/categories/{category}/popular/page-{pageno}.atom", operationId: "Most_Popular_Brands_Feed(6)" },
-  { method: "GET", path: "/categories/{category}/title.atom", operationId: "All_Programmes_by_Title" },
-  { method: "GET", path: "/categories/{category}/title/page-{pageno}.atom", operationId: "All_Programmes_by_Title(4)" },
-  { method: "GET", path: "/collections/{collection_name}.atom", operationId: "Collections_Feed(2)" },
-  { method: "GET", path: "/collections/{collection_name}/4od.atom", operationId: "Collections_Feed" },
-  { method: "GET", path: "/collections/{collection_name}/flattened.atom", operationId: "Flattened_Collection_Feed(2)" },
-  { method: "GET", path: "/collections/{collection_name}/flattened/4od.atom", operationId: "Flattened_Collection_Feed" },
-  { method: "GET", path: "/coming-soon.atom", operationId: "Coming_Soon_feed" },
-  { method: "GET", path: "/coming-soon/{category}.atom", operationId: "Coming_Soon_feed(2)" },
-  { method: "GET", path: "/programme/{programme-id}.atom", operationId: "Programme_Feed" },
-  { method: "GET", path: "/search.atom", operationId: "Search_Feed" },
-  { method: "GET", path: "/search/page-{pageno}.atom", operationId: "Search_Feed(3)" },
-  { method: "GET", path: "/search/{q}.atom", operationId: "Search_Feed(2)" },
-  { method: "GET", path: "/search/{q}/page-{pageno}.atom", operationId: "Search_Feed(4)" },
-  { method: "GET", path: "/tv-listings/daily/{yyyy}/{mm}/{dd}.atom", operationId: "TV_Listings_Feed" },
-  { method: "GET", path: "/tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom", operationId: "TV_Listings_Feed(2)" },
-  { method: "GET", path: "/{brand-web-safe-title}.atom", operationId: "Hub_Feed" },
-  { method: "GET", path: "/{brand-web-safe-title}/4od.atom", operationId: "4oD_Feed" },
-  { method: "GET", path: "/{brand-web-safe-title}/epg.atom", operationId: "Brand_EPG_Atom_Feed" },
-  { method: "GET", path: "/{brand-web-safe-title}/episode-guide.atom", operationId: "Episode_Guide_Feed_Series_Landing" },
-  { method: "GET", path: "/{brand-web-safe-title}/episode-guide/series-{series_number}.atom", operationId: "Episode_Guide_Feed_Series_Detail" },
-  { method: "GET", path: "/{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom", operationId: "Episode_Guide_Feed_Episode_Detail" },
-  { method: "GET", path: "/{brand-web-safe-title}/videos/all.atom", operationId: "Clips_Landing_Feed_Brand_Series_and_Episode_Levels" },
-  { method: "GET", path: "/{brand-web-safe-title}/videos/series-{series_number}.atom", operationId: "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(2)" },
-  { method: "GET", path: "/{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom", operationId: "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(3)" },
-  { method: "GET", path: "/{brand-web-safe-title}/videos/{clip-asset-id}.atom", operationId: "Clip_Detail_Atom_Feed" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
