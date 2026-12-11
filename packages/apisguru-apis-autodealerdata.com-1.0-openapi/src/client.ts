@@ -483,6 +483,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound of a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -542,7 +544,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -550,10 +552,39 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
+}
+
+/** Read a response body, but never outlive the request abort signal. */
+function readBody(response: Response, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = (): void => reject(new DOMException("The operation was aborted.", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    response.text().then(
+      (value: string) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+function isAbortLike(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true;
+  if (error instanceof Error) {
+    return error.name === "AbortError" || /abort/i.test(error.message);
+  }
+  return false;
 }
 
 /**
@@ -570,6 +601,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchImpl: FetchLike | undefined;
 
   constructor(options: ClientOptions = {}) {
@@ -578,6 +610,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchImpl = options.fetch;
   }
 
@@ -589,12 +622,13 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: QueryParams): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = new URL(base);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -608,9 +642,11 @@ export class OrchidClient {
   /** Execute any operation of the API by method and path template. */
   async call<T = GenericResponse>(method: string, pathTemplate: string, req: OperationRequest = {}): Promise<T> {
     const url = this.buildUrl(fillPath(pathTemplate, req.pathParams), req.query);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (req.signal?.aborted) {
+        throw new ApiError(`Request aborted for ${method} ${pathTemplate}`, 0, req.signal.reason);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -629,8 +665,8 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const text = await readBody(response, controller.signal);
+        const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
@@ -644,7 +680,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (isAbortLike(error, controller.signal)) {
+          throw new ApiError(`Request aborted for ${method} ${pathTemplate}`, 0, error);
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -656,18 +694,15 @@ export class OrchidClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * (attempt + 1), this.maxDelayMs);
   }
 
   private get<T>(path: string, query: QueryParams = {}, options?: RequestOptions): Promise<T> {
@@ -868,4 +903,67 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/**
+ * Single-flight OAuth/JWT token holder.
+ *
+ * Concurrent callers share one in-flight refresh, so a burst of requests can
+ * never stampede the `/getToken` endpoint. A rejected refresh is not cached.
+ */
+export class TokenManager {
+  private readonly refresh: () => Promise<string>;
+  private readonly ttlMs: number;
+  private token: string | null = null;
+  private expiresAt = 0;
+  private inflight: Promise<string> | null = null;
+  private started = 0;
+
+  constructor(refresh: () => Promise<string>, options: { token?: string; ttlMs?: number } = {}) {
+    this.refresh = refresh;
+    this.ttlMs = options.ttlMs ?? 60_000;
+    this.token = options.token ?? null;
+    this.expiresAt = options.token ? Date.now() + this.ttlMs : 0;
+  }
+
+  /** Currently cached token, if any. */
+  current(): string | null {
+    return this.token;
+  }
+
+  /** Number of refreshes started so far. */
+  get refreshCount(): number {
+    return this.started;
+  }
+
+  /** Resolve a usable token, refreshing at most once concurrently. */
+  async get(): Promise<string> {
+    if (this.token !== null && Date.now() < this.expiresAt) {
+      return this.token;
+    }
+    if (this.inflight !== null) {
+      return this.inflight;
+    }
+    this.started += 1;
+    const pending = this.refresh().then(
+      (fresh: string) => {
+        this.token = fresh;
+        this.expiresAt = Date.now() + this.ttlMs;
+        this.inflight = null;
+        return fresh;
+      },
+      (error: unknown) => {
+        this.inflight = null;
+        throw error;
+      }
+    );
+    this.inflight = pending;
+    return pending;
+  }
+
+  /** Drop the cached token so the next call refreshes. */
+  invalidate(): void {
+    this.token = null;
+    this.expiresAt = 0;
+  }
 }

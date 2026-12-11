@@ -131,7 +131,7 @@ async function invoke(
 ): Promise<McpToolResult> {
   try {
     const data = await client.call(operationSpec.method, operationSpec.path, request);
-    return { content: [{ type: "text", text: JSON.stringify(data) }] };
+    return { content: [{ type: "text", text: JSON.stringify(data ?? null) }] };
   } catch (error) {
     return failureResult(error);
   }
