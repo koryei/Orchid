@@ -1,0 +1,9 @@
+Retry policy used by OrchidClient (see src/retry.ts and src/retry-policy.ts):
+
+- Retried status codes: 429, 502, 503, 504.
+- Delay: Retry-After (delta seconds or HTTP date) when present and positive,
+  otherwise exponential backoff baseDelayMs * 2^attempt.
+- Every delay is clamped to [0, DEFAULT_MAX_RETRY_DELAY_MS] (2000 ms).
+- AbortController timeouts and caller aborts are never retried.
+- Concurrent OAuth refreshes are collapsed by TokenRefresher (single flight),
+  used by ResilientOrchidClient in src/resilience.ts.

@@ -108,3 +108,16 @@ export {
   sanitizePathSegment,
   type PayloadLimits,
 } from "./security";
+
+export {
+  ResilientOrchidClient,
+  createResilientClient,
+  retryDelayFor,
+} from "./resilience";
+
+export {
+  DEFAULT_MAX_RETRY_DELAY_MS,
+  TokenRefresher,
+  computeBackoff,
+  parseRetryAfter,
+} from "./retry";
