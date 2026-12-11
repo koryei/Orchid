@@ -108,15 +108,39 @@ export class WhatsAppApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "http://whatsapp.local";
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const TEXTUAL_CONTENT = /^(?:text\/|application\/(?:json|xml|javascript|x-www-form-urlencoded)|[\w.-]+\/[\w.-]+\+(?:json|xml))/i;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const RETRY_AFTER_SECONDS = /^\d+(?:\.\d+)?$/;
 
 function guardHeader(value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error("Refusing to send a header value containing control characters");
   }
   return value;
+}
+
+/**
+ * Parses a `Retry-After` header into milliseconds.
+ * Accepts both the delta-seconds and the HTTP-date form; anything else is
+ * ignored, and a date in the past yields a zero delay.
+ */
+export function parseRetryAfter(raw: string | null, now = Date.now()): number | undefined {
+  if (raw === null) {
+    return undefined;
+  }
+  const value = raw.trim();
+  if (value.length === 0) {
+    return undefined;
+  }
+  if (RETRY_AFTER_SECONDS.test(value)) {
+    return Math.round(Number(value) * 1000);
+  }
+  const when = Date.parse(value);
+  if (Number.isNaN(when)) {
+    return undefined;
+  }
+  return Math.max(0, when - now);
 }
 
 /**
@@ -257,18 +281,22 @@ export class WhatsAppClient {
     if (!supplier) {
       return undefined;
     }
-    if (!this.pendingToken) {
-      const refresh = Promise.resolve()
-        .then(() => supplier())
-        .then((value) => (value === undefined ? undefined : guardHeader(value)));
-      this.pendingToken = refresh;
-      try {
-        return await refresh;
-      } finally {
-        this.pendingToken = undefined;
-      }
+    const pending = this.pendingToken;
+    if (pending) {
+      return pending;
     }
-    return this.pendingToken;
+    const refresh = Promise.resolve()
+      .then(() => supplier())
+      .then((value) => (value === undefined ? undefined : guardHeader(value)));
+    this.pendingToken = refresh;
+    refresh
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.pendingToken === refresh) {
+          this.pendingToken = undefined;
+        }
+      });
+    return refresh;
   }
 
   /** Low-level transport with retries, timeouts and abort support. */
@@ -285,7 +313,7 @@ export class WhatsAppClient {
           err instanceof WhatsAppApiError && err.retryAfterMs !== undefined
             ? err.retryAfterMs
             : this.baseDelayMs * 2 ** attempt;
-        await sleep(Math.min(hinted, this.maxRetryDelayMs));
+        await sleep(Math.min(Math.max(hinted, 0), this.maxRetryDelayMs));
       }
     }
   }
@@ -333,14 +361,10 @@ export class WhatsAppClient {
         const secrets = this.secrets(bearer);
         const safeUrl = sanitizeUrlForLog(url);
         const message = redactSecrets(`HTTP ${response.status} for ${method} ${safeUrl}`, secrets);
-        const error = new WhatsAppApiError(
-          message,
-          response.status,
-          redactValue(parseText(text), secrets)
-        );
-        const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-        if (Number.isFinite(retryAfter) && retryAfter > 0) {
-          error.retryAfterMs = retryAfter * 1000;
+        const error = new WhatsAppApiError(message, response.status, redactValue(parseText(text), secrets));
+        const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+        if (retryAfterMs !== undefined) {
+          error.retryAfterMs = retryAfterMs;
         }
         throw error;
       }
@@ -496,8 +520,8 @@ export class WhatsAppClient {
   // ---- health ------------------------------------------------------------
 
   /** `GET /health` - Check application health. */
-  checkHealth(): Promise<CheckHealthResponse> {
-    return this.request<CheckHealthResponse>("GET", "/health");
+  checkHealth(query?: Record<string, string>): Promise<CheckHealthResponse> {
+    return this.request<CheckHealthResponse>("GET", "/health", { query });
   }
 
   /** `GET /metrics` - Prometheus or JSON metrics. */
@@ -516,8 +540,8 @@ export class WhatsAppClient {
   }
 
   /** `GET /support` - Support information. */
-  getSupportInfo(): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/support");
+  getSupportInfo(query?: Record<string, string>): Promise<JsonObject> {
+    return this.request<JsonObject>("GET", "/support", { query });
   }
 
   // ---- media & messages --------------------------------------------------
