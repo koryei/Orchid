@@ -174,6 +174,11 @@ export function redactSensitive(value: unknown): unknown {
   return out;
 }
 
+/** True when a signal exists and has already fired. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 /** Space, project and repository name. */
 export type NameString = string;
 /** System-generated unique identifier. */
@@ -897,7 +902,13 @@ export class CodeCatalystClient {
     return new Headers(merged);
   }
 
-  /** Sends one request, retrying transient failures with backoff. */
+  /**
+   * Sends one request, retrying transient failures with backoff.
+   *
+   * A caller-initiated abort is never retried: once the external signal fires
+   * the request is finished, while a client-side timeout or a transport error
+   * still consumes the retry budget.
+   */
   private async request<T>(
     httpMethod: string,
     template: string,
@@ -914,13 +925,20 @@ export class CodeCatalystClient {
     const url = this.buildUrl(queryString.length > 0 ? `${path}?${queryString}` : path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options.signal ?? this.signal;
+    if (isAborted(external)) {
+      throw new Error(`Request aborted before it was sent: ${httpMethod} ${path}`);
+    }
     const token = await this.getAccessToken();
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
+      let cancelledExternally = false;
+      const onAbort = (): void => {
+        cancelledExternally = true;
+        controller.abort();
+      };
       external?.addEventListener("abort", onAbort);
       try {
         const headers = this.buildHeaders(options.headers ?? {}, token);
@@ -946,7 +964,7 @@ export class CodeCatalystClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof CodeCatalystApiError) {
+        if (error instanceof CodeCatalystApiError || cancelledExternally) {
           throw error;
         }
         if (attempt < this.maxRetries) {
