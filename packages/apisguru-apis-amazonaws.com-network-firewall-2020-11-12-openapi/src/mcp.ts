@@ -5,11 +5,7 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  */
 import { z } from "zod";
-import {
-  NetworkFirewallClient,
-  getOperation,
-  type JsonObject,
-} from "./client";
+import { NetworkFirewallClient, SDK_ENDPOINTS, type JsonObject } from "./client";
 
 const arnSchema = z
   .string()
@@ -168,18 +164,23 @@ const managedTypeSchema = z
 
 const optionalTypeSchema = ruleGroupTypeSchema.optional();
 
+const firewallIdentity = {
+  FirewallArn: arnSchema.optional(),
+  FirewallName: nameSchema.optional(),
+};
+
+const resourcePolicyBody = z.object({ ResourceArn: arnSchema });
+
 /** Strict Zod input schema of every MCP tool, keyed by operation id. */
 const SCHEMAS: Record<string, z.ZodTypeAny> = {
   AssociateFirewallPolicy: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     FirewallPolicyArn: arnSchema,
   }),
   AssociateSubnets: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     SubnetMappings: subnetMappingsSchema,
   }),
   CreateFirewall: z.object({
@@ -221,15 +222,12 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
     Tags: tagListSchema.optional(),
     EncryptionConfiguration: encryptionSchema.optional(),
   }),
-  DeleteFirewall: z.object({
-    FirewallName: nameSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-  }),
+  DeleteFirewall: z.object({ ...firewallIdentity }),
   DeleteFirewallPolicy: z.object({
     FirewallPolicyName: nameSchema.optional(),
     FirewallPolicyArn: arnSchema.optional(),
   }),
-  DeleteResourcePolicy: z.object({ ResourceArn: arnSchema }),
+  DeleteResourcePolicy: resourcePolicyBody,
   DeleteRuleGroup: z.object({
     RuleGroupName: nameSchema.optional(),
     RuleGroupArn: arnSchema.optional(),
@@ -239,19 +237,13 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
     TLSInspectionConfigurationArn: arnSchema.optional(),
     TLSInspectionConfigurationName: nameSchema.optional(),
   }),
-  DescribeFirewall: z.object({
-    FirewallName: nameSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-  }),
+  DescribeFirewall: z.object({ ...firewallIdentity }),
   DescribeFirewallPolicy: z.object({
     FirewallPolicyName: nameSchema.optional(),
     FirewallPolicyArn: arnSchema.optional(),
   }),
-  DescribeLoggingConfiguration: z.object({
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
-  }),
-  DescribeResourcePolicy: z.object({ ResourceArn: arnSchema }),
+  DescribeLoggingConfiguration: z.object({ ...firewallIdentity }),
+  DescribeResourcePolicy: resourcePolicyBody,
   DescribeRuleGroup: z.object({
     RuleGroupName: nameSchema.optional(),
     RuleGroupArn: arnSchema.optional(),
@@ -268,8 +260,7 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   DisassociateSubnets: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     SubnetIds: z.array(subnetIdSchema).min(1).describe("Subnet identifiers to disassociate."),
   }),
   ListFirewallPolicies: z.object({
@@ -311,20 +302,17 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   UpdateFirewallDeleteProtection: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     DeleteProtection: booleanSchema.describe("True protects the firewall against deletion."),
   }),
   UpdateFirewallDescription: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     Description: descriptionSchema.optional(),
   }),
   UpdateFirewallEncryptionConfiguration: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     EncryptionConfiguration: encryptionSchema.optional(),
   }),
   UpdateFirewallPolicy: z.object({
@@ -338,15 +326,13 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   UpdateFirewallPolicyChangeProtection: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     FirewallPolicyChangeProtection: booleanSchema.describe(
       "True protects the firewall against firewall policy changes."
     ),
   }),
   UpdateLoggingConfiguration: z.object({
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     LoggingConfiguration: loggingConfigurationSchema.optional(),
   }),
   UpdateRuleGroup: z.object({
@@ -363,8 +349,7 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   UpdateSubnetChangeProtection: z.object({
     UpdateToken: updateTokenSchema.optional(),
-    FirewallArn: arnSchema.optional(),
-    FirewallName: nameSchema.optional(),
+    ...firewallIdentity,
     SubnetChangeProtection: booleanSchema.describe(
       "True protects the firewall against subnet association changes."
     ),
@@ -394,56 +379,48 @@ export interface McpToolContext {
   readonly client: NetworkFirewallClient;
 }
 
-let sharedClient: NetworkFirewallClient | null = null;
+/** Callable SDK method signature shared by every generated operation method. */
+type Invoke = (body: JsonObject) => Promise<JsonObject>;
+
+let shared: NetworkFirewallClient | null = null;
 
 /** Lazily created default client used when a handler gets no explicit one. */
 export function getSharedClient(): NetworkFirewallClient {
-  if (sharedClient === null) {
-    sharedClient = new NetworkFirewallClient();
+  if (shared === null) {
+    shared = new NetworkFirewallClient();
   }
-  return sharedClient;
+  return shared;
 }
 
-type ClientInvoker = (body: JsonObject) => Promise<JsonObject>;
+function methodName(operationId: string): string {
+  return `${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`;
+}
 
-function invokerFor(operationId: string): ClientInvoker {
-  const methodName = `${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`;
-  return async (body: JsonObject): Promise<JsonObject> => {
-    const client = getSharedClient();
-    const target = (client as unknown as Record<string, unknown>)[methodName];
-    if (typeof target !== "function") {
-      throw new Error(`SDK method ${methodName} is not available`);
-    }
-    const invoke = target as ClientInvoker;
-    return invoke.call(client, body);
-  };
+function invokeOn(client: NetworkFirewallClient, operationId: string): Invoke {
+  const name = methodName(operationId);
+  const target = (client as unknown as Record<string, unknown>)[name];
+  if (typeof target !== "function") {
+    throw new Error(`SDK method ${name} is not available`);
+  }
+  const call = target as Invoke;
+  return (body: JsonObject): Promise<JsonObject> => call.call(client, body);
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = Object.entries(SCHEMAS).map(([operationId, inputSchema]) => {
-  const operation = getOperation(operationId);
-  if (operation === undefined) {
-    throw new Error(`No OpenAPI operation registered for ${operationId}`);
+export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
+  const schema = SCHEMAS[endpoint.operationId];
+  if (schema === undefined) {
+    throw new Error(`No Zod schema registered for ${endpoint.operationId}`);
   }
-  const invoke = invokerFor(operationId);
   return {
-    name: operationId,
-    description: operation.description,
-    method: operation.method,
-    path: operation.path,
-    inputSchema,
+    name: endpoint.operationId,
+    description: endpoint.operationId.replace(/([a-z])([A-Z])/g, "$1 $2"),
+    method: endpoint.method,
+    path: endpoint.path,
+    inputSchema: schema,
     handler: (input: unknown, client?: NetworkFirewallClient): Promise<unknown> => {
-      const parsed = inputSchema.parse(input) as JsonObject;
-      if (client === undefined) {
-        return invoke(parsed);
-      }
-      const methodName = `${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`;
-      const target = (client as unknown as Record<string, unknown>)[methodName];
-      if (typeof target !== "function") {
-        throw new Error(`SDK method ${methodName} is not available`);
-      }
-      const call = target as ClientInvoker;
-      return call.call(client, parsed);
+      const parsed = schema.parse(input) as JsonObject;
+      return invokeOn(client ?? getSharedClient(), endpoint.operationId)(parsed);
     },
   };
 });

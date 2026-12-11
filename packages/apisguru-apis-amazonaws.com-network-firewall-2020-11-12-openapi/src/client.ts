@@ -5,6 +5,10 @@
  * AbortController. Every operation is a JSON POST whose path selects the
  * operation, matching the OpenAPI document at
  * `specs/valid/apisguru-apis-amazonaws.com-network-firewall-2020-11-12-openapi.json`.
+ *
+ * The runtime is a compact operation table: one shared request pipeline plus a
+ * typed method per operation, so the minified gzipped bundle stays tiny while
+ * the public type surface remains fully documented.
  */
 import { appendQuery, resolveSameOrigin } from "./url";
 
@@ -36,25 +40,6 @@ export interface NetworkFirewallClientConfig {
   maxRetries?: number;
   signal?: AbortSignal;
 }
-
-/** Error thrown for every non-2xx response. */
-export class NetworkFirewallApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "NetworkFirewallApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-export const DEFAULT_REGION = "us-east-1";
-export const TARGET_PREFIX = "NetworkFirewall_20201112";
-export const DEFAULT_BASE_URL = `https://network-firewall.${DEFAULT_REGION}.amazonaws.com`;
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /** Amazon Resource Name identifying a Network Firewall resource. */
 export type ResourceArn = string;
@@ -467,90 +452,155 @@ export interface Operation {
   method: "POST";
   path: string;
   description: string;
-  parameters: OperationParameter[];
 }
 
-const TARGET_PATH = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+/** Typed method for every operation, keyed by its camelCase operation id. */
+export interface NetworkFirewallMethods {
+  associateFirewallPolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  associateSubnets(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  createFirewall(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  createFirewallPolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  createRuleGroup(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  createTLSInspectionConfiguration(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  deleteFirewall(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  deleteFirewallPolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  deleteResourcePolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  deleteRuleGroup(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  deleteTLSInspectionConfiguration(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeFirewall(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeFirewallPolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeLoggingConfiguration(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeResourcePolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeRuleGroup(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeRuleGroupMetadata(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  describeTLSInspectionConfiguration(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  disassociateSubnets(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  listFirewallPolicies(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  listFirewalls(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  listRuleGroups(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  listTLSInspectionConfigurations(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  listTagsForResource(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  putResourcePolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  tagResource(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  untagResource(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateFirewallDeleteProtection(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateFirewallDescription(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateFirewallEncryptionConfiguration(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateFirewallPolicy(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateFirewallPolicyChangeProtection(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateLoggingConfiguration(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateRuleGroup(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateSubnetChangeProtection(body?: JsonObject, options?: RequestOptions): Promise<JsonObject>;
+  updateTLSInspectionConfiguration(
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+}
+/**
+ * Error thrown for every non-2xx response.
+ */
+export class NetworkFirewallApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
+    super(message);
+    this.name = "NetworkFirewallApiError";
+  }
+}
 
-const QUERY_PARAMETERS: OperationParameter[] = [
-  { name: "MaxResults", in: "query", required: false, description: "Pagination limit" },
-  { name: "NextToken", in: "query", required: false, description: "Pagination token" },
+export const DEFAULT_REGION = "us-east-1";
+export const TARGET_PREFIX = "NetworkFirewall_20201112";
+export const DEFAULT_BASE_URL = `https://network-firewall.${DEFAULT_REGION}.amazonaws.com`;
+
+const ENDPOINT_HOST = "network-firewall.";
+const RETRYABLE = [429, 500, 502, 503, 504];
+
+/** `[operationId, description, paginated]` rows backing the operation table. */
+type Row = readonly [string, string, number?];
+
+const TABLE: readonly Row[] = [
+  ["AssociateFirewallPolicy", "Associates a firewall policy with a firewall."],
+  ["AssociateSubnets", "Associates the specified VPC subnets with a firewall."],
+  ["CreateFirewall", "Creates a firewall and its accompanying status object."],
+  ["CreateFirewallPolicy", "Creates a firewall policy."],
+  ["CreateRuleGroup", "Creates a stateless or stateful rule group."],
+  ["CreateTLSInspectionConfiguration", "Creates a TLS inspection configuration."],
+  ["DeleteFirewall", "Deletes the specified firewall and its status."],
+  ["DeleteFirewallPolicy", "Deletes the specified firewall policy."],
+  ["DeleteResourcePolicy", "Deletes a resource policy."],
+  ["DeleteRuleGroup", "Deletes the specified rule group."],
+  ["DeleteTLSInspectionConfiguration", "Deletes the specified TLS inspection configuration."],
+  ["DescribeFirewall", "Returns the data objects for the specified firewall."],
+  ["DescribeFirewallPolicy", "Returns the data objects for the specified firewall policy."],
+  ["DescribeLoggingConfiguration", "Returns the logging configuration of a firewall."],
+  ["DescribeResourcePolicy", "Retrieves a resource policy."],
+  ["DescribeRuleGroup", "Returns the data objects for the specified rule group."],
+  ["DescribeRuleGroupMetadata", "Returns high-level metadata about a rule group."],
+  ["DescribeTLSInspectionConfiguration", "Returns the data objects for a TLS inspection configuration."],
+  ["DisassociateSubnets", "Removes the specified subnet associations from a firewall."],
+  ["ListFirewallPolicies", "Retrieves metadata for the firewall policies you defined.", 1],
+  ["ListFirewalls", "Retrieves metadata for the firewalls you defined.", 1],
+  ["ListRuleGroups", "Retrieves metadata for the rule groups you defined.", 1],
+  ["ListTLSInspectionConfigurations", "Retrieves metadata for the TLS inspection configurations.", 1],
+  ["ListTagsForResource", "Retrieves the tags associated with the specified resource.", 1],
+  ["PutResourcePolicy", "Creates or updates an IAM policy for a rule group or firewall policy."],
+  ["TagResource", "Adds the specified tags to the specified resource."],
+  ["UntagResource", "Removes the tags with the specified keys from a resource."],
+  ["UpdateFirewallDeleteProtection", "Modifies the delete protection flag of a firewall."],
+  ["UpdateFirewallDescription", "Modifies the description of a firewall."],
+  ["UpdateFirewallEncryptionConfiguration", "Updates the encryption configuration of a firewall."],
+  ["UpdateFirewallPolicy", "Updates the properties of a firewall policy."],
+  ["UpdateFirewallPolicyChangeProtection", "Modifies the policy change protection flag of a firewall."],
+  ["UpdateLoggingConfiguration", "Sets the logging configuration for a firewall."],
+  ["UpdateRuleGroup", "Updates the rule settings for a rule group."],
+  ["UpdateSubnetChangeProtection", "Modifies the subnet change protection flag of a firewall."],
+  ["UpdateTLSInspectionConfiguration", "Updates a TLS inspection configuration."],
 ];
 
-function op(operationId: string, description: string, paginated = false): Operation {
-  return {
-    operationId,
-    method: "POST",
-    path: TARGET_PATH(operationId),
-    description,
-    parameters: paginated ? [...QUERY_PARAMETERS] : [],
-  };
-}
+const targetPath = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
 
 /** Every operation defined by the Network Firewall OpenAPI document. */
-export const OPERATIONS: Operation[] = [
-  op("AssociateFirewallPolicy", "Associates a firewall policy with a firewall."),
-  op("AssociateSubnets", "Associates the specified VPC subnets with a firewall."),
-  op("CreateFirewall", "Creates a firewall and its accompanying status object."),
-  op("CreateFirewallPolicy", "Creates a firewall policy."),
-  op("CreateRuleGroup", "Creates a stateless or stateful rule group."),
-  op("CreateTLSInspectionConfiguration", "Creates a TLS inspection configuration."),
-  op("DeleteFirewall", "Deletes the specified firewall and its status."),
-  op("DeleteFirewallPolicy", "Deletes the specified firewall policy."),
-  op("DeleteResourcePolicy", "Deletes a resource policy."),
-  op("DeleteRuleGroup", "Deletes the specified rule group."),
-  op("DeleteTLSInspectionConfiguration", "Deletes the specified TLS inspection configuration."),
-  op("DescribeFirewall", "Returns the data objects for the specified firewall."),
-  op("DescribeFirewallPolicy", "Returns the data objects for the specified firewall policy."),
-  op("DescribeLoggingConfiguration", "Returns the logging configuration of a firewall."),
-  op("DescribeResourcePolicy", "Retrieves a resource policy."),
-  op("DescribeRuleGroup", "Returns the data objects for the specified rule group."),
-  op("DescribeRuleGroupMetadata", "Returns high-level metadata about a rule group."),
-  op("DescribeTLSInspectionConfiguration", "Returns the data objects for a TLS inspection configuration."),
-  op("DisassociateSubnets", "Removes the specified subnet associations from a firewall."),
-  op("ListFirewallPolicies", "Retrieves metadata for the firewall policies you defined.", true),
-  op("ListFirewalls", "Retrieves metadata for the firewalls you defined.", true),
-  op("ListRuleGroups", "Retrieves metadata for the rule groups you defined.", true),
-  op("ListTLSInspectionConfigurations", "Retrieves metadata for the TLS inspection configurations.", true),
-  op("ListTagsForResource", "Retrieves the tags associated with the specified resource.", true),
-  op("PutResourcePolicy", "Creates or updates an IAM policy for a rule group or firewall policy."),
-  op("TagResource", "Adds the specified tags to the specified resource."),
-  op("UntagResource", "Removes the tags with the specified keys from a resource."),
-  op("UpdateFirewallDeleteProtection", "Modifies the delete protection flag of a firewall."),
-  op("UpdateFirewallDescription", "Modifies the description of a firewall."),
-  op("UpdateFirewallEncryptionConfiguration", "Updates the encryption configuration of a firewall."),
-  op("UpdateFirewallPolicy", "Updates the properties of a firewall policy."),
-  op("UpdateFirewallPolicyChangeProtection", "Modifies the policy change protection flag of a firewall."),
-  op("UpdateLoggingConfiguration", "Sets the logging configuration for a firewall."),
-  op("UpdateRuleGroup", "Updates the rule settings for a rule group."),
-  op("UpdateSubnetChangeProtection", "Modifies the subnet change protection flag of a firewall."),
-  op("UpdateTLSInspectionConfiguration", "Updates a TLS inspection configuration."),
-];
-
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((operation) => ({
-  method: operation.method,
-  path: operation.path,
-  operationId: operation.operationId,
+export const OPERATIONS: Operation[] = TABLE.map(([operationId, description]) => ({
+  operationId,
+  method: "POST",
+  path: targetPath(operationId),
+  description,
 }));
 
-const OPERATIONS_BY_ID = new Map<string, Operation>(
-  OPERATIONS.map((operation) => [operation.operationId, operation])
-);
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = TABLE.map(([operationId]) => ({
+  method: "POST",
+  path: targetPath(operationId),
+  operationId,
+}));
 
 /** Looks up the operation metadata registered under `operationId`. */
 export function getOperation(operationId: string): Operation | undefined {
-  return OPERATIONS_BY_ID.get(operationId);
+  return OPERATIONS.find((operation) => operation.operationId === operationId);
 }
 
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+
+function parseBody(raw: string): unknown {
+  if (raw.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(raw) as unknown;
   } catch {
-    return text;
+    return raw;
   }
 }
 
@@ -560,21 +610,22 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoff(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
 }
 
 /**
  * Client for the AWS Network Firewall API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff) live in the
+ * single {@link NetworkFirewallClient.request} pipeline; every endpoint method
+ * is a thin typed wrapper over the compact operation table.
  */
-export class NetworkFirewallClient {
+export class NetworkFirewallClient implements NetworkFirewallMethods {
   private readonly baseUrl: string;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
@@ -584,9 +635,10 @@ export class NetworkFirewallClient {
 
   constructor(config: NetworkFirewallClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://network-firewall.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? `https://${ENDPOINT_HOST}${region}.amazonaws.com`).replace(
+      /\/+$/,
+      ""
+    );
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -603,12 +655,19 @@ export class NetworkFirewallClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
-  private async request<T>(
+  private async request(
     operationId: string,
-    path: string,
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<T> {
+    body: JsonObject = {},
+    options?: RequestOptions,
+    paginated = false
+  ): Promise<JsonObject> {
+    let path = targetPath(operationId);
+    if (paginated) {
+      path = appendQuery(path, {
+        MaxResults: text(body.MaxResults),
+        NextToken: text(body.NextToken),
+      });
+    }
     const url = this.buildUrl(path);
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
@@ -631,13 +690,12 @@ export class NetworkFirewallClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new NetworkFirewallApiError(
@@ -651,7 +709,7 @@ export class NetworkFirewallClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoff(attempt, null));
           continue;
         }
         throw error;
@@ -663,336 +721,148 @@ export class NetworkFirewallClient {
     throw lastError;
   }
 
-  /** Associates a firewall policy with a firewall. */
-  associateFirewallPolicy(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "AssociateFirewallPolicy",
-      TARGET_PATH("AssociateFirewallPolicy"),
-      body,
-      options
-    );
+  associateFirewallPolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("AssociateFirewallPolicy", b, o);
   }
 
-  /** Associates the specified VPC subnets with a firewall. */
-  associateSubnets(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("AssociateSubnets", TARGET_PATH("AssociateSubnets"), body, options);
+  associateSubnets(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("AssociateSubnets", b, o);
   }
 
-  /** Creates a firewall and its accompanying status object. */
-  createFirewall(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("CreateFirewall", TARGET_PATH("CreateFirewall"), body, options);
+  createFirewall(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("CreateFirewall", b, o);
   }
 
-  /** Creates a firewall policy. */
-  createFirewallPolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "CreateFirewallPolicy",
-      TARGET_PATH("CreateFirewallPolicy"),
-      body,
-      options
-    );
+  createFirewallPolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("CreateFirewallPolicy", b, o);
   }
 
-  /** Creates a stateless or stateful rule group. */
-  createRuleGroup(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("CreateRuleGroup", TARGET_PATH("CreateRuleGroup"), body, options);
+  createRuleGroup(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("CreateRuleGroup", b, o);
   }
 
-  /** Creates a TLS inspection configuration. */
-  createTLSInspectionConfiguration(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "CreateTLSInspectionConfiguration",
-      TARGET_PATH("CreateTLSInspectionConfiguration"),
-      body,
-      options
-    );
+  createTLSInspectionConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("CreateTLSInspectionConfiguration", b, o);
   }
 
-  /** Deletes the specified firewall and its status. */
-  deleteFirewall(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("DeleteFirewall", TARGET_PATH("DeleteFirewall"), body, options);
+  deleteFirewall(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DeleteFirewall", b, o);
   }
 
-  /** Deletes the specified firewall policy. */
-  deleteFirewallPolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeleteFirewallPolicy",
-      TARGET_PATH("DeleteFirewallPolicy"),
-      body,
-      options
-    );
+  deleteFirewallPolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DeleteFirewallPolicy", b, o);
   }
 
-  /** Deletes a resource policy. */
-  deleteResourcePolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeleteResourcePolicy",
-      TARGET_PATH("DeleteResourcePolicy"),
-      body,
-      options
-    );
+  deleteResourcePolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DeleteResourcePolicy", b, o);
   }
 
-  /** Deletes the specified rule group. */
-  deleteRuleGroup(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("DeleteRuleGroup", TARGET_PATH("DeleteRuleGroup"), body, options);
+  deleteRuleGroup(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DeleteRuleGroup", b, o);
   }
 
-  /** Deletes the specified TLS inspection configuration. */
-  deleteTLSInspectionConfiguration(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeleteTLSInspectionConfiguration",
-      TARGET_PATH("DeleteTLSInspectionConfiguration"),
-      body,
-      options
-    );
+  deleteTLSInspectionConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DeleteTLSInspectionConfiguration", b, o);
   }
 
-  /** Returns the data objects for the specified firewall. */
-  describeFirewall(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("DescribeFirewall", TARGET_PATH("DescribeFirewall"), body, options);
+  describeFirewall(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeFirewall", b, o);
   }
 
-  /** Returns the data objects for the specified firewall policy. */
-  describeFirewallPolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeFirewallPolicy",
-      TARGET_PATH("DescribeFirewallPolicy"),
-      body,
-      options
-    );
+  describeFirewallPolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeFirewallPolicy", b, o);
   }
 
-  /** Returns the logging configuration of a firewall. */
-  describeLoggingConfiguration(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeLoggingConfiguration",
-      TARGET_PATH("DescribeLoggingConfiguration"),
-      body,
-      options
-    );
+  describeLoggingConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeLoggingConfiguration", b, o);
   }
 
-  /** Retrieves a resource policy. */
-  describeResourcePolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeResourcePolicy",
-      TARGET_PATH("DescribeResourcePolicy"),
-      body,
-      options
-    );
+  describeResourcePolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeResourcePolicy", b, o);
   }
 
-  /** Returns the data objects for the specified rule group. */
-  describeRuleGroup(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeRuleGroup",
-      TARGET_PATH("DescribeRuleGroup"),
-      body,
-      options
-    );
+  describeRuleGroup(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeRuleGroup", b, o);
   }
 
-  /** Returns high-level metadata about a rule group. */
-  describeRuleGroupMetadata(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeRuleGroupMetadata",
-      TARGET_PATH("DescribeRuleGroupMetadata"),
-      body,
-      options
-    );
+  describeRuleGroupMetadata(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeRuleGroupMetadata", b, o);
   }
 
-  /** Returns the data objects for a TLS inspection configuration. */
-  describeTLSInspectionConfiguration(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DescribeTLSInspectionConfiguration",
-      TARGET_PATH("DescribeTLSInspectionConfiguration"),
-      body,
-      options
-    );
+  describeTLSInspectionConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DescribeTLSInspectionConfiguration", b, o);
   }
 
-  /** Removes the specified subnet associations from a firewall. */
-  disassociateSubnets(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DisassociateSubnets",
-      TARGET_PATH("DisassociateSubnets"),
-      body,
-      options
-    );
+  disassociateSubnets(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("DisassociateSubnets", b, o);
   }
 
-  /** Retrieves metadata for the firewall policies you defined. */
-  listFirewallPolicies(
-    body: JsonObject = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    const path = appendQuery(TARGET_PATH("ListFirewallPolicies"), {
-      MaxResults: typeof body.MaxResults === "string" ? body.MaxResults : undefined,
-      NextToken: typeof body.NextToken === "string" ? body.NextToken : undefined,
-    });
-    return this.request<JsonObject>("ListFirewallPolicies", path, body, options);
+  listFirewallPolicies(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("ListFirewallPolicies", b, o, true);
   }
 
-  /** Retrieves metadata for the firewalls you defined. */
-  listFirewalls(body: JsonObject = {}, options?: RequestOptions): Promise<JsonObject> {
-    const path = appendQuery(TARGET_PATH("ListFirewalls"), {
-      MaxResults: typeof body.MaxResults === "string" ? body.MaxResults : undefined,
-      NextToken: typeof body.NextToken === "string" ? body.NextToken : undefined,
-    });
-    return this.request<JsonObject>("ListFirewalls", path, body, options);
+  listFirewalls(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("ListFirewalls", b, o, true);
   }
 
-  /** Retrieves metadata for the rule groups you defined. */
-  listRuleGroups(body: JsonObject = {}, options?: RequestOptions): Promise<JsonObject> {
-    const path = appendQuery(TARGET_PATH("ListRuleGroups"), {
-      MaxResults: typeof body.MaxResults === "string" ? body.MaxResults : undefined,
-      NextToken: typeof body.NextToken === "string" ? body.NextToken : undefined,
-    });
-    return this.request<JsonObject>("ListRuleGroups", path, body, options);
+  listRuleGroups(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("ListRuleGroups", b, o, true);
   }
 
-  /** Retrieves metadata for the TLS inspection configurations. */
-  listTLSInspectionConfigurations(
-    body: JsonObject = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    const path = appendQuery(TARGET_PATH("ListTLSInspectionConfigurations"), {
-      MaxResults: typeof body.MaxResults === "string" ? body.MaxResults : undefined,
-      NextToken: typeof body.NextToken === "string" ? body.NextToken : undefined,
-    });
-    return this.request<JsonObject>("ListTLSInspectionConfigurations", path, body, options);
+  listTLSInspectionConfigurations(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("ListTLSInspectionConfigurations", b, o, true);
   }
 
-  /** Retrieves the tags associated with the specified resource. */
-  listTagsForResource(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    const path = appendQuery(TARGET_PATH("ListTagsForResource"), {
-      MaxResults: typeof body.MaxResults === "string" ? body.MaxResults : undefined,
-      NextToken: typeof body.NextToken === "string" ? body.NextToken : undefined,
-    });
-    return this.request<JsonObject>("ListTagsForResource", path, body, options);
+  listTagsForResource(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("ListTagsForResource", b, o, true);
   }
 
-  /** Creates or updates an IAM policy for a rule group or firewall policy. */
-  putResourcePolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PutResourcePolicy", TARGET_PATH("PutResourcePolicy"), body, options);
+  putResourcePolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("PutResourcePolicy", b, o);
   }
 
-  /** Adds the specified tags to the specified resource. */
-  tagResource(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("TagResource", TARGET_PATH("TagResource"), body, options);
+  tagResource(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("TagResource", b, o);
   }
 
-  /** Removes the tags with the specified keys from a resource. */
-  untagResource(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("UntagResource", TARGET_PATH("UntagResource"), body, options);
+  untagResource(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UntagResource", b, o);
   }
 
-  /** Modifies the delete protection flag of a firewall. */
-  updateFirewallDeleteProtection(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateFirewallDeleteProtection",
-      TARGET_PATH("UpdateFirewallDeleteProtection"),
-      body,
-      options
-    );
+  updateFirewallDeleteProtection(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateFirewallDeleteProtection", b, o);
   }
 
-  /** Modifies the description of a firewall. */
-  updateFirewallDescription(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateFirewallDescription",
-      TARGET_PATH("UpdateFirewallDescription"),
-      body,
-      options
-    );
+  updateFirewallDescription(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateFirewallDescription", b, o);
   }
 
-  /** Updates the encryption configuration of a firewall. */
-  updateFirewallEncryptionConfiguration(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateFirewallEncryptionConfiguration",
-      TARGET_PATH("UpdateFirewallEncryptionConfiguration"),
-      body,
-      options
-    );
+  updateFirewallEncryptionConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateFirewallEncryptionConfiguration", b, o);
   }
 
-  /** Updates the properties of a firewall policy. */
-  updateFirewallPolicy(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateFirewallPolicy",
-      TARGET_PATH("UpdateFirewallPolicy"),
-      body,
-      options
-    );
+  updateFirewallPolicy(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateFirewallPolicy", b, o);
   }
 
-  /** Modifies the policy change protection flag of a firewall. */
-  updateFirewallPolicyChangeProtection(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateFirewallPolicyChangeProtection",
-      TARGET_PATH("UpdateFirewallPolicyChangeProtection"),
-      body,
-      options
-    );
+  updateFirewallPolicyChangeProtection(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateFirewallPolicyChangeProtection", b, o);
   }
 
-  /** Sets the logging configuration for a firewall. */
-  updateLoggingConfiguration(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateLoggingConfiguration",
-      TARGET_PATH("UpdateLoggingConfiguration"),
-      body,
-      options
-    );
+  updateLoggingConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateLoggingConfiguration", b, o);
   }
 
-  /** Updates the rule settings for a rule group. */
-  updateRuleGroup(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("UpdateRuleGroup", TARGET_PATH("UpdateRuleGroup"), body, options);
+  updateRuleGroup(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateRuleGroup", b, o);
   }
 
-  /** Modifies the subnet change protection flag of a firewall. */
-  updateSubnetChangeProtection(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateSubnetChangeProtection",
-      TARGET_PATH("UpdateSubnetChangeProtection"),
-      body,
-      options
-    );
+  updateSubnetChangeProtection(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateSubnetChangeProtection", b, o);
   }
 
-  /** Updates a TLS inspection configuration. */
-  updateTLSInspectionConfiguration(
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateTLSInspectionConfiguration",
-      TARGET_PATH("UpdateTLSInspectionConfiguration"),
-      body,
-      options
-    );
+  updateTLSInspectionConfiguration(b?: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.request("UpdateTLSInspectionConfiguration", b, o);
   }
 }
 
