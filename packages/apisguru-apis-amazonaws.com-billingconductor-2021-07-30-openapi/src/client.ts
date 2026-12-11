@@ -19,6 +19,12 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** One row of the service operation table. */
+export interface OperationSpec extends EndpointSpec {
+  readonly pathParams: readonly string[];
+  readonly queryParams: readonly string[];
+}
+
 /** Options accepted by every SDK method. */
 export interface RequestOptions {
   headers?: Record<string, string>;
@@ -35,7 +41,7 @@ export interface BillingConductorClientConfig {
   maxRetries?: number;
   signal?: AbortSignal;
   /** Supplies a short-lived bearer/security token; concurrent callers share one refresh. */
-  tokenProvider?: () => Promise<string>;
+  tokenProvider?: (staleToken?: string) => Promise<string>;
   /** Header the token is written to. Defaults to `Authorization`. */
   authHeader?: string;
 }
@@ -719,70 +725,55 @@ export interface UpdatePricingRuleOutput {
 /** Empty success payload returned by the tagging operations. */
 export type EmptyResponse = JsonObject;
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/associate-accounts", operationId: "AssociateAccounts" },
-  { method: "PUT", path: "/associate-pricing-rules", operationId: "AssociatePricingRules" },
-  {
-    method: "PUT",
-    path: "/batch-associate-resources-to-custom-line-item",
-    operationId: "BatchAssociateResourcesToCustomLineItem",
-  },
-  {
-    method: "PUT",
-    path: "/batch-disassociate-resources-from-custom-line-item",
-    operationId: "BatchDisassociateResourcesFromCustomLineItem",
-  },
-  { method: "POST", path: "/create-billing-group", operationId: "CreateBillingGroup" },
-  { method: "POST", path: "/create-custom-line-item", operationId: "CreateCustomLineItem" },
-  { method: "POST", path: "/create-pricing-plan", operationId: "CreatePricingPlan" },
-  { method: "POST", path: "/create-pricing-rule", operationId: "CreatePricingRule" },
-  { method: "POST", path: "/delete-billing-group", operationId: "DeleteBillingGroup" },
-  { method: "POST", path: "/delete-custom-line-item", operationId: "DeleteCustomLineItem" },
-  { method: "POST", path: "/delete-pricing-plan", operationId: "DeletePricingPlan" },
-  { method: "POST", path: "/delete-pricing-rule", operationId: "DeletePricingRule" },
-  { method: "POST", path: "/disassociate-accounts", operationId: "DisassociateAccounts" },
-  { method: "PUT", path: "/disassociate-pricing-rules", operationId: "DisassociatePricingRules" },
-  { method: "POST", path: "/list-account-associations", operationId: "ListAccountAssociations" },
-  {
-    method: "POST",
-    path: "/list-billing-group-cost-reports",
-    operationId: "ListBillingGroupCostReports",
-  },
-  { method: "POST", path: "/list-billing-groups", operationId: "ListBillingGroups" },
-  {
-    method: "POST",
-    path: "/list-custom-line-item-versions",
-    operationId: "ListCustomLineItemVersions",
-  },
-  { method: "POST", path: "/list-custom-line-items", operationId: "ListCustomLineItems" },
-  { method: "POST", path: "/list-pricing-plans", operationId: "ListPricingPlans" },
-  {
-    method: "POST",
-    path: "/list-pricing-plans-associated-with-pricing-rule",
-    operationId: "ListPricingPlansAssociatedWithPricingRule",
-  },
-  { method: "POST", path: "/list-pricing-rules", operationId: "ListPricingRules" },
-  {
-    method: "POST",
-    path: "/list-pricing-rules-associated-to-pricing-plan",
-    operationId: "ListPricingRulesAssociatedToPricingPlan",
-  },
-  {
-    method: "POST",
-    path: "/list-resources-associated-to-custom-line-item",
-    operationId: "ListResourcesAssociatedToCustomLineItem",
-  },
-  { method: "GET", path: "/tags/{ResourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource" },
-  { method: "DELETE", path: "/tags/{ResourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/update-billing-group", operationId: "UpdateBillingGroup" },
-  { method: "POST", path: "/update-custom-line-item", operationId: "UpdateCustomLineItem" },
-  { method: "PUT", path: "/update-pricing-plan", operationId: "UpdatePricingPlan" },
-  { method: "PUT", path: "/update-pricing-rule", operationId: "UpdatePricingRule" },
-] as const;
+/**
+ * Service operation table: one row per OpenAPI operation.
+ *
+ * SDK_ENDPOINTS and the MCP tool schemas are both derived from these rows, so a
+ * new operation is one line here instead of a new method plus a new schema.
+ */
+export const OPERATIONS: readonly OperationSpec[] = [
+  { method: "POST", path: "/associate-accounts", operationId: "AssociateAccounts", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/associate-pricing-rules", operationId: "AssociatePricingRules", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/batch-associate-resources-to-custom-line-item", operationId: "BatchAssociateResourcesToCustomLineItem", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/batch-disassociate-resources-from-custom-line-item", operationId: "BatchDisassociateResourcesFromCustomLineItem", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/create-billing-group", operationId: "CreateBillingGroup", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/create-custom-line-item", operationId: "CreateCustomLineItem", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/create-pricing-plan", operationId: "CreatePricingPlan", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/create-pricing-rule", operationId: "CreatePricingRule", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/delete-billing-group", operationId: "DeleteBillingGroup", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/delete-custom-line-item", operationId: "DeleteCustomLineItem", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/delete-pricing-plan", operationId: "DeletePricingPlan", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/delete-pricing-rule", operationId: "DeletePricingRule", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/disassociate-accounts", operationId: "DisassociateAccounts", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/disassociate-pricing-rules", operationId: "DisassociatePricingRules", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/list-account-associations", operationId: "ListAccountAssociations", pathParams: [], queryParams: ["NextToken"] },
+  { method: "POST", path: "/list-billing-group-cost-reports", operationId: "ListBillingGroupCostReports", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-billing-groups", operationId: "ListBillingGroups", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-custom-line-item-versions", operationId: "ListCustomLineItemVersions", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-custom-line-items", operationId: "ListCustomLineItems", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-pricing-plans", operationId: "ListPricingPlans", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-pricing-plans-associated-with-pricing-rule", operationId: "ListPricingPlansAssociatedWithPricingRule", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-pricing-rules", operationId: "ListPricingRules", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-pricing-rules-associated-to-pricing-plan", operationId: "ListPricingRulesAssociatedToPricingPlan", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "POST", path: "/list-resources-associated-to-custom-line-item", operationId: "ListResourcesAssociatedToCustomLineItem", pathParams: [], queryParams: ["MaxResults", "NextToken"] },
+  { method: "GET", path: "/tags/{ResourceArn}", operationId: "ListTagsForResource", pathParams: ["ResourceArn"], queryParams: [] },
+  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource", pathParams: ["ResourceArn"], queryParams: [] },
+  { method: "DELETE", path: "/tags/{ResourceArn}#tagKeys", operationId: "UntagResource", pathParams: ["ResourceArn"], queryParams: ["tagKeys"] },
+  { method: "POST", path: "/update-billing-group", operationId: "UpdateBillingGroup", pathParams: [], queryParams: [] },
+  { method: "POST", path: "/update-custom-line-item", operationId: "UpdateCustomLineItem", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/update-pricing-plan", operationId: "UpdatePricingPlan", pathParams: [], queryParams: [] },
+  { method: "PUT", path: "/update-pricing-rule", operationId: "UpdatePricingRule", pathParams: [], queryParams: [] },
+];
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operation) => ({
+  method: operation.method,
+  path: operation.path,
+  operationId: operation.operationId,
+}));
+
+/** One row of {@link OPERATIONS}, narrowed to its literal shape. */
+export type SdkEndpoint = (typeof OPERATIONS)[number];
 
 /** Deepest object nesting accepted in a request body. */
 export const MAX_PAYLOAD_DEPTH = 32;
@@ -793,6 +784,11 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const PRE_ENCODED_TRAVERSAL = /%2e|%2f|%5c/i;
+
+/** True when `signal` exists and has already been aborted. */
+function aborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
 
 /** Rejects pre-encoded traversal, dot segments and backslashes. */
 function assertSafeSegment(value: string): void {
@@ -814,7 +810,7 @@ export function encodeSegment(value: string): string {
 }
 
 /** Substitutes `{name}` placeholders in a path template. */
-function fillPath(template: string, params: Record<string, string>): string {
+export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined) {
@@ -951,18 +947,31 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
   return baseDelayMs * (attempt + 1);
+}
+
+/** Sleeps for `ms`, rejecting early when `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (aborted(signal)) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort(): void {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function resolveBaseUrl(raw: string): URL {
@@ -996,7 +1005,7 @@ export class BillingConductorClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private readonly tokenProvider: ((staleToken?: string) => Promise<string>) | undefined;
   private readonly authHeader: string;
   private cachedToken: string | null = null;
   private pendingToken: Promise<string> | null = null;
@@ -1040,17 +1049,23 @@ export class BillingConductorClient {
     this.cachedToken = null;
   }
 
-  /** Returns the token, sharing one in-flight refresh across concurrent callers. */
-  private async authToken(): Promise<string | null> {
+  /**
+   * Returns the token, sharing one in-flight refresh across concurrent callers.
+   *
+   * A refresh failure is never cached: the pending promise is cleared so the
+   * next caller starts a fresh attempt.
+   */
+  private authToken(): Promise<string | null> {
     const provider = this.tokenProvider;
     if (provider === undefined) {
-      return null;
+      return Promise.resolve(null);
     }
     if (this.cachedToken !== null) {
-      return this.cachedToken;
+      return Promise.resolve(this.cachedToken);
     }
     if (this.pendingToken === null) {
-      this.pendingToken = provider()
+      const stale = this.cachedToken ?? undefined;
+      this.pendingToken = provider(stale)
         .then((token) => {
           if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
             throw new Error("Token provider returned an invalid token");
@@ -1065,6 +1080,15 @@ export class BillingConductorClient {
     return this.pendingToken;
   }
 
+  /** Refreshes once after a 401, sharing the refresh with concurrent callers. */
+  private async refreshAfterUnauthorized(used: string): Promise<string | null> {
+    if (this.cachedToken !== null && this.cachedToken !== used) {
+      return this.cachedToken;
+    }
+    this.invalidateToken();
+    return this.authToken();
+  }
+
   private async send<T>(
     operationId: string,
     method: string,
@@ -1072,18 +1096,18 @@ export class BillingConductorClient {
     body?: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    const external = options?.signal ?? this.signal;
+    if (aborted(external)) {
+      throw new Error(`Request aborted before dispatch: ${operationId}`);
+    }
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
-    const external = options?.signal ?? this.signal;
     const baseHeaders = new Headers(this.defaultHeaders);
     for (const [key, value] of Object.entries(options?.headers ?? {})) {
       const safe = sanitizeHeader(key, value);
       baseHeaders.set(safe.name, safe.value);
     }
-    const token = await this.authToken();
-    if (token !== null) {
-      baseHeaders.set(this.authHeader, token);
-    }
+    let token = await this.authToken();
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1092,9 +1116,13 @@ export class BillingConductorClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
+        const headers = new Headers(baseHeaders);
+        if (token !== null) {
+          headers.set(this.authHeader, token);
+        }
         const response = await this.fetchImpl(url, {
           method,
-          headers: new Headers(baseHeaders),
+          headers,
           body: payload,
           signal: controller.signal,
         });
@@ -1103,11 +1131,15 @@ export class BillingConductorClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (response.status === 401) {
-          this.invalidateToken();
+        if (response.status === 401 && token !== null) {
+          const refreshed = await this.refreshAfterUnauthorized(token);
+          if (refreshed !== null && attempt < this.maxRetries) {
+            token = refreshed;
+            continue;
+          }
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new BillingConductorApiError(
@@ -1120,8 +1152,15 @@ export class BillingConductorClient {
         if (error instanceof BillingConductorApiError) {
           throw error;
         }
+        if (aborted(external)) {
+          break;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          try {
+            await sleep(backoffMs(attempt, 50, null), external);
+          } catch {
+            break;
+          }
           continue;
         }
         break;
@@ -1136,32 +1175,30 @@ export class BillingConductorClient {
     throw new Error(redactSecrets(String(lastError)));
   }
 
-  /** Connects an array of account IDs to a predefined billing group. */
-  associateAccounts(
-    body: AssociateAccountsRequest,
+  /** Dispatches any row of {@link OPERATIONS} by operation id. */
+  dispatch(
+    operationId: string,
+    body?: JsonObject,
+    query: Record<string, QueryValue> = {},
+    pathParams: Record<string, string> = {},
     options?: RequestOptions
-  ): Promise<AssociateAccountsOutput> {
-    return this.send<AssociateAccountsOutput>(
-      "AssociateAccounts",
-      "POST",
-      "/associate-accounts",
-      body,
-      options
-    );
+  ): Promise<unknown> {
+    const operation = OPERATIONS.find((entry) => entry.operationId === operationId);
+    if (operation === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const path = appendQuery(fillPath(operation.path, pathParams), query);
+    return this.send<unknown>(operation.operationId, operation.method, path, body, options);
+  }
+
+  /** Connects an array of account IDs to a predefined billing group. */
+  associateAccounts(body: AssociateAccountsRequest, options?: RequestOptions): Promise<AssociateAccountsOutput> {
+    return this.send<AssociateAccountsOutput>("AssociateAccounts", "POST", "/associate-accounts", body, options);
   }
 
   /** Connects an array of pricing rule ARNs to a defined pricing plan. */
-  associatePricingRules(
-    body: AssociatePricingRulesRequest,
-    options?: RequestOptions
-  ): Promise<AssociatePricingRulesOutput> {
-    return this.send<AssociatePricingRulesOutput>(
-      "AssociatePricingRules",
-      "PUT",
-      "/associate-pricing-rules",
-      body,
-      options
-    );
+  associatePricingRules(body: AssociatePricingRulesRequest, options?: RequestOptions): Promise<AssociatePricingRulesOutput> {
+    return this.send<AssociatePricingRulesOutput>("AssociatePricingRules", "PUT", "/associate-pricing-rules", body, options);
   }
 
   /** Associates a batch of resources to a percentage custom line item. */
@@ -1193,129 +1230,48 @@ export class BillingConductorClient {
   }
 
   /** Creates a billing group that resembles a consolidated billing family. */
-  createBillingGroup(
-    body: CreateBillingGroupRequest,
-    options?: RequestOptions
-  ): Promise<BillingGroupArnOutput> {
-    return this.send<BillingGroupArnOutput>(
-      "CreateBillingGroup",
-      "POST",
-      "/create-billing-group",
-      body,
-      options
-    );
+  createBillingGroup(body: CreateBillingGroupRequest, options?: RequestOptions): Promise<BillingGroupArnOutput> {
+    return this.send<BillingGroupArnOutput>("CreateBillingGroup", "POST", "/create-billing-group", body, options);
   }
 
   /** Creates a one-time fixed charge or discount on a billing group. */
-  createCustomLineItem(
-    body: CreateCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<CustomLineItemArnOutput> {
-    return this.send<CustomLineItemArnOutput>(
-      "CreateCustomLineItem",
-      "POST",
-      "/create-custom-line-item",
-      body,
-      options
-    );
+  createCustomLineItem(body: CreateCustomLineItemRequest, options?: RequestOptions): Promise<CustomLineItemArnOutput> {
+    return this.send<CustomLineItemArnOutput>("CreateCustomLineItem", "POST", "/create-custom-line-item", body, options);
   }
 
   /** Creates a pricing plan used for computing charges for billing groups. */
-  createPricingPlan(
-    body: CreatePricingPlanRequest,
-    options?: RequestOptions
-  ): Promise<PricingPlanArnOutput> {
-    return this.send<PricingPlanArnOutput>(
-      "CreatePricingPlan",
-      "POST",
-      "/create-pricing-plan",
-      body,
-      options
-    );
+  createPricingPlan(body: CreatePricingPlanRequest, options?: RequestOptions): Promise<PricingPlanArnOutput> {
+    return this.send<PricingPlanArnOutput>("CreatePricingPlan", "POST", "/create-pricing-plan", body, options);
   }
 
   /** Creates a pricing rule that can be associated to pricing plans. */
-  createPricingRule(
-    body: CreatePricingRuleRequest,
-    options?: RequestOptions
-  ): Promise<PricingRuleArnOutput> {
-    return this.send<PricingRuleArnOutput>(
-      "CreatePricingRule",
-      "POST",
-      "/create-pricing-rule",
-      body,
-      options
-    );
+  createPricingRule(body: CreatePricingRuleRequest, options?: RequestOptions): Promise<PricingRuleArnOutput> {
+    return this.send<PricingRuleArnOutput>("CreatePricingRule", "POST", "/create-pricing-rule", body, options);
   }
 
   /** Deletes a billing group. */
-  deleteBillingGroup(
-    body: DeleteBillingGroupRequest,
-    options?: RequestOptions
-  ): Promise<BillingGroupArnOutput> {
-    return this.send<BillingGroupArnOutput>(
-      "DeleteBillingGroup",
-      "POST",
-      "/delete-billing-group",
-      body,
-      options
-    );
+  deleteBillingGroup(body: DeleteBillingGroupRequest, options?: RequestOptions): Promise<BillingGroupArnOutput> {
+    return this.send<BillingGroupArnOutput>("DeleteBillingGroup", "POST", "/delete-billing-group", body, options);
   }
 
   /** Deletes a custom line item in the current or previous billing period. */
-  deleteCustomLineItem(
-    body: DeleteCustomLineItemRequest,
-    options?: RequestOptions
-  ): Promise<CustomLineItemArnOutput> {
-    return this.send<CustomLineItemArnOutput>(
-      "DeleteCustomLineItem",
-      "POST",
-      "/delete-custom-line-item",
-      body,
-      options
-    );
+  deleteCustomLineItem(body: DeleteCustomLineItemRequest, options?: RequestOptions): Promise<CustomLineItemArnOutput> {
+    return this.send<CustomLineItemArnOutput>("DeleteCustomLineItem", "POST", "/delete-custom-line-item", body, options);
   }
 
   /** Deletes a pricing plan that is not associated with any billing group. */
-  deletePricingPlan(
-    body: DeletePricingPlanRequest,
-    options?: RequestOptions
-  ): Promise<PricingPlanArnOutput> {
-    return this.send<PricingPlanArnOutput>(
-      "DeletePricingPlan",
-      "POST",
-      "/delete-pricing-plan",
-      body,
-      options
-    );
+  deletePricingPlan(body: DeletePricingPlanRequest, options?: RequestOptions): Promise<PricingPlanArnOutput> {
+    return this.send<PricingPlanArnOutput>("DeletePricingPlan", "POST", "/delete-pricing-plan", body, options);
   }
 
   /** Deletes the pricing rule identified by the input ARN. */
-  deletePricingRule(
-    body: DeletePricingRuleRequest,
-    options?: RequestOptions
-  ): Promise<PricingRuleArnOutput> {
-    return this.send<PricingRuleArnOutput>(
-      "DeletePricingRule",
-      "POST",
-      "/delete-pricing-rule",
-      body,
-      options
-    );
+  deletePricingRule(body: DeletePricingRuleRequest, options?: RequestOptions): Promise<PricingRuleArnOutput> {
+    return this.send<PricingRuleArnOutput>("DeletePricingRule", "POST", "/delete-pricing-rule", body, options);
   }
 
   /** Removes the specified account IDs from the given billing group. */
-  disassociateAccounts(
-    body: DisassociateAccountsRequest,
-    options?: RequestOptions
-  ): Promise<AssociateAccountsOutput> {
-    return this.send<AssociateAccountsOutput>(
-      "DisassociateAccounts",
-      "POST",
-      "/disassociate-accounts",
-      body,
-      options
-    );
+  disassociateAccounts(body: DisassociateAccountsRequest, options?: RequestOptions): Promise<AssociateAccountsOutput> {
+    return this.send<AssociateAccountsOutput>("DisassociateAccounts", "POST", "/disassociate-accounts", body, options);
   }
 
   /** Disassociates a list of pricing rules from a pricing plan. */
@@ -1323,13 +1279,7 @@ export class BillingConductorClient {
     body: DisassociatePricingRulesRequest,
     options?: RequestOptions
   ): Promise<AssociatePricingRulesOutput> {
-    return this.send<AssociatePricingRulesOutput>(
-      "DisassociatePricingRules",
-      "PUT",
-      "/disassociate-pricing-rules",
-      body,
-      options
-    );
+    return this.send<AssociatePricingRulesOutput>("DisassociatePricingRules", "PUT", "/disassociate-pricing-rules", body, options);
   }
 
   /** Lists linked accounts associated with the payer account. */
@@ -1483,10 +1433,7 @@ export class BillingConductorClient {
   }
 
   /** Lists the tags of a resource. */
-  listTagsForResource(
-    resourceArn: ResourceArn,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
+  listTagsForResource(resourceArn: ResourceArn, options?: RequestOptions): Promise<ListTagsForResourceResponse> {
     return this.send<ListTagsForResourceResponse>(
       "ListTagsForResource",
       "GET",
@@ -1497,11 +1444,7 @@ export class BillingConductorClient {
   }
 
   /** Associates the specified tags with a resource. */
-  tagResource(
-    resourceArn: ResourceArn,
-    body: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
+  tagResource(resourceArn: ResourceArn, body: TagResourceRequest, options?: RequestOptions): Promise<EmptyResponse> {
     return this.send<EmptyResponse>(
       "TagResource",
       "POST",
@@ -1517,24 +1460,13 @@ export class BillingConductorClient {
     tagKeys: readonly string[],
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    const path = appendQuery(fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), {
-      tagKeys,
-    });
+    const path = appendQuery(fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), { tagKeys });
     return this.send<EmptyResponse>("UntagResource", "DELETE", path, undefined, options);
   }
 
   /** Updates an existing billing group. */
-  updateBillingGroup(
-    body: UpdateBillingGroupRequest,
-    options?: RequestOptions
-  ): Promise<UpdateBillingGroupOutput> {
-    return this.send<UpdateBillingGroupOutput>(
-      "UpdateBillingGroup",
-      "POST",
-      "/update-billing-group",
-      body,
-      options
-    );
+  updateBillingGroup(body: UpdateBillingGroupRequest, options?: RequestOptions): Promise<UpdateBillingGroupOutput> {
+    return this.send<UpdateBillingGroupOutput>("UpdateBillingGroup", "POST", "/update-billing-group", body, options);
   }
 
   /** Updates an existing custom line item in the current or previous billing period. */
@@ -1542,47 +1474,21 @@ export class BillingConductorClient {
     body: UpdateCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<UpdateCustomLineItemOutput> {
-    return this.send<UpdateCustomLineItemOutput>(
-      "UpdateCustomLineItem",
-      "POST",
-      "/update-custom-line-item",
-      body,
-      options
-    );
+    return this.send<UpdateCustomLineItemOutput>("UpdateCustomLineItem", "POST", "/update-custom-line-item", body, options);
   }
 
   /** Updates an existing pricing plan. */
-  updatePricingPlan(
-    body: UpdatePricingPlanRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePricingPlanOutput> {
-    return this.send<UpdatePricingPlanOutput>(
-      "UpdatePricingPlan",
-      "PUT",
-      "/update-pricing-plan",
-      body,
-      options
-    );
+  updatePricingPlan(body: UpdatePricingPlanRequest, options?: RequestOptions): Promise<UpdatePricingPlanOutput> {
+    return this.send<UpdatePricingPlanOutput>("UpdatePricingPlan", "PUT", "/update-pricing-plan", body, options);
   }
 
   /** Updates an existing pricing rule. */
-  updatePricingRule(
-    body: UpdatePricingRuleRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePricingRuleOutput> {
-    return this.send<UpdatePricingRuleOutput>(
-      "UpdatePricingRule",
-      "PUT",
-      "/update-pricing-rule",
-      body,
-      options
-    );
+  updatePricingRule(body: UpdatePricingRuleRequest, options?: RequestOptions): Promise<UpdatePricingRuleOutput> {
+    return this.send<UpdatePricingRuleOutput>("UpdatePricingRule", "PUT", "/update-pricing-rule", body, options);
   }
 }
 
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: BillingConductorClientConfig = {}
-): BillingConductorClient {
+export function createClient(config: BillingConductorClientConfig = {}): BillingConductorClient {
   return new BillingConductorClient(config);
 }
