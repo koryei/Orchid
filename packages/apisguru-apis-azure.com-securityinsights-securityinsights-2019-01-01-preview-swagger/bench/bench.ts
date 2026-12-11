@@ -6,7 +6,7 @@
  * as the last stdout line.
  */
 
-import { OrchidClient, type FetchLike, type WorkspaceScope } from "../src/client";
+import { OrchidClient, type CallArgs, type FetchLike, type WorkspaceScope } from "../src/client";
 import { createMcpServer } from "../src/mcp";
 
 const scope: WorkspaceScope = {
@@ -47,27 +47,23 @@ function benchFetch(): FetchLike {
   };
 }
 
+const SDK_CALLS: readonly (readonly [string, CallArgs])[] = [
+  ["Cases_List", { query: { top: 10, filter: "properties/status eq 'New'" } }],
+  ["Bookmarks_Get", { params: { bookmarkId: "bk-1" } }],
+  ["AlertRules_List", {}],
+  ["Entities_List", {}],
+  ["ProductSettings_Get", { params: { settingsName: "UEBA" } }],
+];
+
 async function measureSdk(): Promise<number> {
   const client = new OrchidClient({ fetch: benchFetch(), scope, token: "bench-token" });
   const started = performance.now();
   for (let index = 0; index < SDK_ITERATIONS; index += 1) {
-    switch (index % 5) {
-      case 0:
-        await client.listCases({ top: 10, filter: "properties/status eq 'New'" });
-        break;
-      case 1:
-        await client.getBookmark(`bk-${index % 50}`);
-        break;
-      case 2:
-        await client.listAlertRules();
-        break;
-      case 3:
-        await client.listEntities();
-        break;
-      default:
-        await client.getSetting("UEBA");
-        break;
+    const entry = SDK_CALLS[index % SDK_CALLS.length];
+    if (!entry) {
+      throw new Error("empty SDK call table");
     }
+    await client.call(entry[0], entry[1]);
   }
   return performance.now() - started;
 }

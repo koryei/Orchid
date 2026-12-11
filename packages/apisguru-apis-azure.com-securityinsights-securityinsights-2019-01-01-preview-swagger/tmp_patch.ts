@@ -44,5 +44,5 @@ const fetch: FetchLike = async () => {
 };
 
 const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 4 });
-const result = await client.listOperations();
+const result = await client.call("Operations_List");
 process.stdout.write(`${JSON.stringify({ calls: call, result })}\n`);

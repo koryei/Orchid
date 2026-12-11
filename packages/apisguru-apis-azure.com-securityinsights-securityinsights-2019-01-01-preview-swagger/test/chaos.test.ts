@@ -82,7 +82,7 @@ describe("Chaos: 429 rate limiting with Retry-After", () => {
         : json({ value: [{ name: "op" }] })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [{ name: "op" }] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [{ name: "op" }] });
     expect(calls).toHaveLength(2);
   });
 
@@ -92,7 +92,7 @@ describe("Chaos: 429 rate limiting with Retry-After", () => {
       call <= 2 ? json({ error: { code: "TooManyRequests" } }, 429) : json({ value: [] })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 10, maxRetries: 2 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(3);
     expect(Date.now() - started).toBeGreaterThanOrEqual(25);
   });
@@ -102,7 +102,7 @@ describe("Chaos: 429 rate limiting with Retry-After", () => {
       json({ error: { code: "TooManyRequests", message: "Bearer leaked-token-value" } }, 429, { "Retry-After": "0" })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(429);
@@ -134,7 +134,7 @@ describe("Chaos: transient 5xx outages", () => {
       return json({ value: [] });
     });
     const client = new OrchidClient({ fetch, scope, baseDelayMs: 1, maxRetries: 3 });
-    await expect(client.listAlertRules()).resolves.toEqual({ value: [] });
+    await expect(client.call("AlertRules_List")).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(3);
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(`${WORKSPACE}/alertRules`);
   });
@@ -144,7 +144,7 @@ describe("Chaos: transient 5xx outages", () => {
       call === 1 ? empty(504) : json({ error: { code: "GatewayTimeout" } }, 504)
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(504);
@@ -155,7 +155,7 @@ describe("Chaos: transient 5xx outages", () => {
   test("does not retry non-retryable 500", async () => {
     const { fetch, calls } = chaosFetch(() => json({ error: { code: "InternalServerError" } }, 500));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 3 });
-    await expect(client.listOperations()).rejects.toThrow("HTTP 500");
+    await expect(client.call("Operations_List")).rejects.toThrow("HTTP 500");
     expect(calls).toHaveLength(1);
   });
 
@@ -167,7 +167,7 @@ describe("Chaos: transient 5xx outages", () => {
       return json({ value: [] });
     });
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(2);
   });
 
@@ -176,7 +176,7 @@ describe("Chaos: transient 5xx outages", () => {
       throw new TypeError("fetch failed");
     });
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    await expect(client.listOperations()).rejects.toThrow(
+    await expect(client.call("Operations_List")).rejects.toThrow(
       "Request failed: GET /providers/Microsoft.SecurityInsights/operations"
     );
     expect(calls).toHaveLength(2);
@@ -187,7 +187,7 @@ describe("Chaos: transient 5xx outages", () => {
       throw new RangeError("boom");
     });
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 3 });
-    await expect(client.listOperations()).rejects.toThrow("boom");
+    await expect(client.call("Operations_List")).rejects.toThrow("boom");
     expect(calls).toHaveLength(1);
   });
 
@@ -205,7 +205,7 @@ describe("Chaos: transient 5xx outages", () => {
       return json({ value: [] });
     });
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(2);
   });
 });
@@ -213,7 +213,7 @@ describe("Chaos: transient 5xx outages", () => {
 describe("Chaos: AbortController timeouts", () => {
   test("per-attempt timeout rejects with TimeoutError after exhausting retries", async () => {
     const client = new OrchidClient({ fetch: hangingFetch, timeoutMs: 5, baseDelayMs: 1, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof TimeoutError).toBe(true);
     if (error instanceof TimeoutError) {
       expect(error.message).toContain("Request timed out after 5ms");
@@ -240,7 +240,7 @@ describe("Chaos: AbortController timeouts", () => {
       return json({ value: [] });
     };
     const client = new OrchidClient({ fetch, timeoutMs: 5, baseDelayMs: 1, maxRetries: 1 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(call).toBe(2);
   });
 
@@ -249,14 +249,14 @@ describe("Chaos: AbortController timeouts", () => {
     const controller = new AbortController();
     controller.abort();
     const client = new OrchidClient({ fetch });
-    await expect(client.listOperations({ signal: controller.signal })).rejects.toThrow("Request aborted");
+    await expect(client.call("Operations_List", { signal: controller.signal })).rejects.toThrow("Request aborted");
     expect(calls).toHaveLength(0);
   });
 
   test("caller abort during an in-flight request rejects as aborted, not timeout", async () => {
     const controller = new AbortController();
     const client = new OrchidClient({ fetch: hangingFetch, timeoutMs: 1_000, baseDelayMs: 1 });
-    const pending = client.listOperations({ signal: controller.signal });
+    const pending = client.call("Operations_List", { signal: controller.signal });
     setTimeout(() => controller.abort(), 5);
     await expect(pending).rejects.toThrow("Request aborted");
   });
@@ -266,7 +266,7 @@ describe("Chaos: malformed payloads and empty responses", () => {
   test("malformed JSON on a 2xx response throws ApiError", async () => {
     const { fetch } = chaosFetch(() => new Response('{"value": [', { status: 200 }));
     const client = new OrchidClient({ fetch });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.message).toBe("Malformed JSON response");
@@ -277,31 +277,33 @@ describe("Chaos: malformed payloads and empty responses", () => {
   test("malformed JSON on an error response keeps the raw body", async () => {
     const { fetch } = chaosFetch(() => new Response("<html>bad gateway</html>", { status: 400 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.body).toBe("<html>bad gateway</html>");
     }
   });
 
-  test("empty 204 responses resolve to undefined for delete helpers", async () => {
+  test("empty 204 responses resolve to undefined for delete operations", async () => {
     const { fetch, calls } = chaosFetch(() => empty(204));
     const client = new OrchidClient({ fetch, scope });
-    await expect(client.deleteAlertRule("rule1")).resolves.toBeUndefined();
-    await expect(client.deleteCaseRelation("case1", "rel1")).resolves.toBeUndefined();
-    expect(calls.map((call) => call.method)).toEqual(["DELETE", "DELETE"]);
+    await expect(client.call("AlertRules_Delete", { params: { ruleId: "rule1" } })).resolves.toBeUndefined();
+    await expect(
+      client.call("CaseRelations_DeleteRelation", { params: { caseId: "case1", relationName: "rel1" } })
+    ).resolves.toBeUndefined();
+    expect(calls.map((recorded) => recorded.method)).toEqual(["DELETE", "DELETE"]);
   });
 
   test("empty 200 body resolves to undefined instead of throwing", async () => {
     const { fetch } = chaosFetch(() => empty(200));
     const client = new OrchidClient({ fetch, scope });
-    await expect(client.getBookmark("bk1")).resolves.toBeUndefined();
+    await expect(client.call("Bookmarks_Get", { params: { bookmarkId: "bk1" } })).resolves.toBeUndefined();
   });
 
   test("null JSON body is preserved for GET responses", async () => {
     const { fetch } = chaosFetch(() => json(null, 200));
     const client = new OrchidClient({ fetch, scope });
-    await expect(client.getCase("case1")).resolves.toBeNull();
+    await expect(client.call("Cases_Get", { params: { caseId: "case1" } })).resolves.toBeNull();
   });
 
   test("deeply nested error payloads are redacted without stack overflow", async () => {
@@ -311,7 +313,7 @@ describe("Chaos: malformed payloads and empty responses", () => {
     }
     const { fetch } = chaosFetch(() => json({ error: nested }, 403));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(JSON.stringify(error.body)).not.toContain("SECRET-VALUE");
@@ -338,7 +340,7 @@ describe("Chaos: OAuth refresh races", () => {
         return `token-${refreshes}`;
       },
     });
-    await Promise.all([client.listAlertRules(), client.listBookmarks(), client.listCases()]);
+    await Promise.all([client.call("AlertRules_List"), client.call("Bookmarks_List"), client.call("Cases_List")]);
     expect(calls).toHaveLength(6);
     expect(refreshes).toBe(2);
     expect(tokens[0]).toBe("Bearer token-1");
@@ -358,24 +360,24 @@ describe("Chaos: OAuth refresh races", () => {
         return "token-ok";
       },
     });
-    await expect(client.listOperations()).rejects.toThrow("token endpoint unavailable");
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).rejects.toThrow("token endpoint unavailable");
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(attempts).toBe(2);
   });
 
   test("a token with CRLF is rejected before it is sent", async () => {
     const { fetch, calls } = chaosFetch(() => json({ value: [] }));
     const client = new OrchidClient({ fetch, token: async () => "abc\r\nX-Injected: 1" });
-    await expect(client.listOperations()).rejects.toThrow("CRLF");
+    await expect(client.call("Operations_List")).rejects.toThrow("CRLF");
     expect(calls).toHaveLength(0);
   });
 
   test("static token is sent verbatim on every call", async () => {
     const { fetch, calls } = chaosFetch(() => json({ value: [] }));
     const client = new OrchidClient({ fetch, token: "static-token" });
-    await client.listOperations();
-    await client.listOperations();
-    expect(calls.map((call) => call.headers.get("Authorization"))).toEqual([
+    await client.call("Operations_List");
+    await client.call("Operations_List");
+    expect(calls.map((recorded) => recorded.headers.get("Authorization"))).toEqual([
       "Bearer static-token",
       "Bearer static-token",
     ]);
@@ -391,21 +393,25 @@ describe("Chaos: OAuth refresh races", () => {
         return `token-${refreshes}`;
       },
     });
-    await Promise.all([client.listOperations(), client.listOperations()]);
+    await Promise.all([client.call("Operations_List"), client.call("Operations_List")]);
     expect(refreshes).toBe(1);
     client.invalidateToken();
-    await client.listOperations();
+    await client.call("Operations_List");
     expect(refreshes).toBe(2);
     client.invalidateToken();
     client.invalidateToken();
-    await Promise.all([client.listOperations(), client.listOperations(), client.listOperations()]);
+    await Promise.all([
+      client.call("Operations_List"),
+      client.call("Operations_List"),
+      client.call("Operations_List"),
+    ]);
     expect(refreshes).toBe(3);
   });
 
   test("401 without a token provider is not retried", async () => {
     const { fetch, calls } = chaosFetch(() => json({ error: { code: "Unauthorized" } }, 401));
     const client = new OrchidClient({ fetch, token: "static-token", maxRetries: 3 });
-    await expect(client.listOperations()).rejects.toThrow("HTTP 401");
+    await expect(client.call("Operations_List")).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
@@ -420,7 +426,7 @@ describe("Chaos: OAuth refresh races", () => {
         return `token-${refreshes}`;
       },
     });
-    await expect(client.listOperations()).rejects.toThrow("HTTP 401");
+    await expect(client.call("Operations_List")).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(2);
     expect(refreshes).toBe(2);
   });
@@ -439,7 +445,7 @@ describe("Chaos: OAuth refresh races", () => {
       maxRetries: 2,
       token: async () => "fresh-token",
     });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(seen).toEqual([1, 2, 3]);
   });
 
@@ -511,12 +517,19 @@ describe("Chaos: stateful mock sequences", () => {
       return found ? json(found) : json({ error: { code: "NotFound" } }, 404);
     });
     const client = new OrchidClient({ fetch, scope });
-    await client.createOrUpdateCase("case1", { properties: { title: "first" } });
-    await expect(client.getCase("case1")).resolves.toEqual({ name: "case1", properties: { title: "first" } });
-    await client.createOrUpdateCase("case1", { properties: { title: "second" } });
-    await expect(client.getCase("case1")).resolves.toEqual({ name: "case1", properties: { title: "second" } });
-    await client.deleteCase("case1");
-    await expect(client.getCase("case1")).rejects.toThrow("HTTP 404");
+    const caseId = { caseId: "case1" };
+    await client.call("Cases_CreateOrUpdate", { params: caseId, body: { properties: { title: "first" } } });
+    await expect(client.call("Cases_Get", { params: caseId })).resolves.toEqual({
+      name: "case1",
+      properties: { title: "first" },
+    });
+    await client.call("Cases_CreateOrUpdate", { params: caseId, body: { properties: { title: "second" } } });
+    await expect(client.call("Cases_Get", { params: caseId })).resolves.toEqual({
+      name: "case1",
+      properties: { title: "second" },
+    });
+    await client.call("Cases_Delete", { params: caseId });
+    await expect(client.call("Cases_Get", { params: caseId })).rejects.toThrow("HTTP 404");
     expect(calls).toHaveLength(6);
   });
 
@@ -527,9 +540,10 @@ describe("Chaos: stateful mock sequences", () => {
         : json({ value: [{ name: "b" }] })
     );
     const client = new OrchidClient({ fetch, scope });
-    const first = await client.listCases({ top: 1 });
+    const page = { value: [{ name: "" }], nextLink: "" };
+    const first = await client.call<typeof page>("Cases_List", { query: { top: 1 } });
     expect(first.nextLink).toContain("$skipToken=abc");
-    const second = await client.listCases({ skipToken: "abc" });
+    const second = await client.call<typeof page>("Cases_List", { query: { skipToken: "abc" } });
     expect(second.value).toEqual([{ name: "b" }]);
     const url = new URL(calls[1]?.url ?? "");
     expect(url.searchParams.get("$skipToken")).toBe("abc");
@@ -545,7 +559,10 @@ describe("Chaos: stateful mock sequences", () => {
     const client = new OrchidClient({ fetch, scope });
     const results = await Promise.all(
       Array.from({ length: 8 }, (_value, index) =>
-        client.createOrUpdateCase(`case-${index}`, { properties: { title: `title-${index}` } })
+        client.call<{ name: string }>("Cases_CreateOrUpdate", {
+          params: { caseId: `case-${index}` },
+          body: { properties: { title: `title-${index}` } },
+        })
       )
     );
     expect(results.map((result) => result.name)).toEqual(

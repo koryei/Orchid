@@ -75,9 +75,11 @@ describe("Path traversal", () => {
     const { fetch, urls } = recordingFetch(() => ok());
     const client = new OrchidClient({ fetch });
     expect(() =>
-      client.listBookmarks({
-        ...scope,
-        workspaceName: "../../subscriptions/other/providers/Microsoft.SecurityInsights",
+      client.call("Bookmarks_List", {
+        scope: {
+          ...scope,
+          workspaceName: "../../subscriptions/other/providers/Microsoft.SecurityInsights",
+        },
       })
     ).toThrow("Unsafe path parameter");
     expect(urls).toHaveLength(0);
@@ -86,7 +88,7 @@ describe("Path traversal", () => {
   test("encodes legitimate identifiers that merely contain dots", async () => {
     const { fetch, urls } = recordingFetch(() => ok());
     const client = new OrchidClient({ fetch, scope });
-    await client.getBookmark("suspicious.activity-log.json");
+    await client.call("Bookmarks_Get", { params: { bookmarkId: "suspicious.activity-log.json" } });
     expect(new URL(urls[0] ?? "").pathname).toContain("/bookmarks/suspicious.activity-log.json");
   });
 });
@@ -96,10 +98,16 @@ describe("Prototype pollution", () => {
     const { fetch, urls } = recordingFetch(() => ok({}));
     const client = new OrchidClient({ fetch, scope });
     await expect(
-      client.createOrUpdateAlertRule("rule1", { ["__proto__"]: { polluted: true } } as never)
+      client.call("AlertRules_CreateOrUpdate", {
+        params: { ruleId: "rule1" },
+        body: { ["__proto__"]: { polluted: true } },
+      })
     ).rejects.toThrow("Unsafe object key");
     await expect(
-      client.createOrUpdateAlertRule("rule1", { constructor: { prototype: { polluted: true } } } as never)
+      client.call("AlertRules_CreateOrUpdate", {
+        params: { ruleId: "rule1" },
+        body: { constructor: { prototype: { polluted: true } } },
+      })
     ).rejects.toThrow("Unsafe object key");
     expect(urls).toHaveLength(0);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
@@ -182,7 +190,7 @@ describe("Auth token leakage and refresh races", () => {
       ok({ error: { code: "Unauthorized", message: "Bearer sk-live-SECRET", access_token: "SECRET-TOKEN" } }, 401)
     );
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       const rendered = JSON.stringify(error.body);
@@ -207,7 +215,7 @@ describe("Auth token leakage and refresh races", () => {
         return `token-${refreshes}`;
       },
     });
-    await Promise.all([client.listAlertRules(), client.listBookmarks(), client.listCases()]);
+    await Promise.all([client.call("AlertRules_List"), client.call("Bookmarks_List"), client.call("Cases_List")]);
     expect(refreshes).toBe(1);
   });
 
@@ -227,7 +235,7 @@ describe("Auth token leakage and refresh races", () => {
         return `token-${refreshes}`;
       },
     });
-    await expect(client.listAlertRules()).resolves.toEqual({ value: [] });
+    await expect(client.call("AlertRules_List")).resolves.toEqual({ value: [] });
     expect(seen).toEqual(["call-1", "call-2"]);
     expect(refreshes).toBe(2);
     expect(headers[0]?.get("Authorization")).toBe("Bearer token-1");

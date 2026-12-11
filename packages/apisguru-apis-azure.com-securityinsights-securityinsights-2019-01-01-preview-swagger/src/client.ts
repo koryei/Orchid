@@ -1,12 +1,6 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Security Insights API
- * (`apisguru-apis-azure.com-securityinsights-securityinsights-2019-01-01-preview-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Security Insights API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- *
- * Hardened against hostile input: SSRF origin overrides, path traversal,
- * prototype pollution, CRLF/header injection, oversized payloads and
- * credential leakage in error messages.
  */
 
 import {
@@ -51,77 +45,59 @@ const W =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/" +
   "{operationalInsightsResourceProvider}/workspaces/{workspaceName}/providers/Microsoft.SecurityInsights";
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.SecurityInsights/operations", operationId: "Operations_List" },
-  { method: "GET", path: `${W}/aggregations/{aggregationsName}`, operationId: "CasesAggregations_Get" },
-  { method: "GET", path: `${W}/alertRuleTemplates`, operationId: "AlertRuleTemplates_List" },
-  { method: "GET", path: `${W}/alertRuleTemplates/{alertRuleTemplateId}`, operationId: "AlertRuleTemplates_Get" },
-  { method: "GET", path: `${W}/alertRules`, operationId: "AlertRules_List" },
-  { method: "DELETE", path: `${W}/alertRules/{ruleId}`, operationId: "AlertRules_Delete" },
-  { method: "GET", path: `${W}/alertRules/{ruleId}`, operationId: "AlertRules_Get" },
-  { method: "PUT", path: `${W}/alertRules/{ruleId}`, operationId: "AlertRules_CreateOrUpdate" },
-  { method: "GET", path: `${W}/alertRules/{ruleId}/actions`, operationId: "Actions_ListByAlertRule" },
-  { method: "DELETE", path: `${W}/alertRules/{ruleId}/actions/{actionId}`, operationId: "AlertRules_DeleteAction" },
-  { method: "GET", path: `${W}/alertRules/{ruleId}/actions/{actionId}`, operationId: "AlertRules_GetAction" },
-  {
-    method: "PUT",
-    path: `${W}/alertRules/{ruleId}/actions/{actionId}`,
-    operationId: "AlertRules_CreateOrUpdateAction",
-  },
-  { method: "GET", path: `${W}/bookmarks`, operationId: "Bookmarks_List" },
-  { method: "DELETE", path: `${W}/bookmarks/{bookmarkId}`, operationId: "Bookmarks_Delete" },
-  { method: "GET", path: `${W}/bookmarks/{bookmarkId}`, operationId: "Bookmarks_Get" },
-  { method: "PUT", path: `${W}/bookmarks/{bookmarkId}`, operationId: "Bookmarks_CreateOrUpdate" },
-  { method: "GET", path: `${W}/bookmarks/{bookmarkId}/relations`, operationId: "BookmarkRelations_List" },
-  {
-    method: "DELETE",
-    path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-    operationId: "BookmarkRelations_DeleteRelation",
-  },
-  {
-    method: "GET",
-    path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-    operationId: "BookmarkRelations_GetRelation",
-  },
-  {
-    method: "PUT",
-    path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-    operationId: "BookmarkRelations_CreateOrUpdateRelation",
-  },
-  { method: "GET", path: `${W}/cases`, operationId: "Cases_List" },
-  { method: "DELETE", path: `${W}/cases/{caseId}`, operationId: "Cases_Delete" },
-  { method: "GET", path: `${W}/cases/{caseId}`, operationId: "Cases_Get" },
-  { method: "PUT", path: `${W}/cases/{caseId}`, operationId: "Cases_CreateOrUpdate" },
-  { method: "GET", path: `${W}/cases/{caseId}/comments`, operationId: "Comments_ListByCase" },
-  { method: "GET", path: `${W}/cases/{caseId}/comments/{caseCommentId}`, operationId: "Cases_GetComment" },
-  { method: "PUT", path: `${W}/cases/{caseId}/comments/{caseCommentId}`, operationId: "CaseComments_CreateComment" },
-  { method: "GET", path: `${W}/cases/{caseId}/relations`, operationId: "CaseRelations_List" },
-  {
-    method: "DELETE",
-    path: `${W}/cases/{caseId}/relations/{relationName}`,
-    operationId: "CaseRelations_DeleteRelation",
-  },
-  { method: "GET", path: `${W}/cases/{caseId}/relations/{relationName}`, operationId: "CaseRelations_GetRelation" },
-  {
-    method: "PUT",
-    path: `${W}/cases/{caseId}/relations/{relationName}`,
-    operationId: "CaseRelations_CreateOrUpdateRelation",
-  },
-  { method: "GET", path: `${W}/dataConnectors`, operationId: "DataConnectors_List" },
-  { method: "DELETE", path: `${W}/dataConnectors/{dataConnectorId}`, operationId: "DataConnectors_Delete" },
-  { method: "GET", path: `${W}/dataConnectors/{dataConnectorId}`, operationId: "DataConnectors_Get" },
-  { method: "PUT", path: `${W}/dataConnectors/{dataConnectorId}`, operationId: "DataConnectors_CreateOrUpdate" },
-  { method: "GET", path: `${W}/entities`, operationId: "Entities_List" },
-  { method: "GET", path: `${W}/entities/{entityId}`, operationId: "Entities_Get" },
-  { method: "POST", path: `${W}/entities/{entityId}/expand`, operationId: "Entities_Expand" },
-  { method: "GET", path: `${W}/entityQueries`, operationId: "EntityQueries_List" },
-  { method: "GET", path: `${W}/entityQueries/{entityQueryId}`, operationId: "EntityQueries_Get" },
-  { method: "GET", path: `${W}/officeConsents`, operationId: "OfficeConsents_List" },
-  { method: "DELETE", path: `${W}/officeConsents/{consentId}`, operationId: "OfficeConsents_Delete" },
-  { method: "GET", path: `${W}/officeConsents/{consentId}`, operationId: "OfficeConsents_Get" },
-  { method: "GET", path: `${W}/settings/{settingsName}`, operationId: "ProductSettings_Get" },
-  { method: "PUT", path: `${W}/settings/{settingsName}`, operationId: "ProductSettings_Update" },
+/** Absolute paths (not under the workspace prefix) start with this marker. */
+const ABS = "~";
+
+/** One operation row: method, path suffix, operation id. */
+type Row = readonly [string, string, string];
+
+/** 100% of the operations defined in the OpenAPI document, one row each. */
+const ROWS: readonly Row[] = [
+  ["GET", `${ABS}/providers/Microsoft.SecurityInsights/operations`, "Operations_List"],
+  ["GET", "/aggregations/{aggregationsName}", "CasesAggregations_Get"],
+  ["GET", "/alertRuleTemplates", "AlertRuleTemplates_List"],
+  ["GET", "/alertRuleTemplates/{alertRuleTemplateId}", "AlertRuleTemplates_Get"],
+  ["GET", "/alertRules", "AlertRules_List"],
+  ["DELETE", "/alertRules/{ruleId}", "AlertRules_Delete"],
+  ["GET", "/alertRules/{ruleId}", "AlertRules_Get"],
+  ["PUT", "/alertRules/{ruleId}", "AlertRules_CreateOrUpdate"],
+  ["GET", "/alertRules/{ruleId}/actions", "Actions_ListByAlertRule"],
+  ["DELETE", "/alertRules/{ruleId}/actions/{actionId}", "AlertRules_DeleteAction"],
+  ["GET", "/alertRules/{ruleId}/actions/{actionId}", "AlertRules_GetAction"],
+  ["PUT", "/alertRules/{ruleId}/actions/{actionId}", "AlertRules_CreateOrUpdateAction"],
+  ["GET", "/bookmarks", "Bookmarks_List"],
+  ["DELETE", "/bookmarks/{bookmarkId}", "Bookmarks_Delete"],
+  ["GET", "/bookmarks/{bookmarkId}", "Bookmarks_Get"],
+  ["PUT", "/bookmarks/{bookmarkId}", "Bookmarks_CreateOrUpdate"],
+  ["GET", "/bookmarks/{bookmarkId}/relations", "BookmarkRelations_List"],
+  ["DELETE", "/bookmarks/{bookmarkId}/relations/{relationName}", "BookmarkRelations_DeleteRelation"],
+  ["GET", "/bookmarks/{bookmarkId}/relations/{relationName}", "BookmarkRelations_GetRelation"],
+  ["PUT", "/bookmarks/{bookmarkId}/relations/{relationName}", "BookmarkRelations_CreateOrUpdateRelation"],
+  ["GET", "/cases", "Cases_List"],
+  ["DELETE", "/cases/{caseId}", "Cases_Delete"],
+  ["GET", "/cases/{caseId}", "Cases_Get"],
+  ["PUT", "/cases/{caseId}", "Cases_CreateOrUpdate"],
+  ["GET", "/cases/{caseId}/comments", "Comments_ListByCase"],
+  ["GET", "/cases/{caseId}/comments/{caseCommentId}", "Cases_GetComment"],
+  ["PUT", "/cases/{caseId}/comments/{caseCommentId}", "CaseComments_CreateComment"],
+  ["GET", "/cases/{caseId}/relations", "CaseRelations_List"],
+  ["DELETE", "/cases/{caseId}/relations/{relationName}", "CaseRelations_DeleteRelation"],
+  ["GET", "/cases/{caseId}/relations/{relationName}", "CaseRelations_GetRelation"],
+  ["PUT", "/cases/{caseId}/relations/{relationName}", "CaseRelations_CreateOrUpdateRelation"],
+  ["GET", "/dataConnectors", "DataConnectors_List"],
+  ["DELETE", "/dataConnectors/{dataConnectorId}", "DataConnectors_Delete"],
+  ["GET", "/dataConnectors/{dataConnectorId}", "DataConnectors_Get"],
+  ["PUT", "/dataConnectors/{dataConnectorId}", "DataConnectors_CreateOrUpdate"],
+  ["GET", "/entities", "Entities_List"],
+  ["GET", "/entities/{entityId}", "Entities_Get"],
+  ["POST", "/entities/{entityId}/expand", "Entities_Expand"],
+  ["GET", "/entityQueries", "EntityQueries_List"],
+  ["GET", "/entityQueries/{entityQueryId}", "EntityQueries_Get"],
+  ["GET", "/officeConsents", "OfficeConsents_List"],
+  ["DELETE", "/officeConsents/{consentId}", "OfficeConsents_Delete"],
+  ["GET", "/officeConsents/{consentId}", "OfficeConsents_Get"],
+  ["GET", "/settings/{settingsName}", "ProductSettings_Get"],
+  ["PUT", "/settings/{settingsName}", "ProductSettings_Update"],
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -510,6 +486,18 @@ export class TimeoutError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-01-preview";
+const PLACEHOLDER = /\{(\w+)\}/g;
+
+function rowPath(suffix: string): string {
+  return suffix.charAt(0) === ABS ? suffix.slice(1) : W + suffix;
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, suffix, operationId]) => ({
+  method,
+  path: rowPath(suffix),
+  operationId,
+}));
 
 function parseBody(body: string, ok: boolean): unknown {
   if (body.length === 0) {
@@ -537,13 +525,21 @@ function odataQuery(params: ODataOptions | undefined): Record<string, QueryValue
   };
 }
 
-/**
- * Typed client for the Azure Security Insights API.
- *
- * @example
- * const client = new OrchidClient({ scope, token: async () => await acquireToken() });
- * const rules = await client.listAlertRules();
- */
+/** Arguments accepted by {@link OrchidClient.call}. */
+export interface CallArgs {
+  /** Values for the `{placeholder}` segments of the endpoint path. */
+  params?: Record<string, string>;
+  /** Scope override; falls back to the constructor scope. */
+  scope?: WorkspaceScope;
+  /** OData query parameters. */
+  query?: ODataOptions;
+  /** JSON request body. */
+  body?: unknown;
+  /** Per-call abort signal. */
+  signal?: AbortSignal;
+}
+
+/** Typed client for the Azure Security Insights API. */
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
@@ -604,18 +600,12 @@ export class OrchidClient {
     return url;
   }
 
-  /** Resolve the workspace scope for a call, falling back to the client default. */
-  private resolveScope(scope: WorkspaceScope | undefined): WorkspaceScope {
-    const resolved = scope ?? this.scope;
-    if (!resolved) {
-      throw new Error("Missing required workspace scope");
-    }
-    return resolved;
-  }
-
   /** Build the workspace-scoped path prefix used by resource operations. */
   private workspace(scope: WorkspaceScope | undefined): string {
-    const s = this.resolveScope(scope);
+    const s = scope ?? this.scope;
+    if (!s) {
+      throw new Error("Missing required workspace scope");
+    }
     return (
       `/subscriptions/${safeSegment(s.subscriptionId)}/resourceGroups/${safeSegment(s.resourceGroupName)}` +
       `/providers/${safeSegment(s.operationalInsightsResourceProvider)}/workspaces/${safeSegment(s.workspaceName)}` +
@@ -648,11 +638,6 @@ export class OrchidClient {
     return this.tokenPromise;
   }
 
-  /** Current token generation; bumped whenever a refresh is requested. */
-  private generation(): number {
-    return this.tokenGeneration;
-  }
-
   /**
    * Drop the cached token so the next call refreshes it.
    *
@@ -668,555 +653,18 @@ export class OrchidClient {
     this.tokenGeneration += 1;
   }
 
-  /** `GET /providers/Microsoft.SecurityInsights/operations` */
-  listOperations(options: RequestOptions = {}): Promise<OperationsList> {
-    return this.req<OperationsList>("GET", "/providers/Microsoft.SecurityInsights/operations", {}, undefined, options);
-  }
-
-  /** `GET {workspace}/aggregations/{aggregationsName}` */
-  getAggregations(
-    aggregationsName: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<Aggregations> {
-    return this.req<Aggregations>(
-      "GET",
-      `${this.workspace(scope)}/aggregations/${safeSegment(aggregationsName)}`,
-      {},
-      undefined,
-      options
+  /** Execute one endpoint by `operationId` (see {@link SDK_ENDPOINTS}). */
+  call<T = unknown>(operationId: string, args: CallArgs = {}): Promise<T> {
+    const row = ROWS.find((entry) => entry[2] === operationId);
+    if (!row) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const [method, suffix] = row;
+    const prefix = suffix.charAt(0) === ABS ? "" : this.workspace(args.scope);
+    const path = (prefix + suffix.replace(ABS, "")).replace(PLACEHOLDER, (_match, name: string) =>
+      safeSegment(args.params?.[name] ?? "")
     );
-  }
-
-  /** `GET {workspace}/alertRuleTemplates` */
-  listAlertRuleTemplates(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<AlertRuleTemplatesList> {
-    return this.req<AlertRuleTemplatesList>(
-      "GET",
-      `${this.workspace(scope)}/alertRuleTemplates`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/alertRuleTemplates/{alertRuleTemplateId}` */
-  getAlertRuleTemplate(
-    alertRuleTemplateId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<AlertRuleTemplate> {
-    return this.req<AlertRuleTemplate>(
-      "GET",
-      `${this.workspace(scope)}/alertRuleTemplates/${safeSegment(alertRuleTemplateId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/alertRules` */
-  listAlertRules(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<AlertRulesList> {
-    return this.req<AlertRulesList>("GET", `${this.workspace(scope)}/alertRules`, {}, undefined, options);
-  }
-
-  /** `DELETE {workspace}/alertRules/{ruleId}` */
-  async deleteAlertRule(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/alertRules/{ruleId}` */
-  getAlertRule(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<AlertRule> {
-    return this.req<AlertRule>(
-      "GET",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/alertRules/{ruleId}` */
-  createOrUpdateAlertRule(
-    ruleId: string,
-    body: AlertRule,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<AlertRule> {
-    return this.req<AlertRule>("PUT", `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`, {}, body, options);
-  }
-
-  /** `GET {workspace}/alertRules/{ruleId}/actions` */
-  listActions(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<ActionsList> {
-    return this.req<ActionsList>(
-      "GET",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE {workspace}/alertRules/{ruleId}/actions/{actionId}` */
-  async deleteAction(
-    ruleId: string,
-    actionId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/alertRules/{ruleId}/actions/{actionId}` */
-  getAction(
-    ruleId: string,
-    actionId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<ActionResponse> {
-    return this.req<ActionResponse>(
-      "GET",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/alertRules/{ruleId}/actions/{actionId}` */
-  createOrUpdateAction(
-    ruleId: string,
-    actionId: string,
-    body: ActionRequest,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<ActionResponse> {
-    return this.req<ActionResponse>(
-      "PUT",
-      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/bookmarks` */
-  listBookmarks(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<BookmarkList> {
-    return this.req<BookmarkList>("GET", `${this.workspace(scope)}/bookmarks`, {}, undefined, options);
-  }
-
-  /** `DELETE {workspace}/bookmarks/{bookmarkId}` */
-  async deleteBookmark(bookmarkId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/bookmarks/{bookmarkId}` */
-  getBookmark(bookmarkId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Bookmark> {
-    return this.req<Bookmark>(
-      "GET",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/bookmarks/{bookmarkId}` */
-  createOrUpdateBookmark(
-    bookmarkId: string,
-    body: Bookmark,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<Bookmark> {
-    return this.req<Bookmark>(
-      "PUT",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/bookmarks/{bookmarkId}/relations` */
-  listBookmarkRelations(
-    bookmarkId: string,
-    params: ODataOptions = {},
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<BookmarkRelationList> {
-    return this.req<BookmarkRelationList>(
-      "GET",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE {workspace}/bookmarks/{bookmarkId}/relations/{relationName}` */
-  async deleteBookmarkRelation(
-    bookmarkId: string,
-    relationName: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/bookmarks/{bookmarkId}/relations/{relationName}` */
-  getBookmarkRelation(
-    bookmarkId: string,
-    relationName: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<BookmarkRelation> {
-    return this.req<BookmarkRelation>(
-      "GET",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/bookmarks/{bookmarkId}/relations/{relationName}` */
-  createOrUpdateBookmarkRelation(
-    bookmarkId: string,
-    relationName: string,
-    body: RelationsModelInput,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<BookmarkRelation> {
-    return this.req<BookmarkRelation>(
-      "PUT",
-      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/cases` */
-  listCases(params: ODataOptions = {}, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<CaseList> {
-    return this.req<CaseList>("GET", `${this.workspace(scope)}/cases`, odataQuery(params), undefined, options);
-  }
-
-  /** `DELETE {workspace}/cases/{caseId}` */
-  async deleteCase(caseId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
-    await this.req<unknown>("DELETE", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, undefined, options);
-  }
-
-  /** `GET {workspace}/cases/{caseId}` */
-  getCase(caseId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Case> {
-    return this.req<Case>("GET", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, undefined, options);
-  }
-
-  /** `PUT {workspace}/cases/{caseId}` */
-  createOrUpdateCase(
-    caseId: string,
-    body: Case,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<Case> {
-    return this.req<Case>("PUT", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, body, options);
-  }
-
-  /** `GET {workspace}/cases/{caseId}/comments` */
-  listCaseComments(
-    caseId: string,
-    params: ODataOptions = {},
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseCommentList> {
-    return this.req<CaseCommentList>(
-      "GET",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/cases/{caseId}/comments/{caseCommentId}` */
-  getCaseComment(
-    caseId: string,
-    caseCommentId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseComment> {
-    return this.req<CaseComment>(
-      "GET",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments/${safeSegment(caseCommentId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/cases/{caseId}/comments/{caseCommentId}` */
-  createCaseComment(
-    caseId: string,
-    caseCommentId: string,
-    body: CaseComment,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseComment> {
-    return this.req<CaseComment>(
-      "PUT",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments/${safeSegment(caseCommentId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/cases/{caseId}/relations` */
-  listCaseRelations(
-    caseId: string,
-    params: ODataOptions = {},
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseRelationList> {
-    return this.req<CaseRelationList>(
-      "GET",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE {workspace}/cases/{caseId}/relations/{relationName}` */
-  async deleteCaseRelation(
-    caseId: string,
-    relationName: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/cases/{caseId}/relations/{relationName}` */
-  getCaseRelation(
-    caseId: string,
-    relationName: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseRelation> {
-    return this.req<CaseRelation>(
-      "GET",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/cases/{caseId}/relations/{relationName}` */
-  createOrUpdateCaseRelation(
-    caseId: string,
-    relationName: string,
-    body: RelationsModelInput,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<CaseRelation> {
-    return this.req<CaseRelation>(
-      "PUT",
-      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/dataConnectors` */
-  listDataConnectors(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<DataConnectorList> {
-    return this.req<DataConnectorList>("GET", `${this.workspace(scope)}/dataConnectors`, {}, undefined, options);
-  }
-
-  /** `DELETE {workspace}/dataConnectors/{dataConnectorId}` */
-  async deleteDataConnector(
-    dataConnectorId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/dataConnectors/{dataConnectorId}` */
-  getDataConnector(
-    dataConnectorId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<DataConnector> {
-    return this.req<DataConnector>(
-      "GET",
-      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/dataConnectors/{dataConnectorId}` */
-  createOrUpdateDataConnector(
-    dataConnectorId: string,
-    body: DataConnector,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<DataConnector> {
-    return this.req<DataConnector>(
-      "PUT",
-      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/entities` */
-  listEntities(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<EntityList> {
-    return this.req<EntityList>("GET", `${this.workspace(scope)}/entities`, {}, undefined, options);
-  }
-
-  /** `GET {workspace}/entities/{entityId}` */
-  getEntity(entityId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Entity> {
-    return this.req<Entity>(
-      "GET",
-      `${this.workspace(scope)}/entities/${safeSegment(entityId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST {workspace}/entities/{entityId}/expand` */
-  expandEntity(
-    entityId: string,
-    body: EntityExpandParameters,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<EntityExpandResponse> {
-    return this.req<EntityExpandResponse>(
-      "POST",
-      `${this.workspace(scope)}/entities/${safeSegment(entityId)}/expand`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET {workspace}/entityQueries` */
-  listEntityQueries(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<EntityQueryList> {
-    return this.req<EntityQueryList>("GET", `${this.workspace(scope)}/entityQueries`, {}, undefined, options);
-  }
-
-  /** `GET {workspace}/entityQueries/{entityQueryId}` */
-  getEntityQuery(
-    entityQueryId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<EntityQuery> {
-    return this.req<EntityQuery>(
-      "GET",
-      `${this.workspace(scope)}/entityQueries/${safeSegment(entityQueryId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/officeConsents` */
-  listOfficeConsents(scope?: WorkspaceScope, options: RequestOptions = {}): Promise<OfficeConsentList> {
-    return this.req<OfficeConsentList>("GET", `${this.workspace(scope)}/officeConsents`, {}, undefined, options);
-  }
-
-  /** `DELETE {workspace}/officeConsents/{consentId}` */
-  async deleteOfficeConsent(
-    consentId: string,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.req<unknown>(
-      "DELETE",
-      `${this.workspace(scope)}/officeConsents/${safeSegment(consentId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/officeConsents/{consentId}` */
-  getOfficeConsent(consentId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<OfficeConsent> {
-    return this.req<OfficeConsent>(
-      "GET",
-      `${this.workspace(scope)}/officeConsents/${safeSegment(consentId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET {workspace}/settings/{settingsName}` */
-  getSetting(settingsName: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Settings> {
-    return this.req<Settings>(
-      "GET",
-      `${this.workspace(scope)}/settings/${safeSegment(settingsName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT {workspace}/settings/{settingsName}` */
-  updateSetting(
-    settingsName: string,
-    body: Settings,
-    scope?: WorkspaceScope,
-    options: RequestOptions = {}
-  ): Promise<Settings> {
-    return this.req<Settings>(
-      "PUT",
-      `${this.workspace(scope)}/settings/${safeSegment(settingsName)}`,
-      {},
-      body,
-      options
-    );
+    return this.req<T>(method, path, odataQuery(args.query), args.body, { signal: args.signal });
   }
 
   private async req<T>(
@@ -1249,7 +697,7 @@ export class OrchidClient {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const generation = this.generation();
+        const generation = this.tokenGeneration;
         const token = await this.currentToken();
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
