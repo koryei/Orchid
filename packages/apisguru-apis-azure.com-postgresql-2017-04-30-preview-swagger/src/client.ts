@@ -1,438 +1,170 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure Database for PostgreSQL
- * management API (`apisguru-apis-azure.com-postgresql-2017-04-30-preview-swagger`).
+ * management API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of `SDK_ENDPOINTS`; a single generic request
+ * builder resolves path parameters and performs retries.
  */
+import type {
+  ApiVersionParams,
+  ClientOptions,
+  Configuration,
+  ConfigurationListResult,
+  ConfigurationParams,
+  Database,
+  DatabaseListResult,
+  DatabaseParams,
+  EndpointSpec,
+  FetchLike,
+  FirewallRule,
+  FirewallRuleListResult,
+  FirewallRuleParams,
+  LocationParams,
+  LogFileListResult,
+  NameAvailability,
+  NameAvailabilityRequest,
+  OperationListResult,
+  PerformanceTierListResult,
+  QueryValue,
+  RequestOptions,
+  ResourceGroupParams,
+  Server,
+  ServerForCreate,
+  ServerListResult,
+  ServerParams,
+  ServerUpdateParameters,
+  SubscriptionParams,
+} from "./types";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export type {
+  ApiVersionParams,
+  ClientOptions,
+  Configuration,
+  ConfigurationListResult,
+  ConfigurationParams,
+  ConfigurationProperties,
+  CreateMode,
+  Database,
+  DatabaseListResult,
+  DatabaseParams,
+  DatabaseProperties,
+  EndpointSpec,
+  FetchLike,
+  FirewallRule,
+  FirewallRuleListResult,
+  FirewallRuleParams,
+  FirewallRuleProperties,
+  LocationParams,
+  LogFile,
+  LogFileListResult,
+  LogFileProperties,
+  NameAvailability,
+  NameAvailabilityRequest,
+  Operation,
+  OperationDisplay,
+  OperationListResult,
+  Params,
+  PerformanceTierListResult,
+  PerformanceTierProperties,
+  PerformanceTierServiceLevelObjectives,
+  ProxyResource,
+  QueryValue,
+  RequestOptions,
+  ResourceGroupParams,
+  Server,
+  ServerForCreate,
+  ServerListResult,
+  ServerParams,
+  ServerProperties,
+  ServerPropertiesForCreate,
+  ServerPropertiesForDefaultCreate,
+  ServerPropertiesForRestore,
+  ServerState,
+  ServerUpdateParameters,
+  ServerVersion,
+  Sku,
+  SkuTier,
+  SslEnforcement,
+  SubscriptionParams,
+  TrackedResource,
+} from "./types";
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DBforPostgreSQL/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/checkNameAvailability",
-    operationId: "CheckNameAvailability_Execute",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/locations/{locationName}/performanceTiers",
-    operationId: "LocationBasedPerformanceTier_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/performanceTiers",
-    operationId: "PerformanceTiers_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/servers",
-    operationId: "Servers_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers",
-    operationId: "Servers_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations",
-    operationId: "Configurations_ListByServer",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases",
-    operationId: "Databases_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules",
-    operationId: "FirewallRules_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/logFiles",
-    operationId: "LogFiles_ListByServer",
-  },
-];
-
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Enable ssl enforcement or not when connect to server. */
-export type SslEnforcement = "Enabled" | "Disabled";
-
-/** The version of a server. */
-export type ServerVersion = "9.5" | "9.6";
-
-/** The tier of the particular SKU. */
-export type SkuTier = "Basic" | "Standard";
-
-/** A state of a server that is visible to user. */
-export type ServerState = "Ready" | "Dropping" | "Disabled";
-
-/** The mode to create a new server. */
-export type CreateMode = "Default" | "PointInTimeRestore";
-
-/** Resource properties shared by all ARM proxy resources. */
-export interface ProxyResource {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
-
-/** Resource properties including location and tags. */
-export interface TrackedResource extends ProxyResource {
-  readonly location: string;
-  readonly tags?: Record<string, string>;
-}
-
-/** Billing information related properties of a server. */
-export interface Sku {
-  readonly capacity?: number;
-  readonly family?: string;
-  readonly name?: string;
-  readonly size?: string;
-  readonly tier?: SkuTier;
-}
-
-/** The properties of a server. */
-export interface ServerProperties {
-  readonly administratorLogin?: string;
-  readonly fullyQualifiedDomainName?: string;
-  readonly sslEnforcement?: SslEnforcement;
-  readonly storageMB?: number;
-  readonly userVisibleState?: ServerState;
-  readonly version?: ServerVersion;
-}
-
-/** Represents a server. */
-export interface Server extends TrackedResource {
-  readonly properties?: ServerProperties;
-  readonly sku?: Sku;
-}
+const PROVIDER = "Microsoft.DBforPostgreSQL";
+const SUB = "/subscriptions/{subscriptionId}";
+const SUB_PROVIDER = `${SUB}/providers/${PROVIDER}`;
+const GROUP = `${SUB}/resourceGroups/{resourceGroupName}/providers/${PROVIDER}`;
+const SERVER = `${GROUP}/servers/{serverName}`;
 
 /**
- * The properties used to create a new server.
+ * The operation table, in SDK_ENDPOINTS order:
  *
- * `createMode: "Default"` requires `administratorLogin` and
- * `administratorLoginPassword`; `createMode: "PointInTimeRestore"` requires
- * `sourceServerId` and `restorePointInTime`.
+ * | idx | operation |
+ * |-----|-----------|
+ * | 0   | Operations_List |
+ * | 1   | CheckNameAvailability_Execute |
+ * | 2   | LocationBasedPerformanceTier_List |
+ * | 3   | PerformanceTiers_List |
+ * | 4   | Servers_List |
+ * | 5   | Servers_ListByResourceGroup |
+ * | 6   | Servers_Delete |
+ * | 7   | Servers_Get |
+ * | 8   | Servers_Update |
+ * | 9   | Servers_Create |
+ * | 10  | Configurations_ListByServer |
+ * | 11  | Configurations_Get |
+ * | 12  | Configurations_CreateOrUpdate |
+ * | 13  | Databases_ListByServer |
+ * | 14  | Databases_Delete |
+ * | 15  | Databases_Get |
+ * | 16  | Databases_CreateOrUpdate |
+ * | 17  | FirewallRules_ListByServer |
+ * | 18  | FirewallRules_Delete |
+ * | 19  | FirewallRules_Get |
+ * | 20  | FirewallRules_CreateOrUpdate |
+ * | 21  | LogFiles_ListByServer |
  */
-export interface ServerPropertiesForCreate {
-  readonly createMode: CreateMode;
-  readonly sslEnforcement?: SslEnforcement;
-  readonly storageMB?: number;
-  readonly version?: ServerVersion;
-  readonly administratorLogin?: string;
-  readonly administratorLoginPassword?: string;
-  readonly sourceServerId?: string;
-  readonly restorePointInTime?: string;
-}
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  { method: "GET", path: `/providers/${PROVIDER}/operations`, operationId: "Operations_List" },
+  { method: "POST", path: `${SUB_PROVIDER}/checkNameAvailability`, operationId: "CheckNameAvailability_Execute" },
+  {
+    method: "GET",
+    path: `${SUB_PROVIDER}/locations/{locationName}/performanceTiers`,
+    operationId: "LocationBasedPerformanceTier_List",
+  },
+  { method: "GET", path: `${SUB_PROVIDER}/performanceTiers`, operationId: "PerformanceTiers_List" },
+  { method: "GET", path: `${SUB_PROVIDER}/servers`, operationId: "Servers_List" },
+  { method: "GET", path: `${GROUP}/servers`, operationId: "Servers_ListByResourceGroup" },
+  { method: "DELETE", path: SERVER, operationId: "Servers_Delete" },
+  { method: "GET", path: SERVER, operationId: "Servers_Get" },
+  { method: "PATCH", path: SERVER, operationId: "Servers_Update" },
+  { method: "PUT", path: SERVER, operationId: "Servers_Create" },
+  { method: "GET", path: `${SERVER}/configurations`, operationId: "Configurations_ListByServer" },
+  { method: "GET", path: `${SERVER}/configurations/{configurationName}`, operationId: "Configurations_Get" },
+  { method: "PUT", path: `${SERVER}/configurations/{configurationName}`, operationId: "Configurations_CreateOrUpdate" },
+  { method: "GET", path: `${SERVER}/databases`, operationId: "Databases_ListByServer" },
+  { method: "DELETE", path: `${SERVER}/databases/{databaseName}`, operationId: "Databases_Delete" },
+  { method: "GET", path: `${SERVER}/databases/{databaseName}`, operationId: "Databases_Get" },
+  { method: "PUT", path: `${SERVER}/databases/{databaseName}`, operationId: "Databases_CreateOrUpdate" },
+  { method: "GET", path: `${SERVER}/firewallRules`, operationId: "FirewallRules_ListByServer" },
+  { method: "DELETE", path: `${SERVER}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Delete" },
+  { method: "GET", path: `${SERVER}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Get" },
+  { method: "PUT", path: `${SERVER}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_CreateOrUpdate" },
+  { method: "GET", path: `${SERVER}/logFiles`, operationId: "LogFiles_ListByServer" },
+];
 
-/** The properties used to create a new server with the default mode. */
-export interface ServerPropertiesForDefaultCreate extends ServerPropertiesForCreate {
-  readonly createMode: "Default";
-  readonly administratorLogin: string;
-  readonly administratorLoginPassword: string;
-}
+/** Anything carrying the optional `api-version` override. */
+type Scope = { apiVersion?: string };
 
-/** The properties to create a new server by restoring from a backup. */
-export interface ServerPropertiesForRestore extends ServerPropertiesForCreate {
-  readonly createMode: "PointInTimeRestore";
-  readonly restorePointInTime: string;
-  readonly sourceServerId: string;
-}
-
-/** Represents a server to be created. */
-export interface ServerForCreate {
-  readonly location: string;
-  readonly properties: ServerPropertiesForCreate;
-  readonly sku?: Sku;
-  readonly tags?: Record<string, string>;
-}
-
-/** The properties that can be updated for a server. */
-export interface ServerUpdateProperties {
-  readonly administratorLoginPassword?: string;
-  readonly sslEnforcement?: SslEnforcement;
-  readonly storageMB?: number;
-  readonly version?: ServerVersion;
-}
-
-/** Parameters allowed to update for a server. */
-export interface ServerUpdateParameters {
-  readonly properties?: ServerUpdateProperties;
-  readonly sku?: Sku;
-  readonly tags?: Record<string, string>;
-}
-
-/** A list of servers. */
-export interface ServerListResult {
-  readonly value?: readonly Server[];
-}
-
-/** The properties of a configuration. */
-export interface ConfigurationProperties {
-  readonly allowedValues?: string;
-  readonly dataType?: string;
-  readonly defaultValue?: string;
-  readonly description?: string;
-  readonly source?: string;
-  readonly value?: string;
-}
-
-/** Represents a Configuration. */
-export interface Configuration extends ProxyResource {
-  readonly properties?: ConfigurationProperties;
-}
-
-/** A list of server configurations. */
-export interface ConfigurationListResult {
-  readonly value?: readonly Configuration[];
-}
-
-/** The properties of a database. */
-export interface DatabaseProperties {
-  readonly charset?: string;
-  readonly collation?: string;
-}
-
-/** Represents a Database. */
-export interface Database extends ProxyResource {
-  readonly properties?: DatabaseProperties;
-}
-
-/** A list of databases. */
-export interface DatabaseListResult {
-  readonly value?: readonly Database[];
-}
-
-/** The properties of a server firewall rule. */
-export interface FirewallRuleProperties {
-  readonly endIpAddress: string;
-  readonly startIpAddress: string;
-}
-
-/** Represents a server firewall rule. */
-export interface FirewallRule extends ProxyResource {
-  readonly properties: FirewallRuleProperties;
-}
-
-/** A list of firewall rules. */
-export interface FirewallRuleListResult {
-  readonly value?: readonly FirewallRule[];
-}
-
-/** The properties of a log file. */
-export interface LogFileProperties {
-  readonly createdTime?: string;
-  readonly lastModifiedTime?: string;
-  readonly name?: string;
-  readonly sizeInKB?: number;
-  readonly type?: string;
-  readonly url?: string;
-}
-
-/** Represents a log file. */
-export interface LogFile extends ProxyResource {
-  readonly properties?: LogFileProperties;
-}
-
-/** A list of log files. */
-export interface LogFileListResult {
-  readonly value?: readonly LogFile[];
-}
-
-/** Represents a resource name availability. */
-export interface NameAvailability {
-  readonly message?: string;
-  readonly nameAvailable?: boolean;
-  readonly reason?: string;
-}
-
-/** Request from client to check resource name availability. */
-export interface NameAvailabilityRequest {
-  readonly name: string;
-  readonly type?: string;
-}
-
-/** Display metadata associated with an operation. */
-export interface OperationDisplay {
-  readonly description?: string;
-  readonly operation?: string;
-  readonly provider?: string;
-  readonly resource?: string;
-}
-
-/** REST API operation definition. */
-export interface Operation {
-  readonly display?: OperationDisplay;
-  readonly name?: string;
-  readonly origin?: "NotSpecified" | "user" | "system";
-  readonly properties?: Record<string, unknown>;
-}
-
-/** A list of resource provider operations. */
-export interface OperationListResult {
-  readonly value?: readonly Operation[];
-}
-
-/** Service level objectives for a performance tier. */
-export interface PerformanceTierServiceLevelObjectives {
-  readonly dtu?: number;
-  readonly edition?: string;
-  readonly id?: string;
-  readonly storageMB?: number;
-}
-
-/** Performance tier properties. */
-export interface PerformanceTierProperties {
-  readonly backupRetentionDays?: number;
-  readonly id?: string;
-  readonly serviceLevelObjectives?: readonly PerformanceTierServiceLevelObjectives[];
-}
-
-/** A list of performance tiers. */
-export interface PerformanceTierListResult {
-  readonly value?: readonly PerformanceTierProperties[];
-}
-
-/** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
-  baseUrl?: string;
-  /** Default subscription id for convenience calls. */
-  subscriptionId?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
-  apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
-  accessToken?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
-/** Options accepted by operations without path parameters. */
-export interface ApiVersionParams {
-  apiVersion?: string;
-}
-
-/** Options accepted by subscription-scoped operations. */
-export interface SubscriptionParams {
-  subscriptionId: string;
-  apiVersion?: string;
-}
-
-/** Options accepted by location-scoped operations. */
-export interface LocationParams extends SubscriptionParams {
-  locationName: string;
-}
-
-/** Options accepted by resource-group-scoped operations. */
-export interface ResourceGroupParams extends SubscriptionParams {
-  resourceGroupName: string;
-}
-
-/** Options accepted by server-scoped operations. */
-export interface ServerParams extends ResourceGroupParams {
-  serverName: string;
-}
-
-/** Options accepted by configuration-scoped operations. */
-export interface ConfigurationParams extends ServerParams {
-  configurationName: string;
-}
-
-/** Options accepted by database-scoped operations. */
-export interface DatabaseParams extends ServerParams {
-  databaseName: string;
-}
-
-/** Options accepted by firewall-rule-scoped operations. */
-export interface FirewallRuleParams extends ServerParams {
-  firewallRuleName: string;
+/** Client settings kept in one place to keep the bundle small. */
+interface Cfg {
+  v: string;
+  t: string | undefined;
+  h: Record<string, string>;
+  ms: number;
+  r: number;
+  d: number;
+  f: FetchLike;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -448,23 +180,25 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-04-30-preview";
-const PROVIDER = "Microsoft.DBforPostgreSQL";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+/** Replace every `{name}` placeholder with an encoded parameter value. */
+function fill(path: string, params: object): string {
+  const source = params as Record<string, unknown>;
+  return path.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    const value = source[key];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return encodeURIComponent(value);
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -473,7 +207,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parse(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -487,6 +221,11 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function backoff(response: Response, attempt: number, base: number): number {
+  const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+  return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : base * (attempt + 1);
+}
+
 /**
  * Typed client for the Azure Database for PostgreSQL management API.
  *
@@ -498,38 +237,33 @@ export class OrchidClient {
   readonly baseUrl: string;
   /** Default subscription used when a call does not supply one. */
   readonly subscriptionId: string | undefined;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly cfg: Cfg;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.cfg = {
+      v: options.apiVersion ?? "2017-04-30-preview",
+      t: options.accessToken,
+      h: options.headers ?? {},
+      ms: options.timeoutMs ?? 15_000,
+      r: options.maxRetries ?? 2,
+      d: options.baseDelayMs ?? 50,
+      f: options.fetch ?? globalThis.fetch,
+    };
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -537,326 +271,166 @@ export class OrchidClient {
     return url;
   }
 
-  private sub(params: SubscriptionParams): string {
-    return encodeSegment(params.subscriptionId, "subscriptionId");
+  /** Resolve table row `index` and execute it. */
+  call<T>(index: number, params: object = {}, body?: unknown, options?: RequestOptions): Promise<T> {
+    const endpoint = SDK_ENDPOINTS[index] as EndpointSpec;
+    const apiVersion = (params as Scope).apiVersion ?? this.cfg.v;
+    return this.request<T>(endpoint.method, fill(endpoint.path, params), apiVersion, body, options ?? {});
   }
 
-  private group(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${this.sub(params)}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      `/providers/${PROVIDER}`
-    );
+  /** Resolve one table row for a typed convenience method. */
+  private op<T>(index: number, params: Scope = {}, body?: unknown, options?: RequestOptions): Promise<T> {
+    return this.call<T>(index, params, body, options);
   }
 
-  private serverPath(params: ServerParams): string {
-    return `${this.group(params)}/servers/${encodeSegment(params.serverName, "serverName")}`;
+  /** `GET /providers/Microsoft.DBforPostgreSQL/operations` — list REST API operations. */
+  operationsList(params: ApiVersionParams = {}, options?: RequestOptions): Promise<OperationListResult> {
+    return this.op<OperationListResult>(0, params, undefined, options);
   }
 
-  /** `GET /providers/Microsoft.DBforPostgreSQL/operations` — list available REST API operations. */
-  async operationsList(params: ApiVersionParams = {}, options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      `/providers/${PROVIDER}/operations`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/checkNameAvailability`. */
-  async checkNameAvailabilityExecute(
+  /** `POST .../checkNameAvailability` — check resource name availability. */
+  checkNameAvailabilityExecute(
     params: SubscriptionParams,
     body: NameAvailabilityRequest,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<NameAvailability> {
-    return this.request<NameAvailability>(
-      "POST",
-      `/subscriptions/${this.sub(params)}/providers/${PROVIDER}/checkNameAvailability`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op<NameAvailability>(1, params, body, options);
   }
 
   /** `GET .../locations/{locationName}/performanceTiers` — list performance tiers at a location. */
-  async locationBasedPerformanceTierList(
+  locationBasedPerformanceTierList(
     params: LocationParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PerformanceTierListResult> {
-    return this.request<PerformanceTierListResult>(
-      "GET",
-      `/subscriptions/${this.sub(params)}/providers/${PROVIDER}/locations/${encodeSegment(params.locationName, "locationName")}/performanceTiers`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op<PerformanceTierListResult>(2, params, undefined, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/performanceTiers`. */
-  async performanceTiersList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<PerformanceTierListResult> {
-    return this.request<PerformanceTierListResult>(
-      "GET",
-      `/subscriptions/${this.sub(params)}/providers/${PROVIDER}/performanceTiers`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../performanceTiers` — list performance tiers in a subscription. */
+  performanceTiersList(params: SubscriptionParams, options?: RequestOptions): Promise<PerformanceTierListResult> {
+    return this.op<PerformanceTierListResult>(3, params, undefined, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/servers`. */
-  async serversList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ServerListResult> {
-    return this.request<ServerListResult>(
-      "GET",
-      `/subscriptions/${this.sub(params)}/providers/${PROVIDER}/servers`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../servers` — list all servers in a subscription. */
+  serversList(params: SubscriptionParams, options?: RequestOptions): Promise<ServerListResult> {
+    return this.op<ServerListResult>(4, params, undefined, options);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers`. */
-  async serversListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<ServerListResult> {
-    return this.request<ServerListResult>(
-      "GET",
-      `${this.group(params)}/servers`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../servers/{serverName}` — get information about a server. */
-  async serversGet(params: ServerParams, options: RequestOptions = {}): Promise<Server> {
-    return this.request<Server>(
-      "GET",
-      this.serverPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../servers/{serverName}` — create a new server or overwrite an existing one. */
-  async serversCreate(
-    params: ServerParams,
-    body: ServerForCreate,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    return this.request<Server>(
-      "PUT",
-      this.serverPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../servers/{serverName}` — update an existing server. */
-  async serversUpdate(
-    params: ServerParams,
-    body: ServerUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    return this.request<Server>(
-      "PATCH",
-      this.serverPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+  /** `GET .../resourceGroups/{resourceGroupName}/.../servers` — list servers in a group. */
+  serversListByResourceGroup(params: ResourceGroupParams, options?: RequestOptions): Promise<ServerListResult> {
+    return this.op<ServerListResult>(5, params, undefined, options);
   }
 
   /** `DELETE .../servers/{serverName}` — delete a server. */
-  async serversDelete(params: ServerParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.serverPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async serversDelete(params: ServerParams, options?: RequestOptions): Promise<void> {
+    await this.op<unknown>(6, params, undefined, options);
   }
 
-  /** `GET .../servers/{serverName}/configurations`. */
-  async configurationsListByServer(
-    params: ServerParams,
-    options: RequestOptions = {}
-  ): Promise<ConfigurationListResult> {
-    return this.request<ConfigurationListResult>(
-      "GET",
-      `${this.serverPath(params)}/configurations`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../servers/{serverName}` — get information about a server. */
+  serversGet(params: ServerParams, options?: RequestOptions): Promise<Server> {
+    return this.op<Server>(7, params, undefined, options);
   }
 
-  /** `GET .../configurations/{configurationName}`. */
-  async configurationsGet(params: ConfigurationParams, options: RequestOptions = {}): Promise<Configuration> {
-    return this.request<Configuration>(
-      "GET",
-      `${this.serverPath(params)}/configurations/${encodeSegment(params.configurationName, "configurationName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `PATCH .../servers/{serverName}` — update an existing server. */
+  serversUpdate(params: ServerParams, body: ServerUpdateParameters, options?: RequestOptions): Promise<Server> {
+    return this.op<Server>(8, params, body, options);
   }
 
-  /** `PUT .../configurations/{configurationName}`. */
-  async configurationsCreateOrUpdate(
+  /** `PUT .../servers/{serverName}` — create or overwrite a server. */
+  serversCreate(params: ServerParams, body: ServerForCreate, options?: RequestOptions): Promise<Server> {
+    return this.op<Server>(9, params, body, options);
+  }
+
+  /** `GET .../servers/{serverName}/configurations` — list server configurations. */
+  configurationsListByServer(params: ServerParams, options?: RequestOptions): Promise<ConfigurationListResult> {
+    return this.op<ConfigurationListResult>(10, params, undefined, options);
+  }
+
+  /** `GET .../configurations/{configurationName}` — get one configuration. */
+  configurationsGet(params: ConfigurationParams, options?: RequestOptions): Promise<Configuration> {
+    return this.op<Configuration>(11, params, undefined, options);
+  }
+
+  /** `PUT .../configurations/{configurationName}` — update a configuration. */
+  configurationsCreateOrUpdate(
     params: ConfigurationParams,
     body: Configuration,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Configuration> {
-    return this.request<Configuration>(
-      "PUT",
-      `${this.serverPath(params)}/configurations/${encodeSegment(params.configurationName, "configurationName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op<Configuration>(12, params, body, options);
   }
 
-  /** `GET .../servers/{serverName}/databases`. */
-  async databasesListByServer(params: ServerParams, options: RequestOptions = {}): Promise<DatabaseListResult> {
-    return this.request<DatabaseListResult>(
-      "GET",
-      `${this.serverPath(params)}/databases`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../servers/{serverName}/databases` — list databases of a server. */
+  databasesListByServer(params: ServerParams, options?: RequestOptions): Promise<DatabaseListResult> {
+    return this.op<DatabaseListResult>(13, params, undefined, options);
   }
 
-  /** `GET .../databases/{databaseName}`. */
-  async databasesGet(params: DatabaseParams, options: RequestOptions = {}): Promise<Database> {
-    return this.request<Database>(
-      "GET",
-      `${this.serverPath(params)}/databases/${encodeSegment(params.databaseName, "databaseName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `DELETE .../databases/{databaseName}` — delete a database. */
+  async databasesDelete(params: DatabaseParams, options?: RequestOptions): Promise<void> {
+    await this.op<unknown>(14, params, undefined, options);
   }
 
-  /** `PUT .../databases/{databaseName}`. */
-  async databasesCreateOrUpdate(
-    params: DatabaseParams,
-    body: Database,
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    return this.request<Database>(
-      "PUT",
-      `${this.serverPath(params)}/databases/${encodeSegment(params.databaseName, "databaseName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+  /** `GET .../databases/{databaseName}` — get one database. */
+  databasesGet(params: DatabaseParams, options?: RequestOptions): Promise<Database> {
+    return this.op<Database>(15, params, undefined, options);
   }
 
-  /** `DELETE .../databases/{databaseName}`. */
-  async databasesDelete(params: DatabaseParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.serverPath(params)}/databases/${encodeSegment(params.databaseName, "databaseName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `PUT .../databases/{databaseName}` — create or update a database. */
+  databasesCreateOrUpdate(params: DatabaseParams, body: Database, options?: RequestOptions): Promise<Database> {
+    return this.op<Database>(16, params, body, options);
   }
 
-  /** `GET .../servers/{serverName}/firewallRules`. */
-  async firewallRulesListByServer(
-    params: ServerParams,
-    options: RequestOptions = {}
-  ): Promise<FirewallRuleListResult> {
-    return this.request<FirewallRuleListResult>(
-      "GET",
-      `${this.serverPath(params)}/firewallRules`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../servers/{serverName}/firewallRules` — list firewall rules. */
+  firewallRulesListByServer(params: ServerParams, options?: RequestOptions): Promise<FirewallRuleListResult> {
+    return this.op<FirewallRuleListResult>(17, params, undefined, options);
   }
 
-  /** `GET .../firewallRules/{firewallRuleName}`. */
-  async firewallRulesGet(params: FirewallRuleParams, options: RequestOptions = {}): Promise<FirewallRule> {
-    return this.request<FirewallRule>(
-      "GET",
-      `${this.serverPath(params)}/firewallRules/${encodeSegment(params.firewallRuleName, "firewallRuleName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `DELETE .../firewallRules/{firewallRuleName}` — delete a firewall rule. */
+  async firewallRulesDelete(params: FirewallRuleParams, options?: RequestOptions): Promise<void> {
+    await this.op<unknown>(18, params, undefined, options);
   }
 
-  /** `PUT .../firewallRules/{firewallRuleName}`. */
-  async firewallRulesCreateOrUpdate(
+  /** `GET .../firewallRules/{firewallRuleName}` — get one firewall rule. */
+  firewallRulesGet(params: FirewallRuleParams, options?: RequestOptions): Promise<FirewallRule> {
+    return this.op<FirewallRule>(19, params, undefined, options);
+  }
+
+  /** `PUT .../firewallRules/{firewallRuleName}` — create or update a firewall rule. */
+  firewallRulesCreateOrUpdate(
     params: FirewallRuleParams,
     body: FirewallRule,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<FirewallRule> {
-    return this.request<FirewallRule>(
-      "PUT",
-      `${this.serverPath(params)}/firewallRules/${encodeSegment(params.firewallRuleName, "firewallRuleName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.op<FirewallRule>(20, params, body, options);
   }
 
-  /** `DELETE .../firewallRules/{firewallRuleName}`. */
-  async firewallRulesDelete(params: FirewallRuleParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.serverPath(params)}/firewallRules/${encodeSegment(params.firewallRuleName, "firewallRuleName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../servers/{serverName}/logFiles`. */
-  async logFilesListByServer(params: ServerParams, options: RequestOptions = {}): Promise<LogFileListResult> {
-    return this.request<LogFileListResult>(
-      "GET",
-      `${this.serverPath(params)}/logFiles`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../servers/{serverName}/logFiles` — list log files of a server. */
+  logFilesListByServer(params: ServerParams, options?: RequestOptions): Promise<LogFileListResult> {
+    return this.op<LogFileListResult>(21, params, undefined, options);
   }
 
   private async request<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
+    apiVersion: string,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    const url = this.buildUrl(path, { "api-version": apiVersion });
+    const cfg = this.cfg;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), cfg.ms);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(cfg.h)) {
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (cfg.t !== undefined) {
+          headers.set("Authorization", `Bearer ${clean(cfg.t)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -864,46 +438,26 @@ export class OrchidClient {
           init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await cfg.f(url, init);
+        const parsed = parse(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < cfg.r) {
+          await sleep(backoff(response, attempt, cfg.d));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= cfg.r) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(cfg.d * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
