@@ -54,13 +54,42 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-search-searchservice-2017-11-11-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const etagSchema = z.string().optional().describe("ETag precondition value.");
-const preferSchema = z
-  .string()
+/** Hard caps that keep hostile MCP payloads from exhausting memory or the stack. */
+const MAX_STRING_LENGTH = 8192;
+const MAX_ARRAY_LENGTH = 512;
+const MAX_SCHEMA_DEPTH = 42;
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** A bounded string: rejects oversize payloads and control characters early. */
+const boundedString = z.string().max(MAX_STRING_LENGTH).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/);
+
+/** Recursively reject prototype-pollution keys and excessively deep input. */
+function assertNoPollution(value: unknown, depth = 0): void {
+  if (depth > MAX_SCHEMA_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertNoPollution(item, depth + 1);
+    }
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (POLLUTION_KEYS.has(key)) {
+      throw new Error(`Prototype pollution key rejected: ${key}`);
+    }
+    assertNoPollution((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+const etagSchema = boundedString.optional().describe("ETag precondition value.");
+const preferSchema = boundedString
   .optional()
   .describe("Prefer header; use 'return=representation' to get the resource back.");
-const clientRequestIdSchema = z
-  .string()
+const clientRequestIdSchema = boundedString
   .optional()
   .describe("Tracking ID sent with the request to help with debugging.");
 
@@ -71,39 +100,44 @@ const conditionsShape = {
   prefer: preferSchema,
 } as const;
 
-const dataSourceNameSchema = z.string().min(1).describe("The name of the datasource.");
-const indexerNameSchema = z.string().min(1).describe("The name of the indexer.");
-const indexNameSchema = z.string().min(1).describe("The name of the index.");
-const skillsetNameSchema = z.string().min(1).describe("The name of the skillset.");
-const synonymMapNameSchema = z.string().min(1).describe("The name of the synonym map.");
+const dataSourceNameSchema = boundedString.min(1).describe("The name of the datasource.");
+const indexerNameSchema = boundedString.min(1).describe("The name of the indexer.");
+const indexNameSchema = boundedString.min(1).describe("The name of the index.");
+const skillsetNameSchema = boundedString.min(1).describe("The name of the skillset.");
+const synonymMapNameSchema = boundedString.min(1).describe("The name of the synonym map.");
+
+const safeRecord = z.preprocess((value: unknown) => {
+  assertNoPollution(value);
+  return value;
+}, z.record(z.unknown()));
 
 const dataContainerSchema = z
   .object({
-    name: z.string().min(1).describe("The name of the table, view or collection to index."),
-    query: z.string().optional().describe("A datasource-specific query applied to the container."),
+    name: boundedString.min(1).describe("The name of the table, view or collection to index."),
+    query: boundedString.optional().describe("A datasource-specific query applied to the container."),
   })
   .strict();
 
 const dataSourceSchema = z
   .object({
-    "@odata.etag": z.string().optional().describe("The ETag of the datasource."),
-    name: z.string().min(1).describe("The name of the datasource."),
-    description: z.string().optional().describe("The description of the datasource."),
+    "@odata.etag": boundedString.optional().describe("The ETag of the datasource."),
+    name: boundedString.min(1).describe("The name of the datasource."),
+    description: boundedString.optional().describe("The description of the datasource."),
     type: z
       .enum(["azuresql", "cosmosdb", "azureblob", "azuretable"])
       .describe("The type of the datasource."),
     credentials: z
-      .object({ connectionString: z.string().min(1).describe("The connection string.") })
+      .object({ connectionString: boundedString.min(1).describe("The connection string.") })
       .strict()
       .describe("Credentials used to connect to the datasource."),
     container: dataContainerSchema.describe("The entity that will be indexed."),
     dataChangeDetectionPolicy: z
-      .object({ "@odata.type": z.string().min(1) })
+      .object({ "@odata.type": boundedString.min(1) })
       .passthrough()
       .optional()
       .describe("The data change detection policy."),
     dataDeletionDetectionPolicy: z
-      .object({ "@odata.type": z.string().min(1) })
+      .object({ "@odata.type": boundedString.min(1) })
       .passthrough()
       .optional()
       .describe("The data deletion detection policy."),
@@ -112,15 +146,12 @@ const dataSourceSchema = z
 
 const fieldMappingSchema = z
   .object({
-    sourceFieldName: z.string().min(1).describe("The name of the field in the data source."),
-    targetFieldName: z.string().optional().describe("The name of the target field in the index."),
+    sourceFieldName: boundedString.min(1).describe("The name of the field in the data source."),
+    targetFieldName: boundedString.optional().describe("The name of the target field in the index."),
     mappingFunction: z
       .object({
-        name: z.string().min(1).describe("The name of the field mapping function."),
-        parameters: z
-          .record(z.unknown())
-          .optional()
-          .describe("A dictionary of parameter name/value pairs."),
+        name: boundedString.min(1).describe("The name of the field mapping function."),
+        parameters: safeRecord.optional().describe("A dictionary of parameter name/value pairs."),
       })
       .strict()
       .optional()
@@ -130,17 +161,19 @@ const fieldMappingSchema = z
 
 const indexerSchema = z
   .object({
-    "@odata.etag": z.string().optional().describe("The ETag of the indexer."),
-    name: z.string().min(1).describe("The name of the indexer."),
-    description: z.string().optional().describe("The description of the indexer."),
-    dataSourceName: z.string().min(1).describe("The datasource this indexer reads from."),
-    targetIndexName: z.string().min(1).describe("The index this indexer writes to."),
-    skillsetName: z.string().optional().describe("The skillset executing with this indexer."),
+    "@odata.etag": boundedString.optional().describe("The ETag of the indexer."),
+    name: boundedString.min(1).describe("The name of the indexer."),
+    description: boundedString.optional().describe("The description of the indexer."),
+    dataSourceName: boundedString.min(1).describe("The datasource this indexer reads from."),
+    targetIndexName: boundedString.min(1).describe("The index this indexer writes to."),
+    skillsetName: boundedString.optional().describe("The skillset executing with this indexer."),
     disabled: z.boolean().optional().describe("Whether the indexer is disabled."),
     schedule: z
       .object({
-        interval: z.string().min(1).describe("The interval between executions (ISO 8601 duration)."),
-        startTime: z.string().optional().describe("When the indexer should start running."),
+        interval: boundedString
+          .min(1)
+          .describe("The interval between executions (ISO 8601 duration)."),
+        startTime: boundedString.optional().describe("When the indexer should start running."),
       })
       .strict()
       .optional()
@@ -151,14 +184,15 @@ const indexerSchema = z
         maxFailedItems: z.number().int().optional().describe("Max failed items per execution."),
         maxFailedItemsPerBatch: z.number().int().optional().describe("Max failed items per batch."),
         base64EncodeKeys: z.boolean().optional().describe("Base64-encode key field values."),
-        configuration: z.record(z.unknown()).optional().describe("Indexer-specific configuration."),
+        configuration: safeRecord.optional().describe("Indexer-specific configuration."),
       })
       .strict()
       .optional()
       .describe("Parameters for indexer execution."),
-    fieldMappings: z.array(fieldMappingSchema).optional().describe("Field mappings."),
+    fieldMappings: z.array(fieldMappingSchema).max(MAX_ARRAY_LENGTH).optional().describe("Field mappings."),
     outputFieldMappings: z
       .array(fieldMappingSchema)
+      .max(MAX_ARRAY_LENGTH)
       .optional()
       .describe("Output field mappings applied after enrichment."),
   })
@@ -167,7 +201,7 @@ const indexerSchema = z
 const fieldSchema: z.ZodType<unknown> = z.lazy(() =>
   z
     .object({
-      name: z.string().min(1).describe("The name of the field."),
+      name: boundedString.min(1).describe("The name of the field."),
       type: z
         .enum([
           "Edm.String",
@@ -186,60 +220,79 @@ const fieldSchema: z.ZodType<unknown> = z.lazy(() =>
       sortable: z.boolean().optional().describe("Whether the field can be used in $orderby."),
       facetable: z.boolean().optional().describe("Whether the field can be used in facets."),
       retrievable: z.boolean().optional().describe("Whether the field is returned in results."),
-      analyzer: z.string().optional().describe("The analyzer used at indexing and query time."),
-      searchAnalyzer: z.string().optional().describe("The analyzer used at query time."),
-      indexAnalyzer: z.string().optional().describe("The analyzer used at indexing time."),
-      synonymMaps: z.array(z.string()).optional().describe("Associated synonym map names."),
-      fields: z.array(z.lazy(() => fieldSchema)).optional().describe("Sub-fields of a complex field."),
+      analyzer: boundedString.optional().describe("The analyzer used at indexing and query time."),
+      searchAnalyzer: boundedString.optional().describe("The analyzer used at query time."),
+      indexAnalyzer: boundedString.optional().describe("The analyzer used at indexing time."),
+      synonymMaps: z.array(boundedString).max(MAX_ARRAY_LENGTH).optional().describe("Associated synonym map names."),
+      fields: z
+        .array(z.lazy(() => fieldSchema))
+        .max(MAX_ARRAY_LENGTH)
+        .optional()
+        .describe("Sub-fields of a complex field."),
     })
     .strict()
 );
 
 const indexSchema = z
   .object({
-    "@odata.etag": z.string().optional().describe("The ETag of the index."),
-    name: z.string().min(1).describe("The name of the index."),
-    fields: z.array(fieldSchema).min(1).describe("The fields of the index."),
-    scoringProfiles: z.array(z.record(z.unknown())).optional().describe("The scoring profiles."),
-    defaultScoringProfile: z.string().optional().describe("The default scoring profile name."),
+    "@odata.etag": boundedString.optional().describe("The ETag of the index."),
+    name: boundedString.min(1).describe("The name of the index."),
+    fields: z.array(fieldSchema).min(1).max(MAX_ARRAY_LENGTH).describe("The fields of the index."),
+    scoringProfiles: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("The scoring profiles."),
+    defaultScoringProfile: boundedString.optional().describe("The default scoring profile name."),
     corsOptions: z
       .object({
-        allowedOrigins: z.array(z.string()).describe("Origins allowed to call the index."),
+        allowedOrigins: z
+          .array(boundedString)
+          .max(MAX_ARRAY_LENGTH)
+          .describe("Origins allowed to call the index."),
         maxAgeInSeconds: z.number().int().optional().describe("CORS preflight cache duration."),
       })
       .strict()
       .optional()
       .describe("Cross-Origin Resource Sharing options."),
-    suggesters: z.array(z.record(z.unknown())).optional().describe("The suggesters."),
-    analyzers: z.array(z.record(z.unknown())).optional().describe("Custom analyzers."),
-    tokenizers: z.array(z.record(z.unknown())).optional().describe("Custom tokenizers."),
-    tokenFilters: z.array(z.record(z.unknown())).optional().describe("Custom token filters."),
-    charFilters: z.array(z.record(z.unknown())).optional().describe("Custom character filters."),
-    encryptionKey: z.record(z.unknown()).optional().describe("Customer-managed encryption key."),
+    suggesters: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("The suggesters."),
+    analyzers: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("Custom analyzers."),
+    tokenizers: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("Custom tokenizers."),
+    tokenFilters: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("Custom token filters."),
+    charFilters: z.array(safeRecord).max(MAX_ARRAY_LENGTH).optional().describe("Custom character filters."),
+    encryptionKey: safeRecord.optional().describe("Customer-managed encryption key."),
   })
   .strict();
 
 const analyzeRequestSchema = z
   .object({
-    text: z.string().describe("The text to break into tokens."),
-    analyzer: z.string().optional().describe("The name of the analyzer to use."),
-    tokenizer: z.string().optional().describe("The name of the tokenizer to use."),
-    tokenFilters: z.array(z.string()).optional().describe("Token filters to apply."),
-    charFilters: z.array(z.string()).optional().describe("Character filters to apply."),
+    text: z.string().max(MAX_STRING_LENGTH).describe("The text to break into tokens."),
+    analyzer: boundedString.optional().describe("The name of the analyzer to use."),
+    tokenizer: boundedString.optional().describe("The name of the tokenizer to use."),
+    tokenFilters: z
+      .array(boundedString)
+      .max(MAX_ARRAY_LENGTH)
+      .optional()
+      .describe("Token filters to apply."),
+    charFilters: z
+      .array(boundedString)
+      .max(MAX_ARRAY_LENGTH)
+      .optional()
+      .describe("Character filters to apply."),
   })
   .strict();
 
 const skillSchema = z
   .object({
-    "@odata.type": z.string().min(1).describe("The discriminator of the skill."),
-    description: z.string().optional().describe("The description of the skill."),
-    context: z.string().optional().describe("The level at which operations take place."),
+    "@odata.type": boundedString.min(1).describe("The discriminator of the skill."),
+    description: boundedString.optional().describe("The description of the skill."),
+    context: boundedString.optional().describe("The level at which operations take place."),
     inputs: z
-      .array(z.object({ name: z.string(), source: z.string() }).strict())
+      .array(z.object({ name: boundedString, source: boundedString }).strict())
+      .max(MAX_ARRAY_LENGTH)
       .optional()
       .describe("Inputs of the skill."),
     outputs: z
-      .array(z.object({ name: z.string(), targetName: z.string().optional() }).strict())
+      .array(
+        z.object({ name: boundedString, targetName: boundedString.optional() }).strict()
+      )
+      .max(MAX_ARRAY_LENGTH)
       .optional()
       .describe("Outputs of the skill."),
   })
@@ -247,12 +300,12 @@ const skillSchema = z
 
 const skillsetSchema = z
   .object({
-    "@odata.etag": z.string().optional().describe("The ETag of the skillset."),
-    name: z.string().min(1).describe("The name of the skillset."),
-    description: z.string().describe("The description of the skillset."),
-    skills: z.array(skillSchema).min(1).describe("The skills in the skillset."),
+    "@odata.etag": boundedString.optional().describe("The ETag of the skillset."),
+    name: boundedString.min(1).describe("The name of the skillset."),
+    description: boundedString.describe("The description of the skillset."),
+    skills: z.array(skillSchema).min(1).max(MAX_ARRAY_LENGTH).describe("The skills in the skillset."),
     cognitiveServices: z
-      .object({ "@odata.type": z.string().min(1), key: z.string().optional() })
+      .object({ "@odata.type": boundedString.min(1), key: boundedString.optional() })
       .passthrough()
       .optional()
       .describe("The cognitive services resource attached to the skillset."),
@@ -261,11 +314,11 @@ const skillsetSchema = z
 
 const synonymMapSchema = z
   .object({
-    "@odata.etag": z.string().optional().describe("The ETag of the synonym map."),
-    name: z.string().min(1).describe("The name of the synonym map."),
+    "@odata.etag": boundedString.optional().describe("The ETag of the synonym map."),
+    name: boundedString.min(1).describe("The name of the synonym map."),
     format: z.literal("solr").describe("The format of the synonym map."),
-    synonyms: z.string().min(1).describe("Synonym rules separated by newlines."),
-    encryptionKey: z.record(z.unknown()).optional().describe("Customer-managed encryption key."),
+    synonyms: boundedString.min(1).describe("Synonym rules separated by newlines."),
+    encryptionKey: safeRecord.optional().describe("Customer-managed encryption key."),
   })
   .strict();
 
@@ -274,9 +327,16 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/** Redact credentials and bound the size of anything echoed back to a caller. */
+function safeMessage(client: SearchServiceClient, error: unknown): string {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const redacted = client.redact(raw);
+  return redacted.length > 512 ? `${redacted.slice(0, 512)}[truncated]` : redacted;
+}
+
+function errorResult(client: SearchServiceClient, error: unknown): McpToolResult {
   const status = error instanceof ApiError ? error.status : 0;
+  const message = safeMessage(client, error);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -284,23 +344,37 @@ function errorResult(error: unknown): McpToolResult {
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
+  client: SearchServiceClient,
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return errorResult(client, new Error("Tool input must be an object"));
+  }
+  try {
+    assertNoPollution(input);
+  } catch (error) {
+    return errorResult(client, error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    const issues = parsed.error.issues
+      .slice(0, 8)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ");
+    return errorResult(client, new Error(issues));
   }
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(client, error);
   }
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: SearchServiceClient): readonly McpTool[] {
+  const conditions = z.object({ ...conditionsShape }).strict();
   const tools: McpTool[] = [
     {
       name: "datasources_list",
@@ -308,11 +382,9 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "GET",
       path: "/datasources",
       operationId: "DataSources_List",
-      inputSchema: z.object({ ...conditionsShape }).strict(),
+      inputSchema: conditions,
       handler: (input) =>
-        run(z.object({ ...conditionsShape }).strict(), input, (): Promise<DataSourceListResult> =>
-          client.listDataSources()
-        ),
+        run(client, conditions, input, (): Promise<DataSourceListResult> => client.listDataSources()),
     },
     {
       name: "datasources_create",
@@ -323,6 +395,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ body: dataSourceSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ body: dataSourceSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<DataSource> =>
@@ -338,6 +411,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ dataSourceName: dataSourceNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ dataSourceName: dataSourceNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -359,6 +433,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ dataSourceName: dataSourceNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ dataSourceName: dataSourceNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<DataSource> =>
@@ -376,6 +451,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z
             .object({ dataSourceName: dataSourceNameSchema, body: dataSourceSchema, ...conditionsShape })
             .strict(),
@@ -395,11 +471,9 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "GET",
       path: "/indexers",
       operationId: "Indexers_List",
-      inputSchema: z.object({ ...conditionsShape }).strict(),
+      inputSchema: conditions,
       handler: (input) =>
-        run(z.object({ ...conditionsShape }).strict(), input, (): Promise<IndexerListResult> =>
-          client.listIndexers()
-        ),
+        run(client, conditions, input, (): Promise<IndexerListResult> => client.listIndexers()),
     },
     {
       name: "indexers_create",
@@ -410,6 +484,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ body: indexerSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ body: indexerSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Indexer> =>
@@ -425,6 +500,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -446,6 +522,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Indexer> =>
@@ -463,6 +540,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, body: indexerSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Indexer> =>
@@ -483,6 +561,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -502,6 +581,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -519,6 +599,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexerName: indexerNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<IndexerExecutionInfo> =>
@@ -533,8 +614,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       operationId: "Indexes_List",
       inputSchema: z
         .object({
-          select: z
-            .string()
+          select: boundedString
             .optional()
             .describe("Comma-separated list of index properties to retrieve, or '*'."),
           ...conditionsShape,
@@ -542,10 +622,10 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z
             .object({
-              select: z
-                .string()
+              select: boundedString
                 .optional()
                 .describe("Comma-separated list of index properties to retrieve, or '*'."),
               ...conditionsShape,
@@ -568,6 +648,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ body: indexSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ body: indexSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Index> =>
@@ -583,6 +664,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -604,6 +686,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Index> =>
@@ -629,6 +712,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z
             .object({
               indexName: indexNameSchema,
@@ -657,10 +741,12 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "POST",
       path: "/indexes('{indexName}')/search.analyze",
       operationId: "Indexes_Analyze",
-      inputSchema: z.object({ indexName: indexNameSchema, body: analyzeRequestSchema, ...conditionsShape })
+      inputSchema: z
+        .object({ indexName: indexNameSchema, body: analyzeRequestSchema, ...conditionsShape })
         .strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexName: indexNameSchema, body: analyzeRequestSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<AnalyzeResult> =>
@@ -678,6 +764,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ indexName: indexNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<IndexGetStatisticsResult> =>
@@ -690,11 +777,9 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "GET",
       path: "/servicestats",
       operationId: "GetServiceStatistics",
-      inputSchema: z.object({ ...conditionsShape }).strict(),
+      inputSchema: conditions,
       handler: (input) =>
-        run(z.object({ ...conditionsShape }).strict(), input, (): Promise<ServiceStatistics> =>
-          client.getServiceStatistics()
-        ),
+        run(client, conditions, input, (): Promise<ServiceStatistics> => client.getServiceStatistics()),
     },
     {
       name: "skillsets_list",
@@ -702,11 +787,9 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "GET",
       path: "/skillsets",
       operationId: "Skillsets_List",
-      inputSchema: z.object({ ...conditionsShape }).strict(),
+      inputSchema: conditions,
       handler: (input) =>
-        run(z.object({ ...conditionsShape }).strict(), input, (): Promise<SkillsetListResult> =>
-          client.listSkillsets()
-        ),
+        run(client, conditions, input, (): Promise<SkillsetListResult> => client.listSkillsets()),
     },
     {
       name: "skillsets_create",
@@ -717,6 +800,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ body: skillsetSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ body: skillsetSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Skillset> =>
@@ -732,6 +816,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ skillsetName: skillsetNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ skillsetName: skillsetNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -751,6 +836,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ skillsetName: skillsetNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ skillsetName: skillsetNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<Skillset> =>
@@ -768,6 +854,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z
             .object({ skillsetName: skillsetNameSchema, body: skillsetSchema, ...conditionsShape })
             .strict(),
@@ -785,11 +872,9 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       method: "GET",
       path: "/synonymmaps",
       operationId: "SynonymMaps_List",
-      inputSchema: z.object({ ...conditionsShape }).strict(),
+      inputSchema: conditions,
       handler: (input) =>
-        run(z.object({ ...conditionsShape }).strict(), input, (): Promise<SynonymMapListResult> =>
-          client.listSynonymMaps()
-        ),
+        run(client, conditions, input, (): Promise<SynonymMapListResult> => client.listSynonymMaps()),
     },
     {
       name: "synonymmaps_create",
@@ -800,6 +885,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ body: synonymMapSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ body: synonymMapSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<SynonymMap> =>
@@ -817,6 +903,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ synonymMapName: synonymMapNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ synonymMapName: synonymMapNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<null> => {
@@ -838,6 +925,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
       inputSchema: z.object({ synonymMapName: synonymMapNameSchema, ...conditionsShape }).strict(),
       handler: (input) =>
         run(
+          client,
           z.object({ synonymMapName: synonymMapNameSchema, ...conditionsShape }).strict(),
           input,
           async (parsed): Promise<SynonymMap> =>
@@ -855,6 +943,7 @@ export function createMcpTools(client: SearchServiceClient): readonly McpTool[] 
         .strict(),
       handler: (input) =>
         run(
+          client,
           z
             .object({ synonymMapName: synonymMapNameSchema, body: synonymMapSchema, ...conditionsShape })
             .strict(),

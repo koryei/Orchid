@@ -1,5 +1,7 @@
 export {
   SearchServiceClient,
+  TokenRefreshCoordinator,
+  attachTokenProvider,
   ApiError,
   SDK_ENDPOINTS,
   createClient,
