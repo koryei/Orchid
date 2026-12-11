@@ -1,0 +1,30 @@
+import type { EndpointRow } from "./common";
+
+/** Applications, certificates and the first job operations. */
+export const PART_1: readonly EndpointRow[] = [
+  ["GET", "/applications", "Application_List"],
+  ["GET", "/applications/{applicationId}", "Application_Get"],
+  ["GET", "/certificates", "Certificate_List"],
+  ["POST", "/certificates", "Certificate_Add"],
+  ["GET", "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})", "Certificate_Get"],
+  ["DELETE", "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})", "Certificate_Delete"],
+  ["POST", "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete", "Certificate_CancelDeletion"],
+  ["GET", "/jobs", "Job_List"],
+  ["POST", "/jobs", "Job_Add"],
+  ["GET", "/jobs/{jobId}", "Job_Get"],
+  ["PUT", "/jobs/{jobId}", "Job_Update"],
+  ["PATCH", "/jobs/{jobId}", "Job_Patch"],
+  ["DELETE", "/jobs/{jobId}", "Job_Delete"],
+  ["POST", "/jobs/{jobId}/addtaskcollection", "Task_AddCollection"],
+  ["POST", "/jobs/{jobId}/disable", "Job_Disable"],
+  ["POST", "/jobs/{jobId}/enable", "Job_Enable"],
+  ["GET", "/jobs/{jobId}/jobpreparationandreleasetaskstatus", "Job_ListPreparationAndReleaseTaskStatus"],
+  ["GET", "/jobs/{jobId}/taskcounts", "Job_GetTaskCounts"],
+  ["GET", "/jobs/{jobId}/tasks", "Task_List"],
+  ["POST", "/jobs/{jobId}/tasks", "Task_Add"],
+  ["GET", "/jobs/{jobId}/tasks/{taskId}", "Task_Get"],
+  ["PUT", "/jobs/{jobId}/tasks/{taskId}", "Task_Update"],
+  ["DELETE", "/jobs/{jobId}/tasks/{taskId}", "Task_Delete"],
+  ["GET", "/jobs/{jobId}/tasks/{taskId}/files", "File_ListFromTask"],
+  ["GET", "/jobs/{jobId}/tasks/{taskId}/files/{filePath}", "File_GetFromTask"],
+];

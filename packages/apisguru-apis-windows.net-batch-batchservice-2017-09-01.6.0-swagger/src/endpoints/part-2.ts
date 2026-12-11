@@ -1,0 +1,30 @@
+import type { EndpointRow } from "./common";
+
+/** Task files, job schedules and pool operations. */
+export const PART_2: readonly EndpointRow[] = [
+  ["DELETE", "/jobs/{jobId}/tasks/{taskId}/files/{filePath}", "File_DeleteFromTask"],
+  ["HEAD", "/jobs/{jobId}/tasks/{taskId}/files/{filePath}", "File_GetPropertiesFromTask"],
+  ["POST", "/jobs/{jobId}/tasks/{taskId}/reactivate", "Task_Reactivate"],
+  ["GET", "/jobs/{jobId}/tasks/{taskId}/subtasksinfo", "Task_ListSubtasks"],
+  ["POST", "/jobs/{jobId}/tasks/{taskId}/terminate", "Task_Terminate"],
+  ["POST", "/jobs/{jobId}/terminate", "Job_Terminate"],
+  ["GET", "/jobschedules", "JobSchedule_List"],
+  ["POST", "/jobschedules", "JobSchedule_Add"],
+  ["GET", "/jobschedules/{jobScheduleId}", "JobSchedule_Get"],
+  ["PUT", "/jobschedules/{jobScheduleId}", "JobSchedule_Update"],
+  ["PATCH", "/jobschedules/{jobScheduleId}", "JobSchedule_Patch"],
+  ["DELETE", "/jobschedules/{jobScheduleId}", "JobSchedule_Delete"],
+  ["HEAD", "/jobschedules/{jobScheduleId}", "JobSchedule_Exists"],
+  ["POST", "/jobschedules/{jobScheduleId}/disable", "JobSchedule_Disable"],
+  ["POST", "/jobschedules/{jobScheduleId}/enable", "JobSchedule_Enable"],
+  ["GET", "/jobschedules/{jobScheduleId}/jobs", "Job_ListFromJobSchedule"],
+  ["POST", "/jobschedules/{jobScheduleId}/terminate", "JobSchedule_Terminate"],
+  ["GET", "/lifetimejobstats", "Job_GetAllLifetimeStatistics"],
+  ["GET", "/lifetimepoolstats", "Pool_GetAllLifetimeStatistics"],
+  ["GET", "/nodeagentskus", "Account_ListNodeAgentSkus"],
+  ["GET", "/pools", "Pool_List"],
+  ["POST", "/pools", "Pool_Add"],
+  ["GET", "/pools/{poolId}", "Pool_Get"],
+  ["PATCH", "/pools/{poolId}", "Pool_Patch"],
+  ["DELETE", "/pools/{poolId}", "Pool_Delete"],
+];

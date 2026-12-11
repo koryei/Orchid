@@ -1,0 +1,30 @@
+import type { EndpointRow } from "./common";
+
+/** Pool scaling, compute nodes, node files and pool usage metrics. */
+export const PART_3: readonly EndpointRow[] = [
+  ["HEAD", "/pools/{poolId}", "Pool_Exists"],
+  ["POST", "/pools/{poolId}/disableautoscale", "Pool_DisableAutoScale"],
+  ["POST", "/pools/{poolId}/enableautoscale", "Pool_EnableAutoScale"],
+  ["POST", "/pools/{poolId}/evaluateautoscale", "Pool_EvaluateAutoScale"],
+  ["GET", "/pools/{poolId}/nodes", "ComputeNode_List"],
+  ["GET", "/pools/{poolId}/nodes/{nodeId}", "ComputeNode_Get"],
+  ["POST", "/pools/{poolId}/nodes/{nodeId}/disablescheduling", "ComputeNode_DisableScheduling"],
+  ["POST", "/pools/{poolId}/nodes/{nodeId}/enablescheduling", "ComputeNode_EnableScheduling"],
+  ["GET", "/pools/{poolId}/nodes/{nodeId}/files", "File_ListFromComputeNode"],
+  ["GET", "/pools/{poolId}/nodes/{nodeId}/files/{filePath}", "File_GetFromComputeNode"],
+  ["DELETE", "/pools/{poolId}/nodes/{nodeId}/files/{filePath}", "File_DeleteFromComputeNode"],
+  ["HEAD", "/pools/{poolId}/nodes/{nodeId}/files/{filePath}", "File_GetPropertiesFromComputeNode"],
+  ["GET", "/pools/{poolId}/nodes/{nodeId}/rdp", "ComputeNode_GetRemoteDesktop"],
+  ["POST", "/pools/{poolId}/nodes/{nodeId}/reboot", "ComputeNode_Reboot"],
+  ["POST", "/pools/{poolId}/nodes/{nodeId}/reimage", "ComputeNode_Reimage"],
+  ["GET", "/pools/{poolId}/nodes/{nodeId}/remoteloginsettings", "ComputeNode_GetRemoteLoginSettings"],
+  ["POST", "/pools/{poolId}/nodes/{nodeId}/users", "ComputeNode_AddUser"],
+  ["PUT", "/pools/{poolId}/nodes/{nodeId}/users/{userName}", "ComputeNode_UpdateUser"],
+  ["DELETE", "/pools/{poolId}/nodes/{nodeId}/users/{userName}", "ComputeNode_DeleteUser"],
+  ["POST", "/pools/{poolId}/removenodes", "Pool_RemoveNodes"],
+  ["POST", "/pools/{poolId}/resize", "Pool_Resize"],
+  ["POST", "/pools/{poolId}/stopresize", "Pool_StopResize"],
+  ["POST", "/pools/{poolId}/updateproperties", "Pool_UpdateProperties"],
+  ["POST", "/pools/{poolId}/upgradeos", "Pool_UpgradeOS"],
+  ["GET", "/poolusagemetrics", "Pool_ListUsageMetrics"],
+];
