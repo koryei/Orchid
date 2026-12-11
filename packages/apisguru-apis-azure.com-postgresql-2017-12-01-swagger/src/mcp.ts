@@ -21,6 +21,7 @@ import {
   type VirtualNetworkRule,
   type VirtualNetworkRuleListResult,
 } from "./client";
+import { assertSafeInput, FORBIDDEN_KEYS, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -61,6 +62,26 @@ const PROVIDER_PATH = "/providers/Microsoft.DBforPostgreSQL";
 const SUBSCRIPTION_PATH = `/subscriptions/{subscriptionId}${PROVIDER_PATH}`;
 const SERVER_PATH = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${PROVIDER_PATH}/servers/{serverName}`;
 
+/**
+ * Bounded, linear-time key/value record schema. Rejects prototype-polluting keys
+ * so hostile JSON can never reach `Object.prototype`.
+ */
+const safeRecordSchema = z
+  .record(z.string())
+  .superRefine((record, ctx) => {
+    for (const key of Object.keys(record)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Forbidden key in record" });
+      }
+      if (key.length > 512 || record[key] === undefined || record[key].length > 4096) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Record entry exceeds size limit" });
+      }
+    }
+    if (Object.keys(record).length > 64) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many record entries" });
+    }
+  });
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -71,6 +92,8 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/i)
   .optional()
   .describe("Client API version override (defaults to 2017-12-01)");
 
@@ -104,24 +127,24 @@ const childNameSchema = z
 
 const skuSchema = z
   .object({
-    name: z.string().min(1).optional().describe("The name of the sku"),
+    name: z.string().min(1).max(128).optional().describe("The name of the sku"),
     tier: z.enum(["Basic", "GeneralPurpose", "MemoryOptimized"]).optional().describe("The sku tier"),
-    capacity: z.number().int().min(0).optional().describe("The scale up/out capacity"),
-    size: z.string().min(1).optional().describe("The size code"),
-    family: z.string().min(1).optional().describe("The family of hardware"),
+    capacity: z.number().int().min(0).max(1_000).optional().describe("The scale up/out capacity"),
+    size: z.string().min(1).max(128).optional().describe("The size code"),
+    family: z.string().min(1).max(128).optional().describe("The family of hardware"),
   })
   .strict();
 
 const storageProfileSchema = z
   .object({
-    backupRetentionDays: z.number().int().min(0).optional(),
+    backupRetentionDays: z.number().int().min(0).max(35).optional(),
     geoRedundantBackup: z.enum(["Enabled", "Disabled"]).optional(),
     storageAutogrow: z.enum(["Enabled", "Disabled"]).optional(),
-    storageMB: z.number().int().min(0).optional(),
+    storageMB: z.number().int().min(0).max(16_777_472).optional(),
   })
   .strict();
 
-const tagsSchema = z.record(z.string()).optional().describe("Application-specific metadata key-value pairs");
+const tagsSchema = safeRecordSchema.optional().describe("Application-specific metadata key-value pairs");
 
 const serverPropertiesForCreateSchema = z
   .object({
@@ -129,16 +152,16 @@ const serverPropertiesForCreateSchema = z
     sslEnforcement: z.enum(["Enabled", "Disabled"]).optional(),
     storageProfile: storageProfileSchema.optional(),
     version: z.enum(["9.5", "9.6", "10", "10.0", "10.2", "11"]).optional(),
-    administratorLogin: z.string().min(1).optional(),
-    administratorLoginPassword: z.string().min(8).optional(),
-    sourceServerId: z.string().min(1).optional(),
-    restorePointInTime: z.string().min(1).optional(),
+    administratorLogin: z.string().min(1).max(128).optional(),
+    administratorLoginPassword: z.string().min(8).max(128).optional(),
+    sourceServerId: z.string().min(1).max(1024).optional(),
+    restorePointInTime: z.string().min(1).max(64).optional(),
   })
   .strict();
 
 const serverForCreateSchema = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(128),
     properties: serverPropertiesForCreateSchema,
     sku: skuSchema.optional(),
     tags: tagsSchema,
@@ -149,8 +172,8 @@ const serverUpdateParametersSchema = z
   .object({
     properties: z
       .object({
-        administratorLoginPassword: z.string().min(8).optional(),
-        replicationRole: z.string().min(1).optional(),
+        administratorLoginPassword: z.string().min(8).max(128).optional(),
+        replicationRole: z.string().min(1).max(128).optional(),
         sslEnforcement: z.enum(["Enabled", "Disabled"]).optional(),
         storageProfile: storageProfileSchema.optional(),
         version: z.enum(["9.5", "9.6", "10", "10.0", "10.2", "11"]).optional(),
@@ -164,16 +187,16 @@ const serverUpdateParametersSchema = z
 
 const nameAvailabilityRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Resource name to verify"),
-    type: z.string().min(1).optional().describe("Resource type used for verification"),
+    name: z.string().min(1).max(256).describe("Resource name to verify"),
+    type: z.string().min(1).max(256).optional().describe("Resource type used for verification"),
   })
   .strict();
 
 const proxyResourceSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
   })
   .strict();
 
@@ -181,12 +204,12 @@ const configurationSchema = proxyResourceSchema
   .extend({
     properties: z
       .object({
-        value: z.string().optional(),
-        description: z.string().optional(),
-        defaultValue: z.string().optional(),
-        dataType: z.string().optional(),
-        allowedValues: z.string().optional(),
-        source: z.string().optional(),
+        value: z.string().max(4096).optional(),
+        description: z.string().max(4096).optional(),
+        defaultValue: z.string().max(4096).optional(),
+        dataType: z.string().max(256).optional(),
+        allowedValues: z.string().max(4096).optional(),
+        source: z.string().max(256).optional(),
       })
       .strict()
       .optional(),
@@ -197,8 +220,8 @@ const databaseSchema = proxyResourceSchema
   .extend({
     properties: z
       .object({
-        charset: z.string().optional(),
-        collation: z.string().optional(),
+        charset: z.string().max(256).optional(),
+        collation: z.string().max(256).optional(),
       })
       .strict()
       .optional(),
@@ -209,8 +232,8 @@ const firewallRuleSchema = proxyResourceSchema
   .extend({
     properties: z
       .object({
-        startIpAddress: z.string().min(1),
-        endIpAddress: z.string().min(1),
+        startIpAddress: z.string().min(1).max(64),
+        endIpAddress: z.string().min(1).max(64),
       })
       .strict(),
   })
@@ -221,12 +244,12 @@ const securityAlertPolicySchema = proxyResourceSchema
     properties: z
       .object({
         state: z.enum(["Enabled", "Disabled"]),
-        disabledAlerts: z.array(z.string()).optional(),
-        emailAddresses: z.array(z.string()).optional(),
+        disabledAlerts: z.array(z.string().max(256)).max(64).optional(),
+        emailAddresses: z.array(z.string().max(320)).max(64).optional(),
         emailAccountAdmins: z.boolean().optional(),
-        storageEndpoint: z.string().optional(),
-        storageAccountAccessKey: z.string().optional(),
-        retentionDays: z.number().int().min(0).optional(),
+        storageEndpoint: z.string().max(2048).optional(),
+        storageAccountAccessKey: z.string().max(2048).optional(),
+        retentionDays: z.number().int().min(0).max(365).optional(),
       })
       .strict()
       .optional(),
@@ -237,7 +260,7 @@ const virtualNetworkRuleSchema = proxyResourceSchema
   .extend({
     properties: z
       .object({
-        virtualNetworkSubnetId: z.string().min(1),
+        virtualNetworkSubnetId: z.string().min(1).max(2048),
         ignoreMissingVnetServiceEndpoint: z.boolean().optional(),
       })
       .strict()
@@ -284,8 +307,8 @@ const serverChildInputSchema = z
 const checkNameSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
-    name: z.string().min(1).describe("Resource name to verify"),
-    type: z.string().min(1).optional().describe("Resource type used for verification"),
+    name: z.string().min(1).max(256).describe("Resource name to verify"),
+    type: z.string().min(1).max(256).optional().describe("Resource type used for verification"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -375,16 +398,16 @@ const virtualNetworkRuleInputSchema = z
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
+  if (error instanceof ApiError) {
+    return { content: [{ type: "text", text: `${error.status}: ${message}` }], isError: true };
+  }
+  return { content: [{ type: "text", text: message }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -392,12 +415,20 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    assertSafeInput(input);
   } catch (error) {
     return errorResult(error);
   }
+  const parsedResult = schema.safeParse(input);
+  if (!parsedResult.success) {
+    const summary = parsedResult.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ");
+    return { content: [{ type: "text", text: `Invalid input: ${redactSecrets(summary)}` }], isError: true };
+  }
+  const parsed: z.infer<Schema> = parsedResult.data;
   try {
     return textResult(await execute(parsed));
   } catch (error) {
@@ -807,7 +838,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

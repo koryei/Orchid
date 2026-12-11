@@ -3,7 +3,22 @@
  * (`apisguru-apis-azure.com-postgresql-2017-12-01-swagger`).
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (path parameters, query values, headers, JSON bodies, base URLs,
+ * access tokens and response payloads) passes through the hardening helpers in
+ * `./security` before it can reach the wire.
  */
+import {
+  assertSafeInput,
+  assertSafePathTemplate,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -470,6 +485,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in bytes (default 8388608). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -497,7 +514,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -506,25 +523,11 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-12-01";
+const DEFAULT_MAX_RESPONSE_BYTES = 8_388_608;
 const PROVIDER_PATH = "/providers/Microsoft.DBforPostgreSQL";
 const SUBSCRIPTION_PATH = `/subscriptions/{subscriptionId}${PROVIDER_PATH}`;
 const SERVER_PATH = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${PROVIDER_PATH}/servers/{serverName}`;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -540,9 +543,9 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError("Malformed JSON response", status, redactSecrets(text));
     }
-    return text;
+    return redactSecrets(text);
   }
 }
 
@@ -562,7 +565,9 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private tokenInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -573,35 +578,50 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   *
+   * @param pathTemplate - Endpoint template from {@link SDK_ENDPOINTS}.
+   * @param pathParams - Values interpolated into `{placeholders}`.
+   * @param query - Query parameters appended after validation.
+   * @returns The resolved, origin-checked URL.
+   */
   buildUrl(
     pathTemplate: string,
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const base = parseBaseUrl(this.baseUrl);
+    const template = assertSafePathTemplate(pathTemplate);
+    const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      if (!/^[A-Za-z][A-Za-z0-9]*$/.test(key)) {
+        throw new Error("Invalid path parameter name");
+      }
       const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
+    if (resolved.includes("{") || resolved.includes("}")) {
+      throw new Error("Unresolved path parameter");
+    }
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (!url.pathname.startsWith(`${basePath}/`) && url.pathname !== basePath) {
+      throw new Error("URL path escaped the configured base path (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -902,11 +922,38 @@ export class OrchidClient {
     );
   }
 
+  /**
+   * Resolve the bearer token exactly once per concurrent burst so racing requests
+   * cannot trigger parallel OAuth refreshes or leak a half-refreshed token.
+   *
+   * @returns The bearer token, or `undefined` when the client is anonymous.
+   */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    const source = this.accessToken;
+    if (typeof source !== "function") {
+      return source;
     }
-    return this.accessToken;
+    let pending = this.tokenInFlight;
+    if (pending === null) {
+      const created: Promise<string | undefined> = (async () => await source())();
+      this.tokenInFlight = created;
+      const clear = (): void => {
+        if (this.tokenInFlight === created) {
+          this.tokenInFlight = null;
+        }
+      };
+      void created.then(clear, clear);
+      pending = created;
+    }
+    return await pending;
+  }
+
+  private async readBody(response: Response): Promise<string> {
+    const text = await response.text();
+    if (text.length > this.maxResponseBytes) {
+      throw new ApiError("Response body exceeds size limit", response.status, undefined);
+    }
+    return text;
   }
 
   private async request<T>(
@@ -916,10 +963,17 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
+    if (!/^[A-Z]+$/.test(method)) {
+      throw new Error("Invalid HTTP method");
+    }
     const url = this.buildUrl(pathTemplate, pathParams, {
       "api-version": options.apiVersion ?? this.apiVersion,
     });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeInput(body);
+      payload = JSON.stringify(sanitizeJsonValue(body));
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -930,19 +984,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         const token = await this.resolveToken();
-        if (token) {
+        if (token !== undefined && token !== "") {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
+        const text = await this.readBody(response);
         const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
