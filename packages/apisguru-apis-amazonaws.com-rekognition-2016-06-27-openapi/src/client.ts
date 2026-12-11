@@ -10,7 +10,9 @@
 import {
   RETRYABLE_STATUS,
   appendQuery,
+  assertSafeHeader,
   backoffMs,
+  errorDetail,
   parseBody,
   resolveSameOrigin,
   sleep,
@@ -227,9 +229,25 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((op) => ({
 
 export type SdkEndpoint = (typeof OPERATIONS)[number]["operation"];
 
+/** Signature of every generated per-operation SDK method. */
+export type OperationMethod = (
+  input?: RekognitionRequest,
+  options?: RequestOptions
+) => Promise<RekognitionResponse>;
+
+/** Per-operation SDK methods, named after the camel-cased operation id. */
+export type OperationMethods = {
+  [K in SdkEndpoint as Uncapitalize<K>]: OperationMethod;
+};
+
 const OPERATION_INDEX: ReadonlyMap<string, OperationSpec> = new Map(
   OPERATIONS.map((op) => [op.operation, op])
 );
+
+/** Camel-cases an operation id into its SDK method name. */
+export function methodNameFor(operation: string): string {
+  return operation.charAt(0).toLowerCase() + operation.slice(1);
+}
 
 interface CallOptions {
   query?: Record<string, QueryValue>;
@@ -241,9 +259,9 @@ interface CallOptions {
 /**
  * Client for the Amazon Rekognition API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper over {@link RekognitionClient.invoke}.
+ * Transport concerns (origin locking, header validation, timeouts, abort
+ * signals, retry with backoff) live in one place so each endpoint method stays
+ * a thin, typed wrapper over {@link RekognitionClient.invoke}.
  */
 export class RekognitionClient {
   private readonly baseUrl: string;
@@ -255,15 +273,24 @@ export class RekognitionClient {
 
   constructor(config: RekognitionClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://rekognition.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
-    );
+    const base = (config.baseUrl ?? `https://rekognition.${region}.amazonaws.com`).replace(/\/+$/, "");
+    this.baseUrl = resolveSameOrigin(base, "/").replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    for (const [key, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(key, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+
+    const self = this as unknown as Record<string, OperationMethod>;
+    for (const op of OPERATIONS) {
+      self[methodNameFor(op.operation)] = (
+        input: RekognitionRequest = {},
+        options?: RequestOptions
+      ): Promise<RekognitionResponse> => this.invoke(op.operation, input, options);
+    }
   }
 
   /** The configured service origin, without a trailing slash. */
@@ -285,6 +312,10 @@ export class RekognitionClient {
     const url = this.buildUrl(template, options.query);
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const external = options.signal ?? this.signal;
+    const extraHeaders = Object.entries(options.headers ?? {});
+    for (const [key, value] of extraHeaders) {
+      assertSafeHeader(key, value);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -297,7 +328,7 @@ export class RekognitionClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of extraHeaders) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -315,7 +346,7 @@ export class RekognitionClient {
           continue;
         }
         throw new RekognitionApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${operationId}${errorDetail(parsed)}`,
           response.status,
           parsed
         );
@@ -361,416 +392,17 @@ export class RekognitionClient {
       "X-Amz-Target": targetFor(operationId),
       "X-Amz-Content-Sha256": stableHash(JSON.stringify(body)),
     };
-    return this.request<RekognitionResponse>(spec.method, operationId, `${TARGET_PATH_PREFIX}${operationId}`, {
-      query,
-      body,
-      headers,
-      ...options,
-    });
-  }
-
-  /** Associates faces with an existing UserID. */
-  associateFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("AssociateFaces", input, options);
-  }
-
-  /** Compares a source face against a target image. */
-  compareFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CompareFaces", input, options);
-  }
-
-  /** Copies a model version between projects. */
-  copyProjectVersion(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CopyProjectVersion", input, options);
-  }
-
-  /** Creates a face collection in a Region. */
-  createCollection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CreateCollection", input, options);
-  }
-
-  /** Creates a Custom Labels dataset. */
-  createDataset(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CreateDataset", input, options);
-  }
-
-  /** Initiates a Face Liveness session. */
-  createFaceLivenessSession(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("CreateFaceLivenessSession", input, options);
-  }
-
-  /** Creates a Custom Labels project. */
-  createProject(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CreateProject", input, options);
-  }
-
-  /** Trains a new Custom Labels model version. */
-  createProjectVersion(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("CreateProjectVersion", input, options);
-  }
-
-  /** Creates a streaming video processor. */
-  createStreamProcessor(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("CreateStreamProcessor", input, options);
-  }
-
-  /** Creates a user inside a collection. */
-  createUser(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("CreateUser", input, options);
-  }
-
-  /** Deletes a face collection. */
-  deleteCollection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteCollection", input, options);
-  }
-
-  /** Deletes a Custom Labels dataset. */
-  deleteDataset(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteDataset", input, options);
-  }
-
-  /** Deletes faces from a collection. */
-  deleteFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteFaces", input, options);
-  }
-
-  /** Deletes a Custom Labels project. */
-  deleteProject(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteProject", input, options);
-  }
-
-  /** Deletes a project policy. */
-  deleteProjectPolicy(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteProjectPolicy", input, options);
-  }
-
-  /** Deletes a Custom Labels model. */
-  deleteProjectVersion(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DeleteProjectVersion", input, options);
-  }
-
-  /** Deletes a stream processor. */
-  deleteStreamProcessor(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DeleteStreamProcessor", input, options);
-  }
-
-  /** Deletes a user from a collection. */
-  deleteUser(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DeleteUser", input, options);
-  }
-
-  /** Describes a face collection. */
-  describeCollection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DescribeCollection", input, options);
-  }
-
-  /** Describes a Custom Labels dataset. */
-  describeDataset(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DescribeDataset", input, options);
-  }
-
-  /** Lists model versions of a project. */
-  describeProjectVersions(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DescribeProjectVersions", input, options);
-  }
-
-  /** Gets information about projects. */
-  describeProjects(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DescribeProjects", input, options);
-  }
-
-  /** Describes a stream processor. */
-  describeStreamProcessor(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DescribeStreamProcessor", input, options);
-  }
-
-  /** Detects custom labels with a model. */
-  detectCustomLabels(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DetectCustomLabels", input, options);
-  }
-
-  /** Detects faces within an image. */
-  detectFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DetectFaces", input, options);
-  }
-
-  /** Detects real-world entities in an image. */
-  detectLabels(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DetectLabels", input, options);
-  }
-
-  /** Detects unsafe content in an image. */
-  detectModerationLabels(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DetectModerationLabels", input, options);
-  }
-
-  /** Detects personal protective equipment. */
-  detectProtectiveEquipment(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DetectProtectiveEquipment", input, options);
-  }
-
-  /** Detects text in an image. */
-  detectText(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DetectText", input, options);
-  }
-
-  /** Removes face associations from a user. */
-  disassociateFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("DisassociateFaces", input, options);
-  }
-
-  /** Splits a training dataset into test data. */
-  distributeDatasetEntries(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("DistributeDatasetEntries", input, options);
-  }
-
-  /** Gets information about a celebrity. */
-  getCelebrityInfo(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetCelebrityInfo", input, options);
-  }
-
-  /** Gets celebrity recognition results. */
-  getCelebrityRecognition(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("GetCelebrityRecognition", input, options);
-  }
-
-  /** Gets content moderation results. */
-  getContentModeration(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetContentModeration", input, options);
-  }
-
-  /** Gets face detection results. */
-  getFaceDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetFaceDetection", input, options);
-  }
-
-  /** Gets Face Liveness results. */
-  getFaceLivenessSessionResults(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("GetFaceLivenessSessionResults", input, options);
-  }
-
-  /** Gets face search results. */
-  getFaceSearch(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetFaceSearch", input, options);
-  }
-
-  /** Gets label detection results. */
-  getLabelDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetLabelDetection", input, options);
-  }
-
-  /** Gets person path tracking results. */
-  getPersonTracking(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetPersonTracking", input, options);
-  }
-
-  /** Gets segment detection results. */
-  getSegmentDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetSegmentDetection", input, options);
-  }
-
-  /** Gets text detection results. */
-  getTextDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("GetTextDetection", input, options);
-  }
-
-  /** Indexes faces into a collection. */
-  indexFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("IndexFaces", input, options);
-  }
-
-  /** Lists collection IDs in the account. */
-  listCollections(input: RekognitionRequest = {}, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListCollections", input, options);
-  }
-
-  /** Lists dataset entries. */
-  listDatasetEntries(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListDatasetEntries", input, options);
-  }
-
-  /** Lists the labels of a dataset. */
-  listDatasetLabels(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListDatasetLabels", input, options);
-  }
-
-  /** Lists face metadata of a collection. */
-  listFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListFaces", input, options);
-  }
-
-  /** Lists project policies of a project. */
-  listProjectPolicies(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListProjectPolicies", input, options);
-  }
-
-  /** Lists stream processors. */
-  listStreamProcessors(input: RekognitionRequest = {}, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListStreamProcessors", input, options);
-  }
-
-  /** Lists tags of a Rekognition resource. */
-  listTagsForResource(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListTagsForResource", input, options);
-  }
-
-  /** Lists users of a collection. */
-  listUsers(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("ListUsers", input, options);
-  }
-
-  /** Attaches a policy to a project. */
-  putProjectPolicy(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("PutProjectPolicy", input, options);
-  }
-
-  /** Recognizes celebrities in an image. */
-  recognizeCelebrities(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("RecognizeCelebrities", input, options);
-  }
-
-  /** Searches faces matching a face ID. */
-  searchFaces(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("SearchFaces", input, options);
-  }
-
-  /** Searches faces matching an image. */
-  searchFacesByImage(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("SearchFacesByImage", input, options);
-  }
-
-  /** Searches users by face ID or user ID. */
-  searchUsers(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("SearchUsers", input, options);
-  }
-
-  /** Searches users by image. */
-  searchUsersByImage(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("SearchUsersByImage", input, options);
-  }
-
-  /** Starts celebrity recognition. */
-  startCelebrityRecognition(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("StartCelebrityRecognition", input, options);
-  }
-
-  /** Starts content moderation. */
-  startContentModeration(
-    input: RekognitionRequest,
-    options?: RequestOptions
-  ): Promise<RekognitionResponse> {
-    return this.invoke("StartContentModeration", input, options);
-  }
-
-  /** Starts face detection. */
-  startFaceDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartFaceDetection", input, options);
-  }
-
-  /** Starts face search in a collection. */
-  startFaceSearch(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartFaceSearch", input, options);
-  }
-
-  /** Starts label detection. */
-  startLabelDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartLabelDetection", input, options);
-  }
-
-  /** Starts person tracking. */
-  startPersonTracking(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartPersonTracking", input, options);
-  }
-
-  /** Starts a Custom Labels model. */
-  startProjectVersion(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartProjectVersion", input, options);
-  }
-
-  /** Starts segment detection. */
-  startSegmentDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartSegmentDetection", input, options);
-  }
-
-  /** Starts a stream processor. */
-  startStreamProcessor(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartStreamProcessor", input, options);
-  }
-
-  /** Starts text detection. */
-  startTextDetection(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StartTextDetection", input, options);
-  }
-
-  /** Stops a running Custom Labels model. */
-  stopProjectVersion(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StopProjectVersion", input, options);
-  }
-
-  /** Stops a running stream processor. */
-  stopStreamProcessor(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("StopStreamProcessor", input, options);
-  }
-
-  /** Adds tags to a Rekognition resource. */
-  tagResource(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("TagResource", input, options);
-  }
-
-  /** Removes tags from a Rekognition resource. */
-  untagResource(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("UntagResource", input, options);
-  }
-
-  /** Adds or updates dataset entries. */
-  updateDatasetEntries(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("UpdateDatasetEntries", input, options);
-  }
-
-  /** Updates a stream processor. */
-  updateStreamProcessor(input: RekognitionRequest, options?: RequestOptions): Promise<RekognitionResponse> {
-    return this.invoke("UpdateStreamProcessor", input, options);
+    return this.request<RekognitionResponse>(
+      spec.method,
+      operationId,
+      `${TARGET_PATH_PREFIX}${operationId}`,
+      { query, body, headers, ...options }
+    );
   }
 }
+
+/** The class exposes one camel-cased method per OpenAPI operation. */
+export interface RekognitionClient extends OperationMethods {}
 
 /** Creates a client with the given configuration. */
 export function createClient(config: RekognitionClientConfig = {}): RekognitionClient {

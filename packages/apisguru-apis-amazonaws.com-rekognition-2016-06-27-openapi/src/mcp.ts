@@ -3,9 +3,18 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Handlers reject oversized or deeply nested payloads before the schema walks
+ * them, so hostile input can never turn into a denial of service.
  */
 import { z } from "zod";
 import { OPERATIONS, RekognitionClient, TARGET_PATH_PREFIX, type JsonObject } from "./client";
+import { checkJsonBudget, sanitizeJson } from "./http";
+
+/** Maximum number of JSON nodes accepted by one MCP tool call. */
+export const MAX_TOOL_INPUT_NODES = 20_000;
+
+/** Maximum nesting depth accepted by one MCP tool call. */
+export const MAX_TOOL_INPUT_DEPTH = 16;
 
 const s3ObjectSchema = z
   .object({
@@ -404,6 +413,18 @@ export function buildSchema(operation: string): z.ZodTypeAny {
   return z.object(shape).strict().describe(`Request payload of the ${operation} operation.`);
 }
 
+/**
+ * Rejects hostile payloads before a schema walks them.
+ *
+ * @throws Error when the payload exceeds the depth or node budget.
+ */
+export function assertWithinToolBudget(input: unknown): void {
+  const problem = checkJsonBudget(input, MAX_TOOL_INPUT_DEPTH, MAX_TOOL_INPUT_NODES);
+  if (problem !== null) {
+    throw new Error(problem);
+  }
+}
+
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
   readonly client: RekognitionClient;
@@ -438,8 +459,9 @@ export const MCP_TOOLS: McpTool[] = OPERATIONS.map((op) => {
     method: op.method,
     path: `${TARGET_PATH_PREFIX}${op.operation}`,
     inputSchema,
-    handler: (input: unknown, client?: RekognitionClient): Promise<unknown> => {
-      const parsed = inputSchema.parse(input) as JsonObject;
+    handler: async (input: unknown, client?: RekognitionClient): Promise<unknown> => {
+      assertWithinToolBudget(input);
+      const parsed = inputSchema.parse(sanitizeJson(input)) as JsonObject;
       const active = client ?? getSharedClient();
       return active.invoke(op.operation, parsed);
     },
