@@ -2,7 +2,10 @@
  * Zero-dependency TypeScript SDK for the Microsoft Intune Resource Management API
  * (`apisguru-apis-azure.com-intune-2015-01-14-privatepreview-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every OpenAPI operation is described once in a compact route table, which
+ * feeds the `SDK_ENDPOINTS` manifest, the generic `call` dispatcher and the
+ * typed convenience methods. Built only on Web Standards: `fetch`, `URL`,
+ * `Headers` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,162 +15,50 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** API root shared by every Intune resource provider operation. */
+const ROOT = "/providers/Microsoft.Intune/locations";
+
+/** Compact route table: `METHOD|path tail|operationId` for every OpenAPI operation. */
+const ROUTES =
+  "GET||GetLocations;GET|/hostName|GetLocationByHostName;" +
+  "GET|/{hostName}/AndroidPolicies/{policyName}/apps|Android_GetAppForMAMPolicy;" +
+  "GET|/{hostName}/androidPolicies|Android_GetMAMPolicies;" +
+  "DELETE|/{hostName}/androidPolicies/{policyName}|Android_DeleteMAMPolicy;" +
+  "GET|/{hostName}/androidPolicies/{policyName}|Android_GetMAMPolicyByName;" +
+  "PATCH|/{hostName}/androidPolicies/{policyName}|Android_PatchMAMPolicy;" +
+  "PUT|/{hostName}/androidPolicies/{policyName}|Android_CreateOrUpdateMAMPolicy;" +
+  "DELETE|/{hostName}/androidPolicies/{policyName}/apps/{appName}|Android_DeleteAppForMAMPolicy;" +
+  "PUT|/{hostName}/androidPolicies/{policyName}/apps/{appName}|Android_AddAppForMAMPolicy;" +
+  "GET|/{hostName}/androidPolicies/{policyName}/groups|Android_GetGroupsForMAMPolicy;" +
+  "DELETE|/{hostName}/androidPolicies/{policyName}/groups/{groupId}|Android_DeleteGroupForMAMPolicy;" +
+  "PUT|/{hostName}/androidPolicies/{policyName}/groups/{groupId}|Android_AddGroupForMAMPolicy;" +
+  "GET|/{hostName}/apps|GetApps;GET|/{hostName}/flaggedUsers|GetMAMFlaggedUsers;" +
+  "GET|/{hostName}/flaggedUsers/{userName}|GetMAMFlaggedUserByName;" +
+  "GET|/{hostName}/flaggedUsers/{userName}/flaggedEnrolledApps|GetMAMUserFlaggedEnrolledApps;" +
+  "GET|/{hostName}/iosPolicies|Ios_GetMAMPolicies;" +
+  "DELETE|/{hostName}/iosPolicies/{policyName}|Ios_DeleteMAMPolicy;" +
+  "GET|/{hostName}/iosPolicies/{policyName}|Ios_GetMAMPolicyByName;" +
+  "PATCH|/{hostName}/iosPolicies/{policyName}|Ios_PatchMAMPolicy;" +
+  "PUT|/{hostName}/iosPolicies/{policyName}|Ios_CreateOrUpdateMAMPolicy;" +
+  "GET|/{hostName}/iosPolicies/{policyName}/apps|Ios_GetAppForMAMPolicy;" +
+  "DELETE|/{hostName}/iosPolicies/{policyName}/apps/{appName}|Ios_DeleteAppForMAMPolicy;" +
+  "PUT|/{hostName}/iosPolicies/{policyName}/apps/{appName}|Ios_AddAppForMAMPolicy;" +
+  "GET|/{hostName}/iosPolicies/{policyName}/groups|Ios_GetGroupsForMAMPolicy;" +
+  "DELETE|/{hostName}/iosPolicies/{policyName}/groups/{groupId}|Ios_DeleteGroupForMAMPolicy;" +
+  "PUT|/{hostName}/iosPolicies/{policyName}/groups/{groupId}|Ios_AddGroupForMAMPolicy;" +
+  "GET|/{hostName}/operationResults|GetOperationResults;" +
+  "GET|/{hostName}/statuses/default|GetMAMStatuses;" +
+  "GET|/{hostName}/users/{userName}/devices|GetMAMUserDevices;" +
+  "GET|/{hostName}/users/{userName}/devices/{deviceName}|GetMAMUserDeviceByDeviceName;" +
+  "POST|/{hostName}/users/{userName}/devices/{deviceName}/wipe|WipeMAMUserDevice";
+
+const ROUTE_LIST = ROUTES.split(";");
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Intune/locations", operationId: "GetLocations" },
-  { method: "GET", path: "/providers/Microsoft.Intune/locations/hostName", operationId: "GetLocationByHostName" },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/AndroidPolicies/{policyName}/apps",
-    operationId: "Android_GetAppForMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies",
-    operationId: "Android_GetMAMPolicies",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}",
-    operationId: "Android_DeleteMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}",
-    operationId: "Android_GetMAMPolicyByName",
-  },
-  {
-    method: "PATCH",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}",
-    operationId: "Android_PatchMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}",
-    operationId: "Android_CreateOrUpdateMAMPolicy",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}",
-    operationId: "Android_DeleteAppForMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}",
-    operationId: "Android_AddAppForMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups",
-    operationId: "Android_GetGroupsForMAMPolicy",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}",
-    operationId: "Android_DeleteGroupForMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}",
-    operationId: "Android_AddGroupForMAMPolicy",
-  },
-  { method: "GET", path: "/providers/Microsoft.Intune/locations/{hostName}/apps", operationId: "GetApps" },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/flaggedUsers",
-    operationId: "GetMAMFlaggedUsers",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}",
-    operationId: "GetMAMFlaggedUserByName",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}/flaggedEnrolledApps",
-    operationId: "GetMAMUserFlaggedEnrolledApps",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies",
-    operationId: "Ios_GetMAMPolicies",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}",
-    operationId: "Ios_DeleteMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}",
-    operationId: "Ios_GetMAMPolicyByName",
-  },
-  {
-    method: "PATCH",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}",
-    operationId: "Ios_PatchMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}",
-    operationId: "Ios_CreateOrUpdateMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps",
-    operationId: "Ios_GetAppForMAMPolicy",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}",
-    operationId: "Ios_DeleteAppForMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}",
-    operationId: "Ios_AddAppForMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups",
-    operationId: "Ios_GetGroupsForMAMPolicy",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}",
-    operationId: "Ios_DeleteGroupForMAMPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}",
-    operationId: "Ios_AddGroupForMAMPolicy",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/operationResults",
-    operationId: "GetOperationResults",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/statuses/default",
-    operationId: "GetMAMStatuses",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices",
-    operationId: "GetMAMUserDevices",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}",
-    operationId: "GetMAMUserDeviceByDeviceName",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}/wipe",
-    operationId: "WipeMAMUserDevice",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_LIST.map((route) => {
+  const [method, tail, operationId] = route.split("|");
+  return { method: method ?? "", path: `${ROOT}${tail ?? ""}`, operationId: operationId ?? "" };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -458,6 +349,18 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Arguments accepted by {@link OrchidClient.call}. */
+export interface CallArgs {
+  /** Values for the `{placeholder}` segments of the route path. */
+  path?: Record<string, string>;
+  /** Query-string parameters (OData options included). */
+  query?: Record<string, QueryValue>;
+  /** JSON request body. */
+  body?: unknown;
+  /** Abort signal for the whole call. */
+  options?: RequestOptions;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -475,18 +378,15 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-01-14-privatepreview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function checkLine(value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error("Invalid CRLF sequence");
   }
   return value;
 }
 
 function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
+  const raw = checkLine(String(value));
   if (raw.includes("..") || raw.includes("\\") || raw.includes("/")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
@@ -513,19 +413,228 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function odataQuery(params: ODataParams | SelectParams | undefined): Record<string, QueryValue> {
-  if (!params) {
-    return {};
+function odataQuery(params: ODataParams | SelectParams = {}): Record<string, QueryValue> {
+  return {
+    $select: params.select,
+    $filter: "filter" in params ? params.filter : undefined,
+    $top: "top" in params ? params.top : undefined,
+  };
+}
+
+function findRoute(operationId: string): [string, string] {
+  for (const route of ROUTE_LIST) {
+    const [method, tail, id] = route.split("|");
+    if (id === operationId) {
+      return [method ?? "GET", `${ROOT}${tail ?? ""}`];
+    }
   }
-  const query: Record<string, QueryValue> = {};
-  if ("filter" in params) {
-    query["$filter"] = params.filter;
-  }
-  if ("top" in params) {
-    query["$top"] = params.top;
-  }
-  query["$select"] = params.select;
-  return query;
+  throw new Error(`Unknown operationId: ${operationId}`);
+}
+
+/** Typed client surface: one method per OpenAPI operation. */
+export interface OrchidClient {
+  /** `GET /providers/Microsoft.Intune/locations` — returns location for user tenant. */
+  getLocations(params?: SelectParams, options?: RequestOptions): Promise<LocationCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/hostName` — returns location for given tenant. */
+  getLocationByHostName(params?: SelectParams, options?: RequestOptions): Promise<Location>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/AndroidPolicies/{policyName}/apps`. */
+  androidGetAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<ApplicationCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies`. */
+  androidGetMAMPolicies(
+    hostName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<AndroidMAMPolicyCollection>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
+  androidDeleteMAMPolicy(hostName: string, policyName: string, options?: RequestOptions): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
+  androidGetMAMPolicyByName(
+    hostName: string,
+    policyName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<AndroidMAMPolicy>;
+  /** `PATCH /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
+  androidPatchMAMPolicy(
+    hostName: string,
+    policyName: string,
+    body: AndroidMAMPolicy,
+    options?: RequestOptions
+  ): Promise<AndroidMAMPolicy>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
+  androidCreateOrUpdateMAMPolicy(
+    hostName: string,
+    policyName: string,
+    body: AndroidMAMPolicy,
+    options?: RequestOptions
+  ): Promise<AndroidMAMPolicy>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}`. */
+  androidDeleteAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}`. */
+  androidAddAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    body: MAMPolicyAppIdOrGroupIdPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups`. */
+  androidGetGroupsForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<GroupsCollection>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}`. */
+  androidDeleteGroupForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}`. */
+  androidAddGroupForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    body: MAMPolicyAppIdOrGroupIdPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/apps` — returns Intune manageable apps. */
+  getApps(hostName: string, params?: ODataParams, options?: RequestOptions): Promise<ApplicationCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers`. */
+  getMAMFlaggedUsers(
+    hostName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<FlaggedUserCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}`. */
+  getMAMFlaggedUserByName(
+    hostName: string,
+    userName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<FlaggedUser>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}/flaggedEnrolledApps`. */
+  getMAMUserFlaggedEnrolledApps(
+    hostName: string,
+    userName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<FlaggedEnrolledAppCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies`. */
+  iosGetMAMPolicies(
+    hostName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<IOSMAMPolicyCollection>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
+  iosDeleteMAMPolicy(hostName: string, policyName: string, options?: RequestOptions): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
+  iosGetMAMPolicyByName(
+    hostName: string,
+    policyName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<iOSMAMPolicy>;
+  /** `PATCH /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
+  iosPatchMAMPolicy(
+    hostName: string,
+    policyName: string,
+    body: iOSMAMPolicy,
+    options?: RequestOptions
+  ): Promise<iOSMAMPolicy>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
+  iosCreateOrUpdateMAMPolicy(
+    hostName: string,
+    policyName: string,
+    body: iOSMAMPolicy,
+    options?: RequestOptions
+  ): Promise<iOSMAMPolicy>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps`. */
+  iosGetAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<ApplicationCollection>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}`. */
+  iosDeleteAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}`. */
+  iosAddAppForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    appName: string,
+    body: MAMPolicyAppIdOrGroupIdPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups`. */
+  iosGetGroupsForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<GroupsCollection>;
+  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}`. */
+  iosDeleteGroupForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}`. */
+  iosAddGroupForMAMPolicy(
+    hostName: string,
+    policyName: string,
+    groupId: string,
+    body: MAMPolicyAppIdOrGroupIdPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/operationResults`. */
+  getOperationResults(
+    hostName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<OperationResultCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/statuses/default`. */
+  getMAMStatuses(hostName: string, params?: SelectParams, options?: RequestOptions): Promise<StatusesDefault>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices`. */
+  getMAMUserDevices(
+    hostName: string,
+    userName: string,
+    params?: ODataParams,
+    options?: RequestOptions
+  ): Promise<DeviceCollection>;
+  /** `GET /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}`. */
+  getMAMUserDeviceByDeviceName(
+    hostName: string,
+    userName: string,
+    deviceName: string,
+    params?: SelectParams,
+    options?: RequestOptions
+  ): Promise<Device>;
+  /** `POST /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}/wipe`. */
+  wipeMAMUserDevice(
+    hostName: string,
+    userName: string,
+    deviceName: string,
+    options?: RequestOptions
+  ): Promise<WipeDeviceOperationResult>;
 }
 
 /**
@@ -557,8 +666,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -573,534 +681,42 @@ export class OrchidClient {
     return url;
   }
 
-  private policyPath(hostName: string, policyName: string, kind: "androidPolicies" | "iosPolicies"): string {
-    return `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/${kind}/${encodeSegment(policyName)}`;
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations` — returns location for user tenant. */
-  async getLocations(options: RequestOptions = {}): Promise<LocationCollection> {
-    return this.request<LocationCollection>("GET", "/providers/Microsoft.Intune/locations", {}, undefined, options);
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/hostName` — returns location for given tenant. */
-  async getLocationByHostName(options: RequestOptions = {}): Promise<Location> {
-    return this.request<Location>(
-      "GET",
-      "/providers/Microsoft.Intune/locations/hostName",
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/AndroidPolicies/{policyName}/apps`. */
-  async androidGetAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationCollection> {
-    return this.request<ApplicationCollection>(
-      "GET",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/apps`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies`. */
-  async androidGetMAMPolicies(
-    hostName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<AndroidMAMPolicyCollection> {
-    return this.request<AndroidMAMPolicyCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/androidPolicies`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
-  async androidDeleteMAMPolicy(
-    hostName: string,
-    policyName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.policyPath(hostName, policyName, "androidPolicies"),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
-  async androidGetMAMPolicyByName(
-    hostName: string,
-    policyName: string,
-    params: SelectParams = {},
-    options: RequestOptions = {}
-  ): Promise<AndroidMAMPolicy> {
-    return this.request<AndroidMAMPolicy>(
-      "GET",
-      this.policyPath(hostName, policyName, "androidPolicies"),
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
-  async androidPatchMAMPolicy(
-    hostName: string,
-    policyName: string,
-    body: AndroidMAMPolicy,
-    options: RequestOptions = {}
-  ): Promise<AndroidMAMPolicy> {
-    return this.request<AndroidMAMPolicy>(
-      "PATCH",
-      this.policyPath(hostName, policyName, "androidPolicies"),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}`. */
-  async androidCreateOrUpdateMAMPolicy(
-    hostName: string,
-    policyName: string,
-    body: AndroidMAMPolicy,
-    options: RequestOptions = {}
-  ): Promise<AndroidMAMPolicy> {
-    return this.request<AndroidMAMPolicy>(
-      "PUT",
-      this.policyPath(hostName, policyName, "androidPolicies"),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}`. */
-  async androidDeleteAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/apps/${encodeSegment(appName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/apps/{appName}`. */
-  async androidAddAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    body: MAMPolicyAppIdOrGroupIdPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "PUT",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/apps/${encodeSegment(appName)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups`. */
-  async androidGetGroupsForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    options: RequestOptions = {}
-  ): Promise<GroupsCollection> {
-    return this.request<GroupsCollection>(
-      "GET",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/groups`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}`. */
-  async androidDeleteGroupForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/groups/${encodeSegment(groupId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/androidPolicies/{policyName}/groups/{groupId}`. */
-  async androidAddGroupForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    body: MAMPolicyAppIdOrGroupIdPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "PUT",
-      `${this.policyPath(hostName, policyName, "androidPolicies")}/groups/${encodeSegment(groupId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/apps` — returns Intune manageable apps. */
-  async getApps(
-    hostName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationCollection> {
-    return this.request<ApplicationCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/apps`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers`. */
-  async getMAMFlaggedUsers(
-    hostName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<FlaggedUserCollection> {
-    return this.request<FlaggedUserCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/flaggedUsers`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}`. */
-  async getMAMFlaggedUserByName(
-    hostName: string,
-    userName: string,
-    params: SelectParams = {},
-    options: RequestOptions = {}
-  ): Promise<FlaggedUser> {
-    return this.request<FlaggedUser>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/flaggedUsers/${encodeSegment(userName)}`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/flaggedUsers/{userName}/flaggedEnrolledApps`. */
-  async getMAMUserFlaggedEnrolledApps(
-    hostName: string,
-    userName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<FlaggedEnrolledAppCollection> {
-    return this.request<FlaggedEnrolledAppCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(
-        hostName
-      )}/flaggedUsers/${encodeSegment(userName)}/flaggedEnrolledApps`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies`. */
-  async iosGetMAMPolicies(
-    hostName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<IOSMAMPolicyCollection> {
-    return this.request<IOSMAMPolicyCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/iosPolicies`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
-  async iosDeleteMAMPolicy(hostName: string, policyName: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.policyPath(hostName, policyName, "iosPolicies"),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
-  async iosGetMAMPolicyByName(
-    hostName: string,
-    policyName: string,
-    params: SelectParams = {},
-    options: RequestOptions = {}
-  ): Promise<iOSMAMPolicy> {
-    return this.request<iOSMAMPolicy>(
-      "GET",
-      this.policyPath(hostName, policyName, "iosPolicies"),
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
-  async iosPatchMAMPolicy(
-    hostName: string,
-    policyName: string,
-    body: iOSMAMPolicy,
-    options: RequestOptions = {}
-  ): Promise<iOSMAMPolicy> {
-    return this.request<iOSMAMPolicy>(
-      "PATCH",
-      this.policyPath(hostName, policyName, "iosPolicies"),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}`. */
-  async iosCreateOrUpdateMAMPolicy(
-    hostName: string,
-    policyName: string,
-    body: iOSMAMPolicy,
-    options: RequestOptions = {}
-  ): Promise<iOSMAMPolicy> {
-    return this.request<iOSMAMPolicy>(
-      "PUT",
-      this.policyPath(hostName, policyName, "iosPolicies"),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps`. */
-  async iosGetAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationCollection> {
-    return this.request<ApplicationCollection>(
-      "GET",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/apps`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}`. */
-  async iosDeleteAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/apps/${encodeSegment(appName)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/apps/{appName}`. */
-  async iosAddAppForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    appName: string,
-    body: MAMPolicyAppIdOrGroupIdPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "PUT",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/apps/${encodeSegment(appName)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups`. */
-  async iosGetGroupsForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    options: RequestOptions = {}
-  ): Promise<GroupsCollection> {
-    return this.request<GroupsCollection>(
-      "GET",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/groups`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}`. */
-  async iosDeleteGroupForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/groups/${encodeSegment(groupId)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /providers/Microsoft.Intune/locations/{hostName}/iosPolicies/{policyName}/groups/{groupId}`. */
-  async iosAddGroupForMAMPolicy(
-    hostName: string,
-    policyName: string,
-    groupId: string,
-    body: MAMPolicyAppIdOrGroupIdPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "PUT",
-      `${this.policyPath(hostName, policyName, "iosPolicies")}/groups/${encodeSegment(groupId)}`,
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/operationResults`. */
-  async getOperationResults(
-    hostName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationResultCollection> {
-    return this.request<OperationResultCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/operationResults`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/statuses/default`. */
-  async getMAMStatuses(hostName: string, options: RequestOptions = {}): Promise<StatusesDefault> {
-    return this.request<StatusesDefault>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/statuses/default`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices`. */
-  async getMAMUserDevices(
-    hostName: string,
-    userName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<DeviceCollection> {
-    return this.request<DeviceCollection>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/users/${encodeSegment(userName)}/devices`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}`. */
-  async getMAMUserDeviceByDeviceName(
-    hostName: string,
-    userName: string,
-    deviceName: string,
-    params: SelectParams = {},
-    options: RequestOptions = {}
-  ): Promise<Device> {
-    return this.request<Device>(
-      "GET",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/users/${encodeSegment(
-        userName
-      )}/devices/${encodeSegment(deviceName)}`,
-      odataQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /providers/Microsoft.Intune/locations/{hostName}/users/{userName}/devices/{deviceName}/wipe`. */
-  async wipeMAMUserDevice(
-    hostName: string,
-    userName: string,
-    deviceName: string,
-    options: RequestOptions = {}
-  ): Promise<WipeDeviceOperationResult> {
-    return this.request<WipeDeviceOperationResult>(
-      "POST",
-      `/providers/Microsoft.Intune/locations/${encodeSegment(hostName)}/users/${encodeSegment(
-        userName
-      )}/devices/${encodeSegment(deviceName)}/wipe`,
-      {},
-      undefined,
-      options
-    );
+  /**
+   * Invoke any OpenAPI operation by `operationId`.
+   *
+   * Path placeholders are filled from `path`, OData options come from `query`,
+   * and `body` is serialized as JSON when defined.
+   */
+  async call<T = unknown>(operationId: string, args: CallArgs = {}): Promise<T> {
+    const [method, path] = findRoute(operationId);
+    const values = args.path ?? {};
+    const resolved = path.replace(/\{(\w+)\}/g, (_, key: string) => {
+      const value = values[key];
+      if (value === undefined) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
+      return encodeSegment(value);
+    });
+    return this.request<T>(method, resolved, args.query, args.body, args.options);
   }
 
   private async request<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
+    query: Record<string, QueryValue> | undefined,
     body: unknown,
-    options: RequestOptions
+    options: RequestOptions | undefined
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      options?.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, checkLine(value));
         }
         headers.set("Accept", "application/json");
         let payload: string | undefined;
@@ -1108,53 +724,62 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
           payload = JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options?.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
+}
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+/** Convenience method implementations, derived from the route table. */
+const prototype = OrchidClient.prototype as unknown as Record<
+  string,
+  (this: OrchidClient, ...args: unknown[]) => Promise<unknown>
+>;
+
+for (const route of ROUTE_LIST) {
+  const [verb, , operationId] = route.split("|");
+  const id = operationId ?? "";
+  const method = verb ?? "GET";
+  const keys = (route.match(/\{(\w+)\}/g) ?? []).map((key) => key.slice(1, -1));
+  const takesQuery = method === "GET";
+  const takesBody = method === "PUT" || method === "PATCH";
+  const name = id
+    .replace(/_(\w)/g, (_, char: string) => char.toUpperCase())
+    .replace(/^./, (char) => char.toLowerCase());
+  prototype[name] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+    const path: Record<string, string> = {};
+    for (const key of keys) {
+      path[key] = String(args.shift());
     }
-    return this.baseDelayMs * (attempt + 1);
-  }
+    const options = args.length > (takesQuery || takesBody ? 1 : 0) ? (args.pop() as RequestOptions) : undefined;
+    const extra = args.shift();
+    if (takesBody) {
+      return this.call(id, { path, body: extra, options });
+    }
+    return this.call(id, {
+      path,
+      query: takesQuery ? odataQuery(extra as ODataParams) : undefined,
+      options,
+    });
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
