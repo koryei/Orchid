@@ -1,13 +1,12 @@
 /**
- * Zero-dependency TypeScript SDK for the OnSched Setup API
- * (`apisguru-apis-onsched.com-setup-v1-openapi`).
+ * Zero-dependency TypeScript SDK for the OnSched Setup API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every operation is described once in {@link ENDPOINT_TABLE}; the named
- * helpers and {@link SDK_ENDPOINTS} are derived from it.
+ * Uses only Web Standards (`fetch`, `URL`, `Headers`, `AbortController`).
+ * Every operation is described once in the endpoint table; the named helpers
+ * and `SDK_ENDPOINTS` are derived from it, which keeps the bundle tiny.
  */
 
-import { ENDPOINT_TABLE, SDK_ENDPOINTS, pathParams, type EndpointSpec } from "./endpoints";
+import { SDK_ENDPOINTS, pathParams, type EndpointSpec } from "./endpoints";
 import {
   encodePathValue,
   isBlockedHost,
@@ -76,7 +75,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://sandbox-api.onsched.com";
+const BASE = "https://sandbox-api.onsched.com";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
@@ -85,13 +84,9 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Strip known secrets from an error message while preserving the error type. */
 function redactError(error: unknown, secrets: readonly (string | undefined)[]): unknown {
   if (error instanceof Error) {
-    const redacted = redactSecrets(error.message, secrets);
-    if (redacted !== error.message) {
-      error.message = redacted;
-    }
+    error.message = redactSecrets(error.message, secrets);
   }
   return error;
 }
@@ -123,35 +118,35 @@ function fillPath(template: string, values: Record<string, PathValue> | undefine
 /** Typed client for the OnSched Setup API. */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly baseDelay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.accessToken = options.accessToken;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.baseDelay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const originUrl = new URL(base);
-    if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${originUrl.protocol}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const origin = new URL(base);
+    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
-    if (isBlockedHost(originUrl.hostname)) {
+    if (isBlockedHost(origin.hostname)) {
       throw new Error("Blocked host (SSRF protection)");
     }
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.origin !== originUrl.origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of sanitizeQueryEntries(query ?? {})) {
@@ -169,57 +164,44 @@ export class OrchidClient {
   ): Promise<T> {
     const path = fillPath(pathTemplate, params.path);
     const url = this.buildUrl(path, params.query);
-    const upperMethod = method.toUpperCase();
-    const hasBody = params.body !== undefined && upperMethod !== "GET" && upperMethod !== "HEAD";
+    const verb = method.toUpperCase();
+    const hasBody = params.body !== undefined && verb !== "GET" && verb !== "HEAD";
     const body = hasBody ? sanitizeBody(params.body) : undefined;
-    return this.request<T>(upperMethod, path, url, body, options);
-  }
-
-  /** One request with retries, timeouts and secret-free error reporting. */
-  private async request<T>(
-    method: string,
-    path: string,
-    url: URL,
-    body: RequestBody,
-    options: RequestOptions
-  ): Promise<T> {
-    const secrets: (string | undefined)[] = [this.accessToken];
+    const secrets: (string | undefined)[] = [this.token];
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       if (options.signal?.aborted) {
-        throw lastError ?? new Error(`Request aborted: ${method} ${path}`);
+        throw lastError ?? new Error(`Request aborted: ${verb} ${path}`);
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = { method: verb, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, init);
         const parsed = parseBody(await response.text(), response.ok);
-
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -228,21 +210,21 @@ export class OrchidClient {
         if (options.signal?.aborted) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.baseDelay * (attempt + 1));
           continue;
         }
         throw redactError(error, secrets);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${verb} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -250,7 +232,7 @@ export class OrchidClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.baseDelay * (attempt + 1);
   }
 }
 
@@ -316,6 +298,3 @@ const NAMED = OrchidClient.prototype as unknown as Record<string, NamedMethod>;
 for (const endpoint of SDK_ENDPOINTS) {
   NAMED[endpoint.operationId] = namedMethod(endpoint);
 }
-
-/** Raw table rows, exported for audit tooling. */
-export const ENDPOINT_ROWS: readonly string[] = ENDPOINT_TABLE;

@@ -1,6 +1,5 @@
 export {
   ApiError,
-  ENDPOINT_ROWS,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,

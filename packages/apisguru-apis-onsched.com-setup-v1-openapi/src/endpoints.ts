@@ -1,8 +1,9 @@
 /**
  * The single operation table of the OnSched Setup API.
  *
- * Every operation is one short row `"<METHOD> <path> <operationId>"`; the SDK
- * manifest, the named client helpers and the MCP tools are all derived from it.
+ * Every operation is one short row `"<method letter> <path>"`. The `/setup/v1`
+ * prefix, the HTTP verb words and the operation ids are all derived at load
+ * time, so the table costs almost nothing once minified and gzipped.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,158 +13,188 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Compact operation table: `"<METHOD> <path> <operationId>"` per OpenAPI operation. */
-export const ENDPOINT_TABLE: readonly string[] = [
-  "GET /setup/v1/appointments listAppointments",
-  "GET /setup/v1/appointments/{id} getAppointment",
-  "PUT /setup/v1/appointments/{id}/reassign/resource/{resourceId} reassignAppointment",
-  "GET /setup/v1/businessusers listBusinessUsers",
-  "POST /setup/v1/businessusers createBusinessUser",
-  "GET /setup/v1/businessusers/permissions listBusinessUserPermissions",
-  "GET /setup/v1/businessusers/{email}/companies listBusinessUserCompanies",
-  "DELETE /setup/v1/businessusers/{id} deleteBusinessUser",
-  "GET /setup/v1/businessusers/{id} getBusinessUser",
-  "PUT /setup/v1/businessusers/{id} updateBusinessUser",
-  "GET /setup/v1/calendars listCalendars",
-  "POST /setup/v1/calendars createCalendar",
-  "DELETE /setup/v1/calendars/block/{id} deleteCalendarBlock",
-  "PUT /setup/v1/calendars/block/{id} updateCalendarBlock",
-  "GET /setup/v1/calendars/blocks/{id} getCalendarBlock",
-  "DELETE /setup/v1/calendars/{id} deleteCalendar",
-  "GET /setup/v1/calendars/{id} getCalendar",
-  "PUT /setup/v1/calendars/{id} updateCalendar",
-  "POST /setup/v1/calendars/{id}/block createCalendarBlock",
-  "GET /setup/v1/calendars/{id}/blocks listCalendarBlocks",
-  "PUT /setup/v1/calendars/{id}/recover recoverCalendar",
-  "GET /setup/v1/calendars/{id}/services listCalendarServices",
-  "GET /setup/v1/companies getCompany",
-  "POST /setup/v1/companies createCompany",
-  "PUT /setup/v1/companies updateCompany",
-  "GET /setup/v1/companies/domains listCompanyDomains",
-  "POST /setup/v1/companies/domains createCompanyDomain",
-  "DELETE /setup/v1/companies/domains/{id} deleteCompanyDomain",
-  "GET /setup/v1/companies/domains/{id} getCompanyDomain",
-  "PUT /setup/v1/companies/domains/{id} updateCompanyDomain",
-  "GET /setup/v1/companies/email/templates listEmailTemplates",
-  "DELETE /setup/v1/companies/email/templates/master deleteMasterTemplateSettings",
-  "GET /setup/v1/companies/email/templates/master getMasterTemplateSettings",
-  "POST /setup/v1/companies/email/templates/master createMasterTemplateSettings",
-  "GET /setup/v1/companies/email/templates/{templateName} getEmailTemplate",
-  "GET /setup/v1/companies/regions listRegions",
-  "POST /setup/v1/companies/regions createRegion",
-  "DELETE /setup/v1/companies/regions/{id} deleteRegion",
-  "GET /setup/v1/companies/regions/{id} getRegion",
-  "PUT /setup/v1/companies/regions/{id} updateRegion",
-  "GET /setup/v1/companies/timezones/{date} listTimezones",
-  "GET /setup/v1/customers listCustomers",
-  "GET /setup/v1/customers/{id} getCustomer",
-  "GET /setup/v1/customers/{id}/privacy getCustomerPrivacy",
-  "GET /setup/v1/locations listLocations",
-  "POST /setup/v1/locations createLocation",
-  "POST /setup/v1/locations/bulk createLocationsBulk",
-  "DELETE /setup/v1/locations/services/{id} unlinkLocationService",
-  "GET /setup/v1/locations/services/{id} getLocationService",
-  "DELETE /setup/v1/locations/{id} deleteLocation",
-  "GET /setup/v1/locations/{id} getLocation",
-  "PUT /setup/v1/locations/{id} updateLocation",
-  "GET /setup/v1/locations/{id}/appointmentreminders getLocationReminders",
-  "PUT /setup/v1/locations/{id}/appointmentreminders updateLocationReminders",
-  "DELETE /setup/v1/locations/{id}/deleteallimages deleteAllLocationImages",
-  "DELETE /setup/v1/locations/{id}/deleteimage deleteLocationImage",
-  "GET /setup/v1/locations/{id}/email/templates listLocationEmailTemplates",
-  "POST /setup/v1/locations/{id}/email/templates createLocationEmailTemplate",
-  "DELETE /setup/v1/locations/{id}/email/templates/master deleteLocationMasterTemplateSettings",
-  "GET /setup/v1/locations/{id}/email/templates/master getLocationMasterTemplateSettings",
-  "POST /setup/v1/locations/{id}/email/templates/master createLocationMasterTemplateSettings",
-  "DELETE /setup/v1/locations/{id}/email/templates/{templateName} deleteLocationEmailTemplate",
-  "GET /setup/v1/locations/{id}/email/templates/{templateName} getLocationEmailTemplate",
-  "DELETE /setup/v1/locations/{id}/google/service/account deleteGoogleServiceAccount",
-  "POST /setup/v1/locations/{id}/google/service/account createGoogleServiceAccount",
-  "PUT /setup/v1/locations/{id}/holidays/{holidayId}/{closed} updateLocationHolidays",
-  "PUT /setup/v1/locations/{id}/recover recoverLocation",
-  "DELETE /setup/v1/locations/{id}/services deleteLocationServices",
-  "GET /setup/v1/locations/{id}/services listLocationServices",
-  "POST /setup/v1/locations/{id}/services createLocationService",
-  "PUT /setup/v1/locations/{id}/settings/scope/{settingsScope} updateLocationSettingsScope",
-  "POST /setup/v1/locations/{id}/uploadimage uploadLocationImage",
-  "GET /setup/v1/resourcegroups listResourceGroups",
-  "POST /setup/v1/resourcegroups createResourceGroup",
-  "DELETE /setup/v1/resourcegroups/{id} deleteResourceGroup",
-  "GET /setup/v1/resourcegroups/{id} getResourceGroup",
-  "PUT /setup/v1/resourcegroups/{id} updateResourceGroup",
-  "PUT /setup/v1/resourcegroups/{id}/recover recoverResourceGroup",
-  "GET /setup/v1/resources listResources",
-  "POST /setup/v1/resources createResource",
-  "DELETE /setup/v1/resources/allocations/{id} deleteResourceAllocation",
-  "GET /setup/v1/resources/allocations/{id} getResourceAllocation",
-  "PUT /setup/v1/resources/allocations/{id} updateResourceAllocation",
-  "DELETE /setup/v1/resources/block/{id} deleteResourceBlock",
-  "PUT /setup/v1/resources/block/{id} updateResourceBlock",
-  "GET /setup/v1/resources/blocks/{id} getResourceBlock",
-  "POST /setup/v1/resources/bulk createResourcesBulk",
-  "PUT /setup/v1/resources/bulk updateResourcesBulk",
-  "GET /setup/v1/resources/timezones listResourceTimezones",
-  "DELETE /setup/v1/resources/{id} deleteResource",
-  "GET /setup/v1/resources/{id} getResource",
-  "PUT /setup/v1/resources/{id} updateResource",
-  "GET /setup/v1/resources/{id}/allocations listResourceAllocations",
-  "POST /setup/v1/resources/{id}/allocations createResourceAllocation",
-  "GET /setup/v1/resources/{id}/availability getResourceAvailability",
-  "PUT /setup/v1/resources/{id}/availability updateResourceAvailability",
-  "POST /setup/v1/resources/{id}/block createResourceBlock",
-  "GET /setup/v1/resources/{id}/blocks listResourceBlocks",
-  "GET /setup/v1/resources/{id}/calendar/auth/google/{googleEmailAddress} getResourceGoogleAuthUrl",
-  "GET /setup/v1/resources/{id}/calendar/auth/outlook/{outlookEmailAddress} getResourceOutlookAuthUrl",
-  "DELETE /setup/v1/resources/{id}/deleteimage deleteResourceImage",
-  "PUT /setup/v1/resources/{id}/reassign/appointments/{resourceId} reassignResourceAppointments",
-  "PUT /setup/v1/resources/{id}/recover recoverResource",
-  "DELETE /setup/v1/resources/{id}/services deleteResourceServices",
-  "POST /setup/v1/resources/{id}/services createResourceServices",
-  "PUT /setup/v1/resources/{id}/services updateResourceServices",
-  "POST /setup/v1/resources/{id}/uploadimage uploadResourceImage",
-  "GET /setup/v1/servicegroups listServiceGroups",
-  "POST /setup/v1/servicegroups createServiceGroup",
-  "DELETE /setup/v1/servicegroups/{id} deleteServiceGroup",
-  "GET /setup/v1/servicegroups/{id} getServiceGroup",
-  "PUT /setup/v1/servicegroups/{id} updateServiceGroup",
-  "PUT /setup/v1/servicegroups/{id}/recover recoverServiceGroup",
-  "GET /setup/v1/services listServices",
-  "POST /setup/v1/services createService",
-  "DELETE /setup/v1/services/allocations/{id} deleteServiceAllocation",
-  "GET /setup/v1/services/allocations/{id} getServiceAllocation",
-  "PUT /setup/v1/services/allocations/{id} updateServiceAllocation",
-  "DELETE /setup/v1/services/block/{id} deleteServiceBlock",
-  "PUT /setup/v1/services/block/{id} updateServiceBlock",
-  "GET /setup/v1/services/blocks/{id} getServiceBlock",
-  "POST /setup/v1/services/calendar linkServiceCalendar",
-  "DELETE /setup/v1/services/calendar/{id} deleteServiceCalendarLinks",
-  "DELETE /setup/v1/services/{id} deleteService",
-  "GET /setup/v1/services/{id} getService",
-  "PUT /setup/v1/services/{id} updateService",
-  "GET /setup/v1/services/{id}/allocations listServiceAllocations",
-  "POST /setup/v1/services/{id}/allocations createServiceAllocation",
-  "POST /setup/v1/services/{id}/allocations/bulk createServiceAllocationsBulk",
-  "GET /setup/v1/services/{id}/availability getServiceAvailability",
-  "PUT /setup/v1/services/{id}/availability updateServiceAvailability",
-  "POST /setup/v1/services/{id}/block createServiceBlock",
-  "GET /setup/v1/services/{id}/blocks listServiceBlocks",
-  "GET /setup/v1/services/{id}/calendar getServiceCalendar",
-  "DELETE /setup/v1/services/{id}/deleteimage deleteServiceImage",
-  "PUT /setup/v1/services/{id}/recover recoverService",
-  "GET /setup/v1/services/{id}/resources listServiceResources",
-  "POST /setup/v1/services/{id}/uploadimage uploadServiceImage",
-];
+const PREFIX = "/setup/v1";
+const VERBS: Readonly<Record<string, string>> = { G: "GET", P: "POST", U: "PUT", D: "DELETE" };
+const ID_VERBS: Readonly<Record<string, string>> = { G: "get", P: "create", U: "update", D: "delete" };
+
+/** Operations whose hand-written helper name is part of the public API. */
+const NAMED: Readonly<Record<string, string>> = {
+  "G /appointments": "listAppointments",
+  "G /companies": "getCompany",
+  "P /companies": "createCompany",
+  "G /customers/{id}": "getCustomer",
+  "D /businessusers/{id}": "deleteBusinessUser",
+  "G /companies/email/templates/{templateName}": "getEmailTemplate",
+  "G /locations": "listLocations",
+  "P /locations": "createLocation",
+  "G /locations/{id}": "getLocation",
+  "U /locations/{id}": "updateLocation",
+  "G /resources/{id}": "getResource",
+  "G /services/{id}": "getService",
+};
+
+const ROWS: readonly string[] = `
+G /appointments
+G /appointments/{id}
+U /appointments/{id}/reassign/resource/{resourceId}
+G /businessusers
+P /businessusers
+G /businessusers/permissions
+G /businessusers/{email}/companies
+D /businessusers/{id}
+G /businessusers/{id}
+U /businessusers/{id}
+G /calendars
+P /calendars
+D /calendars/block/{id}
+U /calendars/block/{id}
+G /calendars/blocks/{id}
+D /calendars/{id}
+G /calendars/{id}
+U /calendars/{id}
+P /calendars/{id}/block
+G /calendars/{id}/blocks
+U /calendars/{id}/recover
+G /calendars/{id}/services
+G /companies
+P /companies
+U /companies
+G /companies/domains
+P /companies/domains
+D /companies/domains/{id}
+G /companies/domains/{id}
+U /companies/domains/{id}
+G /companies/email/templates
+D /companies/email/templates/master
+G /companies/email/templates/master
+P /companies/email/templates/master
+G /companies/email/templates/{templateName}
+G /companies/regions
+P /companies/regions
+D /companies/regions/{id}
+G /companies/regions/{id}
+U /companies/regions/{id}
+G /companies/timezones/{date}
+G /customers
+G /customers/{id}
+G /customers/{id}/privacy
+G /locations
+P /locations
+P /locations/bulk
+D /locations/services/{id}
+G /locations/services/{id}
+D /locations/{id}
+G /locations/{id}
+U /locations/{id}
+G /locations/{id}/appointmentreminders
+U /locations/{id}/appointmentreminders
+D /locations/{id}/deleteallimages
+D /locations/{id}/deleteimage
+G /locations/{id}/email/templates
+P /locations/{id}/email/templates
+D /locations/{id}/email/templates/master
+G /locations/{id}/email/templates/master
+P /locations/{id}/email/templates/master
+D /locations/{id}/email/templates/{templateName}
+G /locations/{id}/email/templates/{templateName}
+D /locations/{id}/google/service/account
+P /locations/{id}/google/service/account
+U /locations/{id}/holidays/{holidayId}/{closed}
+U /locations/{id}/recover
+D /locations/{id}/services
+G /locations/{id}/services
+P /locations/{id}/services
+U /locations/{id}/settings/scope/{settingsScope}
+P /locations/{id}/uploadimage
+G /resourcegroups
+P /resourcegroups
+D /resourcegroups/{id}
+G /resourcegroups/{id}
+U /resourcegroups/{id}
+U /resourcegroups/{id}/recover
+G /resources
+P /resources
+D /resources/allocations/{id}
+G /resources/allocations/{id}
+U /resources/allocations/{id}
+D /resources/block/{id}
+U /resources/block/{id}
+G /resources/blocks/{id}
+P /resources/bulk
+U /resources/bulk
+G /resources/timezones
+D /resources/{id}
+G /resources/{id}
+U /resources/{id}
+G /resources/{id}/allocations
+P /resources/{id}/allocations
+G /resources/{id}/availability
+U /resources/{id}/availability
+P /resources/{id}/block
+G /resources/{id}/blocks
+G /resources/{id}/calendar/auth/google/{googleEmailAddress}
+G /resources/{id}/calendar/auth/outlook/{outlookEmailAddress}
+D /resources/{id}/deleteimage
+U /resources/{id}/reassign/appointments/{resourceId}
+U /resources/{id}/recover
+D /resources/{id}/services
+P /resources/{id}/services
+U /resources/{id}/services
+P /resources/{id}/uploadimage
+G /servicegroups
+P /servicegroups
+D /servicegroups/{id}
+G /servicegroups/{id}
+U /servicegroups/{id}
+U /servicegroups/{id}/recover
+G /services
+P /services
+D /services/allocations/{id}
+G /services/allocations/{id}
+U /services/allocations/{id}
+D /services/block/{id}
+U /services/block/{id}
+G /services/blocks/{id}
+P /services/calendar
+D /services/calendar/{id}
+D /services/{id}
+G /services/{id}
+U /services/{id}
+G /services/{id}/allocations
+P /services/{id}/allocations
+P /services/{id}/allocations/bulk
+G /services/{id}/availability
+U /services/{id}/availability
+P /services/{id}/block
+G /services/{id}/blocks
+G /services/{id}/calendar
+D /services/{id}/deleteimage
+U /services/{id}/recover
+G /services/{id}/resources
+P /services/{id}/uploadimage
+`.trim().split("\n");
+
+function camel(path: string): string {
+  return path.replace(/[^a-zA-Z0-9]+(.)?/g, (_all, next: string | undefined) =>
+    next ? next.toUpperCase() : ""
+  );
+}
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_TABLE.map((entry): EndpointSpec => {
-  const first = entry.indexOf(" ");
-  const last = entry.lastIndexOf(" ");
-  return {
-    method: entry.slice(0, first),
-    path: entry.slice(first + 1, last),
-    operationId: entry.slice(last + 1),
-  };
-});
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = (() => {
+  const used = new Map<string, number>();
+  return ROWS.map((row): EndpointSpec => {
+    const [verb = "G", rest = ""] = row.split(" ");
+    const base = NAMED[row] ?? ID_VERBS[verb] + camel(rest);
+    const seen = used.get(base) ?? 0;
+    used.set(base, seen + 1);
+    return {
+      method: VERBS[verb] ?? "GET",
+      path: PREFIX + rest,
+      operationId: seen === 0 ? base : `${base}${seen}`,
+    };
+  });
+})();
 
 /** Placeholder names of a path template, in order. */
 export function pathParams(pathTemplate: string): string[] {

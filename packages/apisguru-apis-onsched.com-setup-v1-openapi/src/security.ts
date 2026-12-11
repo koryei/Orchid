@@ -7,11 +7,7 @@
  */
 
 /** Object keys that must never be copied out of untrusted input. */
-export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** A scalar accepted on the query string. */
 export type QueryScalar = string | number | boolean | null | undefined;
@@ -19,19 +15,19 @@ export type QueryScalar = string | number | boolean | null | undefined;
 /** A scalar accepted in a URL path. */
 export type PathScalar = string | number | boolean;
 
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const CRLF = /[\r\n]/;
-const UNSAFE_PATH_CHARS = /[/\\\u0000-\u001f\u007f]/;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const UNSAFE_PATH = /[/\\\u0000-\u001f\u007f]/;
 const ENCODED_SEPARATOR = /%2e|%2f|%5c/i;
 const LOOPBACK_V4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
-const MAX_KEY_LENGTH = 256;
-const MAX_VALUE_LENGTH = 8_192;
-const MAX_BODY_DEPTH = 16;
+const MAX_KEY = 256;
+const MAX_VALUE = 8_192;
+const MAX_DEPTH = 16;
 const REDACT_FLOOR = 4;
 
-const BLOCKED_HOSTNAMES: ReadonlySet<string> = new Set([
+const BLOCKED: ReadonlySet<string> = new Set([
   "localhost",
   "0.0.0.0",
   "169.254.169.254",
@@ -53,7 +49,7 @@ export function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid control character in header value");
   }
   return value;
@@ -62,7 +58,7 @@ export function sanitizeHeaderValue(value: string): string {
 /** Encode one path parameter, refusing traversal and separator smuggling. */
 export function encodePathValue(name: string, value: PathScalar): string {
   const text = String(value);
-  if (text === "." || text === ".." || UNSAFE_PATH_CHARS.test(text) || ENCODED_SEPARATOR.test(text)) {
+  if (text === "." || text === ".." || UNSAFE_PATH.test(text) || ENCODED_SEPARATOR.test(text)) {
     throw new Error(`Unsafe path parameter: ${name}`);
   }
   return encodeURIComponent(text);
@@ -72,7 +68,7 @@ export function encodePathValue(name: string, value: PathScalar): string {
 export function isBlockedHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return (
-    BLOCKED_HOSTNAMES.has(host) ||
+    BLOCKED.has(host) ||
     LOOPBACK_V4.test(host) ||
     host.endsWith(".localhost") ||
     host.endsWith(".internal") ||
@@ -87,14 +83,14 @@ export function sanitizeQueryEntries(query: Record<string, QueryScalar>): [strin
     if (FORBIDDEN_KEYS.has(key)) {
       throw new Error("Forbidden query parameter");
     }
-    if (key.length === 0 || key.length > MAX_KEY_LENGTH || CONTROL_CHARS.test(key)) {
+    if (key.length === 0 || key.length > MAX_KEY || CONTROL.test(key)) {
       throw new Error("Invalid query parameter name");
     }
     if (value === undefined || value === null || value === "") {
       continue;
     }
     const text = String(value);
-    if (text.length > MAX_VALUE_LENGTH || CONTROL_CHARS.test(text)) {
+    if (text.length > MAX_VALUE || CONTROL.test(text)) {
       throw new Error("Invalid query parameter value");
     }
     entries.push([key, text]);
@@ -104,12 +100,11 @@ export function sanitizeQueryEntries(query: Record<string, QueryScalar>): [strin
 
 /** Deep-copy a JSON body while refusing prototype keys and absurd nesting. */
 export function sanitizeBody(value: unknown, depth = 0): unknown {
-  if (depth > MAX_BODY_DEPTH) {
+  if (depth > MAX_DEPTH) {
     throw new Error("Request body nesting too deep");
   }
   if (Array.isArray(value)) {
-    const items = value as unknown[];
-    return items.map((item) => sanitizeBody(item, depth + 1));
+    return (value as unknown[]).map((item) => sanitizeBody(item, depth + 1));
   }
   if (value !== null && typeof value === "object") {
     const entries: [string, unknown][] = [];
