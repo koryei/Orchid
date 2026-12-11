@@ -472,6 +472,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound of a single backoff sleep in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -565,6 +567,20 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}
+
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -578,6 +594,36 @@ function parseBody(text: string, ok: boolean): unknown {
     return text;
   }
 }
+
+/** Parse `Retry-After` (delta seconds or HTTP date) into milliseconds. */
+export function parseRetryAfter(raw: string | null, now: number = Date.now()): number | null {
+  if (raw === null || raw.trim().length === 0) {
+    return null;
+  }
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) {
+    return seconds >= 0 ? seconds * 1000 : null;
+  }
+  const date = Date.parse(raw);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - now);
+}
+
+interface AttemptOk {
+  readonly kind: "ok";
+  readonly body: unknown;
+}
+
+interface AttemptFailure {
+  readonly kind: "failure";
+  readonly error: Error;
+  readonly retryable: boolean;
+  readonly retryAfterMs: number | null;
+}
+
+type AttemptOutcome = AttemptOk | AttemptFailure;
 
 /**
  * Typed client for the Oxford Dictionaries API.
@@ -594,7 +640,9 @@ export class OxfordDictionariesClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -604,7 +652,9 @@ export class OxfordDictionariesClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.accessToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -636,6 +686,24 @@ export class OxfordDictionariesClient {
       }
     }
     return url;
+  }
+
+  private async buildHeaders(): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    if (this.appId !== undefined) {
+      headers.set("app_id", sanitizeHeaderValue(this.appId));
+    }
+    if (this.appKey !== undefined) {
+      headers.set("app_key", sanitizeHeaderValue(this.appKey));
+    }
+    if (this.tokenProvider !== undefined) {
+      headers.set("Authorization", sanitizeHeaderValue(`Bearer ${await this.tokenProvider()}`));
+    }
+    headers.set("Accept", "application/json");
+    return headers;
   }
 
   /** `GET /domains/{source_domains_language}/{target_domains_language}` */
@@ -830,6 +898,63 @@ export class OxfordDictionariesClient {
     return this.request<Wordlist>(25, [sourceLang, filtersBasic], params, options);
   }
 
+  /**
+   * Auth extension point: merged into {@link ClientOptions} so the single-flight
+   * OAuth helper in `./auth` can inject a rotating bearer token without a
+   * breaking change to existing callers.
+   */
+  private async attempt(url: URL, path: string, options: RequestOptions): Promise<AttemptOutcome> {
+    const callerSignal = options.signal;
+    if (callerSignal?.aborted) {
+      return { kind: "failure", error: abortError(callerSignal), retryable: false, retryAfterMs: null };
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`));
+    }, this.timeoutMs);
+    const forwardAbort = (): void => {
+      if (callerSignal) {
+        controller.abort(abortError(callerSignal));
+      }
+    };
+    callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+    try {
+      const headers = await this.buildHeaders();
+      const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
+      const parsed = parseBody(await response.text(), response.ok);
+      if (response.ok) {
+        return { kind: "ok", body: parsed };
+      }
+      return {
+        kind: "failure",
+        error: new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed),
+        retryable: RETRYABLE_STATUS.has(response.status),
+        retryAfterMs: parseRetryAfter(response.headers.get("Retry-After")),
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return { kind: "failure", error, retryable: false, retryAfterMs: null };
+      }
+      if (timedOut) {
+        return {
+          kind: "failure",
+          error: new Error(`Request timed out after ${this.timeoutMs}ms`),
+          retryable: false,
+          retryAfterMs: null,
+        };
+      }
+      if (callerSignal?.aborted) {
+        return { kind: "failure", error: abortError(callerSignal), retryable: false, retryAfterMs: null };
+      }
+      return { kind: "failure", error: asError(error), retryable: true, retryAfterMs: null };
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
   /** Resolve a route row into a URL, execute it, and retry transient failures. */
   private async request<T>(
     route: number,
@@ -837,60 +962,44 @@ export class OxfordDictionariesClient {
     query: Record<string, QueryValue>,
     options: RequestOptions
   ): Promise<T> {
-    const path = ROUTES[route]![0];
+    const row = ROUTES[route];
+    if (row === undefined) {
+      throw new Error(`Unknown route index: ${route}`);
+    }
+    const path = row[0];
     const pathParams: Record<string, PathValue> = {};
     let index = 0;
     path.replace(PARAM, (_match, key: string) => {
-      pathParams[key] = values[index++]!;
+      const value = values[index];
+      index += 1;
+      if (value !== undefined) {
+        pathParams[key] = value;
+      }
       return "";
     });
     const url = this.buildUrl(path, pathParams, query);
 
     for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.appId !== undefined) {
-          headers.set("app_id", sanitizeHeaderValue(this.appId));
-        }
-        if (this.appKey !== undefined) {
-          headers.set("app_key", sanitizeHeaderValue(this.appKey));
-        }
-        headers.set("Accept", "application/json");
-
-        const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const wait =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(wait);
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+      const outcome = await this.attempt(url, path, options);
+      if (outcome.kind === "ok") {
+        return outcome.body as T;
       }
+      if (!outcome.retryable || attempt >= this.maxRetries) {
+        throw outcome.error;
+      }
+      const wait = outcome.retryAfterMs ?? this.baseDelayMs * (attempt + 1);
+      await sleep(Math.min(wait, this.maxDelayMs));
     }
   }
+}
+
+/**
+ * Additional client options contributed by the OAuth helpers: a bearer token
+ * provider awaited before every request attempt.
+ */
+export interface ClientOptions {
+  /** Async bearer-token provider, awaited before every request attempt. */
+  accessToken?: () => Promise<string>;
 }
 
 /** Convenience factory mirroring `new OxfordDictionariesClient(options)`. */

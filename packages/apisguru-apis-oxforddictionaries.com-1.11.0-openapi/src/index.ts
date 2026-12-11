@@ -51,3 +51,4 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+export { RefreshingAuth, tokenProvider, type RefreshingAuthOptions, type TokenSet } from "./auth";
