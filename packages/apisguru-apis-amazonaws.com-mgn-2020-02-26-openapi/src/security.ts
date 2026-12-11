@@ -135,15 +135,16 @@ export function assertSafePathParam(name: string, value: string): void {
 }
 
 /**
- * Validates one query value.
+ * Validates one query value and hands it back for direct use.
  *
  * `URLSearchParams` percent-encodes CR/LF, so control characters are neutral
  * there by design; only unbounded values need rejecting.
  */
-export function assertSafeQueryValue(name: string, value: string): void {
+export function assertSafeQueryValue(name: string, value: string): string {
   if (value.length > MAX_QUERY_VALUE_LENGTH) {
     throw new Error(`Query parameter ${name} exceeds ${MAX_QUERY_VALUE_LENGTH} characters`);
   }
+  return value;
 }
 
 interface WalkFrame {
