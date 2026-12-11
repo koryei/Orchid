@@ -1,3 +1,5 @@
+export { isAborted } from "./abort";
+
 export {
   ApiError,
   OrchidClient,

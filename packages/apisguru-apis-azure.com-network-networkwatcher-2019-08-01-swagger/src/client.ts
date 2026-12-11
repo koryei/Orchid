@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { isAborted } from "./abort";
 import {
   assertHeaderName,
   assertQueryEntry,
@@ -659,6 +660,27 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Error raised when a per-attempt timeout fires. */
+function timeoutError(ms: number): Error {
+  const error = new Error(`Request timed out after ${ms}ms`);
+  error.name = "TimeoutError";
+  return error;
+}
+
+/** Error raised when the caller aborts a request. */
+function callerAbortError(method: string, path: string): Error {
+  const error = new Error(`Request aborted by caller: ${method} ${path}`);
+  error.name = "AbortError";
+  return error;
+}
+
+/** Result of a single HTTP attempt. */
+type AttemptOutcome<T> =
+  | { readonly kind: "ok"; readonly value: T }
+  | { readonly kind: "unauthorized"; readonly token: string | undefined }
+  | { readonly kind: "retryable"; readonly status: number; readonly body: unknown; readonly delayMs: number }
+  | { readonly kind: "network"; readonly error: Error };
+
 /**
  * Typed client for the Azure Network Watcher API.
  *
@@ -1087,6 +1109,80 @@ export class OrchidClient {
     return this.refreshPromise;
   }
 
+  /** Perform exactly one HTTP attempt and classify the outcome. */
+  private async attempt<T>(
+    method: HttpMethod,
+    path: string,
+    url: URL,
+    serialized: string | undefined,
+    options: RequestOptions
+  ): Promise<AttemptOutcome<T>> {
+    if (isAborted(options.signal)) {
+      throw callerAbortError(method, path);
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    let token: string | undefined;
+    try {
+      token = await this.resolveToken();
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(assertHeaderName(key), sanitizeHeaderValue(value, key));
+      }
+      headers.set("Accept", "application/json");
+      if (token !== undefined) {
+        headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token, "accessToken")}`);
+      }
+      const init: RequestInit = { method, headers, signal: controller.signal };
+      if (serialized !== undefined) {
+        headers.set("Content-Type", "application/json");
+        init.body = serialized;
+      }
+
+      const response = await this.fetchFn(url, init);
+      const text = await response.text();
+      const parsed = this.parseBody(text, response.ok, token);
+
+      if (response.ok) {
+        return { kind: "ok", value: parsed as T };
+      }
+      if (response.status === 401 && this.tokenProvider !== undefined) {
+        return { kind: "unauthorized", token };
+      }
+      if (RETRYABLE_STATUS.has(response.status)) {
+        return { kind: "retryable", status: response.status, body: parsed, delayMs: this.retryDelay(response) };
+      }
+      throw new ApiError(
+        redactSecret(`HTTP ${response.status} for ${method} ${path}`, token),
+        response.status,
+        parsed
+      );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      if (isAborted(options.signal)) {
+        throw callerAbortError(method, path);
+      }
+      if (timedOut) {
+        return { kind: "network", error: timeoutError(this.timeoutMs) };
+      }
+      if (error instanceof Error) {
+        return { kind: "network", error };
+      }
+      return { kind: "network", error: new Error(`Network failure for ${method} ${path}`) };
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
   private async request<T>(
     method: HttpMethod,
     path: string,
@@ -1100,70 +1196,40 @@ export class OrchidClient {
     }
     const serialized = body === undefined ? undefined : JSON.stringify(body);
     let refreshed = false;
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      const token = await this.resolveToken();
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(assertHeaderName(key), sanitizeHeaderValue(value, key));
-        }
-        headers.set("Accept", "application/json");
-        if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token, "accessToken")}`);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (serialized !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = serialized;
-        }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = this.parseBody(text, response.ok, token);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
-          refreshed = true;
-          await this.resolveToken(true);
+      const outcome = await this.attempt<T>(method, path, url, serialized, options);
+      if (outcome.kind === "ok") {
+        return outcome.value;
+      }
+      if (outcome.kind === "unauthorized") {
+        const current = this.cachedToken;
+        if (current !== undefined && outcome.token !== undefined && current !== outcome.token) {
           attempt -= 1;
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (refreshed) {
+          throw new ApiError(redactSecret(`HTTP 401 for ${method} ${path}`, outcome.token), 401, undefined);
         }
-        throw new ApiError(
-          redactSecret(`HTTP ${response.status} for ${method} ${path}`, token),
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        refreshed = true;
+        await this.resolveToken(true);
+        attempt -= 1;
+        continue;
       }
+      if (outcome.kind === "retryable") {
+        if (attempt < this.maxRetries) {
+          await sleep(outcome.delayMs);
+          continue;
+        }
+        throw new ApiError(`HTTP ${outcome.status} for ${method} ${path}`, outcome.status, outcome.body);
+      }
+      if (attempt < this.maxRetries) {
+        await sleep(this.baseDelayMs * (attempt + 1));
+        continue;
+      }
+      throw outcome.error;
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
@@ -1185,12 +1251,12 @@ export class OrchidClient {
     }
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private retryDelay(response: Response): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
     }
-    return Math.min(this.baseDelayMs * (attempt + 1), MAX_RETRY_DELAY_MS);
+    return Math.min(this.baseDelayMs, MAX_RETRY_DELAY_MS);
   }
 }
 
