@@ -478,6 +478,27 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Settle with `promise`, or reject as soon as `signal` aborts. */
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new Error("Request aborted"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new Error("Request aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  });
+}
+
 /**
  * Encode one path parameter. Pre-encoded traversal payloads (`%2e%2e`, `%2f`)
  * are detected after decoding and rejected, and `%` is always escaped again,
@@ -638,13 +659,28 @@ export class UebermapsClient {
     if (call.body !== undefined) {
       assertSafePayload(call.body);
     }
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (call.signal?.aborted === true) {
+        throw new Error("Request aborted");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       call.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const describe = (error: unknown): Error => {
+        if (call.signal?.aborted === true) {
+          return new Error("Request aborted");
+        }
+        if (timedOut) {
+          return new Error(`Request timed out after ${this.timeoutMs}ms`);
+        }
+        return error instanceof Error ? error : new Error(String(error));
+      };
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -666,12 +702,13 @@ export class UebermapsClient {
           headers.set("Content-Type", "application/json");
         }
 
-        const response = await this.fetchFn(url, {
+        const pending = this.fetchFn(url, {
           method,
           headers,
           body,
           signal: controller.signal,
         });
+        const response = await raceAbort(pending, controller.signal);
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
@@ -690,21 +727,17 @@ export class UebermapsClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        const described = describe(error);
+        if (described.message === "Request aborted" || attempt >= this.maxRetries) {
+          throw described;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         call.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${template}`);
   }
 

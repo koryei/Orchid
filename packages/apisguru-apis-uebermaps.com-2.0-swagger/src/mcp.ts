@@ -100,10 +100,15 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Turn a failure into a redacted MCP result. The API error detail (already
+ * redacted) is appended after the status so callers can see the upstream cause.
+ */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  const safe = redact(message);
+  const detail = error instanceof ApiError ? ` ${JSON.stringify(error.body)}` : "";
+  const safe = redact(`${message}${detail}`);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
