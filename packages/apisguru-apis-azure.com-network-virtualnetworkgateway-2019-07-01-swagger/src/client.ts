@@ -376,6 +376,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to a server supplied `Retry-After` hint (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
   /**
@@ -450,6 +452,9 @@ const TRAVERSAL = /\.\.|%2e|%2f|%5c|\\/i;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 const SECRET = /(bearer\s+[\w.~+/=-]+|(?:authorizationKey|sharedKey|radiusServerSecret|sasUrl|value|token|secret|password|access_token|sig)["']?\s*[:=]\s*["']?[^"',}&\s]{3,})/gi;
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+const MAX_BODY_BYTES = 1_048_576;
+const MAX_RESPONSE_BYTES = 8_388_608;
+const MAX_TIMER_MS = 2_147_483_647;
 
 function fail(message: string): never {
   throw new UnsafeInputError(message);
@@ -525,15 +530,59 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Clamp a delay so a hostile header can never park a request forever. */
+function clampDelay(ms: number, ceiling: number): number {
+  if (!Number.isFinite(ms) || ms <= 0) return 0;
+  return Math.min(Math.round(ms), ceiling, MAX_TIMER_MS);
+}
+
+/**
+ * Parse `Retry-After` in both RFC 7231 forms: delta-seconds (`"7"`) and the
+ * HTTP-date form (`"Wed, 21 Oct 2015 07:28:00 GMT"`). Invalid hints yield 0 so
+ * the client falls back to exponential backoff instead of stalling.
+ */
+export function retryAfterMs(header: string | null, now = Date.now()): number {
+  if (header === null) return 0;
+  const trimmed = header.trim();
+  if (trimmed.length === 0) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? seconds * 1000 : 0;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) return 0;
+  return Math.max(at - now, 0);
+}
+
 function parseBody(text: string, ok: boolean, isText: boolean): unknown {
-  if (text.length === 0) return undefined;
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return undefined;
   if (isText) return text;
   try {
-    return JSON.parse(text);
+    return JSON.parse(trimmed);
   } catch {
-    if (ok) throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
+    if (ok) throw new ApiError("Malformed JSON response", 200, trimmed.slice(0, 512));
     return text;
   }
+}
+
+/** True when an error is an abort (caller signal or per-attempt timeout). */
+function isAbort(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("name" in error)) return false;
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "TimeoutError";
+}
+
+/** Normalize any thrown value into a redacted `Error`, preserving its name. */
+function toError(error: unknown): Error {
+  if (error instanceof Error) {
+    const message = redactSecrets(error.message);
+    if (message === error.message) return error;
+    const clone = new Error(message);
+    clone.name = error.name;
+    return clone;
+  }
+  return new Error("Unknown request failure");
 }
 
 /**
@@ -551,10 +600,12 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
   private readonly tokenProvider: (() => Promise<string>) | undefined;
   private tokenRefresh: Promise<string> | null = null;
   private cachedToken: string | null = null;
+  private tokenEpoch = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = OrchidClient.normalizeBaseUrl(options.baseUrl ?? "https://management.azure.com");
@@ -568,6 +619,7 @@ export class OrchidClient {
     this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? 15_000, 1), 600_000);
     this.maxRetries = Math.min(Math.max(options.maxRetries ?? 2, 0), 10);
     this.baseDelayMs = Math.min(Math.max(options.baseDelayMs ?? 50, 0), 10_000);
+    this.maxRetryAfterMs = Math.min(Math.max(options.maxRetryAfterMs ?? 2_000, 0), 60_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.tokenProvider = options.getAccessToken;
   }
@@ -629,34 +681,35 @@ export class OrchidClient {
   /**
    * Resolve an access token with a single-flight mutex: concurrent callers share
    * one refresh so a racing rotation can neither duplicate requests nor leak a
-   * stale token into a later attempt.
+   * stale token into a later attempt. A refresh that started before an
+   * invalidation (401) never re-populates the cache, and a failed refresh always
+   * releases the mutex for the next caller.
    */
   private async accessToken(): Promise<string | null> {
     const provider = this.tokenProvider;
     if (!provider) return null;
     if (this.cachedToken) return this.cachedToken;
-    if (!this.tokenRefresh) {
-      this.tokenRefresh = Promise.resolve()
-        .then(() => provider())
-        .then(
-          (token) => {
-            if (typeof token !== "string" || token.length === 0) fail("Empty access token");
-            noControl(token, "access token");
-            this.cachedToken = token;
-            this.tokenRefresh = null;
-            return token;
-          },
-          (error: unknown) => {
-            this.tokenRefresh = null;
-            throw error;
-          }
-        );
-    }
-    return this.tokenRefresh;
+    if (this.tokenRefresh) return this.tokenRefresh;
+    const epoch = this.tokenEpoch;
+    const refresh = Promise.resolve()
+      .then(() => provider())
+      .then((token) => {
+        if (typeof token !== "string" || token.length === 0) fail("Empty access token");
+        noControl(token, "access token");
+        if (this.tokenEpoch === epoch) this.cachedToken = token;
+        return token;
+      });
+    this.tokenRefresh = refresh;
+    const settle = (): void => {
+      if (this.tokenRefresh === refresh) this.tokenRefresh = null;
+    };
+    refresh.then(settle, settle);
+    return refresh;
   }
 
   /** Drop the cached token (used after an authentication failure). */
   invalidateAccessToken(): void {
+    this.tokenEpoch += 1;
     this.cachedToken = null;
     this.tokenRefresh = null;
   }
@@ -914,6 +967,11 @@ export class OrchidClient {
     return this.op(35, p, o);
   }
 
+  /**
+   * One request through the retry pipeline. Retries `429/502/503/504` and
+   * network failures with `Retry-After`-aware exponential backoff, never
+   * retries a caller abort, and always clears its timeout timer.
+   */
   private async request<T>(
     method: string,
     path: string,
@@ -924,19 +982,22 @@ export class OrchidClient {
   ): Promise<T> {
     const verb = method.toUpperCase();
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const signal = options.signal;
+    if (signal?.aborted) throw new Error(`Request aborted before dispatch: ${verb} ${path}`);
     let payload: string | undefined;
     if (body !== undefined) {
       noPollution(body);
       payload = JSON.stringify(body);
-      if (new TextEncoder().encode(payload).length > 1_048_576) fail("Body too large");
+      if (new TextEncoder().encode(payload).length > MAX_BODY_BYTES) fail("Body too large");
     }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (signal?.aborted) throw toError(lastError ?? new Error("Request aborted"));
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, MAX_TIMER_MS));
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers(this.headers);
         headers.set("Accept", "application/json");
@@ -947,7 +1008,7 @@ export class OrchidClient {
         const response = await this.fetchFn(url, { method: verb, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         const declared = Number(response.headers.get("Content-Length") ?? "0");
-        if ((Number.isFinite(declared) && declared > 8_388_608) || text.length > 8_388_608) {
+        if ((Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) || text.length > MAX_RESPONSE_BYTES) {
           throw new ApiError("Response body exceeds the maximum size", response.status, undefined);
         }
         const parsed = parseBody(text, response.ok, isText);
@@ -955,27 +1016,31 @@ export class OrchidClient {
         if (response.ok) return parsed as T;
         if (response.status === 401) this.invalidateAccessToken();
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
+          const hinted = clampDelay(retryAfterMs(response.headers.get("Retry-After")), this.maxRetryAfterMs);
+          const backoff = clampDelay(this.baseDelayMs * 2 ** attempt, this.maxRetryAfterMs);
+          await sleep(hinted > 0 ? hinted : backoff);
           continue;
         }
         throw new ApiError(redactSecrets(`HTTP ${response.status} for ${verb} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || error instanceof UnsafeInputError) throw error;
         lastError = error;
+        if (signal?.aborted) throw toError(error);
+        if (isAbort(error) && attempt >= this.maxRetries) {
+          throw new Error(redactSecrets(`Request timed out after ${this.timeoutMs}ms: ${verb} ${path}`));
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(clampDelay(this.baseDelayMs * 2 ** attempt, this.maxRetryAfterMs));
           continue;
         }
-        throw error instanceof Error ? new Error(redactSecrets(error.message)) : error;
+        throw toError(error);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) throw new Error(redactSecrets(lastError.message));
-    throw new Error(`Request failed: ${verb} ${path}`);
+    throw toError(lastError);
   }
 }
 
