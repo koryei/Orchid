@@ -350,6 +350,11 @@ const enterpriseCheckNameAvailabilitySchema = z
   })
   .strict();
 
+/** JSON replacer that keeps serialization total (no throwing on bigint). */
+function replacer(_key: string, value: unknown): unknown {
+  return typeof value === "bigint" ? value.toString() : value;
+}
+
 function textResult(data: unknown): McpToolResult {
   let text: string;
   if (data === undefined) {
@@ -357,7 +362,7 @@ function textResult(data: unknown): McpToolResult {
   } else if (typeof data === "string") {
     text = data;
   } else {
-    text = JSON.stringify(data);
+    text = JSON.stringify(data, replacer) ?? "null";
   }
   return { content: [{ type: "text", text }] };
 }
@@ -386,8 +391,14 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   } catch (error) {
     return errorResult(error);
   }
+  let output: Out;
   try {
-    return textResult(await execute(parsed));
+    output = await execute(parsed);
+  } catch (error) {
+    return errorResult(error);
+  }
+  try {
+    return textResult(output);
   } catch (error) {
     return errorResult(error);
   }
@@ -891,7 +902,11 @@ export function createMcpServer(client: OrchidClient): McpServer {
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
-      return tool.handler(input);
+      try {
+        return await tool.handler(input);
+      } catch (error) {
+        return errorResult(error);
+      }
     },
   };
 }

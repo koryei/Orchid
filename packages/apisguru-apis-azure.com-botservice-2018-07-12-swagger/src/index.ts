@@ -4,6 +4,8 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  isAborted,
+  parseRetryAfter,
   type ApiVersionParams,
   type Bot,
   type BotBodyParams,
@@ -57,6 +59,13 @@ export {
   type SkuTier,
   type SubscriptionParams,
 } from "./client";
+
+export {
+  TokenProvider,
+  createAuthorizedFetch,
+  type AuthorizedFetchOptions,
+  type TokenProviderOptions,
+} from "./auth";
 
 export {
   MCP_SERVER,
