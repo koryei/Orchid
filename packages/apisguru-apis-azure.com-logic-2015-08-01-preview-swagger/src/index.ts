@@ -54,6 +54,25 @@ export {
 } from "./client";
 
 export {
+  MAX_HEADER_LENGTH,
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_SEGMENT_LENGTH,
+  POLLUTION_MARKER,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathSegment,
+  assertSafeQueryValue,
+  encodeSegment,
+  hasControlChars,
+  isPolluted,
+  isPollutingKey,
+  redactSecrets,
+  toSafeJson,
+} from "./guard";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

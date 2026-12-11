@@ -18,6 +18,7 @@ import {
   type IntegrationAccountSchema,
   type IntegrationAccountSchemaListResult,
 } from "./client";
+import { redactSecrets, toSafeJson } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -54,36 +55,90 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-logic-2015-08-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z
+/** Maximum accepted length of a resource name or identifier. */
+const MAX_NAME_LENGTH = 512;
+
+/** Control characters (including CRLF) are never valid inside a name. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Pre-encoded traversal payloads such as `%2e%2e%2f`. */
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%252e/i;
+
+type NameSchema = z.ZodType<string, z.ZodTypeDef, string>;
+
+function safeNameSchema(label: string): NameSchema {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: `${label} contains a control character` })
+    .refine((value) => !value.includes("..") && !ENCODED_TRAVERSAL.test(value), {
+      message: `${label} contains a path traversal sequence`,
+    });
+}
+
+/**
+ * Arbitrary JSON bag validated against prototype-pollution, cycle, depth and
+ * size attacks before it can reach the SDK.
+ */
+const safeRecordSchema = z.unknown().transform((value, ctx): Record<string, unknown> => {
+  try {
+    const safe = toSafeJson(value);
+    if (safe === null || typeof safe !== "object" || Array.isArray(safe)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "expected a JSON object" });
+      return {};
+    }
+    return safe as Record<string, unknown>;
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : "unsafe JSON payload",
+    });
+    return {};
+  }
+});
+
+const subscriptionIdSchema = safeNameSchema("subscriptionId").describe(
+  "The subscription id that uniquely identifies the Microsoft Azure subscription"
+);
+
+const resourceGroupNameSchema = safeNameSchema("resourceGroupName").describe(
+  "The resource group name that contains the integration account"
+);
+
+const integrationAccountNameSchema = safeNameSchema("integrationAccountName").describe(
+  "The integration account name"
+);
+
+const topSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(1000)
+  .optional()
+  .describe("The number of items to be included in the result");
+
+const filterSchema = z
   .string()
-  .min(1)
-  .describe("The subscription id that uniquely identifies the Microsoft Azure subscription");
+  .max(1024)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "filter contains a control character" })
+  .optional()
+  .describe("The filter to apply on the operation");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The resource group name that contains the integration account");
-
-const integrationAccountNameSchema = z.string().min(1).describe("The integration account name");
-
-const topSchema = z.number().int().optional().describe("The number of items to be included in the result");
-
-const filterSchema = z.string().optional().describe("The filter to apply on the operation");
-
-const metadataSchema = z.record(z.unknown()).optional().describe("An open metadata bag");
+const metadataSchema = safeRecordSchema.optional().describe("An open metadata bag");
 
 const resourceFields = {
-  id: z.string().optional().describe("The resource id"),
-  location: z.string().optional().describe("The resource location"),
-  name: z.string().optional().describe("The resource name"),
-  tags: z.record(z.string()).optional().describe("The resource tags"),
-  type: z.string().optional().describe("The resource type"),
+  id: z.string().max(2048).optional().describe("The resource id"),
+  location: z.string().max(256).optional().describe("The resource location"),
+  name: z.string().max(MAX_NAME_LENGTH).optional().describe("The resource name"),
+  tags: z.record(z.string().max(1024)).optional().describe("The resource tags"),
+  type: z.string().max(256).optional().describe("The resource type"),
 };
 
 const businessIdentitySchema = z
   .object({
-    Qualifier: z.string().optional().describe("The business identity qualifier"),
-    Value: z.string().optional().describe("The business identity value"),
+    Qualifier: z.string().max(256).optional().describe("The business identity qualifier"),
+    Value: z.string().max(256).optional().describe("The business identity value"),
   })
   .strict();
 
@@ -109,11 +164,11 @@ const agreementBodySchema = z
     properties: z
       .object({
         agreementType: z.enum(["NotSpecified", "AS2", "X12", "Edifact"]).optional(),
-        content: z.record(z.unknown()).optional().describe("The agreement content"),
+        content: safeRecordSchema.optional().describe("The agreement content"),
         guestIdentity: businessIdentitySchema.optional(),
-        guestPartner: z.string().optional().describe("The guest partner"),
+        guestPartner: z.string().max(256).optional().describe("The guest partner"),
         hostIdentity: businessIdentitySchema.optional(),
-        hostPartner: z.string().optional().describe("The host partner"),
+        hostPartner: z.string().max(256).optional().describe("The host partner"),
         metadata: metadataSchema,
       })
       .strict()
@@ -128,21 +183,21 @@ const certificateBodySchema = z
       .object({
         key: z
           .object({
-            keyName: z.string().optional().describe("The private key name in key vault"),
+            keyName: z.string().max(256).optional().describe("The private key name in key vault"),
             keyVault: z
               .object({
-                id: z.string().optional(),
-                name: z.string().optional(),
-                type: z.string().optional(),
+                id: z.string().max(2048).optional(),
+                name: z.string().max(256).optional(),
+                type: z.string().max(256).optional(),
               })
               .strict()
               .optional(),
-            keyVersion: z.string().optional().describe("The private key version in key vault"),
+            keyVersion: z.string().max(256).optional().describe("The private key version in key vault"),
           })
           .strict()
           .optional(),
         metadata: metadataSchema,
-        publicCertificate: z.string().optional().describe("The public certificate"),
+        publicCertificate: z.string().max(65536).optional().describe("The public certificate"),
       })
       .strict()
       .optional(),
@@ -155,7 +210,7 @@ const mapBodySchema = z
     properties: z
       .object({
         content: metadataSchema,
-        contentType: z.string().optional().describe("The content type"),
+        contentType: z.string().max(256).optional().describe("The content type"),
         mapType: z.enum(["NotSpecified", "Xslt"]).optional(),
         metadata: metadataSchema,
       })
@@ -173,7 +228,7 @@ const partnerBodySchema = z
           .object({
             b2b: z
               .object({
-                businessIdentities: z.array(businessIdentitySchema).optional(),
+                businessIdentities: z.array(businessIdentitySchema).max(256).optional(),
               })
               .strict()
               .optional(),
@@ -194,10 +249,10 @@ const schemaBodySchema = z
     properties: z
       .object({
         content: metadataSchema,
-        contentType: z.string().optional().describe("The content type"),
+        contentType: z.string().max(256).optional().describe("The content type"),
         metadata: metadataSchema,
         schemaType: z.enum(["NotSpecified", "Xml"]).optional(),
-        targetNamespace: z.string().optional().describe("The target namespace"),
+        targetNamespace: z.string().max(2048).optional().describe("The target namespace"),
       })
       .strict()
       .optional(),
@@ -206,7 +261,7 @@ const schemaBodySchema = z
 
 const listCallbackUrlBodySchema = z
   .object({
-    NotAfter: z.string().optional().describe("The expiry time"),
+    NotAfter: z.string().max(128).optional().describe("The expiry time"),
   })
   .strict();
 
@@ -223,23 +278,25 @@ const accountParamsSchema = resourceGroupParamsSchema
 const accountListSchema = accountParamsSchema.extend({ top: topSchema, filter: filterSchema }).strict();
 
 const agreementParamsSchema = accountParamsSchema
-  .extend({ agreementName: z.string().min(1).describe("The integration account agreement name") })
+  .extend({ agreementName: safeNameSchema("agreementName").describe("The integration account agreement name") })
   .strict();
 
 const certificateParamsSchema = accountParamsSchema
-  .extend({ certificateName: z.string().min(1).describe("The integration account certificate name") })
+  .extend({
+    certificateName: safeNameSchema("certificateName").describe("The integration account certificate name"),
+  })
   .strict();
 
 const mapParamsSchema = accountParamsSchema
-  .extend({ mapName: z.string().min(1).describe("The integration account map name") })
+  .extend({ mapName: safeNameSchema("mapName").describe("The integration account map name") })
   .strict();
 
 const partnerParamsSchema = accountParamsSchema
-  .extend({ partnerName: z.string().min(1).describe("The integration account partner name") })
+  .extend({ partnerName: safeNameSchema("partnerName").describe("The integration account partner name") })
   .strict();
 
 const schemaParamsSchema = accountParamsSchema
-  .extend({ schemaName: z.string().min(1).describe("The integration account schema name") })
+  .extend({ schemaName: safeNameSchema("schemaName").describe("The integration account schema name") })
   .strict();
 
 /** Path parameters shared by every integration account scoped call. */
@@ -272,7 +329,7 @@ function textResult(data: unknown): McpToolResult {
   } else if (typeof data === "string") {
     text = data;
   } else {
-    text = JSON.stringify(data);
+    text = JSON.stringify(toSafeJson(data));
   }
   return { content: [{ type: "text", text }] };
 }
@@ -280,9 +337,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
