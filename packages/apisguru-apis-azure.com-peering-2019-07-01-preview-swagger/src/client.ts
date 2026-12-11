@@ -167,6 +167,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Supplies a fresh bearer token on demand. A `401` triggers exactly one
+   * refresh shared by every concurrent request (single flight), so a token
+   * race can never issue duplicate refreshes or cross-leak tokens.
+   */
+  getAccessToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -400,7 +406,9 @@ function retryDelay(response: Response, attempt: number, baseDelayMs: number): n
 class ClientCore {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private refreshFlight: Promise<string> | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -411,6 +419,7 @@ class ClientCore {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.getAccessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -467,6 +476,38 @@ class ClientCore {
     return this.request<T>(method, expandPath(path, params), query, params.body, options);
   }
 
+  /**
+   * Single-flight token refresh: concurrent callers all await the same
+   * in-flight refresh promise, so exactly one provider call is issued.
+   */
+  private async refreshToken(): Promise<string> {
+    const provider = this.tokenProvider;
+    if (!provider) {
+      throw new Error("Unauthorized: no access token or token provider configured");
+    }
+    if (this.refreshFlight === undefined) {
+      this.refreshFlight = provider()
+        .then((token) => {
+          this.accessToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshFlight = undefined;
+        });
+    }
+    return this.refreshFlight;
+  }
+
+  private async authToken(): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return this.accessToken;
+    }
+    if (this.tokenProvider === undefined) {
+      return undefined;
+    }
+    return this.refreshToken();
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -478,8 +519,12 @@ class ClientCore {
     if (body !== undefined) {
       assertSafeJson(body);
     }
+    let refreshed = this.tokenProvider === undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -490,8 +535,9 @@ class ClientCore {
           headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.authToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -504,6 +550,11 @@ class ClientCore {
 
         if (response.ok) {
           return parsed as T;
+        }
+        if (response.status === 401 && !refreshed && attempt < this.maxRetries) {
+          refreshed = true;
+          await this.refreshToken();
+          continue;
         }
         if (retryable(response.status) && attempt < this.maxRetries) {
           await sleep(retryDelay(response, attempt, this.baseDelayMs));
