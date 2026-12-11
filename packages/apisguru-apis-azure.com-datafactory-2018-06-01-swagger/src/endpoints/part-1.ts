@@ -1,0 +1,30 @@
+import { FACTORY, PROVIDER, SUB, type EndpointRow, r } from "./base";
+
+/** Operations, factories, repo configuration and exposure control. */
+export const PART_1: readonly EndpointRow[] = [
+  r("GET", "/providers/Microsoft.DataFactory/operations", "Operations_List"),
+  r("GET", `${SUB}/providers/Microsoft.DataFactory/factories`, "Factories_List"),
+  r("POST", `${PROVIDER}/locations/{locationId}/configureFactoryRepo`, "Factories_ConfigureFactoryRepo"),
+  r("POST", `${PROVIDER}/locations/{locationId}/getFeatureValue`, "ExposureControl_GetFeatureValue"),
+  r("GET", `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataFactory/factories`, "Factories_ListByResourceGroup"),
+  r("DELETE", `${FACTORY}/{factoryName}`, "Factories_Delete"),
+  r("GET", `${FACTORY}/{factoryName}`, "Factories_Get"),
+  r("PATCH", `${FACTORY}/{factoryName}`, "Factories_Update"),
+  r("PUT", `${FACTORY}/{factoryName}`, "Factories_CreateOrUpdate"),
+  r("POST", `${FACTORY}/{factoryName}/addDataFlowToDebugSession`, "DataFlowDebugSession_AddDataFlow"),
+  r("POST", `${FACTORY}/{factoryName}/createDataFlowDebugSession`, "DataFlowDebugSession_Create"),
+  r("GET", `${FACTORY}/{factoryName}/dataflows`, "DataFlows_ListByFactory"),
+  r("DELETE", `${FACTORY}/{factoryName}/dataflows/{dataFlowName}`, "DataFlows_Delete"),
+  r("GET", `${FACTORY}/{factoryName}/dataflows/{dataFlowName}`, "DataFlows_Get"),
+  r("PUT", `${FACTORY}/{factoryName}/dataflows/{dataFlowName}`, "DataFlows_CreateOrUpdate"),
+  r("GET", `${FACTORY}/{factoryName}/datasets`, "Datasets_ListByFactory"),
+  r("DELETE", `${FACTORY}/{factoryName}/datasets/{datasetName}`, "Datasets_Delete"),
+  r("GET", `${FACTORY}/{factoryName}/datasets/{datasetName}`, "Datasets_Get"),
+  r("PUT", `${FACTORY}/{factoryName}/datasets/{datasetName}`, "Datasets_CreateOrUpdate"),
+  r("POST", `${FACTORY}/{factoryName}/deleteDataFlowDebugSession`, "DataFlowDebugSession_Delete"),
+  r("POST", `${FACTORY}/{factoryName}/executeDataFlowDebugCommand`, "DataFlowDebugSession_ExecuteCommand"),
+  r("POST", `${FACTORY}/{factoryName}/getDataPlaneAccess`, "Factories_GetDataPlaneAccess"),
+  r("POST", `${FACTORY}/{factoryName}/getFeatureValue`, "ExposureControl_GetFeatureValueByFactory"),
+  r("POST", `${FACTORY}/{factoryName}/getGitHubAccessToken`, "Factories_GetGitHubAccessToken"),
+  r("GET", `${FACTORY}/{factoryName}/integrationRuntimes`, "IntegrationRuntimes_ListByFactory"),
+];
