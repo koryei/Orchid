@@ -7,10 +7,28 @@ export {
   SDK_ENDPOINTS,
   SERVICE_TARGET_PREFIX,
   createClient,
+  prepareHeaders,
+  preparePayload,
+  safeErrorDetails,
 } from "./client";
 
 export { appendQuery } from "./query";
-export { resolveSameOrigin } from "./url";
+export { resolveSameOrigin, assertSafePath } from "./url";
+
+export {
+  DEFAULT_JSON_LIMITS,
+  SingleFlightCredentials,
+  assertJsonWithinLimits,
+  assertSafeHeader,
+  collectSecrets,
+  isDangerousKey,
+  redactJson,
+  redactSecrets,
+  sanitizeHeaders,
+  sanitizeJson,
+} from "./security";
+
+export type { CredentialProvider, JsonLimits } from "./security";
 
 export type {
   AcceptDomainTransferFromAnotherAwsAccountRequest,
@@ -94,6 +112,6 @@ export type {
   ViewBillingResponse,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { MCP_TOOLS, callTool, callToolSafely, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

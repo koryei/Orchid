@@ -7,6 +7,13 @@
  * operation and a JSON body.
  */
 import { appendQuery } from "./query";
+import {
+  collectSecrets,
+  redactJson,
+  redactSecrets,
+  sanitizeHeaders,
+  sanitizeJson,
+} from "./security";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -641,6 +648,39 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 }
 
 /**
+ * Bounds-checks a request payload and drops prototype-polluting keys.
+ *
+ * @throws Error when the payload is too deep, too large or not JSON.
+ */
+export function preparePayload(body: JsonObject): JsonObject {
+  return sanitizeJson(body) as JsonObject;
+}
+
+/**
+ * Normalises caller headers: forbidden hop-by-hop names and prototype keys are
+ * dropped, and CRLF-injected names or values are refused.
+ *
+ * @throws Error when a header name or value carries a control character.
+ */
+export function prepareHeaders(headers?: Record<string, string>): Record<string, string> {
+  return sanitizeHeaders(headers);
+}
+
+/** Builds an error message and body that never contain a credential. */
+export function safeErrorDetails(
+  status: number,
+  operationId: string,
+  body: unknown,
+  headers: Record<string, string>
+): { message: string; body: unknown } {
+  const secrets = collectSecrets(headers);
+  return {
+    message: redactSecrets(`HTTP ${status} for ${operationId}`, secrets),
+    body: redactJson(body, secrets),
+  };
+}
+
+/**
  * Client for Amazon Route 53 Domains.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
@@ -663,7 +703,7 @@ export class Route53DomainsClient {
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...prepareHeaders(config.headers),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -689,7 +729,8 @@ export class Route53DomainsClient {
   ): Promise<T> {
     const path = appendQuery(this.operationPath(operationId), query ?? {});
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(preparePayload(body));
+    const extraHeaders = prepareHeaders(options?.headers);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -706,7 +747,7 @@ export class Route53DomainsClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -719,14 +760,24 @@ export class Route53DomainsClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (external?.aborted !== true && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (
+          external?.aborted !== true &&
+          RETRYABLE_STATUS.has(response.status) &&
+          attempt < this.maxRetries
+        ) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
-        throw new Route53DomainsApiError(
-          `HTTP ${response.status} for ${operationId}`,
+        const details = safeErrorDetails(
           response.status,
+          operationId,
           parsed,
+          this.mergedHeaders(extraHeaders)
+        );
+        throw new Route53DomainsApiError(
+          details.message,
+          response.status,
+          details.body,
           errorCode(parsed)
         );
       } catch (error) {
@@ -745,6 +796,10 @@ export class Route53DomainsClient {
       }
     }
     throw lastError;
+  }
+
+  private mergedHeaders(extra: Record<string, string>): Record<string, string> {
+    return { ...this.defaultHeaders, ...extra };
   }
 
   /** Accepts the transfer of a domain from another AWS account. */
@@ -1002,8 +1057,6 @@ export class Route53DomainsClient {
 }
 
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: Route53DomainsClientConfig = {}
-): Route53DomainsClient {
+export function createClient(config: Route53DomainsClientConfig = {}): Route53DomainsClient {
   return new Route53DomainsClient(config);
 }

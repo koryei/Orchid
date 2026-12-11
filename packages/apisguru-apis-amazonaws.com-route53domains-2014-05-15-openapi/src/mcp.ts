@@ -751,3 +751,17 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+import { assertJsonWithinLimits } from "./security";
+
+/**
+ * `callTool` with payload bounds enforced before the Zod schema runs, so a
+ * deeply nested or oversized hostile payload is refused in bounded time.
+ */
+export async function callToolSafely(
+  name: string,
+  input: JsonObject,
+  client?: Route53DomainsClient
+): Promise<unknown> {
+  assertJsonWithinLimits(input);
+  return callTool(name, input, client);
+}
