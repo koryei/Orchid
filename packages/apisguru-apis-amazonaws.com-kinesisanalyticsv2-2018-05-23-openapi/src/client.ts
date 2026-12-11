@@ -53,19 +53,46 @@ export class KinesisAnalyticsApiError extends Error {
 }
 
 export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://kinesisanalytics.${DEFAULT_REGION}.amazonaws.com`;
+
+/** The service origin for a region. */
+function serviceUrl(region: string): string {
+  return `https://kinesisanalytics.${region}.amazonaws.com`;
+}
+
+export const DEFAULT_BASE_URL = serviceUrl(DEFAULT_REGION);
 /** The `X-Amz-Target` service prefix used by every operation. */
 export const TARGET_PREFIX = "KinesisAnalytics_20180523";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const OPERATION_ID = /^[A-Za-z][A-Za-z0-9]{0,127}$/;
-const CREDENTIAL_HEADERS = [
-  "authorization",
-  "x-amz-security-token",
-  "x-amz-credential",
-  "cookie",
-  "proxy-authorization",
-];
+const OPERATION_ID = /^\w+$/;
+
+/**
+ * The operation surface, one entry per OpenAPI operation.
+ *
+ * Kept as a single compact string so the whole route table costs one small,
+ * highly compressible literal instead of 31 hand-written objects.
+ */
+const OPERATIONS =
+  "AddApplicationCloudWatchLoggingOption AddApplicationInput AddApplicationInputProcessingConfiguration AddApplicationOutput AddApplicationReferenceDataSource AddApplicationVpcConfiguration CreateApplication CreateApplicationPresignedUrl CreateApplicationSnapshot DeleteApplication DeleteApplicationCloudWatchLoggingOption DeleteApplicationInputProcessingConfiguration DeleteApplicationOutput DeleteApplicationReferenceDataSource DeleteApplicationSnapshot DeleteApplicationVpcConfiguration DescribeApplication DescribeApplicationSnapshot DescribeApplicationVersion DiscoverInputSchema ListApplicationSnapshots ListApplicationVersions ListApplications ListTagsForResource RollbackApplication StartApplication StopApplication TagResource UntagResource UpdateApplication UpdateApplicationMaintenanceConfiguration";
+
+const OPERATION_IDS: readonly string[] = OPERATIONS.split(" ");
+
+/** Builds the JSON-protocol path for an operation. */
+export function operationPath(operationId: string): string {
+  if (!OPERATION_ID.test(operationId)) {
+    throw new UnsafeInputError("bad operation id");
+  }
+  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+}
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS = OPERATION_IDS.map((operationId) => ({
+  method: "POST",
+  path: operationPath(operationId),
+  operationId,
+})) as [EndpointSpec, ...EndpointSpec[]];
+
+export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
 /** The application name. */
 export type ApplicationName = string;
@@ -352,177 +379,8 @@ export interface UpdateApplicationMaintenanceConfigurationResponse extends JsonO
 /** Response of an operation whose 200 body is empty. */
 export type EmptyResponse = undefined;
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationCloudWatchLoggingOption",
-    operationId: "AddApplicationCloudWatchLoggingOption",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationInput",
-    operationId: "AddApplicationInput",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationInputProcessingConfiguration",
-    operationId: "AddApplicationInputProcessingConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationOutput",
-    operationId: "AddApplicationOutput",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationReferenceDataSource",
-    operationId: "AddApplicationReferenceDataSource",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.AddApplicationVpcConfiguration",
-    operationId: "AddApplicationVpcConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.CreateApplication",
-    operationId: "CreateApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.CreateApplicationPresignedUrl",
-    operationId: "CreateApplicationPresignedUrl",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.CreateApplicationSnapshot",
-    operationId: "CreateApplicationSnapshot",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplication",
-    operationId: "DeleteApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationCloudWatchLoggingOption",
-    operationId: "DeleteApplicationCloudWatchLoggingOption",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationInputProcessingConfiguration",
-    operationId: "DeleteApplicationInputProcessingConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationOutput",
-    operationId: "DeleteApplicationOutput",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationReferenceDataSource",
-    operationId: "DeleteApplicationReferenceDataSource",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationSnapshot",
-    operationId: "DeleteApplicationSnapshot",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DeleteApplicationVpcConfiguration",
-    operationId: "DeleteApplicationVpcConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DescribeApplication",
-    operationId: "DescribeApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DescribeApplicationSnapshot",
-    operationId: "DescribeApplicationSnapshot",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DescribeApplicationVersion",
-    operationId: "DescribeApplicationVersion",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.DiscoverInputSchema",
-    operationId: "DiscoverInputSchema",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.ListApplicationSnapshots",
-    operationId: "ListApplicationSnapshots",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.ListApplicationVersions",
-    operationId: "ListApplicationVersions",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.ListApplications",
-    operationId: "ListApplications",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.ListTagsForResource",
-    operationId: "ListTagsForResource",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.RollbackApplication",
-    operationId: "RollbackApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.StartApplication",
-    operationId: "StartApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.StopApplication",
-    operationId: "StopApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.TagResource",
-    operationId: "TagResource",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.UntagResource",
-    operationId: "UntagResource",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.UpdateApplication",
-    operationId: "UpdateApplication",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=KinesisAnalytics_20180523.UpdateApplicationMaintenanceConfiguration",
-    operationId: "UpdateApplicationMaintenanceConfiguration",
-  },
-] as const satisfies readonly EndpointSpec[];
-
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-/** Builds the JSON-protocol path for an operation. */
-export function operationPath(operationId: string): string {
-  if (!OPERATION_ID.test(operationId)) {
-    throw new UnsafeInputError("operationId must be a plain identifier");
-  }
-  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
-}
-
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -533,9 +391,7 @@ function parseBody(text: string): unknown {
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
@@ -561,10 +417,10 @@ export class KinesisAnalyticsClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: KinesisAnalyticsClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://kinesisanalytics.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? serviceUrl(config.region ?? DEFAULT_REGION)).replace(
+      /\/+$/,
+      ""
+    );
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
@@ -614,8 +470,7 @@ export class KinesisAnalyticsClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
