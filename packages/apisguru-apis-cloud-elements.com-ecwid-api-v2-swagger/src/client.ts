@@ -219,6 +219,20 @@ export interface RawResponse {
   readonly text: string;
 }
 
+/** Tokens granted by the OAuth endpoint. */
+export interface OAuthToken {
+  /** Bearer access token. */
+  readonly access_token: string;
+  /** Token type, normally `Bearer`. */
+  readonly token_type?: string;
+  /** Lifetime of the access token in seconds. */
+  readonly expires_in?: number;
+  /** Refresh token, when the provider rotates it. */
+  readonly refresh_token?: string;
+  /** Space separated scopes. */
+  readonly scope?: string;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -237,8 +251,22 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** OAuth token endpoint, enables bearer authentication when set. */
+  oauthTokenUrl?: string;
+  /** OAuth client id sent to the token endpoint. */
+  oauthClientId?: string;
+  /** OAuth client secret sent to the token endpoint. */
+  oauthClientSecret?: string;
+  /** OAuth refresh token sent to the token endpoint. */
+  oauthRefreshToken?: string;
+  /** Clock used for token expiry, defaults to `Date.now` (injectable for tests). */
+  now?: () => number;
+  /** Safety margin in milliseconds before expiry (default 30000). */
+  oauthExpirySkewMs?: number;
 }
 
 /** Per-call options. */
@@ -257,7 +285,7 @@ export interface BulkCallOptions extends RequestOptions {
   readonly file?: string;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/** Error thrown for non-2xx responses, malformed payloads or timeouts. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -278,6 +306,12 @@ interface CallOptions {
   readonly signal?: AbortSignal;
 }
 
+/** A response whose body text was read under the request timeout. */
+interface Fetched {
+  readonly response: Response;
+  readonly text: string;
+}
+
 const DEFAULT_BASE_URL = "https://api.cloud-elements.com/elements/api-v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
@@ -288,9 +322,59 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function timeoutError(timeoutMs: number): ApiError {
+  return new ApiError(`Request timed out after ${timeoutMs}ms`, 408, null);
+}
+
+/** Promise that settles after `ms`, or rejects as soon as `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal !== undefined && signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Race `work` against the abort signal, so a stalled body read cannot hang
+ * past the request deadline.
+ */
+function guard<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(abortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(abortError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
   });
 }
 
@@ -344,7 +428,17 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly now: () => number;
+  private readonly oauthExpirySkewMs: number;
+  private readonly oauthTokenUrl: string | undefined;
+  private readonly oauthClientId: string | undefined;
+  private readonly oauthClientSecret: string | undefined;
+  private oauthRefreshToken: string | undefined;
+  private token: OAuthToken | null = null;
+  private expiresAt = 0;
+  private refreshing: Promise<OAuthToken> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -361,7 +455,14 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.now = options.now ?? Date.now;
+    this.oauthExpirySkewMs = options.oauthExpirySkewMs ?? 30_000;
+    this.oauthTokenUrl = options.oauthTokenUrl;
+    this.oauthClientId = options.oauthClientId;
+    this.oauthClientSecret = options.oauthClientSecret;
+    this.oauthRefreshToken = options.oauthRefreshToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -382,6 +483,91 @@ export class OrchidClient {
       }
     }
     return url;
+  }
+
+  /** Current bearer token, refreshing it first when it is missing or stale. */
+  async getAccessToken(): Promise<OAuthToken> {
+    if (this.token !== null && this.now() < this.expiresAt) {
+      return this.token;
+    }
+    return this.refreshToken();
+  }
+
+  /**
+   * Refresh the OAuth token exactly once for all concurrent callers
+   * (single-flight): every caller awaits the same in-flight promise.
+   */
+  refreshToken(): Promise<OAuthToken> {
+    if (this.refreshing !== null) {
+      return this.refreshing;
+    }
+    const pending = this.requestToken().finally(() => {
+      this.refreshing = null;
+    });
+    this.refreshing = pending;
+    return pending;
+  }
+
+  private async requestToken(): Promise<OAuthToken> {
+    const url = this.oauthTokenUrl;
+    if (url === undefined) {
+      throw new Error("OAuth token endpoint is not configured");
+    }
+    const form = new URLSearchParams();
+    form.set("grant_type", "refresh_token");
+    if (this.oauthRefreshToken !== undefined) {
+      form.set("refresh_token", this.oauthRefreshToken);
+    }
+    if (this.oauthClientId !== undefined) {
+      form.set("client_id", this.oauthClientId);
+    }
+    if (this.oauthClientSecret !== undefined) {
+      form.set("client_secret", this.oauthClientSecret);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let text = "";
+    let status = 0;
+    let ok = false;
+    try {
+      const response = await this.fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: form.toString(),
+        signal: controller.signal,
+      });
+      status = response.status;
+      ok = response.ok;
+      text = await guard(response.text(), controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw timeoutError(this.timeoutMs);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!ok) {
+      throw new ApiError(`OAuth token request failed with HTTP ${status}`, status, parseBody(text, false));
+    }
+    const parsed = parseBody(text, true);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new ApiError("Malformed OAuth token response", status, text);
+    }
+    const record = parsed as Record<string, unknown>;
+    const accessToken = record.access_token;
+    if (typeof accessToken !== "string" || accessToken.length === 0) {
+      throw new ApiError("OAuth token response is missing access_token", status, text);
+    }
+    const expiresIn = typeof record.expires_in === "number" ? record.expires_in : 3600;
+    const refreshToken = record.refresh_token;
+    if (typeof refreshToken === "string" && refreshToken.length > 0) {
+      this.oauthRefreshToken = refreshToken;
+    }
+    const token = parsed as OAuthToken;
+    this.token = token;
+    this.expiresAt = this.now() + expiresIn * 1000 - this.oauthExpirySkewMs;
+    return token;
   }
 
   /** `POST /bulk/download` — create an asynchronous bulk download job. */
@@ -600,8 +786,8 @@ export class OrchidClient {
   }
 
   /** `POST /{objectName}` — create a generic object. */
-  createByObjectName(objectName: string, body: JsonRecord, options: RequestOptions = {}): Promise<void> {
-    return this.json<void>("POST", fillPath("/{objectName}", { objectName }), { body, ...options });
+  async createByObjectName(objectName: string, body: JsonRecord, options: RequestOptions = {}): Promise<void> {
+    await this.json<unknown>("POST", fillPath("/{objectName}", { objectName }), { body, ...options });
   }
 
   /** `DELETE /{objectName}/{objectId}` — delete a generic object. */
@@ -663,7 +849,7 @@ export class OrchidClient {
   }
 
   /** `POST /{objectName}/{objectId}/{childObjectName}` — create a child object. */
-  createObjectNameByChildObjectName(
+  async createObjectNameByChildObjectName(
     objectName: string,
     objectId: string,
     childObjectName: string,
@@ -671,7 +857,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const path = fillPath("/{objectName}/{objectId}/{childObjectName}", { objectName, objectId, childObjectName });
-    return this.json<void>("POST", path, { body, ...options });
+    await this.json<unknown>("POST", path, { body, ...options });
   }
 
   /** `DELETE /{objectName}/{objectId}/{childObjectName}/{childObjectId}` — delete a child object. */
@@ -744,21 +930,31 @@ export class OrchidClient {
     return this.json<ObjectRecord>("PUT", path, { body, ...options });
   }
 
-  private async call(method: string, path: string, options: CallOptions): Promise<Response> {
-    const url = this.buildUrl(path, options.query);
-    let lastError: unknown = null;
+  private async authHeaders(extra: Record<string, string> | undefined): Promise<Record<string, string>> {
+    const merged: Record<string, string> = { ...this.headers, ...(extra ?? {}) };
+    if (this.oauthTokenUrl !== undefined && merged.Authorization === undefined) {
+      const token = await this.getAccessToken();
+      merged.Authorization = `${token.token_type ?? "Bearer"} ${token.access_token}`;
+    }
+    return merged;
+  }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+  private async call(method: string, path: string, options: CallOptions): Promise<Fetched> {
+    const url = this.buildUrl(path, options.query);
+    const baseHeaders = await this.authHeaders(options.headers);
+
+    for (let attempt = 0; ; attempt += 1) {
+      const canRetry = attempt < this.maxRetries;
+      if (options.signal !== undefined && options.signal.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(baseHeaders)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         if (!headers.has("Accept")) {
@@ -784,35 +980,41 @@ export class OrchidClient {
           signal: controller.signal,
         });
 
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.has(response.status) && canRetry) {
           const delay = this.retryDelay(response, attempt);
           await response.text().catch(() => "");
-          await sleep(delay);
+          await sleep(delay, options.signal);
           continue;
         }
-        return response;
+        if (RETRYABLE_STATUS.has(response.status) && response.headers.has("Retry-After")) {
+          response.headers.set("Retry-After-Ms", String(this.retryDelay(response, attempt)));
+        }
+        const text = response.status === 204 ? "" : await guard(response.text(), controller.signal);
+        return { response, text };
       } catch (error) {
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (options.signal !== undefined && options.signal.aborted) {
+          throw abortError();
+        }
+        if (controller.signal.aborted) {
+          if (!canRetry) {
+            throw timeoutError(this.timeoutMs);
+          }
+          await sleep(this.backoff(attempt), options.signal);
           continue;
         }
-        throw error;
+        if (!canRetry) {
+          throw error;
+        }
+        await sleep(this.backoff(attempt), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private async json<T>(method: string, path: string, options: CallOptions = {}): Promise<T> {
-    const response = await this.call(method, path, options);
-    const text = await response.text();
+    const { response, text } = await this.call(method, path, options);
     if (!response.ok) {
       throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseBody(text, false));
     }
@@ -820,8 +1022,7 @@ export class OrchidClient {
   }
 
   private async raw(method: string, path: string, options: CallOptions = {}): Promise<RawResponse> {
-    const response = await this.call(method, path, options);
-    const text = await response.text();
+    const { response, text } = await this.call(method, path, options);
     if (!response.ok) {
       throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseBody(text, false));
     }
@@ -832,12 +1033,23 @@ export class OrchidClient {
     };
   }
 
+  private backoff(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
+  }
+
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After");
+    if (raw !== null) {
+      const seconds = Number(raw);
+      if (raw.trim().length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, this.maxDelayMs);
+      }
+      const date = Date.parse(raw);
+      if (!Number.isNaN(date)) {
+        return Math.min(Math.max(date - this.now(), 0), this.maxDelayMs);
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoff(attempt);
   }
 }
 
