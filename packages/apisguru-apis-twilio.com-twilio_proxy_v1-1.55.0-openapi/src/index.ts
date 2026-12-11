@@ -1,10 +1,14 @@
 export {
   ProxyClient,
   ProxyApiError,
+  ROUTES,
   SDK_ENDPOINTS,
   DEFAULT_BASE_URL,
   createClient,
+  fillPath,
 } from "./client";
+
+export type { CallParams, EndpointSpec, RequestOptions, SdkEndpoint } from "./client";
 
 export type {
   CreateMessageInteractionRequest,
@@ -13,7 +17,6 @@ export type {
   CreateServiceRequest,
   CreateSessionRequest,
   CreateShortCodeRequest,
-  EndpointSpec,
   GeoMatchLevel,
   Interaction,
   InteractionList,
@@ -31,8 +34,6 @@ export type {
   PhoneNumberCapabilities,
   PhoneNumberList,
   ProxyClientConfig,
-  RequestOptions,
-  SdkEndpoint,
   Service,
   ServiceList,
   Session,
@@ -45,7 +46,7 @@ export type {
   UpdateServiceRequest,
   UpdateSessionRequest,
   UpdateShortCodeRequest,
-} from "./client";
+} from "./types";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 

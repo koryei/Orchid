@@ -3,8 +3,10 @@ import {
   DEFAULT_BASE_URL,
   ProxyApiError,
   ProxyClient,
+  ROUTES,
   SDK_ENDPOINTS,
   createClient,
+  fillPath,
   type JsonObject,
 } from "../src/client";
 import { MCP_TOOLS, callTool, findTool, listTools } from "../src/mcp";
@@ -57,26 +59,34 @@ describe("ProxyClient", () => {
     );
   });
 
-  test("listServices GETs the Services collection with paging", async () => {
+  test("fillPath encodes values and rejects missing placeholders", () => {
+    expect(fillPath("/v1/Services/{Sid}", { Sid: "a/b c" })).toBe("/v1/Services/a%2Fb%20c");
+    expect(() => fillPath("/v1/Services/{Sid}", {})).toThrow(/Missing path parameter: Sid/);
+  });
+
+  test("ListService GETs the Services collection with paging", async () => {
     const { fetch, calls } = mockFetch(() =>
       json({ services: [{ sid: SERVICE_SID, unique_name: "svc" }], meta: { page: 0 } })
     );
     const client = new ProxyClient({ fetch });
 
-    const res = await client.listServices({ pageSize: 20 });
+    const res = (await client.call("ListService", { pageSize: 20 })) as JsonObject;
 
-    expect(res.services?.[0]?.unique_name).toBe("svc");
+    expect((res.services as JsonObject[])[0]?.unique_name).toBe("svc");
     expect(calls).toHaveLength(1);
     const call = calls[0] as RecordedCall;
     expect(call.method).toBe("GET");
     expect(call.url).toBe(`${BASE}/v1/Services?PageSize=20`);
   });
 
-  test("createService POSTs form-encoded fields", async () => {
+  test("CreateService POSTs form-encoded fields", async () => {
     const { fetch, calls } = mockFetch(() => json({ sid: SERVICE_SID, unique_name: "my-svc" }, 201));
     const client = new ProxyClient({ fetch, headers: { "X-Test": "1" } });
 
-    const res = await client.createService({ UniqueName: "my-svc", DefaultTtl: 60 });
+    const res = (await client.call("CreateService", {
+      UniqueName: "my-svc",
+      DefaultTtl: 60,
+    })) as JsonObject;
 
     expect(res.unique_name).toBe("my-svc");
     const call = calls[0] as RecordedCall;
@@ -93,7 +103,7 @@ describe("ProxyClient", () => {
     const { fetch, calls } = mockFetch(() => json({ sid: SERVICE_SID }));
     const client = new ProxyClient({ fetch, accountSid: "AC123", authToken: "secret" });
 
-    await client.fetchService(SERVICE_SID);
+    await client.call("FetchService", SERVICE_SID);
 
     const call = calls[0] as RecordedCall;
     expect(call.headers.get("Authorization")).toBe(`Basic ${btoa("AC123:secret")}`);
@@ -104,7 +114,7 @@ describe("ProxyClient", () => {
     const { fetch, calls } = mockFetch(() => json({ sid: SERVICE_SID }));
     const client = new ProxyClient({ fetch });
 
-    await client.fetchSession(SERVICE_SID, "KC/odd value");
+    await client.call("FetchSession", SERVICE_SID, "KC/odd value");
 
     expect((calls[0] as RecordedCall).url).toBe(
       `${BASE}/v1/Services/${SERVICE_SID}/Sessions/KC%2Fodd%20value`
@@ -119,26 +129,28 @@ describe("ProxyClient", () => {
     };
 
     await expect(
-      broken.request("GET", "/v1/Services/{ServiceSid}/Sessions/{Sid}", { path: { ServiceSid: SERVICE_SID } })
+      broken.request("GET", "/v1/Services/{ServiceSid}/Sessions/{Sid}", {
+        path: { ServiceSid: SERVICE_SID },
+      })
     ).rejects.toThrow(/Missing path parameter: Sid/);
     expect(calls).toHaveLength(0);
   });
 
-  test("deleteSession resolves an empty 204 body", async () => {
+  test("DeleteSession resolves an empty 204 body", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new ProxyClient({ fetch });
 
-    const res = await client.deleteSession(SERVICE_SID, SESSION_SID);
+    const res = await client.call("DeleteSession", SERVICE_SID, SESSION_SID);
 
     expect(res).toBeUndefined();
     expect((calls[0] as RecordedCall).method).toBe("DELETE");
   });
 
-  test("createParticipant serializes arrays and scalars", async () => {
+  test("CreateMessageInteraction serializes arrays and scalars", async () => {
     const { fetch, calls } = mockFetch(() => json({ sid: PARTICIPANT_SID }, 201));
     const client = new ProxyClient({ fetch });
 
-    await client.createMessageInteraction(SERVICE_SID, SESSION_SID, PARTICIPANT_SID, {
+    await client.call("CreateMessageInteraction", SERVICE_SID, SESSION_SID, PARTICIPANT_SID, {
       Body: "hello",
       MediaUrl: ["https://a.example/1.png", "https://a.example/2.png"],
     });
@@ -165,13 +177,13 @@ describe("ProxyClient", () => {
     });
     const client = new ProxyClient({ fetch, maxRetries: 2 });
 
-    const res = await client.fetchPhoneNumber(SERVICE_SID, PHONE_SID);
+    const res = (await client.call("FetchPhoneNumber", SERVICE_SID, PHONE_SID)) as JsonObject;
 
     expect(res.sid).toBe(PHONE_SID);
     expect(calls).toHaveLength(2);
   });
 
-  test("throws ProxyApiError with parsed body on 400", async () => {
+  test("throws ProxyApiError with parsed body on 404", async () => {
     const { fetch, calls } = mockFetch(() =>
       json({ code: 20404, message: "not found", status: 404 }, 404)
     );
@@ -179,7 +191,7 @@ describe("ProxyClient", () => {
 
     let caught: unknown;
     try {
-      await client.fetchShortCode(SERVICE_SID, "SC00000000000000000000000000000000");
+      await client.call("FetchShortCode", SERVICE_SID, "SC00000000000000000000000000000000");
     } catch (error) {
       caught = error;
     }
@@ -195,7 +207,7 @@ describe("ProxyClient", () => {
     const { fetch, calls } = mockFetch(() => new Response("bad gateway", { status: 502 }));
     const client = new ProxyClient({ fetch, maxRetries: 1 });
 
-    await expect(client.listShortCodes(SERVICE_SID)).rejects.toBeInstanceOf(ProxyApiError);
+    await expect(client.call("ListShortCode", SERVICE_SID)).rejects.toBeInstanceOf(ProxyApiError);
     expect(calls).toHaveLength(2);
   });
 
@@ -205,12 +217,18 @@ describe("ProxyClient", () => {
     );
     const client = new ProxyClient({ fetch, timeoutMs: 1, maxRetries: 0 });
 
-    await expect(client.listSessions(SERVICE_SID)).rejects.toThrow();
+    await expect(client.call("ListSession", SERVICE_SID)).rejects.toThrow();
+  });
+
+  test("rejects unknown operation ids", () => {
+    const client = createClient();
+    expect(() => client.call("NopeOperation")).toThrow(/Unknown operation/);
   });
 });
 
 describe("SDK_ENDPOINTS", () => {
   test("declares 30 unique operations covering every verb", () => {
+    expect(ROUTES).toHaveLength(30);
     expect(SDK_ENDPOINTS).toHaveLength(30);
     const keys = new Set(SDK_ENDPOINTS.map((e) => `${e.method} ${e.path}`));
     expect(keys.size).toBe(30);
@@ -254,6 +272,7 @@ describe("MCP_TOOLS", () => {
       findTool("CreateService")?.inputSchema.safeParse({ UniqueName: "svc", DefaultTtl: 5 }).success
     ).toBe(true);
     expect(findTool("ListService")?.inputSchema.safeParse({ pageSize: 0 }).success).toBe(false);
+    expect(findTool("ListService")?.inputSchema.safeParse({ pageSize: 5 }).success).toBe(true);
     expect(findTool("missingTool")).toBeUndefined();
   });
 
