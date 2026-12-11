@@ -7,6 +7,7 @@ import {
   type ConnectionGatewayDefinition,
   type CustomApiDefinition,
 } from "./client";
+import { assertSafeStructure, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,48 +44,83 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-web-logicappsmanagementclient-2016-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("Azure subscription id");
-const resourceGroupName = z.string().min(1).describe("Azure resource group name");
-const location = z.string().min(1).describe("Azure region, e.g. westus");
-const apiName = z.string().min(1).describe("Custom or managed API name");
-const connectionName = z.string().min(1).describe("API connection name");
-const connectionGatewayName = z.string().min(1).describe("Connection gateway name");
-const gatewayId = z.string().min(1).describe("Connection gateway installation id");
-const top = z.number().int().positive().optional().describe("Maximum number of items to return");
-const skipToken = z.string().min(1).optional().describe("Opaque paging continuation token");
-const filter = z.string().min(1).optional().describe("OData filter expression");
+/**
+ * Limits applied to every untrusted MCP payload before Zod sees it.
+ * Bounds work per request so deep nesting / huge payloads cannot stall a worker.
+ */
+const INPUT_LIMITS = {
+  maxDepth: 24,
+  maxNodes: 20_000,
+  maxStringLength: 262_144,
+} as const;
+
+/** Control characters and backslashes are never valid inside an Azure resource id. */
+const UNSAFE_ID_CHARS = /[\u0000-\u001f\u007f\\]/;
+
+function safeId(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((value) => !UNSAFE_ID_CHARS.test(value) && !value.includes(".."), {
+      message: "must not contain control characters, backslashes or traversal segments",
+    })
+    .describe(description);
+}
+
+const subscriptionId = safeId("Azure subscription id");
+const resourceGroupName = safeId("Azure resource group name");
+const location = safeId("Azure region, e.g. westus");
+const apiName = safeId("Custom or managed API name");
+const connectionName = safeId("API connection name");
+const connectionGatewayName = safeId("Connection gateway name");
+const gatewayId = safeId("Connection gateway installation id");
+const top = z
+  .number()
+  .int()
+  .positive()
+  .max(10_000)
+  .optional()
+  .describe("Maximum number of items to return");
+const skipToken = z
+  .string()
+  .min(1)
+  .max(2_048)
+  .optional()
+  .describe("Opaque paging continuation token");
+const filter = z.string().min(1).max(1_024).optional().describe("OData filter expression");
 
 const wsdlService = z
   .object({
-    qualifiedName: z.string().min(1),
-    endpointQualifiedNames: z.array(z.string()).optional(),
+    qualifiedName: z.string().min(1).max(1_024),
+    endpointQualifiedNames: z.array(z.string().max(1_024)).max(256).optional(),
   })
   .strict();
 
 const wsdlDefinition = z
   .object({
-    content: z.string().optional().describe("Inline WSDL content"),
+    content: z.string().max(262_144).optional().describe("Inline WSDL content"),
     importMethod: z.enum(["NotSpecified", "SoapToRest", "SoapPassThrough"]).optional(),
     service: wsdlService.optional(),
-    url: z.string().optional().describe("WSDL URL"),
+    url: z.string().max(2_048).optional().describe("WSDL URL"),
   })
   .strict();
 
 const resourceBase = {
-  etag: z.string().optional(),
-  id: z.string().optional(),
-  location: z.string().optional(),
-  name: z.string().optional(),
-  tags: z.record(z.string()).optional(),
-  type: z.string().optional(),
+  etag: z.string().max(256).optional(),
+  id: z.string().max(1_024).optional(),
+  location: z.string().max(256).optional(),
+  name: z.string().max(256).optional(),
+  tags: z.record(z.string().max(1_024)).optional(),
+  type: z.string().max(256).optional(),
 };
 
 const connectionGatewayReference = z
   .object({
-    id: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(1_024).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().max(256).optional(),
+    name: z.string().max(256).optional(),
   })
   .strict();
 
@@ -93,12 +129,12 @@ const connectionGatewayDefinition = z
     ...resourceBase,
     properties: z
       .object({
-        backendUri: z.string().optional(),
+        backendUri: z.string().max(2_048).optional(),
         connectionGatewayInstallation: connectionGatewayReference.optional(),
-        contactInformation: z.array(z.string()).optional(),
-        description: z.string().optional(),
-        displayName: z.string().optional(),
-        machineName: z.string().optional(),
+        contactInformation: z.array(z.string().max(512)).max(64).optional(),
+        description: z.string().max(4_096).optional(),
+        displayName: z.string().max(256).optional(),
+        machineName: z.string().max(256).optional(),
         status: z.record(z.unknown()).optional(),
       })
       .strict()
@@ -112,25 +148,34 @@ const apiConnectionDefinition = z
     properties: z
       .object({
         api: z.record(z.unknown()).optional(),
-        changedTime: z.string().optional(),
-        createdTime: z.string().optional(),
-        customParameterValues: z.record(z.string()).optional(),
-        displayName: z.string().optional(),
-        nonSecretParameterValues: z.record(z.string()).optional(),
-        parameterValues: z.record(z.string()).optional(),
+        changedTime: z.string().max(64).optional(),
+        createdTime: z.string().max(64).optional(),
+        customParameterValues: z.record(z.string().max(1_024)).optional(),
+        displayName: z.string().max(256).optional(),
+        nonSecretParameterValues: z.record(z.string().max(1_024)).optional(),
+        parameterValues: z.record(z.string().max(1_024)).optional(),
         statuses: z
           .array(
             z
               .object({
                 error: z.record(z.unknown()).optional(),
-                status: z.string().optional(),
-                target: z.string().optional(),
+                status: z.string().max(256).optional(),
+                target: z.string().max(1_024).optional(),
               })
               .strict()
           )
+          .max(64)
           .optional(),
         testLinks: z
-          .array(z.object({ method: z.string().optional(), requestUri: z.string().optional() }).strict())
+          .array(
+            z
+              .object({
+                method: z.string().max(32).optional(),
+                requestUri: z.string().max(2_048).optional(),
+              })
+              .strict()
+          )
+          .max(64)
           .optional(),
       })
       .strict()
@@ -145,18 +190,18 @@ const customApiDefinition = z
       .object({
         apiDefinitions: z
           .object({
-            modifiedSwaggerUrl: z.string().optional(),
-            originalSwaggerUrl: z.string().optional(),
+            modifiedSwaggerUrl: z.string().max(2_048).optional(),
+            originalSwaggerUrl: z.string().max(2_048).optional(),
           })
           .strict()
           .optional(),
         apiType: z.enum(["NotSpecified", "Rest", "Soap"]).optional(),
-        brandColor: z.string().optional(),
-        capabilities: z.array(z.string()).optional(),
-        description: z.string().optional(),
-        displayName: z.string().optional(),
-        iconUri: z.string().optional(),
-        runtimeUrls: z.array(z.string()).optional(),
+        brandColor: z.string().max(64).optional(),
+        capabilities: z.array(z.string().max(256)).max(64).optional(),
+        description: z.string().max(4_096).optional(),
+        displayName: z.string().max(256).optional(),
+        iconUri: z.string().max(2_048).optional(),
+        runtimeUrls: z.array(z.string().max(2_048)).max(64).optional(),
         swagger: z.record(z.unknown()).optional(),
         wsdlDefinition: wsdlDefinition.optional(),
       })
@@ -167,27 +212,31 @@ const customApiDefinition = z
 
 const confirmConsentCodeDefinition = z
   .object({
-    code: z.string().optional().describe("Code returned during the consent flow"),
-    objectId: z.string().optional().describe("AAD object id (user id)"),
-    tenantId: z.string().optional().describe("AAD tenant id"),
+    code: z.string().max(4_096).optional().describe("Code returned during the consent flow"),
+    objectId: z.string().max(256).optional().describe("AAD object id (user id)"),
+    tenantId: z.string().max(256).optional().describe("AAD tenant id"),
   })
   .strict();
 
 const consentLinkParameterDefinition = z
   .object({
-    objectId: z.string().optional(),
-    parameterName: z.string().optional(),
-    redirectUrl: z.string().optional(),
-    tenantId: z.string().optional(),
+    objectId: z.string().max(256).optional(),
+    parameterName: z.string().max(256).optional(),
+    redirectUrl: z.string().max(2_048).optional(),
+    tenantId: z.string().max(256).optional(),
   })
   .strict();
 
 const listConsentLinksDefinition = z
-  .object({ parameters: z.array(consentLinkParameterDefinition).optional() })
+  .object({ parameters: z.array(consentLinkParameterDefinition).max(64).optional() })
   .strict();
 
 const customApiReference = z
-  .object({ id: z.string().optional(), type: z.string().optional(), name: z.string().optional() })
+  .object({
+    id: z.string().max(1_024).optional(),
+    type: z.string().max(256).optional(),
+    name: z.string().max(256).optional(),
+  })
   .strict();
 
 function textResult(data: unknown): McpToolResult {
@@ -198,11 +247,18 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Redact bearer credentials that a hostile upstream may echo back. */
+function scrub(message: string): string {
+  const withoutBearer = message.replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]");
+  return redactSecrets(withoutBearer, []);
+}
+
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = scrub(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -212,6 +268,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeStructure(input, INPUT_LIMITS);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues

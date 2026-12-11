@@ -52,3 +52,16 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_NODES,
+  FORBIDDEN_KEYS,
+  assertSafeBaseUrl,
+  assertSafeStructure,
+  inspectStructure,
+  redactSecrets,
+  safeHeader,
+  safePathValue,
+  type StructureLimits,
+} from "./security";
