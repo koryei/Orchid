@@ -2,7 +2,7 @@
  * Zero-dependency TypeScript SDK for the Azure Recovery Services Backup API
  * (`apisguru-apis-azure.com-recoveryservicesbackup-2016-06-01-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Uses only Web Standards: `fetch`, `URL` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,66 +12,54 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const VAULT =
+const V =
   "/Subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.RecoveryServices/vaults/{vaultName}";
-const FABRIC = `${VAULT}/backupFabrics/{fabricName}`;
-const CONTAINER = `${FABRIC}/protectionContainers/{containerName}`;
-const ITEM = `${CONTAINER}/protectedItems/{protectedItemName}`;
-const POINT = `${ITEM}/recoveryPoints/{recoveryPointId}`;
-const POLICY = `${VAULT}/backupPolicies/{policyName}`;
-const JOB = `${VAULT}/backupJobs/{jobName}`;
+const F = `${V}/backupFabrics/{fabricName}`;
+const C = `${F}/protectionContainers/{containerName}`;
+const I = `${C}/protectedItems/{protectedItemName}`;
+const R = `${I}/recoveryPoints/{recoveryPointId}`;
+const Y = `${V}/backupPolicies/{policyName}`;
+const J = `${V}/backupJobs/{jobName}`;
+
+function ep(method: string, base: string, operationId: string, suffix = ""): EndpointSpec {
+  return { method, path: base + suffix, operationId };
+}
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: `${VAULT}/backupEngines`, operationId: "BackupEngines_Get" },
-  {
-    method: "GET",
-    path: `${FABRIC}/operationResults/{operationId}`,
-    operationId: "ProtectionContainerRefreshOperationResults_Get",
-  },
-  {
-    method: "GET",
-    path: `${FABRIC}/protectionContainers/{containerName}`,
-    operationId: "ProtectionContainers_Get",
-  },
-  {
-    method: "GET",
-    path: `${CONTAINER}/operationResults/{operationId}`,
-    operationId: "ProtectionContainerOperationResults_Get",
-  },
-  { method: "DELETE", path: ITEM, operationId: "ProtectedItems_Delete" },
-  { method: "GET", path: ITEM, operationId: "ProtectedItems_Get" },
-  { method: "PUT", path: ITEM, operationId: "ProtectedItems_CreateOrUpdate" },
-  { method: "POST", path: `${ITEM}/backup`, operationId: "Backups_Trigger" },
-  { method: "GET", path: `${ITEM}/operationResults/{operationId}`, operationId: "ProtectedItemOperationResults_Get" },
-  { method: "GET", path: `${ITEM}/operationsStatus/{operationId}`, operationId: "ProtectedItemOperationStatuses_Get" },
-  { method: "GET", path: `${ITEM}/recoveryPoints`, operationId: "RecoveryPoints_List" },
-  { method: "GET", path: POINT, operationId: "RecoveryPoints_Get" },
-  { method: "POST", path: `${POINT}/provisionInstantItemRecovery`, operationId: "ItemLevelRecoveryConnections_Provision" },
-  { method: "POST", path: `${POINT}/restore`, operationId: "Restores_Trigger" },
-  { method: "POST", path: `${POINT}/revokeInstantItemRecovery`, operationId: "ItemLevelRecoveryConnections_Revoke" },
-  { method: "POST", path: `${FABRIC}/refreshContainers`, operationId: "ProtectionContainers_Refresh" },
-  { method: "GET", path: `${VAULT}/backupJobs`, operationId: "Jobs_List" },
-  { method: "GET", path: `${VAULT}/backupJobs/operationResults/{operationId}`, operationId: "ExportJobsOperationResults_Get" },
-  { method: "GET", path: JOB, operationId: "JobDetails_Get" },
-  { method: "POST", path: `${JOB}/cancel`, operationId: "JobCancellations_Trigger" },
-  { method: "GET", path: `${JOB}/operationResults/{operationId}`, operationId: "JobOperationResults_Get" },
-  { method: "POST", path: `${VAULT}/backupJobsExport`, operationId: "Jobs_Export" },
-  { method: "GET", path: `${VAULT}/backupOperationResults/{operationId}`, operationId: "BackupOperationResults_Get" },
-  { method: "GET", path: `${VAULT}/backupOperations/{operationId}`, operationId: "BackupOperationStatuses_Get" },
-  { method: "GET", path: `${VAULT}/backupPolicies`, operationId: "ProtectionPolicies_List" },
-  { method: "DELETE", path: POLICY, operationId: "ProtectionPolicies_Delete" },
-  { method: "GET", path: POLICY, operationId: "ProtectionPolicies_Get" },
-  { method: "PUT", path: POLICY, operationId: "ProtectionPolicies_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${POLICY}/operationResults/{operationId}`,
-    operationId: "ProtectionPolicyOperationResults_Get",
-  },
-  { method: "GET", path: `${POLICY}/operations/{operationId}`, operationId: "ProtectionPolicyOperationStatuses_Get" },
-  { method: "GET", path: `${VAULT}/backupProtectableItems`, operationId: "ProtectableItems_List" },
-  { method: "GET", path: `${VAULT}/backupProtectedItems`, operationId: "ProtectedItems_List" },
-  { method: "GET", path: `${VAULT}/backupProtectionContainers`, operationId: "ProtectionContainers_List" },
+  ep("GET", V, "BackupEngines_Get", "/backupEngines"),
+  ep("GET", F, "ProtectionContainerRefreshOperationResults_Get", "/operationResults/{operationId}"),
+  ep("GET", C, "ProtectionContainers_Get"),
+  ep("GET", C, "ProtectionContainerOperationResults_Get", "/operationResults/{operationId}"),
+  ep("DELETE", I, "ProtectedItems_Delete"),
+  ep("GET", I, "ProtectedItems_Get"),
+  ep("PUT", I, "ProtectedItems_CreateOrUpdate"),
+  ep("POST", I, "Backups_Trigger", "/backup"),
+  ep("GET", I, "ProtectedItemOperationResults_Get", "/operationResults/{operationId}"),
+  ep("GET", I, "ProtectedItemOperationStatuses_Get", "/operationsStatus/{operationId}"),
+  ep("GET", I, "RecoveryPoints_List", "/recoveryPoints"),
+  ep("GET", R, "RecoveryPoints_Get"),
+  ep("POST", R, "ItemLevelRecoveryConnections_Provision", "/provisionInstantItemRecovery"),
+  ep("POST", R, "Restores_Trigger", "/restore"),
+  ep("POST", R, "ItemLevelRecoveryConnections_Revoke", "/revokeInstantItemRecovery"),
+  ep("POST", F, "ProtectionContainers_Refresh", "/refreshContainers"),
+  ep("GET", V, "Jobs_List", "/backupJobs"),
+  ep("GET", V, "ExportJobsOperationResults_Get", "/backupJobs/operationResults/{operationId}"),
+  ep("GET", J, "JobDetails_Get"),
+  ep("POST", J, "JobCancellations_Trigger", "/cancel"),
+  ep("GET", J, "JobOperationResults_Get", "/operationResults/{operationId}"),
+  ep("POST", V, "Jobs_Export", "/backupJobsExport"),
+  ep("GET", V, "BackupOperationResults_Get", "/backupOperationResults/{operationId}"),
+  ep("GET", V, "BackupOperationStatuses_Get", "/backupOperations/{operationId}"),
+  ep("GET", V, "ProtectionPolicies_List", "/backupPolicies"),
+  ep("DELETE", Y, "ProtectionPolicies_Delete"),
+  ep("GET", Y, "ProtectionPolicies_Get"),
+  ep("PUT", Y, "ProtectionPolicies_CreateOrUpdate"),
+  ep("GET", Y, "ProtectionPolicyOperationResults_Get", "/operationResults/{operationId}"),
+  ep("GET", Y, "ProtectionPolicyOperationStatuses_Get", "/operations/{operationId}"),
+  ep("GET", V, "ProtectableItems_List", "/backupProtectableItems"),
+  ep("GET", V, "ProtectedItems_List", "/backupProtectedItems"),
+  ep("GET", V, "ProtectionContainers_List", "/backupProtectionContainers"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -336,18 +324,20 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2016-06-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const HOST = "https://management.azure.com";
+const VERSION = "2016-06-01";
+const RETRY: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function segment(value: PathValue): string {
   const raw = String(value);
   if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
@@ -355,22 +345,12 @@ function sanitizePathParam(value: PathValue): string {
   return encodeURIComponent(raw);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
+  if (text.length === 0) return undefined;
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
+    if (ok) throw new ApiError("Malformed JSON response", status, text);
     return text;
   }
 }
@@ -383,7 +363,7 @@ function listQuery(params: ListQuery): Record<string, QueryValue> {
  * Typed client for the Azure Recovery Services Backup API.
  *
  * @example
- * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN, subscriptionId });
+ * const client = new OrchidClient({ accessToken, subscriptionId });
  * const engines = await client.backupEnginesGet({ resourceGroupName, vaultName });
  */
 export class OrchidClient {
@@ -398,9 +378,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? HOST;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -411,24 +391,23 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue | undefined> = {},
+    template: string,
+    params: Record<string, PathValue | undefined> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+    const path = template.replace(/\{([^}]+)\}/g, (_m, key: string) => {
+      const value = key === "subscriptionId" && params[key] === undefined ? this.subscriptionId : params[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return segment(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const prefix = base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${base.origin}${prefix}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -441,414 +420,255 @@ export class OrchidClient {
   }
 
   /** `GET .../backupEngines` — backup management servers registered to a vault. */
-  async backupEnginesGet(params: VaultScope & ListQuery, options: RequestOptions = {}): Promise<BackupEngineBaseResourceList> {
-    return this.send<BackupEngineBaseResourceList>(
-      "GET",
-      `${VAULT}/backupEngines`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  backupEnginesGet(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<BackupEngineBaseResourceList> {
+    return this.req(0, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../backupFabrics/{fabricName}/operationResults/{operationId}` — refresh operation result. */
-  async protectionContainerRefreshOperationResultsGet(
-    params: FabricScope & OperationScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<unknown>(
-      "GET",
-      `${FABRIC}/operationResults/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+  protectionContainerRefreshOperationResultsGet(p: FabricScope & OperationScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(1, p, undefined, undefined, o);
   }
 
   /** `GET .../protectionContainers/{containerName}` — details of one registered container. */
-  async protectionContainersGet(params: ContainerScope, options: RequestOptions = {}): Promise<ProtectionContainerResource> {
-    return this.send<ProtectionContainerResource>("GET", CONTAINER, params, undefined, undefined, options);
+  protectionContainersGet(p: ContainerScope, o: RequestOptions = {}): Promise<ProtectionContainerResource> {
+    return this.req(2, p, undefined, undefined, o);
   }
 
   /** `GET .../protectionContainers/{containerName}/operationResults/{operationId}` — container operation result. */
-  async protectionContainerOperationResultsGet(
-    params: ContainerScope & OperationScope,
-    options: RequestOptions = {}
+  protectionContainerOperationResultsGet(
+    p: ContainerScope & OperationScope,
+    o: RequestOptions = {}
   ): Promise<ProtectionContainerResource> {
-    return this.send<ProtectionContainerResource>(
-      "GET",
-      `${CONTAINER}/operationResults/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+    return this.req(3, p, undefined, undefined, o);
   }
 
   /** `DELETE .../protectedItems/{protectedItemName}` — disable backup for one item. */
-  async protectedItemsDelete(params: ItemScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("DELETE", ITEM, params, undefined, undefined, options);
+  protectedItemsDelete(p: ItemScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(4, p, undefined, undefined, o);
   }
 
   /** `GET .../protectedItems/{protectedItemName}` — details of one backup item. */
-  async protectedItemsGet(
-    params: ItemScope & { readonly expand?: string },
-    options: RequestOptions = {}
-  ): Promise<ProtectedItemResource> {
-    return this.send<ProtectedItemResource>(
-      "GET",
-      ITEM,
-      params,
-      { "$filter": params.expand },
-      undefined,
-      options
-    );
+  protectedItemsGet(p: ItemScope & { readonly expand?: string }, o: RequestOptions = {}): Promise<ProtectedItemResource> {
+    return this.req(5, p, { "$filter": p.expand }, undefined, o);
   }
 
   /** `PUT .../protectedItems/{protectedItemName}` — enable or update an item's backup. */
-  async protectedItemsCreateOrUpdate(
-    params: ItemScope,
-    body: ProtectedItemResource,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<unknown>("PUT", ITEM, params, undefined, body, options);
+  protectedItemsCreateOrUpdate(p: ItemScope, body: ProtectedItemResource, o: RequestOptions = {}): Promise<void> {
+    return this.req(6, p, undefined, body, o);
   }
 
   /** `POST .../protectedItems/{protectedItemName}/backup` — trigger a backup job. */
-  async backupsTrigger(params: ItemScope, body: BackupRequestResource, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("POST", `${ITEM}/backup`, params, undefined, body, options);
+  backupsTrigger(p: ItemScope, body: BackupRequestResource, o: RequestOptions = {}): Promise<void> {
+    return this.req(7, p, undefined, body, o);
   }
 
   /** `GET .../protectedItems/{protectedItemName}/operationResults/{operationId}` — item operation result. */
-  async protectedItemOperationResultsGet(
-    params: ItemScope & OperationScope,
-    options: RequestOptions = {}
+  protectedItemOperationResultsGet(
+    p: ItemScope & OperationScope,
+    o: RequestOptions = {}
   ): Promise<ProtectedItemResource> {
-    return this.send<ProtectedItemResource>(
-      "GET",
-      `${ITEM}/operationResults/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+    return this.req(8, p, undefined, undefined, o);
   }
 
   /** `GET .../protectedItems/{protectedItemName}/operationsStatus/{operationId}` — item operation status. */
-  async protectedItemOperationStatusesGet(
-    params: ItemScope & OperationScope,
-    options: RequestOptions = {}
-  ): Promise<OperationStatus> {
-    return this.send<OperationStatus>(
-      "GET",
-      `${ITEM}/operationsStatus/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+  protectedItemOperationStatusesGet(p: ItemScope & OperationScope, o: RequestOptions = {}): Promise<OperationStatus> {
+    return this.req(9, p, undefined, undefined, o);
   }
 
   /** `GET .../protectedItems/{protectedItemName}/recoveryPoints` — list recovery points. */
-  async recoveryPointsList(
-    params: ItemScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<RecoveryPointResourceList> {
-    return this.send<RecoveryPointResourceList>(
-      "GET",
-      `${ITEM}/recoveryPoints`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  recoveryPointsList(p: ItemScope & ListQuery, o: RequestOptions = {}): Promise<RecoveryPointResourceList> {
+    return this.req(10, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../recoveryPoints/{recoveryPointId}` — one recovery point. */
-  async recoveryPointsGet(params: RecoveryPointScope, options: RequestOptions = {}): Promise<RecoveryPointResource> {
-    return this.send<RecoveryPointResource>("GET", POINT, params, undefined, undefined, options);
+  recoveryPointsGet(p: RecoveryPointScope, o: RequestOptions = {}): Promise<RecoveryPointResource> {
+    return this.req(11, p, undefined, undefined, o);
   }
 
   /** `POST .../recoveryPoints/{recoveryPointId}/provisionInstantItemRecovery` — provision iSCSI script. */
-  async itemLevelRecoveryConnectionsProvision(
-    params: RecoveryPointScope,
+  itemLevelRecoveryConnectionsProvision(
+    p: RecoveryPointScope,
     body: ILRRequestResource,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<void> {
-    await this.send<unknown>("POST", `${POINT}/provisionInstantItemRecovery`, params, undefined, body, options);
+    return this.req(12, p, undefined, body, o);
   }
 
   /** `POST .../recoveryPoints/{recoveryPointId}/restore` — restore backup data. */
-  async restoresTrigger(
-    params: RecoveryPointScope,
-    body: RestoreRequestResource,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<unknown>("POST", `${POINT}/restore`, params, undefined, body, options);
+  restoresTrigger(p: RecoveryPointScope, body: RestoreRequestResource, o: RequestOptions = {}): Promise<void> {
+    return this.req(13, p, undefined, body, o);
   }
 
   /** `POST .../recoveryPoints/{recoveryPointId}/revokeInstantItemRecovery` — revoke the iSCSI connection. */
-  async itemLevelRecoveryConnectionsRevoke(params: RecoveryPointScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("POST", `${POINT}/revokeInstantItemRecovery`, params, undefined, undefined, options);
+  itemLevelRecoveryConnectionsRevoke(p: RecoveryPointScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(14, p, undefined, undefined, o);
   }
 
   /** `POST .../backupFabrics/{fabricName}/refreshContainers` — discover protectable containers. */
-  async protectionContainersRefresh(params: FabricScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("POST", `${FABRIC}/refreshContainers`, params, undefined, undefined, options);
+  protectionContainersRefresh(p: FabricScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(15, p, undefined, undefined, o);
   }
 
   /** `GET .../backupJobs` — pageable list of jobs. */
-  async jobsList(params: VaultScope & ListQuery, options: RequestOptions = {}): Promise<JobResourceList> {
-    return this.send<JobResourceList>("GET", `${VAULT}/backupJobs`, params, listQuery(params), undefined, options);
+  jobsList(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<JobResourceList> {
+    return this.req(16, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../backupJobs/operationResults/{operationId}` — export job result. */
-  async exportJobsOperationResultsGet(
-    params: VaultScope & OperationScope,
-    options: RequestOptions = {}
+  exportJobsOperationResultsGet(
+    p: VaultScope & OperationScope,
+    o: RequestOptions = {}
   ): Promise<OperationResultInfoBaseResource> {
-    return this.send<OperationResultInfoBaseResource>(
-      "GET",
-      `${VAULT}/backupJobs/operationResults/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+    return this.req(17, p, undefined, undefined, o);
   }
 
   /** `GET .../backupJobs/{jobName}` — extended job information. */
-  async jobDetailsGet(params: JobScope, options: RequestOptions = {}): Promise<JobResource> {
-    return this.send<JobResource>("GET", JOB, params, undefined, undefined, options);
+  jobDetailsGet(p: JobScope, o: RequestOptions = {}): Promise<JobResource> {
+    return this.req(18, p, undefined, undefined, o);
   }
 
   /** `POST .../backupJobs/{jobName}/cancel` — cancel a running job. */
-  async jobCancellationsTrigger(params: JobScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("POST", `${JOB}/cancel`, params, undefined, undefined, options);
+  jobCancellationsTrigger(p: JobScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(19, p, undefined, undefined, o);
   }
 
   /** `GET .../backupJobs/{jobName}/operationResults/{operationId}` — job operation result. */
-  async jobOperationResultsGet(params: JobScope & OperationScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("GET", `${JOB}/operationResults/{operationId}`, params, undefined, undefined, options);
+  jobOperationResultsGet(p: JobScope & OperationScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(20, p, undefined, undefined, o);
   }
 
   /** `POST .../backupJobsExport` — export jobs to a SAS URL. */
-  async jobsExport(params: VaultScope & ListQuery, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("POST", `${VAULT}/backupJobsExport`, params, listQuery(params), undefined, options);
+  jobsExport(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<void> {
+    return this.req(21, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../backupOperationResults/{operationId}` — status of a delete operation. */
-  async backupOperationResultsGet(params: VaultScope & OperationScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("GET", `${VAULT}/backupOperationResults/{operationId}`, params, undefined, undefined, options);
+  backupOperationResultsGet(p: VaultScope & OperationScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(22, p, undefined, undefined, o);
   }
 
   /** `GET .../backupOperations/{operationId}` — status of an asynchronous operation. */
-  async backupOperationStatusesGet(
-    params: VaultScope & OperationScope,
-    options: RequestOptions = {}
-  ): Promise<OperationStatus> {
-    return this.send<OperationStatus>(
-      "GET",
-      `${VAULT}/backupOperations/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+  backupOperationStatusesGet(p: VaultScope & OperationScope, o: RequestOptions = {}): Promise<OperationStatus> {
+    return this.req(23, p, undefined, undefined, o);
   }
 
   /** `GET .../backupPolicies` — list backup policies of the vault. */
-  async protectionPoliciesList(
-    params: VaultScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<ProtectionPolicyResourceList> {
-    return this.send<ProtectionPolicyResourceList>(
-      "GET",
-      `${VAULT}/backupPolicies`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  protectionPoliciesList(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<ProtectionPolicyResourceList> {
+    return this.req(24, p, listQuery(p), undefined, o);
   }
 
   /** `DELETE .../backupPolicies/{policyName}` — delete one backup policy. */
-  async protectionPoliciesDelete(params: PolicyScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<unknown>("DELETE", POLICY, params, undefined, undefined, options);
+  protectionPoliciesDelete(p: PolicyScope, o: RequestOptions = {}): Promise<void> {
+    return this.req(25, p, undefined, undefined, o);
   }
 
   /** `GET .../backupPolicies/{policyName}` — details of one backup policy. */
-  async protectionPoliciesGet(params: PolicyScope, options: RequestOptions = {}): Promise<ProtectionPolicyResource> {
-    return this.send<ProtectionPolicyResource>("GET", POLICY, params, undefined, undefined, options);
+  protectionPoliciesGet(p: PolicyScope, o: RequestOptions = {}): Promise<ProtectionPolicyResource> {
+    return this.req(26, p, undefined, undefined, o);
   }
 
   /** `PUT .../backupPolicies/{policyName}` — create or modify a backup policy. */
-  async protectionPoliciesCreateOrUpdate(
-    params: PolicyScope,
+  protectionPoliciesCreateOrUpdate(
+    p: PolicyScope,
     body: ProtectionPolicyResource,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ProtectionPolicyResource> {
-    return this.send<ProtectionPolicyResource>("PUT", POLICY, params, undefined, body, options);
+    return this.req(27, p, undefined, body, o);
   }
 
   /** `GET .../backupPolicies/{policyName}/operationResults/{operationId}` — policy operation result. */
-  async protectionPolicyOperationResultsGet(
-    params: PolicyScope & OperationScope,
-    options: RequestOptions = {}
+  protectionPolicyOperationResultsGet(
+    p: PolicyScope & OperationScope,
+    o: RequestOptions = {}
   ): Promise<ProtectionPolicyResource> {
-    return this.send<ProtectionPolicyResource>(
-      "GET",
-      `${POLICY}/operationResults/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+    return this.req(28, p, undefined, undefined, o);
   }
 
   /** `GET .../backupPolicies/{policyName}/operations/{operationId}` — policy operation status. */
-  async protectionPolicyOperationStatusesGet(
-    params: PolicyScope & OperationScope,
-    options: RequestOptions = {}
-  ): Promise<OperationStatus> {
-    return this.send<OperationStatus>(
-      "GET",
-      `${POLICY}/operations/{operationId}`,
-      params,
-      undefined,
-      undefined,
-      options
-    );
+  protectionPolicyOperationStatusesGet(p: PolicyScope & OperationScope, o: RequestOptions = {}): Promise<OperationStatus> {
+    return this.req(29, p, undefined, undefined, o);
   }
 
   /** `GET .../backupProtectableItems` — pageable list of protectable items. */
-  async protectableItemsList(
-    params: VaultScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<WorkloadProtectableItemResourceList> {
-    return this.send<WorkloadProtectableItemResourceList>(
-      "GET",
-      `${VAULT}/backupProtectableItems`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  protectableItemsList(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<WorkloadProtectableItemResourceList> {
+    return this.req(30, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../backupProtectedItems` — pageable list of protected items. */
-  async protectedItemsList(
-    params: VaultScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<ProtectedItemResourceList> {
-    return this.send<ProtectedItemResourceList>(
-      "GET",
-      `${VAULT}/backupProtectedItems`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  protectedItemsList(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<ProtectedItemResourceList> {
+    return this.req(31, p, listQuery(p), undefined, o);
   }
 
   /** `GET .../backupProtectionContainers` — containers registered to the vault. */
-  async protectionContainersList(
-    params: VaultScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<ProtectionContainerResourceList> {
-    return this.send<ProtectionContainerResourceList>(
-      "GET",
-      `${VAULT}/backupProtectionContainers`,
-      params,
-      listQuery(params),
-      undefined,
-      options
-    );
+  protectionContainersList(p: VaultScope & ListQuery, o: RequestOptions = {}): Promise<ProtectionContainerResourceList> {
+    return this.req(32, p, listQuery(p), undefined, o);
   }
 
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+    return typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
   }
 
-  private async send<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: object,
+  private async req<T>(
+    index: number,
+    params: object,
     query: Record<string, QueryValue> | undefined,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams as Record<string, PathValue | undefined>, {
+    const endpoint = SDK_ENDPOINTS[index]!;
+    const url = this.buildUrl(endpoint.path, params as Record<string, PathValue | undefined>, {
       ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
+        const headers: Record<string, string> = { Accept: "application/json" };
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers[key] = header(value);
         }
-        headers.set("Accept", "application/json");
         if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
+          headers["Content-Type"] = "application/json";
         }
         const token = await this.resolveToken();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.Authorization = header(`Bearer ${token}`);
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const response = await this.fetchFn(url, {
+          method: endpoint.method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (!RETRY.has(response.status) || attempt >= this.maxRetries) {
+          throw new ApiError(`HTTP ${response.status} for ${endpoint.method} ${endpoint.path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1e3, 2e3) : this.baseDelayMs * (attempt + 1));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
