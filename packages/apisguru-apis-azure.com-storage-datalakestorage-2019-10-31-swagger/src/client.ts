@@ -1,20 +1,19 @@
-/**
- * Zero-dependency TypeScript SDK for the Azure Data Lake Storage Gen2 REST API
- * (`apisguru-apis-azure.com-storage-datalakestorage-2019-10-31-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- */
+import { TokenSource, type TokenProvider } from "./_auth";
 import type { FetchLike, QueryValue, RequestBody } from "./_body";
+import { assertHeaderName } from "./_headers";
+import { resolveBaseUrl } from "./_imports";
 import {
   compact,
   encodePath,
   encodeSegment,
   headerRecord,
+  redact,
   sanitizeHeaderValue,
   sleep,
 } from "./_scratch";
 
 export type { FetchLike, QueryValue, RequestBody } from "./_body";
+export type { TokenProvider } from "./_auth";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -97,6 +96,8 @@ export interface ClientOptions {
   version?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** OAuth refresh used when no token is available or the token was rejected. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -441,14 +442,20 @@ function decodeJson<T>(text: string): T {
 /**
  * Typed client for Azure Data Lake Storage Gen2.
  *
+ * The request origin is pinned to the configured base URL: no path parameter,
+ * query value or header can redirect a request to another host. Access tokens
+ * are refreshed at most once across concurrent requests and never appear in an
+ * error message.
+ *
  * @example
  * const client = new DataLakeStorageClient({ accessToken: token });
  * const filesystems = await client.filesystemList({ resource: "account" });
  */
 export class DataLakeStorageClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly version: string;
-  private readonly accessToken: string | undefined;
+  private readonly tokens: TokenSource;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -456,10 +463,15 @@ export class DataLakeStorageClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = resolveBaseUrl(options.baseUrl, DEFAULT_BASE_URL);
+    this.origin = new URL(this.baseUrl).origin;
     this.version = options.version ?? DEFAULT_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.tokens = new TokenSource(options.tokenProvider, options.accessToken);
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers[assertHeaderName(name)] = sanitizeHeaderValue(value);
+    }
+    this.headers = headers;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -468,13 +480,12 @@ export class DataLakeStorageClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${this.baseUrl}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -791,6 +802,7 @@ export class DataLakeStorageClient {
     const url = this.buildUrl(path, query);
 
     for (let attempt = 0; ; attempt += 1) {
+      const token = await this.tokens.get();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -798,23 +810,23 @@ export class DataLakeStorageClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(queryHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         if (!headers.has("Accept")) {
           headers.set("Accept", "application/json");
         }
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           init.body = body;
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.fetchFn(url.toString(), init);
         if (response.ok) {
           return response;
         }
@@ -827,11 +839,19 @@ export class DataLakeStorageClient {
             parsed = text;
           }
         }
+        if (response.status === 401 && this.tokens.canRefresh() && attempt < this.maxRetries) {
+          this.tokens.invalidate();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -840,7 +860,8 @@ export class DataLakeStorageClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redact(message, token));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
