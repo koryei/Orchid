@@ -207,8 +207,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return url.toString();
 }
 
+/** Parses a response body; a blank body (204, 304) yields `undefined`. */
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
+  if (text.trim().length === 0) {
     return undefined;
   }
   try {
@@ -216,6 +217,16 @@ function parseBody(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/** True when `value` is a plain JSON object, the only shape this API returns. */
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Reads the abort state without letting TypeScript narrow it across the retry loop. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -335,7 +346,12 @@ export class VpcLatticeClient {
   /**
    * Invokes one OpenAPI operation by id.
    *
-   * @throws VpcLatticeApiError on a non-2xx response that is not retried.
+   * Retries 429/5xx responses (honouring `Retry-After`), transport failures and
+   * timeouts with backoff, but never retries once the caller's own signal has
+   * been aborted, and never dispatches at all for an already-aborted signal.
+   *
+   * @throws VpcLatticeApiError on a non-2xx response that is not retried, or on
+   *   a successful response whose body is not a JSON object.
    */
   async call(
     operationId: OperationId,
@@ -353,6 +369,9 @@ export class VpcLatticeClient {
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
+    if (isAborted(external)) {
+      throw new Error(`The ${endpoint.method} ${endpoint.path} request was aborted by the caller`);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -360,9 +379,6 @@ export class VpcLatticeClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
-      if (external?.aborted) {
-        controller.abort();
-      }
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
@@ -380,7 +396,17 @@ export class VpcLatticeClient {
         const response = await this.fetchImpl(url, init);
         const parsed = parseBody(await response.text());
         if (response.ok) {
-          return (parsed ?? {}) as ApiResult;
+          if (parsed === undefined) {
+            return {};
+          }
+          if (!isJsonObject(parsed)) {
+            throw new VpcLatticeApiError(
+              `Malformed JSON body for ${endpoint.method} ${endpoint.path}`,
+              response.status,
+              parsed
+            );
+          }
+          return parsed;
         }
         if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
@@ -394,6 +420,9 @@ export class VpcLatticeClient {
       } catch (error) {
         lastError = error;
         if (error instanceof VpcLatticeApiError) {
+          throw error;
+        }
+        if (isAborted(external)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
