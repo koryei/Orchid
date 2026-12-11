@@ -4,6 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  FORBIDDEN_KEYS,
+  assertSafePayload,
+  dropUnsafeKeys,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -439,21 +448,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-02-02";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -526,7 +520,7 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -758,7 +752,11 @@ export class OrchidClient {
     const url = this.buildUrl(pathTemplate, pathParams, {
       "api-version": options.apiVersion ?? this.apiVersion,
     });
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const token = await this.resolveToken();
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -768,6 +766,9 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (FORBIDDEN_KEYS.has(key)) {
+            throw new Error(`Forbidden header name: ${key}`);
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -777,7 +778,6 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -787,22 +787,26 @@ export class OrchidClient {
         if (response.ok) {
           const parsed = tryParse(text);
           if (parsed === text) {
-            throw new ApiError("Malformed JSON response", response.status, text);
+            throw new ApiError("Malformed JSON response", response.status, undefined);
           }
-          return parsed as T;
+          return dropUnsafeKeys(parsed) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for ${method} ${pathTemplate}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${pathTemplate}`, token),
           response.status,
-          tryParse(text)
+          dropUnsafeKeys(tryParse(text))
         );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
+          if (error instanceof ApiError) {
+            throw new ApiError(redactSecrets(error.message, token), error.status, error.body);
+          }
+          const message = error instanceof Error ? error.message : "Request failed";
+          throw new Error(redactSecrets(message, token));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
