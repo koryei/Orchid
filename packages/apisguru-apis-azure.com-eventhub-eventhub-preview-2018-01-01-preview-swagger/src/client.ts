@@ -1,11 +1,8 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Event Hubs Cluster, IP Filter
- * Rules, Virtual Network Rules and Namespace management API.
- *
- * Built purely on Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every request input passes the hostile-input guards below so the SDK cannot be
- * turned into SSRF, traversal, prototype-pollution, header-injection or
- * token-leakage primitive.
+ * Zero-dependency TypeScript SDK for the Azure Event Hubs management API,
+ * built purely on Web Standards (`fetch`, `URL`, `Headers`, `AbortController`).
+ * Every operation is one short row of a shared route table dispatched by a
+ * single hardened request function.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -25,55 +22,52 @@ const VNET_NAME = "{virtualNetworkRuleName}";
 const SUB_PATH = `/subscriptions/${SUB}`;
 const RG_PATH = `${SUB_PATH}/resourceGroups/${GROUP}`;
 const EH_PATH = `${RG_PATH}/providers/Microsoft.EventHub`;
+const SUB_EH = `${SUB_PATH}/providers/Microsoft.EventHub`;
 const NS_PATH = `${EH_PATH}/namespaces/${NS_NAME}`;
 const CL_PATH = `${EH_PATH}/clusters/${CL_NAME}`;
-const OPERATIONS = "/providers/Microsoft.EventHub/operations";
-const REGIONS = `${SUB_PATH}/providers/Microsoft.EventHub/availableClusterRegions`;
-const SUB_NAMESPACES = `${SUB_PATH}/providers/Microsoft.EventHub/namespaces`;
-const CLUSTERS = `${EH_PATH}/clusters`;
-const GROUP_NAMESPACES = `${EH_PATH}/namespaces`;
-const CL_NAMESPACES = `${CL_PATH}/namespaces`;
-const CL_QUOTA = `${CL_PATH}/quotaConfiguration/default`;
-const IP_RULES = `${NS_PATH}/ipfilterrules`;
-const IP_RULE = `${IP_RULES}/${IP_NAME}`;
-const NETWORK_RULE_SET = `${NS_PATH}/networkRuleSets/default`;
-const VNET_RULES = `${NS_PATH}/virtualnetworkrules`;
-const VNET_RULE = `${VNET_RULES}/${VNET_NAME}`;
 
-const ROUTES = [
-  ["GET", OPERATIONS, "Operations_List"],
-  ["GET", REGIONS, "Clusters_ListAvailableClusters"],
-  ["GET", SUB_NAMESPACES, "Namespaces_List"],
-  ["GET", CLUSTERS, "Clusters_ListByResourceGroup"],
-  ["DELETE", CL_PATH, "Clusters_Delete"],
-  ["GET", CL_PATH, "Clusters_Get"],
-  ["PATCH", CL_PATH, "Clusters_Patch"],
-  ["PUT", CL_PATH, "Clusters_Put"],
-  ["GET", CL_NAMESPACES, "Clusters_ListNamespaces"],
-  ["GET", CL_QUOTA, "Configuration_Get"],
-  ["PATCH", CL_QUOTA, "Configuration_Patch"],
-  ["GET", GROUP_NAMESPACES, "Namespaces_ListByResourceGroup"],
-  ["DELETE", NS_PATH, "Namespaces_Delete"],
-  ["GET", NS_PATH, "Namespaces_Get"],
-  ["PATCH", NS_PATH, "Namespaces_Update"],
-  ["PUT", NS_PATH, "Namespaces_CreateOrUpdate"],
-  ["GET", IP_RULES, "Namespaces_ListIPFilterRules"],
-  ["DELETE", IP_RULE, "Namespaces_DeleteIpFilterRule"],
-  ["GET", IP_RULE, "Namespaces_GetIpFilterRule"],
-  ["PUT", IP_RULE, "Namespaces_CreateOrUpdateIpFilterRule"],
-  ["GET", NETWORK_RULE_SET, "Namespaces_GetNetworkRuleSet"],
-  ["PUT", NETWORK_RULE_SET, "Namespaces_CreateOrUpdateNetworkRuleSet"],
-  ["GET", VNET_RULES, "Namespaces_ListVirtualNetworkRules"],
-  ["DELETE", VNET_RULE, "Namespaces_DeleteVirtualNetworkRule"],
-  ["GET", VNET_RULE, "Namespaces_GetVirtualNetworkRule"],
-  ["PUT", VNET_RULE, "Namespaces_CreateOrUpdateVirtualNetworkRule"],
-] as const;
+/**
+ * Route table row: `[path template, method code, operation id]`.
+ * Method codes: 0 GET, 1 PUT, 2 PATCH, 3 DELETE.
+ */
+export type Route = readonly [string, number, string];
+
+export const METHODS = ["GET", "PUT", "PATCH", "DELETE"] as const;
+
+const ROUTES: readonly Route[] = [
+  ["/providers/Microsoft.EventHub/operations", 0, "Operations_List"],
+  [`${SUB_EH}/availableClusterRegions`, 0, "Clusters_ListAvailableClusters"],
+  [`${SUB_EH}/namespaces`, 0, "Namespaces_List"],
+  [`${EH_PATH}/clusters`, 0, "Clusters_ListByResourceGroup"],
+  [CL_PATH, 3, "Clusters_Delete"],
+  [CL_PATH, 0, "Clusters_Get"],
+  [CL_PATH, 2, "Clusters_Patch"],
+  [CL_PATH, 1, "Clusters_Put"],
+  [`${CL_PATH}/namespaces`, 0, "Clusters_ListNamespaces"],
+  [`${CL_PATH}/quotaConfiguration/default`, 0, "Configuration_Get"],
+  [`${CL_PATH}/quotaConfiguration/default`, 2, "Configuration_Patch"],
+  [`${EH_PATH}/namespaces`, 0, "Namespaces_ListByResourceGroup"],
+  [NS_PATH, 3, "Namespaces_Delete"],
+  [NS_PATH, 0, "Namespaces_Get"],
+  [NS_PATH, 2, "Namespaces_Update"],
+  [NS_PATH, 1, "Namespaces_CreateOrUpdate"],
+  [`${NS_PATH}/ipfilterrules`, 0, "Namespaces_ListIPFilterRules"],
+  [`${NS_PATH}/ipfilterrules/${IP_NAME}`, 3, "Namespaces_DeleteIpFilterRule"],
+  [`${NS_PATH}/ipfilterrules/${IP_NAME}`, 0, "Namespaces_GetIpFilterRule"],
+  [`${NS_PATH}/ipfilterrules/${IP_NAME}`, 1, "Namespaces_CreateOrUpdateIpFilterRule"],
+  [`${NS_PATH}/networkRuleSets/default`, 0, "Namespaces_GetNetworkRuleSet"],
+  [`${NS_PATH}/networkRuleSets/default`, 1, "Namespaces_CreateOrUpdateNetworkRuleSet"],
+  [`${NS_PATH}/virtualnetworkrules`, 0, "Namespaces_ListVirtualNetworkRules"],
+  [`${NS_PATH}/virtualnetworkrules/${VNET_NAME}`, 3, "Namespaces_DeleteVirtualNetworkRule"],
+  [`${NS_PATH}/virtualnetworkrules/${VNET_NAME}`, 0, "Namespaces_GetVirtualNetworkRule"],
+  [`${NS_PATH}/virtualnetworkrules/${VNET_NAME}`, 1, "Namespaces_CreateOrUpdateVirtualNetworkRule"],
+];
 
 /** 100% of the operations defined in the Event Hub OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([m, p, o]) => ({
-  method: m,
-  path: p,
-  operationId: o,
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, code, operationId]) => ({
+  method: METHODS[code] ?? "GET",
+  path,
+  operationId,
 }));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -91,11 +85,7 @@ export interface ListResult<T> {
 /** A Microsoft.EventHub REST API operation. */
 export interface Operation {
   readonly name?: string;
-  readonly display?: {
-    readonly provider?: string;
-    readonly resource?: string;
-    readonly operation?: string;
-  };
+  readonly display?: { readonly provider?: string; readonly resource?: string; readonly operation?: string };
 }
 
 /** Result of the operations list request. */
@@ -249,9 +239,7 @@ export interface VirtualNetworkRule {
   readonly id?: string;
   readonly name?: string;
   readonly type?: string;
-  readonly properties?: {
-    readonly virtualNetworkSubnetId?: string;
-  };
+  readonly properties?: { readonly virtualNetworkSubnetId?: string };
 }
 
 /** Response from the list VirtualNetwork rules operation. */
@@ -297,14 +285,16 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-01-01-preview";
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2018-01-01-preview";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const FORBIDDEN = ["__proto__", "constructor", "prototype"];
+const FORBIDDEN = /^(?:__proto__|constructor|prototype)$/;
 const MAX_DEPTH = 24;
 const MAX_STRING = 100_000;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const SLASH = /[/\\]/;
+const DOTS = /^\.\.?$/;
 
 /**
  * Reject `__proto__` / `constructor` / `prototype` keys, over-deep nesting and
@@ -328,7 +318,7 @@ export function assertSafePayload(value: unknown, depth = 0): void {
   }
   if (value !== null && typeof value === "object") {
     for (const key of Object.keys(value)) {
-      if (FORBIDDEN.includes(key)) {
+      if (FORBIDDEN.test(key)) {
         throw new Error(`Prototype pollution key rejected: ${key}`);
       }
       assertSafePayload((value as Record<string, unknown>)[key], depth + 1);
@@ -336,42 +326,26 @@ export function assertSafePayload(value: unknown, depth = 0): void {
   }
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
+function clean(value: string): string {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
-
-function validateHeaderName(name: string): void {
-  if (!HEADER_NAME_PATTERN.test(name)) {
-    throw new Error(`Invalid header name: ${name}`);
-  }
 }
 
 function redact(text: string, secret: string | undefined): string {
   return secret === undefined || secret.length === 0 ? text : text.split(secret).join("[REDACTED]");
 }
 
-/** Deep-redact a secret from every string in a response payload. */
 function redactValue(value: unknown, secret: string | undefined): unknown {
   if (secret === undefined || secret.length === 0) {
     return value;
   }
-  if (typeof value === "string") {
-    return redact(value, secret);
+  try {
+    return JSON.parse(redact(JSON.stringify(value), secret));
+  } catch {
+    return redact(String(value), secret);
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, secret));
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
-      out[redact(key, secret)] = redactValue((value as Record<string, unknown>)[key], secret);
-    }
-    return out;
-  }
-  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -380,7 +354,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
+function segment(key: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
   }
@@ -390,13 +364,10 @@ function encodeSegment(key: string, value: string): string {
   } catch {
     decoded = value;
   }
-  if (value === "." || value === ".." || decoded === "." || decoded === "..") {
+  if (DOTS.test(value) || DOTS.test(decoded) || SLASH.test(value + decoded)) {
     throw new Error("Path traversal segment rejected");
   }
-  if (/[/\\]/.test(value) || /[/\\]/.test(decoded)) {
-    throw new Error("Path traversal segment rejected");
-  }
-  if (CONTROL_CHARS.test(decoded)) {
+  if (CONTROL.test(decoded)) {
     throw new Error(`Control characters rejected in path parameter: ${key}`);
   }
   return encodeURIComponent(value);
@@ -411,7 +382,7 @@ function fillPath(template: string, params: readonly string[]): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    return segment(key, value);
   });
 }
 
@@ -429,16 +400,10 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/**
- * Typed client for the Azure Event Hubs management API.
- *
- * @example
- * const client = new EventHubClient({ token: process.env.AZURE_TOKEN });
- * const clusters = await client.clustersListByResourceGroup(subscriptionId, "my-rg");
- */
+/** Typed client for the Azure Event Hubs management API. */
 export class EventHubClient {
-  readonly baseUrl: string;
-  readonly apiVersion: string;
+  private readonly bu: string;
+  private readonly av: string;
   private readonly st: string | undefined;
   private readonly tpv: (() => Promise<string>) | undefined;
   private tpr: Promise<string> | undefined;
@@ -450,8 +415,8 @@ export class EventHubClient {
   private readonly ff: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.bu = options.baseUrl ?? BASE_URL;
+    this.av = options.apiVersion ?? API_VERSION;
     this.st = options.token;
     this.tpv = options.tokenProvider;
     this.to = options.timeoutMs ?? 15_000;
@@ -460,17 +425,19 @@ export class EventHubClient {
     this.ff = options.fetch ?? globalThis.fetch;
     this.hs = new Headers({ Accept: "application/json" });
     for (const [name, value] of Object.entries(options.headers ?? {})) {
-      validateHeaderName(name);
-      this.hs.set(name, sanitizeHeaderValue(value));
+      if (!HEADER_NAME.test(name)) {
+        throw new Error(`Invalid header name: ${name}`);
+      }
+      this.hs.set(name, clean(value));
     }
     if (this.st !== undefined) {
-      sanitizeHeaderValue(this.st);
+      clean(this.st);
     }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const raw = this.baseUrl.replace(/\/$/, "");
+    const raw = this.bu.replace(/\/$/, "");
     let base: URL;
     try {
       base = new URL(raw);
@@ -478,7 +445,11 @@ export class EventHubClient {
       throw new Error("Invalid base URL");
     }
     if ((base.protocol !== "https:" && base.protocol !== "http:") || base.username || base.password) {
-      throw new Error(base.username || base.password ? "Credentials in base URL are rejected" : `Unsupported protocol: ${base.protocol}`);
+      throw new Error(
+        base.username || base.password
+          ? "Credentials in base URL are rejected"
+          : `Unsupported protocol: ${base.protocol}`
+      );
     }
     if (path.startsWith("//") || path.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
@@ -488,7 +459,7 @@ export class EventHubClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (FORBIDDEN.includes(key)) {
+      if (FORBIDDEN.test(key)) {
         throw new Error(`Prototype pollution key rejected: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -498,350 +469,18 @@ export class EventHubClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.EventHub/operations` - lists all available Event Hub REST API operations. */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.q<OperationListResult>("GET", OPERATIONS, [], options);
-  }
-
-  /** `GET .../availableClusterRegions` - lists pre-provisioned clusters per region. */
-  async clustersListAvailableClusters(
-    subscriptionId: string,
+  /** Execute any operation of the route table by operation id. */
+  async call<T>(
+    operationId: string,
+    params: readonly string[] = [],
+    body?: unknown,
     options: RequestOptions = {}
-  ): Promise<AvailableClustersList> {
-    return this.q<AvailableClustersList>("GET", REGIONS, [subscriptionId], options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces`. */
-  async namespacesList(subscriptionId: string, options: RequestOptions = {}): Promise<EHNamespaceListResult> {
-    return this.q<EHNamespaceListResult>("GET", SUB_NAMESPACES, [subscriptionId], options);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/clusters`. */
-  async clustersListByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ClusterListResult> {
-    return this.q<ClusterListResult>("GET", CLUSTERS, [subscriptionId, resourceGroupName], options);
-  }
-
-  /** `DELETE .../clusters/{clusterName}` - deletes an existing Event Hubs Cluster (idempotent). */
-  async clustersDelete(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.q<unknown>("DELETE", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options);
-  }
-
-  /** `GET .../clusters/{clusterName}` - gets the resource description of a cluster. */
-  async clustersGet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.q<Cluster>("GET", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options);
-  }
-
-  /** `PATCH .../clusters/{clusterName}` - modifies mutable cluster properties (idempotent). */
-  async clustersPatch(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    body: Cluster,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.q<Cluster>("PATCH", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options, body);
-  }
-
-  /** `PUT .../clusters/{clusterName}` - creates or updates an Event Hubs Cluster. */
-  async clustersPut(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    body: Cluster,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.q<Cluster>("PUT", CL_PATH, [subscriptionId, resourceGroupName, clusterName], options, body);
-  }
-
-  /** `GET .../clusters/{clusterName}/namespaces` - lists namespace IDs in a dedicated cluster. */
-  async clustersListNamespaces(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
-  ): Promise<EHNamespaceIdListResult> {
-    return this.q<EHNamespaceIdListResult>(
-      "GET",
-      CL_NAMESPACES,
-      [subscriptionId, resourceGroupName, clusterName],
-      options
-    );
-  }
-
-  /** `GET .../quotaConfiguration/default` - gets all cluster quota and settings. */
-  async configurationGet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
-  ): Promise<ClusterQuotaConfigurationProperties> {
-    return this.q<ClusterQuotaConfigurationProperties>(
-      "GET",
-      CL_QUOTA,
-      [subscriptionId, resourceGroupName, clusterName],
-      options
-    );
-  }
-
-  /** `PATCH .../quotaConfiguration/default` - replaces the specified cluster settings. */
-  async configurationPatch(
-    subscriptionId: string,
-    resourceGroupName: string,
-    clusterName: string,
-    body: ClusterQuotaConfigurationProperties,
-    options: RequestOptions = {}
-  ): Promise<ClusterQuotaConfigurationProperties> {
-    return this.q<ClusterQuotaConfigurationProperties>(
-      "PATCH",
-      CL_QUOTA,
-      [subscriptionId, resourceGroupName, clusterName],
-      options,
-      body
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`. */
-  async namespacesListByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<EHNamespaceListResult> {
-    return this.q<EHNamespaceListResult>("GET", GROUP_NAMESPACES, [subscriptionId, resourceGroupName], options);
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}` - deletes a namespace and all its resources. */
-  async namespacesDelete(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.q<unknown>("DELETE", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
-  /** `GET .../namespaces/{namespaceName}` - gets the description of a namespace. */
-  async namespacesGet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.q<EHNamespace>("GET", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
-  /** `PATCH .../namespaces/{namespaceName}` - creates or updates a namespace (idempotent). */
-  async namespacesUpdate(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    body: EHNamespace,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.q<EHNamespace>(
-      "PATCH",
-      NS_PATH,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options,
-      body
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}` - creates or updates a namespace (idempotent). */
-  async namespacesCreateOrUpdate(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    body: EHNamespace,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.q<EHNamespace>("PUT", NS_PATH, [subscriptionId, resourceGroupName, namespaceName], options, body);
-  }
-
-  /** `GET .../namespaces/{namespaceName}/ipfilterrules`. */
-  async namespacesListIpFilterRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<IpFilterRuleListResult> {
-    return this.q<IpFilterRuleListResult>(
-      "GET",
-      IP_RULES,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options
-    );
-  }
-
-  /** `DELETE .../ipfilterrules/{ipFilterRuleName}`. */
-  async namespacesDeleteIpFilterRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    ipFilterRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.q<unknown>(
-      "DELETE",
-      IP_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
-      options
-    );
-  }
-
-  /** `GET .../ipfilterrules/{ipFilterRuleName}`. */
-  async namespacesGetIpFilterRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    ipFilterRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<IpFilterRule> {
-    return this.q<IpFilterRule>(
-      "GET",
-      IP_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
-      options
-    );
-  }
-
-  /** `PUT .../ipfilterrules/{ipFilterRuleName}`. */
-  async namespacesCreateOrUpdateIpFilterRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    ipFilterRuleName: string,
-    body: IpFilterRule,
-    options: RequestOptions = {}
-  ): Promise<IpFilterRule> {
-    return this.q<IpFilterRule>(
-      "PUT",
-      IP_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, ipFilterRuleName],
-      options,
-      body
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/networkRuleSets/default`. */
-  async namespacesGetNetworkRuleSet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkRuleSet> {
-    return this.q<NetworkRuleSet>(
-      "GET",
-      NETWORK_RULE_SET,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/networkRuleSets/default`. */
-  async namespacesCreateOrUpdateNetworkRuleSet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    body: NetworkRuleSet,
-    options: RequestOptions = {}
-  ): Promise<NetworkRuleSet> {
-    return this.q<NetworkRuleSet>(
-      "PUT",
-      NETWORK_RULE_SET,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options,
-      body
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/virtualnetworkrules`. */
-  async namespacesListVirtualNetworkRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRuleListResult> {
-    return this.q<VirtualNetworkRuleListResult>(
-      "GET",
-      VNET_RULES,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options
-    );
-  }
-
-  /** `DELETE .../virtualnetworkrules/{virtualNetworkRuleName}`. */
-  async namespacesDeleteVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.q<unknown>(
-      "DELETE",
-      VNET_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
-      options
-    );
-  }
-
-  /** `GET .../virtualnetworkrules/{virtualNetworkRuleName}`. */
-  async namespacesGetVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRule> {
-    return this.q<VirtualNetworkRule>(
-      "GET",
-      VNET_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
-      options
-    );
-  }
-
-  /** `PUT .../virtualnetworkrules/{virtualNetworkRuleName}`. */
-  async namespacesCreateOrUpdateVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    namespaceName: string,
-    virtualNetworkRuleName: string,
-    body: VirtualNetworkRule,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRule> {
-    return this.q<VirtualNetworkRule>(
-      "PUT",
-      VNET_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, virtualNetworkRuleName],
-      options,
-      body
-    );
-  }
-
-  /** Fill a route template and return the decoded response payload. */
-  private async q<T>(
-    method: string,
-    template: string,
-    params: readonly string[],
-    options: RequestOptions,
-    body?: unknown
   ): Promise<T> {
-    return (await this.sr(method, fillPath(template, params), { body, signal: options.signal })) as T;
+    const route = ROUTES.find((row) => row[2] === operationId);
+    if (route === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    return (await this.sr(METHODS[route[1]] ?? "GET", fillPath(route[0], params), body, options.signal)) as T;
   }
 
   private async tk(): Promise<string | undefined> {
@@ -868,12 +507,12 @@ export class EventHubClient {
     }
   }
 
-  private async sr(method: string, path: string, options: { body?: unknown; signal?: AbortSignal }): Promise<unknown> {
-    const url = this.buildUrl(path, { "api-version": this.apiVersion });
-    if (options.body !== undefined) {
-      assertSafePayload(options.body);
+  private async sr(method: string, path: string, body: unknown, signal: AbortSignal | undefined): Promise<unknown> {
+    const url = this.buildUrl(path, { "api-version": this.av });
+    if (body !== undefined) {
+      assertSafePayload(body);
     }
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
     let refreshed = false;
 
@@ -883,22 +522,17 @@ export class EventHubClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.to);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers(this.hs);
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+          headers.set("Authorization", `Bearer ${clean(token)}`);
         }
 
-        const response = await this.ff(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
+        const response = await this.ff(url, { method, headers, body: bodyText, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
@@ -943,7 +577,7 @@ export class EventHubClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -957,4 +591,185 @@ export class EventHubClient {
 /** Convenience factory mirroring `new EventHubClient(options)`. */
 export function createClient(options: ClientOptions = {}): EventHubClient {
   return new EventHubClient(options);
+}
+
+/** Typed facade methods, one per route, bound onto the prototype below. */
+interface Routes {
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  clustersListAvailableClusters(subscriptionId: string, options?: RequestOptions): Promise<AvailableClustersList>;
+  namespacesList(subscriptionId: string, options?: RequestOptions): Promise<EHNamespaceListResult>;
+  clustersListByResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    options?: RequestOptions
+  ): Promise<ClusterListResult>;
+  clustersDelete(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  clustersGet(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    options?: RequestOptions
+  ): Promise<Cluster>;
+  clustersPatch(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<Cluster>;
+  clustersPut(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<Cluster>;
+  clustersListNamespaces(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    options?: RequestOptions
+  ): Promise<EHNamespaceIdListResult>;
+  configurationGet(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    options?: RequestOptions
+  ): Promise<ClusterQuotaConfigurationProperties>;
+  configurationPatch(
+    subscriptionId: string,
+    resourceGroupName: string,
+    clusterName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<ClusterQuotaConfigurationProperties>;
+  namespacesListByResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    options?: RequestOptions
+  ): Promise<EHNamespaceListResult>;
+  namespacesDelete(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  namespacesGet(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
+  namespacesUpdate(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
+  namespacesCreateOrUpdate(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
+  namespacesListIpFilterRules(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    options?: RequestOptions
+  ): Promise<IpFilterRuleListResult>;
+  namespacesDeleteIpFilterRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    ipFilterRuleName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  namespacesGetIpFilterRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    ipFilterRuleName: string,
+    options?: RequestOptions
+  ): Promise<IpFilterRule>;
+  namespacesCreateOrUpdateIpFilterRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    ipFilterRuleName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<IpFilterRule>;
+  namespacesGetNetworkRuleSet(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    options?: RequestOptions
+  ): Promise<NetworkRuleSet>;
+  namespacesCreateOrUpdateNetworkRuleSet(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<NetworkRuleSet>;
+  namespacesListVirtualNetworkRules(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRuleListResult>;
+  namespacesDeleteVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    virtualNetworkRuleName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  namespacesGetVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    virtualNetworkRuleName: string,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRule>;
+  namespacesCreateOrUpdateVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    namespaceName: string,
+    virtualNetworkRuleName: string,
+    body: object,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRule>;
+}
+
+export interface EventHubClient extends Routes {}
+
+function camel(id: string): string {
+  const [head, ...rest] = id.split("_");
+  return (head ?? "").toLowerCase() + rest.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("");
+}
+
+for (const [template, code, id] of ROUTES) {
+  const count = template.split("{").length - 1;
+  const hasBody = code === 1 || code === 2;
+  (EventHubClient.prototype as unknown as Record<string, unknown>)[camel(id)] = function (
+    this: EventHubClient,
+    ...args: unknown[]
+  ): Promise<unknown> {
+    const pending = this.call(
+      id,
+      args.slice(0, count) as string[],
+      hasBody ? args[count] : undefined,
+      (args[hasBody ? count + 1 : count] ?? {}) as RequestOptions
+    );
+    return code === 3 ? pending.then(() => undefined) : pending;
+  };
 }

@@ -1,6 +1,7 @@
 export {
   ApiError,
   EventHubClient,
+  METHODS,
   SDK_ENDPOINTS,
   assertSafePayload,
   createClient,
@@ -30,6 +31,7 @@ export {
   type OperationListResult,
   type QueryValue,
   type RequestOptions,
+  type Route,
   type Sku,
   type Subnet,
   type VirtualNetworkRule,
@@ -42,6 +44,7 @@ export {
   assertSafeMcpInput,
   createMcpServer,
   createMcpTools,
+  toolName,
   type McpServer,
   type McpTextContent,
   type McpTool,
