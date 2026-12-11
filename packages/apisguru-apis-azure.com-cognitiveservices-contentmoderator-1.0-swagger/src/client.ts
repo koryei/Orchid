@@ -12,90 +12,108 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const LIST_MANAGEMENT_IMAGE_LISTS = "/contentmoderator/lists/v1.0/imagelists";
-const LIST_MANAGEMENT_IMAGE_LIST = "/contentmoderator/lists/v1.0/imagelists/{listId}";
-const LIST_MANAGEMENT_IMAGE_REFRESH = "/contentmoderator/lists/v1.0/imagelists/{listId}/RefreshIndex";
-const LIST_MANAGEMENT_IMAGES = "/contentmoderator/lists/v1.0/imagelists/{listId}/images";
-const LIST_MANAGEMENT_IMAGE = "/contentmoderator/lists/v1.0/imagelists/{listId}/images/{ImageId}";
-const LIST_MANAGEMENT_TERM_LISTS = "/contentmoderator/lists/v1.0/termlists";
-const LIST_MANAGEMENT_TERM_LIST = "/contentmoderator/lists/v1.0/termlists/{listId}";
-const LIST_MANAGEMENT_TERM_REFRESH = "/contentmoderator/lists/v1.0/termlists/{listId}/RefreshIndex";
-const LIST_MANAGEMENT_TERMS = "/contentmoderator/lists/v1.0/termlists/{listId}/terms";
-const LIST_MANAGEMENT_TERM = "/contentmoderator/lists/v1.0/termlists/{listId}/terms/{term}";
-const IMAGE_EVALUATE = "/contentmoderator/moderate/v1.0/ProcessImage/Evaluate";
-const IMAGE_FIND_FACES = "/contentmoderator/moderate/v1.0/ProcessImage/FindFaces";
-const IMAGE_MATCH = "/contentmoderator/moderate/v1.0/ProcessImage/Match";
-const IMAGE_OCR = "/contentmoderator/moderate/v1.0/ProcessImage/OCR";
-const TEXT_DETECT_LANGUAGE = "/contentmoderator/moderate/v1.0/ProcessText/DetectLanguage";
-const TEXT_SCREEN = "/contentmoderator/moderate/v1.0/ProcessText/Screen/";
-const REVIEW_JOBS = "/contentmoderator/review/v1.0/teams/{teamName}/jobs";
-const REVIEW_JOB = "/contentmoderator/review/v1.0/teams/{teamName}/jobs/{JobId}";
-const REVIEWS = "/contentmoderator/review/v1.0/teams/{teamName}/reviews";
-const REVIEW = "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}";
-const REVIEW_FRAMES = "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}/frames";
-const REVIEW_PUBLISH = "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}/publish";
-const REVIEW_TRANSCRIPT = "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}/transcript";
-const REVIEW_TRANSCRIPT_RESULT =
-  "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}/transcriptmoderationresult";
+const ROOT = "/contentmoderator/";
+const LISTS = `${ROOT}lists/v1.0`;
+const MODERATE = `${ROOT}moderate/v1.0/Process`;
+const TEAMS = `${ROOT}review/v1.0/teams`;
+const TEAM = `${TEAMS}/{teamName}`;
+
+const IMG_LISTS = `${LISTS}/imagelists`;
+const IMG_LIST = `${IMG_LISTS}/{listId}`;
+const IMG_REFRESH = `${IMG_LIST}/RefreshIndex`;
+const IMAGES = `${IMG_LIST}/images`;
+const IMAGE = `${IMAGES}/{ImageId}`;
+const TERM_LISTS = `${LISTS}/termlists`;
+const TERM_LIST = `${TERM_LISTS}/{listId}`;
+const TERM_REFRESH = `${TERM_LIST}/RefreshIndex`;
+const TERMS = `${TERM_LIST}/terms`;
+const TERM = `${TERMS}/{term}`;
+const EVALUATE = `${MODERATE}Image/Evaluate`;
+const FIND_FACES = `${MODERATE}Image/FindFaces`;
+const MATCH = `${MODERATE}Image/Match`;
+const OCR_PATH = `${MODERATE}Image/OCR`;
+const DETECT_LANGUAGE = `${MODERATE}Text/DetectLanguage`;
+const SCREEN = `${MODERATE}Text/Screen/`;
+const JOBS = `${TEAM}/jobs`;
+const JOB = `${JOBS}/{JobId}`;
+const REVIEWS = `${TEAM}/reviews`;
+const REVIEW = `${REVIEWS}/{reviewId}`;
+const FRAMES = `${REVIEW}/frames`;
+const PUBLISH = `${REVIEW}/publish`;
+const TRANSCRIPT = `${REVIEW}/transcript`;
+const TRANSCRIPT_RESULT = `${REVIEW}/transcriptmoderationresult`;
+
+const JSON_TYPE = "application/json";
+const TEXT_TYPE = "text/plain";
+
+/** Expands one service group into fully qualified endpoint specs. */
+const ops = (prefix: string, entries: readonly (readonly [string, string, string])[]): EndpointSpec[] =>
+  entries.map(([method, path, suffix]) => ({ method, path, operationId: `${prefix}_${suffix}` }));
 
 /** 100% of the operations defined in `paths` of the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: LIST_MANAGEMENT_IMAGE_LISTS, operationId: "ListManagementImageLists_GetAllImageLists" },
-  { method: "POST", path: LIST_MANAGEMENT_IMAGE_LISTS, operationId: "ListManagementImageLists_Create" },
-  { method: "DELETE", path: LIST_MANAGEMENT_IMAGE_LIST, operationId: "ListManagementImageLists_Delete" },
-  { method: "GET", path: LIST_MANAGEMENT_IMAGE_LIST, operationId: "ListManagementImageLists_GetDetails" },
-  { method: "PUT", path: LIST_MANAGEMENT_IMAGE_LIST, operationId: "ListManagementImageLists_Update" },
-  { method: "POST", path: LIST_MANAGEMENT_IMAGE_REFRESH, operationId: "ListManagementImageLists_RefreshIndex" },
-  { method: "DELETE", path: LIST_MANAGEMENT_IMAGES, operationId: "ListManagementImage_DeleteAllImages" },
-  { method: "GET", path: LIST_MANAGEMENT_IMAGES, operationId: "ListManagementImage_GetAllImageIds" },
-  { method: "POST", path: LIST_MANAGEMENT_IMAGES, operationId: "ListManagementImage_AddImage" },
-  { method: "DELETE", path: LIST_MANAGEMENT_IMAGE, operationId: "ListManagementImage_DeleteImage" },
-  { method: "GET", path: LIST_MANAGEMENT_TERM_LISTS, operationId: "ListManagementTermLists_GetAllTermLists" },
-  { method: "POST", path: LIST_MANAGEMENT_TERM_LISTS, operationId: "ListManagementTermLists_Create" },
-  { method: "DELETE", path: LIST_MANAGEMENT_TERM_LIST, operationId: "ListManagementTermLists_Delete" },
-  { method: "GET", path: LIST_MANAGEMENT_TERM_LIST, operationId: "ListManagementTermLists_GetDetails" },
-  { method: "PUT", path: LIST_MANAGEMENT_TERM_LIST, operationId: "ListManagementTermLists_Update" },
-  { method: "POST", path: LIST_MANAGEMENT_TERM_REFRESH, operationId: "ListManagementTermLists_RefreshIndex" },
-  { method: "DELETE", path: LIST_MANAGEMENT_TERMS, operationId: "ListManagementTerm_DeleteAllTerms" },
-  { method: "GET", path: LIST_MANAGEMENT_TERMS, operationId: "ListManagementTerm_GetAllTerms" },
-  { method: "DELETE", path: LIST_MANAGEMENT_TERM, operationId: "ListManagementTerm_DeleteTerm" },
-  { method: "POST", path: LIST_MANAGEMENT_TERM, operationId: "ListManagementTerm_AddTerm" },
-  { method: "POST", path: IMAGE_EVALUATE, operationId: "ImageModeration_Evaluate" },
-  { method: "POST", path: IMAGE_FIND_FACES, operationId: "ImageModeration_FindFaces" },
-  { method: "POST", path: IMAGE_MATCH, operationId: "ImageModeration_Match" },
-  { method: "POST", path: IMAGE_OCR, operationId: "ImageModeration_OCR" },
-  { method: "POST", path: TEXT_DETECT_LANGUAGE, operationId: "TextModeration_DetectLanguage" },
-  { method: "POST", path: TEXT_SCREEN, operationId: "TextModeration_ScreenText" },
-  { method: "POST", path: REVIEW_JOBS, operationId: "Reviews_CreateJob" },
-  { method: "GET", path: REVIEW_JOB, operationId: "Reviews_GetJobDetails" },
-  { method: "POST", path: REVIEWS, operationId: "Reviews_CreateReviews" },
-  { method: "GET", path: REVIEW, operationId: "Reviews_GetReview" },
-  { method: "GET", path: REVIEW_FRAMES, operationId: "Reviews_GetVideoFrames" },
-  { method: "POST", path: REVIEW_FRAMES, operationId: "Reviews_AddVideoFrame" },
-  { method: "POST", path: REVIEW_PUBLISH, operationId: "Reviews_PublishVideoReview" },
-  { method: "PUT", path: REVIEW_TRANSCRIPT, operationId: "Reviews_AddVideoTranscript" },
-  { method: "PUT", path: REVIEW_TRANSCRIPT_RESULT, operationId: "Reviews_AddVideoTranscriptModerationResult" },
-  {
-    method: "POST",
-    path: `${LIST_MANAGEMENT_IMAGES}?overload=stream`,
-    operationId: "ListManagementImage_AddImageFileInput",
-  },
-  {
-    method: "POST",
-    path: `${LIST_MANAGEMENT_IMAGES}?overload=url`,
-    operationId: "ListManagementImage_AddImageUrlInput",
-  },
-  { method: "POST", path: `${IMAGE_EVALUATE}?overload=stream`, operationId: "ImageModeration_EvaluateFileInput" },
-  { method: "POST", path: `${IMAGE_EVALUATE}?overload=url`, operationId: "ImageModeration_EvaluateUrlInput" },
-  { method: "POST", path: `${IMAGE_FIND_FACES}?overload=stream`, operationId: "ImageModeration_FindFacesFileInput" },
-  { method: "POST", path: `${IMAGE_FIND_FACES}?overload=url`, operationId: "ImageModeration_FindFacesUrlInput" },
-  { method: "POST", path: `${IMAGE_MATCH}?overload=stream`, operationId: "ImageModeration_MatchFileInput" },
-  { method: "POST", path: `${IMAGE_MATCH}?overload=url`, operationId: "ImageModeration_MatchUrlInput" },
-  { method: "POST", path: `${IMAGE_OCR}?overload=stream`, operationId: "ImageModeration_OCRFileInput" },
-  { method: "POST", path: `${IMAGE_OCR}?overload=url`, operationId: "ImageModeration_OCRUrlInput" },
-  { method: "POST", path: `${REVIEW_FRAMES}?overload=stream`, operationId: "Reviews_AddVideoFrameStream" },
-  { method: "POST", path: `${REVIEW_FRAMES}?overload=url`, operationId: "Reviews_AddVideoFrameUrl" },
-  { method: "POST", path: `${REVIEWS}?overload=video`, operationId: "Reviews_CreateVideoReviews" },
+  ...ops("ListManagementImageLists", [
+    ["GET", IMG_LISTS, "GetAllImageLists"],
+    ["POST", IMG_LISTS, "Create"],
+    ["DELETE", IMG_LIST, "Delete"],
+    ["GET", IMG_LIST, "GetDetails"],
+    ["PUT", IMG_LIST, "Update"],
+    ["POST", IMG_REFRESH, "RefreshIndex"],
+  ]),
+  ...ops("ListManagementImage", [
+    ["DELETE", IMAGES, "DeleteAllImages"],
+    ["GET", IMAGES, "GetAllImageIds"],
+    ["POST", IMAGES, "AddImage"],
+    ["DELETE", IMAGE, "DeleteImage"],
+    ["POST", `${IMAGES}?overload=stream`, "AddImageFileInput"],
+    ["POST", `${IMAGES}?overload=url`, "AddImageUrlInput"],
+  ]),
+  ...ops("ListManagementTermLists", [
+    ["GET", TERM_LISTS, "GetAllTermLists"],
+    ["POST", TERM_LISTS, "Create"],
+    ["DELETE", TERM_LIST, "Delete"],
+    ["GET", TERM_LIST, "GetDetails"],
+    ["PUT", TERM_LIST, "Update"],
+    ["POST", TERM_REFRESH, "RefreshIndex"],
+  ]),
+  ...ops("ListManagementTerm", [
+    ["DELETE", TERMS, "DeleteAllTerms"],
+    ["GET", TERMS, "GetAllTerms"],
+    ["DELETE", TERM, "DeleteTerm"],
+    ["POST", TERM, "AddTerm"],
+  ]),
+  ...ops("ImageModeration", [
+    ["POST", EVALUATE, "Evaluate"],
+    ["POST", FIND_FACES, "FindFaces"],
+    ["POST", MATCH, "Match"],
+    ["POST", OCR_PATH, "OCR"],
+    ["POST", `${EVALUATE}?overload=stream`, "EvaluateFileInput"],
+    ["POST", `${EVALUATE}?overload=url`, "EvaluateUrlInput"],
+    ["POST", `${FIND_FACES}?overload=stream`, "FindFacesFileInput"],
+    ["POST", `${FIND_FACES}?overload=url`, "FindFacesUrlInput"],
+    ["POST", `${MATCH}?overload=stream`, "MatchFileInput"],
+    ["POST", `${MATCH}?overload=url`, "MatchUrlInput"],
+    ["POST", `${OCR_PATH}?overload=stream`, "OCRFileInput"],
+    ["POST", `${OCR_PATH}?overload=url`, "OCRUrlInput"],
+  ]),
+  ...ops("TextModeration", [
+    ["POST", DETECT_LANGUAGE, "DetectLanguage"],
+    ["POST", SCREEN, "ScreenText"],
+  ]),
+  ...ops("Reviews", [
+    ["POST", JOBS, "CreateJob"],
+    ["GET", JOB, "GetJobDetails"],
+    ["POST", REVIEWS, "CreateReviews"],
+    ["GET", REVIEW, "GetReview"],
+    ["GET", FRAMES, "GetVideoFrames"],
+    ["POST", FRAMES, "AddVideoFrame"],
+    ["POST", PUBLISH, "PublishVideoReview"],
+    ["PUT", TRANSCRIPT, "AddVideoTranscript"],
+    ["PUT", TRANSCRIPT_RESULT, "AddVideoTranscriptModerationResult"],
+    ["POST", `${FRAMES}?overload=stream`, "AddVideoFrameStream"],
+    ["POST", `${FRAMES}?overload=url`, "AddVideoFrameUrl"],
+    ["POST", `${REVIEWS}?overload=video`, "CreateVideoReviews"],
+  ]),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -605,34 +623,36 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://azure.local";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const RETRYABLE = [429, 502, 503, 504];
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
 const MAX_JSON_DEPTH = 64;
 const MAX_QUERY_VALUE_LENGTH = 8192;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CRLF = /[\r\n]/;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+function headerValue(value: string): string {
   if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in header value");
+    throw new Error(
+      CRLF.test(value)
+        ? "Invalid CRLF sequence in header value"
+        : "Invalid control character in header value"
+    );
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
+function segment(value: string): string {
   if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
+    throw new Error("Missing required path parameter");
   }
   if (CONTROL_CHARS.test(value)) {
-    throw new Error(`Invalid control character in path parameter: ${label}`);
+    throw new Error("Invalid control character");
   }
   if (value.includes("/") || value.includes("\\")) {
-    throw new Error(`Invalid path separator in path parameter: ${label}`);
+    throw new Error("Invalid path separator");
   }
   if (value.includes("..")) {
-    throw new Error(`Invalid path traversal sequence in path parameter: ${label}`);
+    throw new Error("Invalid path traversal sequence");
   }
   return encodeURIComponent(value).replace(/\./g, "%2E");
 }
@@ -644,8 +664,7 @@ function assertSafePath(path: string): void {
   if (CONTROL_CHARS.test(path)) {
     throw new Error("Invalid endpoint path: control characters are not allowed");
   }
-  const pathname = path.split("?")[0] ?? "";
-  if (/(^|\/)\.\.?(\/|$)/.test(pathname)) {
+  if (/(^|\/)\.\.?(\/|$)/.test(path.split("?")[0] ?? "")) {
     throw new Error("Invalid endpoint path: dot segments are not allowed");
   }
 }
@@ -663,29 +682,19 @@ function assertSafeJson(value: unknown, depth = 0): void {
     }
     return;
   }
-  if (value instanceof Date || value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+  if (value instanceof Date || isBinary(value)) {
     return;
   }
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
     throw new Error("JSON body contains an unexpected prototype");
   }
-  for (const key of Object.keys(value as Record<string, unknown>)) {
-    if (FORBIDDEN_KEYS.has(key)) {
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.includes(key)) {
       throw new Error(`Forbidden JSON key: ${key}`);
     }
-    assertSafeJson((value as Record<string, unknown>)[key], depth + 1);
+    assertSafeJson(entry, depth + 1);
   }
-}
-
-function redact(message: string, secrets: readonly (string | undefined)[]): string {
-  let out = message;
-  for (const secret of secrets) {
-    if (secret !== undefined && secret.length >= 4) {
-      out = out.split(secret).join("[redacted]");
-    }
-  }
-  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -708,21 +717,8 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isBinary(value: unknown): value is ArrayBuffer | ArrayBufferView | Blob {
   return value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob;
-}
-
-function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(value);
-  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
 }
 
 function toBlob(value: BlobLike): Blob {
@@ -731,7 +727,7 @@ function toBlob(value: BlobLike): Blob {
   }
   const type = value.type ?? "application/octet-stream";
   if (value.encoding === "base64" && typeof value.data === "string") {
-    return new Blob([decodeBase64(value.data)], { type });
+    return new Blob([Uint8Array.from(atob(value.data), (char) => char.charCodeAt(0))], { type });
   }
   return new Blob([value.data], { type });
 }
@@ -745,24 +741,24 @@ function toBlob(value: BlobLike): Blob {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly subscriptionKey: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private tokenInFlight: Promise<string> | null = null;
+  private readonly K: string | undefined;
+  private readonly H: Readonly<Record<string, string>>;
+  private readonly T: number;
+  private readonly R: number;
+  private readonly B: number;
+  private readonly F: FetchLike;
+  private readonly P: (() => Promise<string>) | undefined;
+  private I: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.subscriptionKey = options.subscriptionKey;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.tokenProvider = options.tokenProvider;
+    this.K = options.subscriptionKey;
+    this.H = options.headers ?? {};
+    this.T = options.timeoutMs ?? 15_000;
+    this.R = options.maxRetries ?? 2;
+    this.B = options.baseDelayMs ?? 50;
+    this.F = options.fetch ?? globalThis.fetch;
+    this.P = options.tokenProvider;
   }
 
   /**
@@ -774,19 +770,18 @@ export class OrchidClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     assertSafePath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`;
-    const relative = path.startsWith("/") ? path.slice(1) : path;
-    const url = new URL(relative, base);
+    const url = new URL(path.startsWith("/") ? path.slice(1) : path, base);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.username !== "" || url.password !== "") {
-      throw new Error("URL credentials are not allowed (SSRF blocked)");
+      throw new Error("URL credentials are not allowed");
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new Error("URL origin mismatch");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN_KEYS.includes(key)) {
         throw new Error(`Forbidden query parameter: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -804,25 +799,22 @@ export class OrchidClient {
 
   /** `GET /contentmoderator/lists/v1.0/imagelists` — gets all the Image Lists. */
   listManagementImageListsGetAll(options: RequestOptions = {}): Promise<readonly ImageList[]> {
-    return this.request("GET", LIST_MANAGEMENT_IMAGE_LISTS, {}, undefined, options);
+    return this.req("GET", IMG_LISTS, options);
   }
 
   /** `POST /contentmoderator/lists/v1.0/imagelists` — creates an image list. */
   listManagementImageListsCreate(body: ListBody, options: RequestOptions = {}): Promise<ImageList> {
-    return this.request("POST", LIST_MANAGEMENT_IMAGE_LISTS, {}, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    return this.req("POST", IMG_LISTS, options, {}, body);
   }
 
   /** `DELETE .../imagelists/{listId}` — deletes the image list. */
   listManagementImageListsDelete(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.request("DELETE", this.imageListPath(params), {}, undefined, options);
+    return this.req("DELETE", this.il(params), options);
   }
 
   /** `GET .../imagelists/{listId}` — returns the details of the image list. */
   listManagementImageListsGetDetails(params: ListParams, options: RequestOptions = {}): Promise<ImageList> {
-    return this.request("GET", this.imageListPath(params), {}, undefined, options);
+    return this.req("GET", this.il(params), options);
   }
 
   /** `PUT .../imagelists/{listId}` — updates the image list. */
@@ -831,36 +823,27 @@ export class OrchidClient {
     body: ListBody,
     options: RequestOptions = {}
   ): Promise<ImageList> {
-    return this.request("PUT", this.imageListPath(params), {}, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    return this.req("PUT", this.il(params), options, {}, body);
   }
 
   /** `POST .../imagelists/{listId}/RefreshIndex` — refreshes the list index. */
   listManagementImageListsRefreshIndex(params: ListParams, options: RequestOptions = {}): Promise<RefreshIndex> {
-    return this.request("POST", `${this.imageListPath(params)}/RefreshIndex`, {}, undefined, options);
+    return this.req("POST", `${this.il(params)}/RefreshIndex`, options);
   }
 
   /** `DELETE .../imagelists/{listId}/images` — deletes all images from the list. */
   listManagementImageDeleteAllImages(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.request("DELETE", `${this.imageListPath(params)}/images`, {}, undefined, options);
+    return this.req("DELETE", `${this.il(params)}/images`, options);
   }
 
   /** `GET .../imagelists/{listId}/images` — gets all image Ids from the list. */
   listManagementImageGetAllImageIds(params: ListParams, options: RequestOptions = {}): Promise<ImageIds> {
-    return this.request("GET", `${this.imageListPath(params)}/images`, {}, undefined, options);
+    return this.req("GET", `${this.il(params)}/images`, options);
   }
 
   /** `POST .../imagelists/{listId}/images` — adds an image to the list. */
   listManagementImageAddImage(params: AddImageParams, options: RequestOptions = {}): Promise<Image> {
-    return this.request(
-      "POST",
-      `${this.imageListPath(params)}/images`,
-      { tag: params.tag, label: params.label },
-      options.body,
-      options
-    );
+    return this.req("POST", `${this.il(params)}/images`, options, { tag: params.tag, label: params.label });
   }
 
   /** `POST .../imagelists/{listId}/images?overload=stream` — adds an image file. */
@@ -870,12 +853,12 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Image> {
     const blob = toBlob(image);
-    return this.request(
+    return this.req(
       "POST",
-      `${this.imageListPath(params)}/images`,
+      `${this.il(params)}/images`,
+      { ...options, contentType: options.contentType ?? blob.type },
       { overload: "stream", tag: params.tag, label: params.label },
-      blob,
-      { ...options, contentType: options.contentType ?? blob.type }
+      blob
     );
   }
 
@@ -885,44 +868,40 @@ export class OrchidClient {
     body: ImageUrlBody,
     options: RequestOptions = {}
   ): Promise<Image> {
-    return this.request(
+    return this.req(
       "POST",
-      `${this.imageListPath(params)}/images`,
+      `${this.il(params)}/images`,
+      options,
       { overload: "url", tag: params.tag, label: params.label },
-      body,
-      { ...options, contentType: options.contentType ?? "application/json" }
+      body
     );
   }
 
   /** `DELETE .../imagelists/{listId}/images/{ImageId}` — deletes an image from the list. */
   listManagementImageDeleteImage(params: ListImageParams, options: RequestOptions = {}): Promise<string> {
-    const path = `${this.imageListPath(params)}/images/${encodeSegment(params.ImageId, "ImageId")}`;
-    return this.request("DELETE", path, {}, undefined, options);
+    return this.req("DELETE", `${this.il(params)}/images/${segment(params.ImageId)}`, options);
   }
 
   // ---------------------------------------------------------------- term lists
 
   /** `GET /contentmoderator/lists/v1.0/termlists` — gets all the Term Lists. */
   listManagementTermListsGetAll(options: RequestOptions = {}): Promise<readonly TermList[]> {
-    return this.request("GET", LIST_MANAGEMENT_TERM_LISTS, {}, undefined, options);
+    return this.req("GET", TERM_LISTS, options);
   }
 
   /** `POST /contentmoderator/lists/v1.0/termlists` — creates a Term List. */
   listManagementTermListsCreate(body: ListBody, options: RequestOptions = {}): Promise<TermList> {
-    return this.request("POST", LIST_MANAGEMENT_TERM_LISTS, {}, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    return this.req("POST", TERM_LISTS, options, {}, body);
   }
 
   /** `DELETE .../termlists/{listId}` — deletes the term list. */
   listManagementTermListsDelete(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.request("DELETE", this.termListPath(params), {}, undefined, options);
+    return this.req("DELETE", this.tl(params), options);
   }
 
   /** `GET .../termlists/{listId}` — returns the details of the term list. */
   listManagementTermListsGetDetails(params: ListParams, options: RequestOptions = {}): Promise<TermList> {
-    return this.request("GET", this.termListPath(params), {}, undefined, options);
+    return this.req("GET", this.tl(params), options);
   }
 
   /** `PUT .../termlists/{listId}` — updates the term list. */
@@ -931,21 +910,12 @@ export class OrchidClient {
     body: ListBody,
     options: RequestOptions = {}
   ): Promise<TermList> {
-    return this.request("PUT", this.termListPath(params), {}, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    return this.req("PUT", this.tl(params), options, {}, body);
   }
 
   /** `POST .../termlists/{listId}/RefreshIndex` — refreshes the term list index. */
   listManagementTermListsRefreshIndex(params: TermParams, options: RequestOptions = {}): Promise<RefreshIndex> {
-    return this.request(
-      "POST",
-      `${this.termListPath(params)}/RefreshIndex`,
-      { language: params.language },
-      undefined,
-      options
-    );
+    return this.req("POST", `${this.tl(params)}/RefreshIndex`, options, { language: params.language });
   }
 
   /** `DELETE .../termlists/{listId}/terms` — deletes all terms from the list. */
@@ -953,24 +923,16 @@ export class OrchidClient {
     params: TermParams,
     options: RequestOptions = {}
   ): Promise<string | undefined> {
-    return this.request(
-      "DELETE",
-      `${this.termListPath(params)}/terms`,
-      { language: params.language },
-      undefined,
-      options
-    );
+    return this.req("DELETE", `${this.tl(params)}/terms`, options, { language: params.language });
   }
 
   /** `GET .../termlists/{listId}/terms` — gets all terms from the list. */
   listManagementTermGetAllTerms(params: TermQueryParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${this.termListPath(params)}/terms`,
-      { language: params.language, offset: params.offset, limit: params.limit },
-      undefined,
-      options
-    );
+    return this.req("GET", `${this.tl(params)}/terms`, options, {
+      language: params.language,
+      offset: params.offset,
+      limit: params.limit,
+    });
   }
 
   /** `DELETE .../termlists/{listId}/terms/{term}` — deletes a term from the list. */
@@ -978,19 +940,19 @@ export class OrchidClient {
     params: SingleTermParams,
     options: RequestOptions = {}
   ): Promise<string | undefined> {
-    return this.request("DELETE", this.termPath(params), { language: params.language }, undefined, options);
+    return this.req("DELETE", this.single(params), options, { language: params.language });
   }
 
   /** `POST .../termlists/{listId}/terms/{term}` — adds a term to the list. */
   listManagementTermAddTerm(params: SingleTermParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request("POST", this.termPath(params), { language: params.language }, undefined, options);
+    return this.req("POST", this.single(params), options, { language: params.language });
   }
 
   // ---------------------------------------------------------------- image moderation
 
   /** `POST .../ProcessImage/Evaluate` — returns racy / adult probabilities. */
   imageModerationEvaluate(params: ImageParams = {}, options: RequestOptions = {}): Promise<Evaluate> {
-    return this.imageCall(IMAGE_EVALUATE, params, options);
+    return this.img<Evaluate>(EVALUATE, params, options);
   }
 
   /** `POST .../ProcessImage/Evaluate?overload=stream` — evaluate an image file. */
@@ -999,7 +961,7 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<Evaluate> {
-    return this.imageFileCall(IMAGE_EVALUATE, image, params, options);
+    return this.img<Evaluate>(EVALUATE, params, options, image);
   }
 
   /** `POST .../ProcessImage/Evaluate?overload=url` — evaluate an image url. */
@@ -1008,12 +970,12 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<Evaluate> {
-    return this.imageUrlCall(IMAGE_EVALUATE, body, params, options);
+    return this.img<Evaluate>(EVALUATE, params, options, undefined, body);
   }
 
   /** `POST .../ProcessImage/FindFaces` — returns the list of faces found. */
   imageModerationFindFaces(params: ImageParams = {}, options: RequestOptions = {}): Promise<FoundFaces> {
-    return this.imageCall(IMAGE_FIND_FACES, params, options);
+    return this.img<FoundFaces>(FIND_FACES, params, options);
   }
 
   /** `POST .../ProcessImage/FindFaces?overload=stream` — find faces in an image file. */
@@ -1022,7 +984,7 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<FoundFaces> {
-    return this.imageFileCall(IMAGE_FIND_FACES, image, params, options);
+    return this.img<FoundFaces>(FIND_FACES, params, options, image);
   }
 
   /** `POST .../ProcessImage/FindFaces?overload=url` — find faces in an image url. */
@@ -1031,12 +993,12 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<FoundFaces> {
-    return this.imageUrlCall(IMAGE_FIND_FACES, body, params, options);
+    return this.img<FoundFaces>(FIND_FACES, params, options, undefined, body);
   }
 
   /** `POST .../ProcessImage/Match` — fuzzily match an image against a list. */
   imageModerationMatch(params: ImageParams = {}, options: RequestOptions = {}): Promise<MatchResponse> {
-    return this.imageCall(IMAGE_MATCH, params, options);
+    return this.img<MatchResponse>(MATCH, params, options);
   }
 
   /** `POST .../ProcessImage/Match?overload=stream` — match an image file. */
@@ -1045,7 +1007,7 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<MatchResponse> {
-    return this.imageFileCall(IMAGE_MATCH, image, params, options);
+    return this.img<MatchResponse>(MATCH, params, options, image);
   }
 
   /** `POST .../ProcessImage/Match?overload=url` — match an image url. */
@@ -1054,12 +1016,12 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<MatchResponse> {
-    return this.imageUrlCall(IMAGE_MATCH, body, params, options);
+    return this.img<MatchResponse>(MATCH, params, options, undefined, body);
   }
 
   /** `POST .../ProcessImage/OCR` — returns any text found in the image. */
   imageModerationOCR(params: ImageParams = {}, options: RequestOptions = {}): Promise<OCR> {
-    return this.imageCall(IMAGE_OCR, params, options);
+    return this.img<OCR>(OCR_PATH, params, options);
   }
 
   /** `POST .../ProcessImage/OCR?overload=stream` — OCR an image file. */
@@ -1068,7 +1030,7 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<OCR> {
-    return this.imageFileCall(IMAGE_OCR, image, params, options);
+    return this.img<OCR>(OCR_PATH, params, options, image);
   }
 
   /** `POST .../ProcessImage/OCR?overload=url` — OCR an image url. */
@@ -1077,24 +1039,22 @@ export class OrchidClient {
     params: ImageParams = {},
     options: RequestOptions = {}
   ): Promise<OCR> {
-    return this.imageUrlCall(IMAGE_OCR, body, params, options);
+    return this.img<OCR>(OCR_PATH, params, options, undefined, body);
   }
 
   // ---------------------------------------------------------------- text moderation
 
   /** `POST .../ProcessText/DetectLanguage` — detects the language of the text. */
   textModerationDetectLanguage(body: string, options: RequestOptions = {}): Promise<DetectedLanguage> {
-    return this.request("POST", TEXT_DETECT_LANGUAGE, {}, body, {
-      ...options,
-      contentType: options.contentType ?? "text/plain",
-    });
+    return this.req("POST", DETECT_LANGUAGE, this.txt(options), {}, body);
   }
 
   /** `POST .../ProcessText/Screen/` — detects profanity and matches blacklists. */
   textModerationScreenText(params: TextParams, body: string, options: RequestOptions = {}): Promise<Screen> {
-    return this.request(
+    return this.req(
       "POST",
-      TEXT_SCREEN,
+      SCREEN,
+      this.txt(options),
       {
         language: params.language,
         autocorrect: params.autocorrect,
@@ -1102,8 +1062,7 @@ export class OrchidClient {
         listId: params.listId,
         classify: params.classify,
       },
-      body,
-      { ...options, contentType: options.contentType ?? "text/plain" }
+      body
     );
   }
 
@@ -1111,29 +1070,23 @@ export class OrchidClient {
 
   /** `POST .../teams/{teamName}/jobs` — creates a review job. */
   reviewsCreateJob(params: CreateJobParams, body: JobContent, options: RequestOptions = {}): Promise<JobId> {
-    return this.request(
+    return this.req(
       "POST",
-      this.teamPath(params, "jobs"),
+      this.team(params, "jobs"),
+      options,
       {
         ContentType: params.ContentType,
         ContentId: params.ContentId,
         WorkflowName: params.WorkflowName,
         CallBackEndpoint: params.CallBackEndpoint,
       },
-      body,
-      { ...options, contentType: options.contentType ?? "application/json" }
+      body
     );
   }
 
   /** `GET .../teams/{teamName}/jobs/{JobId}` — gets the job details. */
   reviewsGetJobDetails(params: JobParams, options: RequestOptions = {}): Promise<Job> {
-    return this.request(
-      "GET",
-      `${this.teamPath(params, "jobs")}/${encodeSegment(params.JobId, "JobId")}`,
-      {},
-      undefined,
-      options
-    );
+    return this.req("GET", `${this.team(params, "jobs")}/${segment(params.JobId)}`, options);
   }
 
   /** `POST .../teams/{teamName}/reviews` — creates image / text reviews. */
@@ -1142,13 +1095,7 @@ export class OrchidClient {
     body: readonly ReviewInput[],
     options: RequestOptions = {}
   ): Promise<ReviewList> {
-    return this.request(
-      "POST",
-      this.teamPath(params, "reviews"),
-      { subTeam: params.subTeam },
-      body,
-      { ...options, contentType: options.contentType ?? "application/json" }
-    );
+    return this.req("POST", this.team(params, "reviews"), options, { subTeam: params.subTeam }, body);
   }
 
   /** `POST .../teams/{teamName}/reviews?overload=video` — creates video reviews. */
@@ -1157,40 +1104,32 @@ export class OrchidClient {
     body: readonly VideoReviewInput[],
     options: RequestOptions = {}
   ): Promise<ReviewList> {
-    return this.request(
+    return this.req(
       "POST",
-      this.teamPath(params, "reviews"),
+      this.team(params, "reviews"),
+      options,
       { overload: "video", subTeam: params.subTeam },
-      body,
-      { ...options, contentType: options.contentType ?? "application/json" }
+      body
     );
   }
 
   /** `GET .../teams/{teamName}/reviews/{reviewId}` — returns the review details. */
   reviewsGetReview(params: ReviewParams, options: RequestOptions = {}): Promise<Review> {
-    return this.request("GET", this.reviewPath(params), {}, undefined, options);
+    return this.req("GET", this.rv(params), options);
   }
 
   /** `GET .../reviews/{reviewId}/frames` — lists the frames of a video review. */
   reviewsGetVideoFrames(params: FramesParams, options: RequestOptions = {}): Promise<Frames> {
-    return this.request(
-      "GET",
-      `${this.reviewPath(params)}/frames`,
-      { startSeed: params.startSeed, noOfRecords: params.noOfRecords, filter: params.filter },
-      undefined,
-      options
-    );
+    return this.req("GET", `${this.rv(params)}/frames`, options, {
+      startSeed: params.startSeed,
+      noOfRecords: params.noOfRecords,
+      filter: params.filter,
+    });
   }
 
   /** `POST .../reviews/{reviewId}/frames` — adds a frame to a video review. */
   reviewsAddVideoFrame(params: VideoFrameParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${this.reviewPath(params)}/frames`,
-      { timescale: params.timescale },
-      options.body,
-      options
-    );
+    return this.req("POST", `${this.rv(params)}/frames`, options, { timescale: params.timescale }, options.body);
   }
 
   /** `POST .../reviews/{reviewId}/frames?overload=stream` — uploads frames as a zip. */
@@ -1203,12 +1142,12 @@ export class OrchidClient {
     const form = new FormData();
     form.set("frameImageZip", toBlob(frameImageZip), "frames.zip");
     form.set("frameMetadata", frameMetadata);
-    return this.request(
+    return this.req(
       "POST",
-      `${this.reviewPath(params)}/frames`,
+      `${this.rv(params)}/frames`,
+      options,
       { overload: "stream", timescale: params.timescale },
-      form,
-      options
+      form
     );
   }
 
@@ -1218,18 +1157,18 @@ export class OrchidClient {
     body: readonly VideoFrameInput[],
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request(
+    return this.req(
       "POST",
-      `${this.reviewPath(params)}/frames`,
+      `${this.rv(params)}/frames`,
+      options,
       { overload: "url", timescale: params.timescale },
-      body,
-      { ...options, contentType: options.contentType ?? "application/json" }
+      body
     );
   }
 
   /** `POST .../reviews/{reviewId}/publish` — publishes a video review. */
   reviewsPublishVideoReview(params: ReviewParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request("POST", `${this.reviewPath(params)}/publish`, {}, undefined, options);
+    return this.req("POST", `${this.rv(params)}/publish`, options);
   }
 
   /** `PUT .../reviews/{reviewId}/transcript` — adds a WebVTT transcript. */
@@ -1238,10 +1177,7 @@ export class OrchidClient {
     transcript: string,
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request("PUT", `${this.reviewPath(params)}/transcript`, {}, transcript, {
-      ...options,
-      contentType: options.contentType ?? "text/plain",
-    });
+    return this.req("PUT", `${this.rv(params)}/transcript`, this.txt(options), {}, transcript);
   }
 
   /** `PUT .../reviews/{reviewId}/transcriptmoderationresult` — adds a screened transcript. */
@@ -1250,183 +1186,145 @@ export class OrchidClient {
     body: readonly TranscriptModerationEntry[],
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request("PUT", `${this.reviewPath(params)}/transcriptmoderationresult`, {}, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    return this.req("PUT", `${this.rv(params)}/transcriptmoderationresult`, options, {}, body);
   }
 
   // ---------------------------------------------------------------- path helpers
 
-  private imageListPath(params: ListParams): string {
-    return `${LIST_MANAGEMENT_IMAGE_LISTS}/${encodeSegment(params.listId, "listId")}`;
+  private il(params: ListParams): string {
+    return `${IMG_LISTS}/${segment(params.listId)}`;
   }
 
-  private termListPath(params: ListParams): string {
-    return `${LIST_MANAGEMENT_TERM_LISTS}/${encodeSegment(params.listId, "listId")}`;
+  private tl(params: ListParams): string {
+    return `${TERM_LISTS}/${segment(params.listId)}`;
   }
 
-  private termPath(params: SingleTermParams): string {
-    return `${this.termListPath(params)}/terms/${encodeSegment(params.term, "term")}`;
+  private single(params: SingleTermParams): string {
+    return `${this.tl(params)}/terms/${segment(params.term)}`;
   }
 
-  private teamPath(params: TeamParams, suffix: string): string {
-    return `/contentmoderator/review/v1.0/teams/${encodeSegment(params.teamName, "teamName")}/${suffix}`;
+  private team(params: TeamParams, suffix: string): string {
+    return `${TEAMS}/${segment(params.teamName)}/${suffix}`;
   }
 
-  private reviewPath(params: ReviewParams): string {
-    return `${this.teamPath(params, "reviews")}/${encodeSegment(params.reviewId, "reviewId")}`;
+  private rv(params: ReviewParams): string {
+    return `${this.team(params, "reviews")}/${segment(params.reviewId)}`;
   }
 
-  private imageQuery(params: ImageParams): Record<string, QueryValue> {
-    return {
+  /** Forces the text content type while keeping any explicit override. */
+  private txt(options: RequestOptions): RequestOptions {
+    return { ...options, contentType: options.contentType ?? TEXT_TYPE };
+  }
+
+  /**
+   * Image moderation call in its three shapes: binary upload (`file`),
+   * url body (`url`) or the raw body of the call options.
+   */
+  private img<T>(
+    path: string,
+    params: ImageParams,
+    options: RequestOptions,
+    file?: BlobLike,
+    url?: ImageUrlBody
+  ): Promise<T> {
+    const query: Record<string, QueryValue> = {
       language: params.language,
       CacheImage: params.CacheImage,
       enhanced: params.enhanced,
       listId: params.listId,
     };
-  }
-
-  private imageCall<T>(path: string, params: ImageParams, options: RequestOptions): Promise<T> {
-    return this.request("POST", path, this.imageQuery(params), options.body, options);
-  }
-
-  private imageFileCall<T>(
-    path: string,
-    image: BlobLike,
-    params: ImageParams,
-    options: RequestOptions
-  ): Promise<T> {
-    const blob = toBlob(image);
-    return this.request("POST", path, { ...this.imageQuery(params), overload: "stream" }, blob, {
-      ...options,
-      contentType: options.contentType ?? blob.type,
-    });
-  }
-
-  private imageUrlCall<T>(
-    path: string,
-    body: ImageUrlBody,
-    params: ImageParams,
-    options: RequestOptions
-  ): Promise<T> {
-    return this.request("POST", path, { ...this.imageQuery(params), overload: "url" }, body, {
-      ...options,
-      contentType: options.contentType ?? "application/json",
-    });
+    if (url !== undefined) {
+      return this.req("POST", path, options, { ...query, overload: "url" }, url);
+    }
+    if (file !== undefined) {
+      const blob = toBlob(file);
+      return this.req(
+        "POST",
+        path,
+        { ...options, contentType: options.contentType ?? blob.type },
+        { ...query, overload: "stream" },
+        blob
+      );
+    }
+    return this.req("POST", path, options, query, options.body);
   }
 
   // ---------------------------------------------------------------- transport
 
-  /**
-   * Resolve the bearer token, sharing one in-flight refresh between
-   * concurrent callers so a rotating token is never fetched twice.
-   */
-  private async getToken(): Promise<string | undefined> {
-    if (!this.tokenProvider) {
-      return undefined;
-    }
-    if (this.tokenInFlight === null) {
-      this.tokenInFlight = this.tokenProvider().finally(() => {
-        this.tokenInFlight = null;
-      });
-    }
-    return this.tokenInFlight;
-  }
-
-  private async request<T>(
+  private async req<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: RequestPayload | undefined,
-    options: RequestOptions
+    options: RequestOptions,
+    query: Record<string, QueryValue> = {},
+    body?: RequestPayload
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    const token = await this.getToken();
-    let lastError: unknown = null;
+    if (this.P && this.I === null) {
+      this.I = this.P().finally(() => {
+        this.I = null;
+      });
+    }
+    const token = this.I ? await this.I : undefined;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.T);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.H)) {
+          headers.set(headerValue(key), headerValue(value));
         }
-        headers.set("Accept", "application/json");
-        if (this.subscriptionKey !== undefined) {
-          headers.set("Ocp-Apim-Subscription-Key", sanitizeHeaderValue(this.subscriptionKey));
+        headers.set("Accept", JSON_TYPE);
+        if (this.K !== undefined) {
+          headers.set("Ocp-Apim-Subscription-Key", headerValue(this.K));
         }
         if (token !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", headerValue(`Bearer ${token}`));
         }
         if (options.correlationId !== undefined) {
-          headers.set("X-Correlation-Id", sanitizeHeaderValue(options.correlationId));
+          headers.set("X-Correlation-Id", headerValue(options.correlationId));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
-          init.body = this.encodeBody(body, headers, options.contentType);
+          const contentType = options.contentType;
+          if (typeof body === "string") {
+            headers.set("Content-Type", contentType ?? TEXT_TYPE);
+            init.body = body;
+          } else if (body instanceof FormData || body instanceof URLSearchParams) {
+            init.body = body;
+          } else if (isBinary(body)) {
+            headers.set("Content-Type", contentType ?? "application/octet-stream");
+            init.body = body as BodyInit;
+          } else {
+            assertSafeJson(body);
+            headers.set("Content-Type", contentType ?? JSON_TYPE);
+            init.body = JSON.stringify(body);
+          }
         }
 
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.F(url, init);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (!RETRYABLE.includes(response.status) || attempt >= this.R) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const wait = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(wait > 0 ? Math.min(wait * 1000, 2_000) : this.B * (attempt + 1));
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.R) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.B * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private encodeBody(body: RequestPayload, headers: Headers, contentType?: string): BodyInit {
-    if (typeof body === "string") {
-      headers.set("Content-Type", contentType ?? "text/plain; charset=utf-8");
-      return body;
-    }
-    if (body instanceof FormData || body instanceof URLSearchParams) {
-      return body;
-    }
-    if (isBinary(body)) {
-      headers.set("Content-Type", contentType ?? "application/octet-stream");
-      return body as BodyInit;
-    }
-    assertSafeJson(body);
-    headers.set("Content-Type", contentType ?? "application/json");
-    return JSON.stringify(body);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
@@ -1442,10 +1340,16 @@ export function isApiError(value: unknown): value is ApiError {
 
 /** Narrowing helper for plain JSON objects returned by the API. */
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return isRecord(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Redact known secrets from a message before it is logged or surfaced. */
 export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
-  return redact(message, secrets);
+  let out = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out;
 }
