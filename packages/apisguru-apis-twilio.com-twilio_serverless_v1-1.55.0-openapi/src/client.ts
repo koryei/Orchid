@@ -1,8 +1,8 @@
 /**
- * Zero-dependency TypeScript SDK for the Twilio Serverless API
- * (`apisguru-apis-twilio.com-twilio_serverless_v1-1.55.0-openapi`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Zero-dependency TypeScript SDK for the Twilio Serverless API.
+ * Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every operation is one row of a compact route table; the typed methods,
+ * the `SDK_ENDPOINTS` manifest and the MCP catalogue are derived from it.
  */
 import {
   MAX_RESPONSE_BYTES,
@@ -24,132 +24,60 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** `METHOD path operationId` for 100% of the operations in the OpenAPI document. */
+const ROUTES = [
+  "GET /v1/Services ListService",
+  "POST /v1/Services CreateService",
+  "GET /v1/Services/{ServiceSid}/Assets ListAsset",
+  "POST /v1/Services/{ServiceSid}/Assets CreateAsset",
+  "GET /v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions ListAssetVersion",
+  "GET /v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions/{Sid} FetchAssetVersion",
+  "DELETE /v1/Services/{ServiceSid}/Assets/{Sid} DeleteAsset",
+  "GET /v1/Services/{ServiceSid}/Assets/{Sid} FetchAsset",
+  "POST /v1/Services/{ServiceSid}/Assets/{Sid} UpdateAsset",
+  "GET /v1/Services/{ServiceSid}/Builds ListBuild",
+  "POST /v1/Services/{ServiceSid}/Builds CreateBuild",
+  "DELETE /v1/Services/{ServiceSid}/Builds/{Sid} DeleteBuild",
+  "GET /v1/Services/{ServiceSid}/Builds/{Sid} FetchBuild",
+  "GET /v1/Services/{ServiceSid}/Builds/{Sid}/Status FetchBuildStatus",
+  "GET /v1/Services/{ServiceSid}/Environments ListEnvironment",
+  "POST /v1/Services/{ServiceSid}/Environments CreateEnvironment",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments ListDeployment",
+  "POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments CreateDeployment",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments/{Sid} FetchDeployment",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs ListLog",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs/{Sid} FetchLog",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables ListVariable",
+  "POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables CreateVariable",
+  "DELETE /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid} DeleteVariable",
+  "GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid} FetchVariable",
+  "POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid} UpdateVariable",
+  "DELETE /v1/Services/{ServiceSid}/Environments/{Sid} DeleteEnvironment",
+  "GET /v1/Services/{ServiceSid}/Environments/{Sid} FetchEnvironment",
+  "GET /v1/Services/{ServiceSid}/Functions ListFunction",
+  "POST /v1/Services/{ServiceSid}/Functions CreateFunction",
+  "GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions ListFunctionVersion",
+  "GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid} FetchFunctionVersion",
+  "GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}/Content FetchFunctionVersionContent",
+  "DELETE /v1/Services/{ServiceSid}/Functions/{Sid} DeleteFunction",
+  "GET /v1/Services/{ServiceSid}/Functions/{Sid} FetchFunction",
+  "POST /v1/Services/{ServiceSid}/Functions/{Sid} UpdateFunction",
+  "DELETE /v1/Services/{Sid} DeleteService",
+  "GET /v1/Services/{Sid} FetchService",
+  "POST /v1/Services/{Sid} UpdateService",
+] as const;
+
+function row(value: string): EndpointSpec {
+  const [method, path, operationId] = value.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+}
+
+function camel(value: string): string {
+  return value.charAt(0).toLowerCase() + value.slice(1);
+}
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/Services", operationId: "ListService" },
-  { method: "POST", path: "/v1/Services", operationId: "CreateService" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Assets", operationId: "ListAsset" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Assets", operationId: "CreateAsset" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions",
-    operationId: "ListAssetVersion",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions/{Sid}",
-    operationId: "FetchAssetVersion",
-  },
-  { method: "DELETE", path: "/v1/Services/{ServiceSid}/Assets/{Sid}", operationId: "DeleteAsset" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Assets/{Sid}", operationId: "FetchAsset" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Assets/{Sid}", operationId: "UpdateAsset" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Builds", operationId: "ListBuild" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Builds", operationId: "CreateBuild" },
-  { method: "DELETE", path: "/v1/Services/{ServiceSid}/Builds/{Sid}", operationId: "DeleteBuild" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Builds/{Sid}", operationId: "FetchBuild" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Builds/{Sid}/Status",
-    operationId: "FetchBuildStatus",
-  },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Environments", operationId: "ListEnvironment" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Environments", operationId: "CreateEnvironment" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments",
-    operationId: "ListDeployment",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments",
-    operationId: "CreateDeployment",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments/{Sid}",
-    operationId: "FetchDeployment",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs",
-    operationId: "ListLog",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs/{Sid}",
-    operationId: "FetchLog",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables",
-    operationId: "ListVariable",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables",
-    operationId: "CreateVariable",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}",
-    operationId: "DeleteVariable",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}",
-    operationId: "FetchVariable",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}",
-    operationId: "UpdateVariable",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Environments/{Sid}",
-    operationId: "DeleteEnvironment",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Environments/{Sid}",
-    operationId: "FetchEnvironment",
-  },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Functions", operationId: "ListFunction" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Functions", operationId: "CreateFunction" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions",
-    operationId: "ListFunctionVersion",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}",
-    operationId: "FetchFunctionVersion",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}/Content",
-    operationId: "FetchFunctionVersionContent",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Functions/{Sid}",
-    operationId: "DeleteFunction",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Functions/{Sid}",
-    operationId: "FetchFunction",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Functions/{Sid}",
-    operationId: "UpdateFunction",
-  },
-  { method: "DELETE", path: "/v1/Services/{Sid}", operationId: "DeleteService" },
-  { method: "GET", path: "/v1/Services/{Sid}", operationId: "FetchService" },
-  { method: "POST", path: "/v1/Services/{Sid}", operationId: "UpdateService" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(row);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -159,6 +87,9 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Value accepted as a form-urlencoded body field. */
 export type FormValue = string | number | boolean | readonly string[] | null | undefined;
+
+/** Generic JSON resource returned by the API. */
+export type Resource = Record<string, unknown>;
 
 /** Pagination metadata returned by Twilio list endpoints. */
 export interface Meta {
@@ -171,160 +102,18 @@ export interface Meta {
   readonly url?: string;
 }
 
-/** A Serverless Service resource. */
-export interface ServiceResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly friendly_name?: string | null;
-  readonly unique_name?: string | null;
-  readonly include_credentials?: boolean | null;
-  readonly ui_editable?: boolean | null;
-  readonly domain_base?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Asset resource. */
-export interface AssetResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly friendly_name?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Asset Version resource. */
-export interface AssetVersionResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly asset_sid?: string | null;
-  readonly path?: string | null;
-  readonly visibility?: string | null;
-  readonly date_created?: string | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Build resource. */
-export interface BuildResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly status?: string | null;
-  readonly runtime?: string | null;
-  readonly asset_versions?: readonly unknown[] | null;
-  readonly function_versions?: readonly unknown[] | null;
-  readonly dependencies?: readonly unknown[] | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Build Status resource. */
-export interface BuildStatusResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly status?: string | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Environment resource. */
-export interface EnvironmentResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly build_sid?: string | null;
-  readonly unique_name?: string | null;
-  readonly domain_suffix?: string | null;
-  readonly domain_name?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Deployment resource. */
-export interface DeploymentResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly environment_sid?: string | null;
-  readonly build_sid?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Log resource. */
-export interface LogResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly environment_sid?: string | null;
-  readonly build_sid?: string | null;
-  readonly deployment_sid?: string | null;
-  readonly function_sid?: string | null;
-  readonly request_sid?: string | null;
-  readonly level?: string | null;
-  readonly message?: string | null;
-  readonly date_created?: string | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Environment Variable resource. */
-export interface VariableResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly environment_sid?: string | null;
-  readonly key?: string | null;
-  readonly value?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Function resource. */
-export interface FunctionResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly friendly_name?: string | null;
-  readonly date_created?: string | null;
-  readonly date_updated?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** A Serverless Function Version resource. */
-export interface FunctionVersionResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly function_sid?: string | null;
-  readonly path?: string | null;
-  readonly visibility?: string | null;
-  readonly date_created?: string | null;
-  readonly links?: Record<string, unknown> | null;
-  readonly url?: string | null;
-}
-
-/** The code of a Function Version. */
-export interface FunctionVersionContentResource {
-  readonly sid?: string | null;
-  readonly account_sid?: string | null;
-  readonly service_sid?: string | null;
-  readonly function_sid?: string | null;
-  readonly content?: string | null;
-  readonly url?: string | null;
-}
+export type ServiceResource = Resource;
+export type AssetResource = Resource;
+export type AssetVersionResource = Resource;
+export type BuildResource = Resource;
+export type BuildStatusResource = Resource;
+export type EnvironmentResource = Resource;
+export type DeploymentResource = Resource;
+export type LogResource = Resource;
+export type VariableResource = Resource;
+export type FunctionResource = Resource;
+export type FunctionVersionResource = Resource;
+export type FunctionVersionContentResource = Resource;
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
@@ -371,12 +160,12 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://serverless.twilio.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://serverless.twilio.com";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+  return new Promise<void>((resolve) => {
+    setTimeout(() => resolve(), ms);
   });
 }
 
@@ -412,7 +201,7 @@ function encodeForm(form: Record<string, FormValue>): string | undefined {
   return encoded.length > 0 ? encoded : undefined;
 }
 
-function substitutePath(template: string, values: Record<string, string>): string {
+function substitute(template: string, values: Record<string, string>): string {
   assertNoTraversal(template);
   return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = values[name];
@@ -423,19 +212,18 @@ function substitutePath(template: string, values: Record<string, string>): strin
   });
 }
 
-function toQuery(params: Record<string, QueryValue>): Record<string, QueryValue> {
-  return safeRecord(params);
-}
-
 function basicAuth(accountSid: string, authToken: string): string {
   const raw = `${sanitizeCredential(accountSid)}:${sanitizeCredential(authToken)}`;
   const bytes = new TextEncoder().encode(raw);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return `Basic ${btoa(binary)}`;
+  return `Basic ${btoa(String.fromCharCode(...bytes))}`;
 }
+
+type Row = (typeof ROUTES)[number];
+type OpIdOf<S> = S extends `${string} ${string} ${infer O}` ? O : never;
+type Camel<S extends string> = S extends `${infer C}${infer R}` ? `${Lowercase<C>}${R}` : S;
+type Operations = {
+  [K in OpIdOf<Row> as Camel<K>]: (...args: unknown[]) => Promise<Resource>;
+};
 
 /**
  * Typed client for the Twilio Serverless API.
@@ -455,7 +243,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.accountSid = options.accountSid;
     this.authToken = options.authToken;
     this.headers = safeRecord(options.headers ?? {});
@@ -463,20 +251,26 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const entry of SDK_ENDPOINTS) {
+      const params = [...entry.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+      const bound = (...args: unknown[]): Promise<Resource> =>
+        this.call(entry.method, entry.path, params, args);
+      (this as unknown as Record<string, unknown>)[camel(entry.operationId)] = bound;
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const baseUrl = new URL(base);
-    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+    const root = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = new URL(root);
+    if (base.username.length > 0 || base.password.length > 0) {
       throw new Error("Credentials in base URL are not allowed");
     }
     const relative = path.startsWith("/") ? path : `/${path}`;
     assertNoTraversal(relative);
-    const url = new URL(`${base}${relative}`);
-    assertSameOrigin(url, baseUrl.origin);
-    for (const [key, value] of Object.entries(safeRecord(query ?? {}))) {
+    const url = new URL(`${root}${relative}`);
+    assertSameOrigin(url, base.origin);
+    for (const [key, value] of Object.entries(safeRecord(query))) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -484,648 +278,48 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /v1/Services` — list Services. */
-  async listService(params: PageParams = {}, options: RequestOptions = {}): Promise<{
-    services?: ServiceResource[];
-    meta?: Meta;
-  }> {
-    return this.request("GET", "/v1/Services", toQuery({ ...params }), undefined, options);
-  }
-
-  /** `POST /v1/Services` — create a Service. */
-  async createService(
-    body: { UniqueName: string; FriendlyName: string; IncludeCredentials?: boolean; UiEditable?: boolean },
-    options: RequestOptions = {}
-  ): Promise<ServiceResource> {
-    return this.request("POST", "/v1/Services", {}, body, options);
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Assets` — list Assets. */
-  async listAsset(
-    serviceSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ assets?: AssetResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Assets", { ServiceSid: serviceSid }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Assets` — create an Asset. */
-  async createAsset(
-    serviceSid: string,
-    body: { FriendlyName: string },
-    options: RequestOptions = {}
-  ): Promise<AssetResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Assets", { ServiceSid: serviceSid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions` — list Asset Versions. */
-  async listAssetVersion(
-    serviceSid: string,
-    assetSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ asset_versions?: AssetVersionResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions", {
-        ServiceSid: serviceSid,
-        AssetSid: assetSid,
-      }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions/{Sid}` — fetch an Asset Version. */
-  async fetchAssetVersion(
-    serviceSid: string,
-    assetSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<AssetVersionResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Assets/{AssetSid}/Versions/{Sid}", {
-        ServiceSid: serviceSid,
-        AssetSid: assetSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{ServiceSid}/Assets/{Sid}` — delete an Asset. */
-  async deleteAsset(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{ServiceSid}/Assets/{Sid}", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Assets/{Sid}` — fetch an Asset. */
-  async fetchAsset(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<AssetResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Assets/{Sid}", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Assets/{Sid}` — update an Asset. */
-  async updateAsset(
-    serviceSid: string,
-    sid: string,
-    body: { FriendlyName: string },
-    options: RequestOptions = {}
-  ): Promise<AssetResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Assets/{Sid}", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Builds` — list Builds. */
-  async listBuild(
-    serviceSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ builds?: BuildResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Builds", { ServiceSid: serviceSid }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Builds` — create a Build. */
-  async createBuild(
-    serviceSid: string,
-    body: {
-      AssetVersions?: readonly string[];
-      Dependencies?: string;
-      FunctionVersions?: readonly string[];
-      Runtime?: string;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<BuildResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Builds", { ServiceSid: serviceSid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{ServiceSid}/Builds/{Sid}` — delete a Build. */
-  async deleteBuild(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{ServiceSid}/Builds/{Sid}", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Builds/{Sid}` — fetch a Build. */
-  async fetchBuild(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<BuildResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Builds/{Sid}", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Builds/{Sid}/Status` — fetch a Build Status. */
-  async fetchBuildStatus(
-    serviceSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<BuildStatusResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Builds/{Sid}/Status", { ServiceSid: serviceSid, Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments` — list Environments. */
-  async listEnvironment(
-    serviceSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ environments?: EnvironmentResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments", { ServiceSid: serviceSid }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Environments` — create an Environment. */
-  async createEnvironment(
-    serviceSid: string,
-    body: { UniqueName: string; DomainSuffix?: string },
-    options: RequestOptions = {}
-  ): Promise<EnvironmentResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Environments", { ServiceSid: serviceSid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments` — list Deployments. */
-  async listDeployment(
-    serviceSid: string,
-    environmentSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ deployments?: DeploymentResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-      }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments` — create a Deployment. */
-  async createDeployment(
-    serviceSid: string,
-    environmentSid: string,
-    body: { BuildSid?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<DeploymentResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-      }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments/{Sid}` — fetch a Deployment. */
-  async fetchDeployment(
-    serviceSid: string,
-    environmentSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<DeploymentResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Deployments/{Sid}", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs` — list Logs. */
-  async listLog(
-    serviceSid: string,
-    environmentSid: string,
-    params: PageParams & { FunctionSid?: string; StartDate?: string; EndDate?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ logs?: LogResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-      }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs/{Sid}` — fetch a Log. */
-  async fetchLog(
-    serviceSid: string,
-    environmentSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<LogResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Logs/{Sid}", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables` — list Variables. */
-  async listVariable(
-    serviceSid: string,
-    environmentSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ variables?: VariableResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-      }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables` — create a Variable. */
-  async createVariable(
-    serviceSid: string,
-    environmentSid: string,
-    body: { Key: string; Value: string },
-    options: RequestOptions = {}
-  ): Promise<VariableResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-      }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}` — delete a Variable. */
-  async deleteVariable(
-    serviceSid: string,
-    environmentSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}` — fetch a Variable. */
-  async fetchVariable(
-    serviceSid: string,
-    environmentSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<VariableResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}` — update a Variable. */
-  async updateVariable(
-    serviceSid: string,
-    environmentSid: string,
-    sid: string,
-    body: { Key?: string; Value?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<VariableResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{EnvironmentSid}/Variables/{Sid}", {
-        ServiceSid: serviceSid,
-        EnvironmentSid: environmentSid,
-        Sid: sid,
-      }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{ServiceSid}/Environments/{Sid}` — delete an Environment. */
-  async deleteEnvironment(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{Sid}", {
-        ServiceSid: serviceSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Environments/{Sid}` — fetch an Environment. */
-  async fetchEnvironment(
-    serviceSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<EnvironmentResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Environments/{Sid}", {
-        ServiceSid: serviceSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Functions` — list Functions. */
-  async listFunction(
-    serviceSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ functions?: FunctionResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Functions", { ServiceSid: serviceSid }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Functions` — create a Function. */
-  async createFunction(
-    serviceSid: string,
-    body: { FriendlyName: string },
-    options: RequestOptions = {}
-  ): Promise<FunctionResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Functions", { ServiceSid: serviceSid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions` — list Function Versions. */
-  async listFunctionVersion(
-    serviceSid: string,
-    functionSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ function_versions?: FunctionVersionResource[]; meta?: Meta }> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions", {
-        ServiceSid: serviceSid,
-        FunctionSid: functionSid,
-      }),
-      toQuery({ ...params }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}` — fetch a Function Version. */
-  async fetchFunctionVersion(
-    serviceSid: string,
-    functionSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<FunctionVersionResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}", {
-        ServiceSid: serviceSid,
-        FunctionSid: functionSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}/Content` — fetch Function Version content. */
-  async fetchFunctionVersionContent(
-    serviceSid: string,
-    functionSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<FunctionVersionContentResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{FunctionSid}/Versions/{Sid}/Content", {
-        ServiceSid: serviceSid,
-        FunctionSid: functionSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{ServiceSid}/Functions/{Sid}` — delete a Function. */
-  async deleteFunction(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{Sid}", {
-        ServiceSid: serviceSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{ServiceSid}/Functions/{Sid}` — fetch a Function. */
-  async fetchFunction(
-    serviceSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<FunctionResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{Sid}", {
-        ServiceSid: serviceSid,
-        Sid: sid,
-      }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{ServiceSid}/Functions/{Sid}` — update a Function. */
-  async updateFunction(
-    serviceSid: string,
-    sid: string,
-    body: { FriendlyName: string },
-    options: RequestOptions = {}
-  ): Promise<FunctionResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{ServiceSid}/Functions/{Sid}", {
-        ServiceSid: serviceSid,
-        Sid: sid,
-      }),
-      {},
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/Services/{Sid}` — delete a Service. */
-  async deleteService(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request(
-      "DELETE",
-      substitutePath("/v1/Services/{Sid}", { Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Services/{Sid}` — fetch a Service. */
-  async fetchService(sid: string, options: RequestOptions = {}): Promise<ServiceResource> {
-    return this.request(
-      "GET",
-      substitutePath("/v1/Services/{Sid}", { Sid: sid }),
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/Services/{Sid}` — update a Service. */
-  async updateService(
-    sid: string,
-    body: { FriendlyName?: string; IncludeCredentials?: boolean; UiEditable?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<ServiceResource> {
-    return this.request(
-      "POST",
-      substitutePath("/v1/Services/{Sid}", { Sid: sid }),
-      {},
-      body,
-      options
-    );
-  }
-
-  private redact(message: string): string {
-    return redactAuthPatterns(redactSecrets(message, [this.authToken, this.accountSid]));
-  }
-
-  private async request<T>(
+  /** Dispatch one table row: positional path params, then query or form body. */
+  private call(
     method: string,
     path: string,
+    params: readonly string[],
+    args: readonly unknown[]
+  ): Promise<Resource> {
+    const rest = [...args];
+    const tail = rest[rest.length - 1];
+    let options: RequestOptions = {};
+    if (typeof tail === "object" && tail !== null && "signal" in tail) {
+      options = rest.pop() as RequestOptions;
+    }
+    const values: Record<string, string> = {};
+    for (const name of params) {
+      const value = rest.shift();
+      values[name] = typeof value === "string" ? value : "";
+    }
+    const extra = rest[0];
+    const query = method === "GET" ? (extra ?? {}) : {};
+    const form = method === "POST" ? extra : undefined;
+    return this.send(
+      method,
+      path,
+      values,
+      query as Record<string, QueryValue>,
+      form as Record<string, FormValue> | undefined,
+      options
+    );
+  }
+
+  /** Perform one request with retries, timeouts and redaction. */
+  private async send(
+    method: string,
+    path: string,
+    values: Record<string, string>,
     query: Record<string, QueryValue>,
     form: Record<string, FormValue> | undefined,
     options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, query);
+  ): Promise<Resource> {
+    const target = substitute(path, values);
+    const url = this.buildUrl(target, query);
     const encodedForm = form ? encodeForm(form) : undefined;
     let lastError: unknown = null;
 
@@ -1162,9 +356,9 @@ export class OrchidClient {
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return parsed as Resource;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1191,6 +385,10 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  private redact(message: string): string {
+    return redactAuthPatterns(redactSecrets(message, [this.authToken, this.accountSid]));
+  }
+
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
@@ -1199,6 +397,9 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** The 39 OpenAPI operations as typed client methods. */
+export interface OrchidClient extends Operations {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
