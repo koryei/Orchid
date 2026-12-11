@@ -1,0 +1,50 @@
+import type { EndpointRow } from "./types";
+
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Resources/deployments";
+const RG = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments";
+const RES = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}";
+
+/** Subscription-scope and resource-group deployment operations. */
+export const ENDPOINT_ROWS_2: readonly EndpointRow[] = [
+  ["GET", "/subscriptions/{subscriptionId}/providers", "Providers_List"],
+  ["GET", `${SUB}/`, "Deployments_ListAtSubscriptionScope"],
+  ["DELETE", `${SUB}/{deploymentName}`, "Deployments_DeleteAtSubscriptionScope"],
+  ["GET", `${SUB}/{deploymentName}`, "Deployments_GetAtSubscriptionScope"],
+  ["HEAD", `${SUB}/{deploymentName}`, "Deployments_CheckExistenceAtSubscriptionScope"],
+  ["PUT", `${SUB}/{deploymentName}`, "Deployments_CreateOrUpdateAtSubscriptionScope"],
+  ["POST", `${SUB}/{deploymentName}/cancel`, "Deployments_CancelAtSubscriptionScope"],
+  ["POST", `${SUB}/{deploymentName}/exportTemplate`, "Deployments_ExportTemplateAtSubscriptionScope"],
+  ["GET", `${SUB}/{deploymentName}/operations`, "DeploymentOperations_ListAtSubscriptionScope"],
+  ["GET", `${SUB}/{deploymentName}/operations/{operationId}`, "DeploymentOperations_GetAtSubscriptionScope"],
+  ["POST", `${SUB}/{deploymentName}/validate`, "Deployments_ValidateAtSubscriptionScope"],
+  ["POST", `${SUB}/{deploymentName}/whatIf`, "Deployments_WhatIfAtSubscriptionScope"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}", "Providers_Get"],
+  ["POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register", "Providers_Register"],
+  ["POST", "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister", "Providers_Unregister"],
+  ["GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources", "Resources_ListByResourceGroup"],
+  ["POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources", "Resources_MoveResources"],
+  ["POST", "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/validateMoveResources", "Resources_ValidateMoveResources"],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups", "ResourceGroups_List"],
+  ["DELETE", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", "ResourceGroups_Delete"],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", "ResourceGroups_Get"],
+  ["HEAD", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", "ResourceGroups_CheckExistence"],
+  ["PATCH", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", "ResourceGroups_Update"],
+  ["PUT", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", "ResourceGroups_CreateOrUpdate"],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations", "DeploymentOperations_List"],
+  ["GET", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}", "DeploymentOperations_Get"],
+  ["POST", "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/exportTemplate", "ResourceGroups_ExportTemplate"],
+  ["GET", `${RG}/`, "Deployments_ListByResourceGroup"],
+  ["DELETE", `${RG}/{deploymentName}`, "Deployments_Delete"],
+  ["GET", `${RG}/{deploymentName}`, "Deployments_Get"],
+  ["HEAD", `${RG}/{deploymentName}`, "Deployments_CheckExistence"],
+  ["PUT", `${RG}/{deploymentName}`, "Deployments_CreateOrUpdate"],
+  ["POST", `${RG}/{deploymentName}/cancel`, "Deployments_Cancel"],
+  ["POST", `${RG}/{deploymentName}/exportTemplate`, "Deployments_ExportTemplate"],
+  ["POST", `${RG}/{deploymentName}/validate`, "Deployments_Validate"],
+  ["POST", `${RG}/{deploymentName}/whatIf`, "Deployments_WhatIf"],
+  ["DELETE", RES, "Resources_Delete"],
+  ["GET", RES, "Resources_Get"],
+  ["HEAD", RES, "Resources_CheckExistence"],
+  ["PATCH", RES, "Resources_Update"],
+  ["PUT", RES, "Resources_CreateOrUpdate"],
+];
