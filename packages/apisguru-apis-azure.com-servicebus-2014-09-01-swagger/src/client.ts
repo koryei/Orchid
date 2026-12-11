@@ -5,6 +5,18 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafePath,
+  redactSecret,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathSegment,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -658,18 +670,8 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2014-09-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+  return sanitizePathSegment(value, label);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -678,7 +680,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, secret?: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -686,9 +688,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redactSecret(text, secret));
     }
-    return text;
+    return redactSecret(text, secret);
   }
 }
 
@@ -701,6 +703,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class ServiceBusClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -710,7 +713,10 @@ export class ServiceBusClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
+    const parsed = assertSafeBaseUrl(rawBase);
+    this.baseUrl = parsed.origin + (rawBase.endsWith("/") ? "/" : "");
+    this.origin = parsed.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -723,17 +729,18 @@ export class ServiceBusClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const safePath = assertSafePath(path);
+    const relative = safePath.startsWith("/") ? safePath : `/${safePath}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -1317,6 +1324,11 @@ export class ServiceBusClient {
 
   // ---- transport -----------------------------------------------------------
 
+  private safeMessage(error: unknown): string {
+    const raw = error instanceof Error ? error.message : "Request failed";
+    return redactSecret(raw, this.accessToken);
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -1325,6 +1337,9 @@ export class ServiceBusClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1334,11 +1349,11 @@ export class ServiceBusClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value, key));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken, "Authorization")}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1348,7 +1363,7 @@ export class ServiceBusClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.ok, this.accessToken);
 
         if (response.ok) {
           return parsed as T;
@@ -1357,7 +1372,11 @@ export class ServiceBusClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.accessToken),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1366,7 +1385,7 @@ export class ServiceBusClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(this.safeMessage(error));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1377,9 +1396,10 @@ export class ServiceBusClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After") ?? "0";
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
   }

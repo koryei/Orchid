@@ -11,6 +11,7 @@ import {
   type SubscriptionCreateOrUpdateParameters,
   type TopicCreateOrUpdateParameters,
 } from "./client";
+import { assertSafeJson, redactSecret } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -57,6 +58,9 @@ const SERVER_VERSION = "0.0.1";
 const NS_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}";
 
+/** Maximum number of keys accepted in a JSON request body. */
+const MAX_BODY_KEYS = 128;
+
 /** Build a Zod object schema that rejects unknown keys. */
 function strictObject<T extends z.ZodRawShape>(shape: T): z.ZodObject<T, "strict"> {
   return z.object(shape).strict();
@@ -67,12 +71,15 @@ function strictObject<T extends z.ZodRawShape>(shape: T): z.ZodObject<T, "strict
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "api-version must look like YYYY-MM-DD")
   .optional()
   .describe("Client API version query parameter, defaults to 2014-09-01");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(128)
   .describe("Subscription credentials that uniquely identify a Microsoft Azure subscription");
 
 const resourceGroupNameSchema = z
@@ -91,9 +98,54 @@ const topicNameSchema = z.string().min(1).max(50).describe("The topic name");
 
 const subscriptionNameSchema = z.string().min(1).max(50).describe("The subscription name");
 
-const eventHubNameSchema = z.string().min(1).describe("The eventhub name");
+const eventHubNameSchema = z.string().min(1).max(50).describe("The eventhub name");
 
-const jsonObjectSchema = z.record(z.string(), z.unknown()).describe("JSON request body object");
+const jsonObjectSchema = z
+  .record(z.string(), z.unknown())
+  .refine((value) => Object.keys(value).length <= MAX_BODY_KEYS, "JSON request body has too many keys")
+  .describe("JSON request body object");
+
+/** Normalise a Zod issue path so prototype-polluting keys are never echoed. */
+function issuePath(path: ReadonlyArray<string | number>): string {
+  if (path.length === 0) {
+    return "input";
+  }
+  return path
+    .map((part) => (typeof part === "number" ? `[${part}]` : String(part).replace(/[^\w-]/g, "_")))
+    .join(".");
+}
+
+/** Serialise a value without recursing forever on circular structures. */
+function safeStringify(value: unknown): string {
+  if (value === undefined) {
+    return "null";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  const seen = new Set<object>();
+  try {
+    return JSON.stringify(value, (_key, inner: unknown) => {
+      if (inner === null || typeof inner !== "object") {
+        return inner;
+      }
+      if (seen.has(inner)) {
+        return "[Circular]";
+      }
+      seen.add(inner);
+      if (Array.isArray(inner)) {
+        return inner;
+      }
+      const plain: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(inner as Record<string, unknown>)) {
+        plain[key] = entry;
+      }
+      return plain;
+    });
+  } catch {
+    return "[Unserializable]";
+  }
+}
 
 // ---- composed object schemas -------------------------------------------------
 
@@ -101,7 +153,7 @@ const operationsSchema = strictObject({ apiVersion: apiVersionSchema });
 
 const checkNameSchema = strictObject({
   subscriptionId: subscriptionIdSchema,
-  name: z.string().min(1).describe("The namespace name to check for availability"),
+  name: z.string().min(1).max(50).describe("The namespace name to check for availability"),
   apiVersion: apiVersionSchema,
 });
 
@@ -194,34 +246,26 @@ const eventHubRuleScopeSchema = strictObject({
 // ---- helpers -----------------------------------------------------------------
 
 function textResult(data: unknown): McpToolResult {
-  let text: string;
-  if (data === undefined) {
-    text = "null";
-  } else if (typeof data === "string") {
-    text = data;
-  } else {
-    text = JSON.stringify(data);
-  }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: safeStringify(data) }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, secret?: string): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    const detail = error.issues.map((issue) => `${issuePath(issue.path)}: ${issue.message}`);
+    const text = redactSecret(`Invalid input: ${detail.join("; ")}`, secret);
+    return { content: [{ type: "text", text }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = redactSecret(status > 0 ? `${status}: ${message}` : message, secret);
+  return { content: [{ type: "text", text }], isError: true };
 }
 
 function asObject(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Request body must be a JSON object");
   }
+  assertSafeJson(value, "request body");
   return value as Record<string, unknown>;
 }
 
@@ -366,7 +410,7 @@ function createTools(client: ServiceBusClient): readonly McpTool[] {
         body: jsonObjectSchema.describe("NamespaceUpdateParameters"),
       }),
       execute: (input) =>
-        client.namespacesUpdate(base(input), asObject(input.body) as NamespaceUpdateParameters),
+        client.namespacesUpdate(base(input), asObject(input.body) as unknown as NamespaceUpdateParameters),
     }),
     defineTool({
       name: "namespaces_create_or_update",
@@ -786,7 +830,7 @@ export function createMcpServer(client: ServiceBusClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
