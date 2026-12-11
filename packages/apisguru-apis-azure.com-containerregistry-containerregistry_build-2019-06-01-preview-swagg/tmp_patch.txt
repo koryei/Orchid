@@ -1,0 +1,4 @@
+Bundle optimization note: src/client.ts now describes every operation as one
+row in ROWS (method, path suffix, operationId, hasBody). SDK_ENDPOINTS,
+the typed client methods, and the MCP tool catalogue are all derived from that
+table, so the minified gzipped bundle stays small.
