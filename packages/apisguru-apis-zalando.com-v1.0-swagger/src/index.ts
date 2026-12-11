@@ -97,3 +97,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { isAbortError, type RequestOptions as AbortRequestOptions } from "./request-options";
