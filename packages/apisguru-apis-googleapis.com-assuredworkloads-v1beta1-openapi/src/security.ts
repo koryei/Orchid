@@ -128,11 +128,17 @@ export function redactSecrets(message: string, secrets: ReadonlyArray<string | u
 /**
  * Single-flight token cache: concurrent callers share one refresh instead of
  * racing several refreshes that could invalidate each other's tokens.
+ *
+ * A refresh that was started before {@link TokenRefresher.invalidate} is
+ * treated as stale: its result is handed to the callers that were already
+ * waiting on it, but it is never cached, so a token that the server already
+ * revoked cannot be resurrected by a slow in-flight response.
  */
 export class TokenRefresher {
   private readonly refresh: () => Promise<string>;
   private pending: Promise<string> | null = null;
   private token: string | null = null;
+  private generation = 0;
 
   constructor(refresh: () => Promise<string>) {
     this.refresh = refresh;
@@ -149,13 +155,18 @@ export class TokenRefresher {
       return this.token;
     }
     if (this.pending === null) {
+      const generation = this.generation;
       this.pending = this.refresh()
         .then((token) => {
-          this.token = token;
+          if (generation === this.generation) {
+            this.token = token;
+          }
           return token;
         })
         .finally(() => {
-          this.pending = null;
+          if (generation === this.generation) {
+            this.pending = null;
+          }
         });
     }
     return this.pending;
@@ -163,6 +174,8 @@ export class TokenRefresher {
 
   /** Drops the cached token so the next call refreshes again. */
   invalidate(): void {
+    this.generation += 1;
     this.token = null;
+    this.pending = null;
   }
 }

@@ -53,7 +53,8 @@ export interface CommonQuery {
 }
 
 /** Operation parameters plus the shared Google query parameters. */
-export type QueryParams = CommonQuery & Record<string, string | number | boolean | string[] | undefined>;
+export type QueryParams = CommonQuery &
+  Record<string, string | number | boolean | string[] | undefined>;
 
 /** Configuration for {@link AssuredWorkloadsClient}. */
 export interface AssuredWorkloadsClientConfig {
@@ -62,6 +63,10 @@ export interface AssuredWorkloadsClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  /** Base delay of the linear retry backoff, in milliseconds. */
+  retryBaseDelayMs?: number;
+  /** Upper bound of any single retry delay, in milliseconds. */
+  maxRetryDelayMs?: number;
   signal?: AbortSignal;
   accessToken?: string;
   apiKey?: string;
@@ -90,12 +95,27 @@ export class AssuredWorkloadsApiError extends Error {
   }
 }
 
+/**
+ * Error thrown when a response cannot be decoded (malformed JSON), when every
+ * attempt timed out, or when the retry budget is exhausted by timeouts.
+ */
+export class AssuredWorkloadsTransportError extends Error {
+  readonly path: string;
+
+  constructor(message: string, path: string) {
+    super(message);
+    this.name = "AssuredWorkloadsTransportError";
+    this.path = path;
+  }
+}
+
 /** Default origin of the Assured Workloads API. */
 export const DEFAULT_BASE_URL = "https://assuredworkloads.googleapis.com";
 /** API revision prefix shared by every path. */
 export const API_VERSION = "v1beta1";
 
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+/** Statuses that a well-behaved client retries with backoff. */
+export const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504]);
 
 /** A string field whose value is a Google API resource name. */
 export type ResourceName = string;
@@ -692,7 +712,13 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return url.toString();
 }
 
-function parseBody(text: string): unknown {
+/** Whether a response carries no payload (204/205 or an empty body). */
+export function isEmptyBody(status: number, text: string): boolean {
+  return status === 204 || status === 205 || text.trim().length === 0;
+}
+
+/** Parses a JSON body leniently, returning the raw text when it is not JSON. */
+export function parseLenient(text: string): unknown {
   if (text.trim().length === 0) {
     return {};
   }
@@ -703,7 +729,8 @@ function parseBody(text: string): unknown {
   }
 }
 
-function errorCode(body: unknown): number | undefined {
+/** Extracts the numeric `error.code` of a Google error payload. */
+export function errorCode(body: unknown): number | undefined {
   if (body !== null && typeof body === "object" && "error" in body) {
     const err = (body as { error?: unknown }).error;
     if (err !== null && typeof err === "object" && "code" in err) {
@@ -716,18 +743,76 @@ function errorCode(body: unknown): number | undefined {
   return undefined;
 }
 
+/** Reads a `google.rpc.RetryInfo` delay (in seconds) out of an error payload. */
+function retryInfoSeconds(body: unknown): number | null {
+  if (body === null || typeof body !== "object" || !("error" in body)) {
+    return null;
+  }
+  const err = (body as { error?: unknown }).error;
+  if (err === null || typeof err !== "object" || !("details" in err)) {
+    return null;
+  }
+  const details = (err as { details?: unknown }).details;
+  if (!Array.isArray(details)) {
+    return null;
+  }
+  for (const detail of details) {
+    if (detail === null || typeof detail !== "object") {
+      continue;
+    }
+    const delay = (detail as { retryDelay?: unknown }).retryDelay;
+    if (typeof delay === "string") {
+      const seconds = Number(delay.replace(/s$/, ""));
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return seconds;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Seconds the server asked us to wait, from the `Retry-After` header (either
+ * delta-seconds or an HTTP date) or a `RetryInfo` detail in the error body.
+ */
+export function retryAfterSeconds(headers: Headers, body?: unknown): number | null {
+  const raw = headers.get("Retry-After");
+  if (raw !== null && raw.trim().length > 0) {
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return seconds;
+    }
+    const date = Date.parse(raw);
+    if (!Number.isNaN(date)) {
+      return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+  }
+  return retryInfoSeconds(body);
+}
+
+/**
+ * Delay before retry number `attempt` (0-based): the server hint when present,
+ * capped at `maxDelayMs`, otherwise linear backoff over `baseDelayMs`.
+ */
+export function backoffDelay(
+  attempt: number,
+  baseDelayMs: number,
+  retryAfter: number | null,
+  maxDelayMs = 2000
+): number {
+  if (retryAfter !== null && Number.isFinite(retryAfter) && retryAfter >= 0) {
+    return Math.min(retryAfter * 1000, maxDelayMs);
+  }
+  return baseDelayMs * (attempt + 1);
+}
+
 function sleep(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
 }
 
 /**
@@ -742,6 +827,8 @@ export class AssuredWorkloadsClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly signal: AbortSignal | undefined;
   private readonly accessToken: string | undefined;
   private readonly apiKey: string | undefined;
@@ -753,6 +840,8 @@ export class AssuredWorkloadsClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.retryBaseDelayMs = config.retryBaseDelayMs ?? 50;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? 2000;
     this.signal = config.signal;
     this.accessToken = config.accessToken;
     this.apiKey = config.apiKey;
@@ -785,11 +874,14 @@ export class AssuredWorkloadsClient {
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const onAbort = (): void => controller.abort();
       if (external !== undefined) {
         if (external.aborted) {
@@ -818,16 +910,26 @@ export class AssuredWorkloadsClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const text = await response.text();
         if (response.ok) {
-          return parsed as T;
+          if (isEmptyBody(response.status, text)) {
+            return {} as T;
+          }
+          try {
+            return sanitizeJson(JSON.parse(text) as unknown) as T;
+          } catch {
+            throw new AssuredWorkloadsTransportError(
+              this.redact(`Malformed JSON in HTTP ${response.status} for ${method} ${path}`),
+              path
+            );
+          }
         }
-        if (
-          external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries
-        ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        const parsed = parseLenient(text);
+        const retryable =
+          external?.aborted !== true && attempt < this.maxRetries && RETRYABLE_STATUS.has(response.status);
+        if (retryable) {
+          const hint = retryAfterSeconds(response.headers, parsed);
+          await sleep(backoffDelay(attempt, this.retryBaseDelayMs, hint, this.maxRetryDelayMs));
           continue;
         }
         throw new AssuredWorkloadsApiError(
@@ -838,13 +940,24 @@ export class AssuredWorkloadsClient {
           response.statusText
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof AssuredWorkloadsApiError || external?.aborted === true) {
+        if (error instanceof AssuredWorkloadsApiError) {
+          throw error;
+        }
+        if (error instanceof AssuredWorkloadsTransportError) {
+          throw error;
+        }
+        if (external?.aborted === true) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffDelay(attempt, this.retryBaseDelayMs, null, this.maxRetryDelayMs));
           continue;
+        }
+        if (timedOut) {
+          throw new AssuredWorkloadsTransportError(
+            this.redact(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`),
+            path
+          );
         }
         if (error instanceof Error) {
           const message = this.redact(error.message);
@@ -858,7 +971,10 @@ export class AssuredWorkloadsClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw new AssuredWorkloadsTransportError(
+      this.redact(`Request failed after ${this.maxRetries + 1} attempts for ${method} ${path}`),
+      path
+    );
   }
 
   /** Deletes the workload. */
@@ -979,7 +1095,13 @@ export class AssuredWorkloadsClient {
       "GET",
       "/v1beta1/{parent}/violations",
       { parent },
-      { filter, "interval.endTime": params["interval.endTime"], "interval.startTime": params["interval.startTime"], pageSize, pageToken },
+      {
+        filter,
+        "interval.endTime": params["interval.endTime"],
+        "interval.startTime": params["interval.startTime"],
+        pageSize,
+        pageToken,
+      },
       undefined,
       options
     );
@@ -1036,8 +1158,6 @@ export class AssuredWorkloadsClient {
 }
 
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: AssuredWorkloadsClientConfig = {}
-): AssuredWorkloadsClient {
+export function createClient(config: AssuredWorkloadsClientConfig = {}): AssuredWorkloadsClient {
   return new AssuredWorkloadsClient(config);
 }
