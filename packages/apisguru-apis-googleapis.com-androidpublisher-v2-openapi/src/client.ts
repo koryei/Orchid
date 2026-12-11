@@ -3,7 +3,9 @@
  * (`apisguru-apis-googleapis.com-androidpublisher-v2-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
- * `AbortController`.
+ * `AbortController`. Every route is described once in a compact table and the
+ * typed operation methods are generated from it, which keeps the minified
+ * bundle small while preserving 100% endpoint parity.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -13,199 +15,98 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/{packageName}/edits", operationId: "androidpublisher.edits.insert" },
-  { method: "DELETE", path: "/{packageName}/edits/{editId}", operationId: "androidpublisher.edits.delete" },
-  { method: "GET", path: "/{packageName}/edits/{editId}", operationId: "androidpublisher.edits.get" },
-  { method: "GET", path: "/{packageName}/edits/{editId}/apks", operationId: "androidpublisher.edits.apks.list" },
-  { method: "POST", path: "/{packageName}/edits/{editId}/apks", operationId: "androidpublisher.edits.apks.upload" },
-  {
-    method: "POST",
-    path: "/{packageName}/edits/{editId}/apks/externallyHosted",
-    operationId: "androidpublisher.edits.apks.addexternallyhosted",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}",
-    operationId: "androidpublisher.edits.deobfuscationfiles.upload",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-    operationId: "androidpublisher.edits.expansionfiles.get",
-  },
-  {
-    method: "PATCH",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-    operationId: "androidpublisher.edits.expansionfiles.patch",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-    operationId: "androidpublisher.edits.expansionfiles.upload",
-  },
-  {
-    method: "PUT",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-    operationId: "androidpublisher.edits.expansionfiles.update",
-  },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings",
-    operationId: "androidpublisher.edits.apklistings.deleteall",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings",
-    operationId: "androidpublisher.edits.apklistings.list",
-  },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-    operationId: "androidpublisher.edits.apklistings.delete",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-    operationId: "androidpublisher.edits.apklistings.get",
-  },
-  {
-    method: "PATCH",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-    operationId: "androidpublisher.edits.apklistings.patch",
-  },
-  {
-    method: "PUT",
-    path: "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-    operationId: "androidpublisher.edits.apklistings.update",
-  },
-  { method: "GET", path: "/{packageName}/edits/{editId}/bundles", operationId: "androidpublisher.edits.bundles.list" },
-  { method: "POST", path: "/{packageName}/edits/{editId}/bundles", operationId: "androidpublisher.edits.bundles.upload" },
-  { method: "GET", path: "/{packageName}/edits/{editId}/details", operationId: "androidpublisher.edits.details.get" },
-  { method: "PATCH", path: "/{packageName}/edits/{editId}/details", operationId: "androidpublisher.edits.details.patch" },
-  { method: "PUT", path: "/{packageName}/edits/{editId}/details", operationId: "androidpublisher.edits.details.update" },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/listings",
-    operationId: "androidpublisher.edits.listings.deleteall",
-  },
-  { method: "GET", path: "/{packageName}/edits/{editId}/listings", operationId: "androidpublisher.edits.listings.list" },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/listings/{language}",
-    operationId: "androidpublisher.edits.listings.delete",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/listings/{language}",
-    operationId: "androidpublisher.edits.listings.get",
-  },
-  {
-    method: "PATCH",
-    path: "/{packageName}/edits/{editId}/listings/{language}",
-    operationId: "androidpublisher.edits.listings.patch",
-  },
-  {
-    method: "PUT",
-    path: "/{packageName}/edits/{editId}/listings/{language}",
-    operationId: "androidpublisher.edits.listings.update",
-  },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-    operationId: "androidpublisher.edits.images.deleteall",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-    operationId: "androidpublisher.edits.images.list",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-    operationId: "androidpublisher.edits.images.upload",
-  },
-  {
-    method: "DELETE",
-    path: "/{packageName}/edits/{editId}/listings/{language}/{imageType}/{imageId}",
-    operationId: "androidpublisher.edits.images.delete",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/edits/{editId}/testers/{track}",
-    operationId: "androidpublisher.edits.testers.get",
-  },
-  {
-    method: "PATCH",
-    path: "/{packageName}/edits/{editId}/testers/{track}",
-    operationId: "androidpublisher.edits.testers.patch",
-  },
-  {
-    method: "PUT",
-    path: "/{packageName}/edits/{editId}/testers/{track}",
-    operationId: "androidpublisher.edits.testers.update",
-  },
-  { method: "GET", path: "/{packageName}/edits/{editId}/tracks", operationId: "androidpublisher.edits.tracks.list" },
-  { method: "GET", path: "/{packageName}/edits/{editId}/tracks/{track}", operationId: "androidpublisher.edits.tracks.get" },
-  {
-    method: "PATCH",
-    path: "/{packageName}/edits/{editId}/tracks/{track}",
-    operationId: "androidpublisher.edits.tracks.patch",
-  },
-  {
-    method: "PUT",
-    path: "/{packageName}/edits/{editId}/tracks/{track}",
-    operationId: "androidpublisher.edits.tracks.update",
-  },
-  { method: "POST", path: "/{packageName}/edits/{editId}:commit", operationId: "androidpublisher.edits.commit" },
-  { method: "POST", path: "/{packageName}/edits/{editId}:validate", operationId: "androidpublisher.edits.validate" },
-  { method: "GET", path: "/{packageName}/inappproducts", operationId: "androidpublisher.inappproducts.list" },
-  { method: "POST", path: "/{packageName}/inappproducts", operationId: "androidpublisher.inappproducts.insert" },
-  { method: "DELETE", path: "/{packageName}/inappproducts/{sku}", operationId: "androidpublisher.inappproducts.delete" },
-  { method: "GET", path: "/{packageName}/inappproducts/{sku}", operationId: "androidpublisher.inappproducts.get" },
-  { method: "PATCH", path: "/{packageName}/inappproducts/{sku}", operationId: "androidpublisher.inappproducts.patch" },
-  { method: "PUT", path: "/{packageName}/inappproducts/{sku}", operationId: "androidpublisher.inappproducts.update" },
-  { method: "POST", path: "/{packageName}/orders/{orderId}:refund", operationId: "androidpublisher.orders.refund" },
-  {
-    method: "GET",
-    path: "/{packageName}/purchases/products/{productId}/tokens/{token}",
-    operationId: "androidpublisher.purchases.products.get",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}",
-    operationId: "androidpublisher.purchases.subscriptions.get",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel",
-    operationId: "androidpublisher.purchases.subscriptions.cancel",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer",
-    operationId: "androidpublisher.purchases.subscriptions.defer",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund",
-    operationId: "androidpublisher.purchases.subscriptions.refund",
-  },
-  {
-    method: "POST",
-    path: "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke",
-    operationId: "androidpublisher.purchases.subscriptions.revoke",
-  },
-  {
-    method: "GET",
-    path: "/{packageName}/purchases/voidedpurchases",
-    operationId: "androidpublisher.purchases.voidedpurchases.list",
-  },
-  { method: "GET", path: "/{packageName}/reviews", operationId: "androidpublisher.reviews.list" },
-  { method: "GET", path: "/{packageName}/reviews/{reviewId}", operationId: "androidpublisher.reviews.get" },
-  { method: "POST", path: "/{packageName}/reviews/{reviewId}:reply", operationId: "androidpublisher.reviews.reply" },
+const API_PREFIX = "/{packageName}";
+const OPERATION_PREFIX = "androidpublisher.";
+const PATH_PARAM = /\{([^}]+)\}/g;
+
+/** Route table: `[METHOD, path suffix after /{packageName}, operationId suffix]`. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", "/edits", "edits.insert"],
+  ["DELETE", "/edits/{editId}", "edits.delete"],
+  ["GET", "/edits/{editId}", "edits.get"],
+  ["GET", "/edits/{editId}/apks", "edits.apks.list"],
+  ["POST", "/edits/{editId}/apks", "edits.apks.upload"],
+  ["POST", "/edits/{editId}/apks/externallyHosted", "edits.apks.addexternallyhosted"],
+  ["POST", "/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}", "edits.deobfuscationfiles.upload"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.get"],
+  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.patch"],
+  ["POST", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.upload"],
+  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.update"],
+  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.deleteall"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.list"],
+  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.delete"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.get"],
+  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.patch"],
+  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.update"],
+  ["GET", "/edits/{editId}/bundles", "edits.bundles.list"],
+  ["POST", "/edits/{editId}/bundles", "edits.bundles.upload"],
+  ["GET", "/edits/{editId}/details", "edits.details.get"],
+  ["PATCH", "/edits/{editId}/details", "edits.details.patch"],
+  ["PUT", "/edits/{editId}/details", "edits.details.update"],
+  ["DELETE", "/edits/{editId}/listings", "edits.listings.deleteall"],
+  ["GET", "/edits/{editId}/listings", "edits.listings.list"],
+  ["DELETE", "/edits/{editId}/listings/{language}", "edits.listings.delete"],
+  ["GET", "/edits/{editId}/listings/{language}", "edits.listings.get"],
+  ["PATCH", "/edits/{editId}/listings/{language}", "edits.listings.patch"],
+  ["PUT", "/edits/{editId}/listings/{language}", "edits.listings.update"],
+  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.deleteall"],
+  ["GET", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.list"],
+  ["POST", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.upload"],
+  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}/{imageId}", "edits.images.delete"],
+  ["GET", "/edits/{editId}/testers/{track}", "edits.testers.get"],
+  ["PATCH", "/edits/{editId}/testers/{track}", "edits.testers.patch"],
+  ["PUT", "/edits/{editId}/testers/{track}", "edits.testers.update"],
+  ["GET", "/edits/{editId}/tracks", "edits.tracks.list"],
+  ["GET", "/edits/{editId}/tracks/{track}", "edits.tracks.get"],
+  ["PATCH", "/edits/{editId}/tracks/{track}", "edits.tracks.patch"],
+  ["PUT", "/edits/{editId}/tracks/{track}", "edits.tracks.update"],
+  ["POST", "/edits/{editId}:commit", "edits.commit"],
+  ["POST", "/edits/{editId}:validate", "edits.validate"],
+  ["GET", "/inappproducts", "inappproducts.list"],
+  ["POST", "/inappproducts", "inappproducts.insert"],
+  ["DELETE", "/inappproducts/{sku}", "inappproducts.delete"],
+  ["GET", "/inappproducts/{sku}", "inappproducts.get"],
+  ["PATCH", "/inappproducts/{sku}", "inappproducts.patch"],
+  ["PUT", "/inappproducts/{sku}", "inappproducts.update"],
+  ["POST", "/orders/{orderId}:refund", "orders.refund"],
+  ["GET", "/purchases/products/{productId}/tokens/{token}", "purchases.products.get"],
+  ["GET", "/purchases/subscriptions/{subscriptionId}/tokens/{token}", "purchases.subscriptions.get"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel", "purchases.subscriptions.cancel"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer", "purchases.subscriptions.defer"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund", "purchases.subscriptions.refund"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke", "purchases.subscriptions.revoke"],
+  ["GET", "/purchases/voidedpurchases", "purchases.voidedpurchases.list"],
+  ["GET", "/reviews", "reviews.list"],
+  ["GET", "/reviews/{reviewId}", "reviews.get"],
+  ["POST", "/reviews/{reviewId}:reply", "reviews.reply"],
 ];
+
+/** Method names, aligned with {@link ROUTES}. */
+const NAMES =
+  "editsInsert editsDelete editsGet apksList apksUpload apksAddExternallyHosted deobfuscationFilesUpload expansionFilesGet expansionFilesPatch expansionFilesUpload expansionFilesUpdate apkListingsDeleteAll apkListingsList apkListingsDelete apkListingsGet apkListingsPatch apkListingsUpdate bundlesList bundlesUpload detailsGet detailsPatch detailsUpdate listingsDeleteAll listingsList listingsDelete listingsGet listingsPatch listingsUpdate imagesDeleteAll imagesList imagesUpload imagesDelete testersGet testersPatch testersUpdate tracksList tracksGet tracksPatch tracksUpdate editsCommit editsValidate inappproductsList inappproductsInsert inappproductsDelete inappproductsGet inappproductsPatch inappproductsUpdate ordersRefund purchasesProductsGet purchasesSubscriptionsGet purchasesSubscriptionsCancel purchasesSubscriptionsDefer purchasesSubscriptionsRefund purchasesSubscriptionsRevoke purchasesVoidedpurchasesList reviewsList reviewsGet reviewsReply".split(
+    " "
+  );
+
+/**
+ * Trailing argument shape per route, aligned with {@link ROUTES}:
+ * `1` = JSON body, `2` = query object, `3` = query object + body,
+ * `4` = single query field, `0` = path parameters only.
+ */
+const FLAGS = [
+  "1000111011",
+  "1000011030",
+  "1100001100",
+  "1001100110",
+  "0230033200",
+  "01002241",
+].join("");
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path: API_PREFIX + path,
+  operationId: OPERATION_PREFIX + operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -499,9 +400,11 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://www.googleapis.com/androidpublisher/v2/applications";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const UNSAFE_PATH = /\.\.|\/|\\|%2e|%2f/i;
+const CRLF = /[\r\n]/;
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -512,7 +415,7 @@ function sanitizePathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (UNSAFE_PATH.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -544,7 +447,6 @@ function toQuery(source: object | undefined): Record<string, QueryValue> {
     return out;
   }
   for (const [key, value] of Object.entries(source)) {
-    if (value === undefined || value === null) continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out[key] = value;
     }
@@ -581,16 +483,12 @@ export class AndroidPublisherClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(
-    path: string,
-    pathParams: Record<string, PathValue> = {},
-    query?: Record<string, QueryValue>
-  ): URL {
+  buildUrl(path: string, pathParams: Record<string, PathValue> = {}, query?: Record<string, QueryValue>): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = path.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
@@ -626,526 +524,6 @@ export class AndroidPublisherClient {
     return this.request<T>(method.toUpperCase(), path, pathParams, query, body, options);
   }
 
-  /** `POST /{packageName}/edits` */
-  async editsInsert(packageName: string, body?: AppEdit, options: RequestOptions = {}): Promise<AppEdit> {
-    return this.request<AppEdit>("POST", "/{packageName}/edits", { packageName }, undefined, body, options);
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}` */
-  async editsDelete(packageName: string, editId: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", "/{packageName}/edits/{editId}", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/edits/{editId}` */
-  async editsGet(packageName: string, editId: string, options: RequestOptions = {}): Promise<AppEdit> {
-    return this.request<AppEdit>("GET", "/{packageName}/edits/{editId}", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/edits/{editId}/apks` */
-  async apksList(packageName: string, editId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/edits/{editId}/apks", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `POST /{packageName}/edits/{editId}/apks` */
-  async apksUpload(packageName: string, editId: string, body?: unknown, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("POST", "/{packageName}/edits/{editId}/apks", { packageName, editId }, undefined, body, options);
-  }
-
-  /** `POST /{packageName}/edits/{editId}/apks/externallyHosted` */
-  async apksAddExternallyHosted(packageName: string, editId: string, body?: JsonBody, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "POST",
-      "/{packageName}/edits/{editId}/apks/externallyHosted",
-      { packageName, editId },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}` */
-  async deobfuscationFilesUpload(params: DeobfuscationFilePath, body?: unknown, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "POST",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}` */
-  async expansionFilesGet(params: ExpansionFilePath, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "GET",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}` */
-  async expansionFilesPatch(params: ExpansionFilePath, body?: JsonBody, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "PATCH",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}` */
-  async expansionFilesUpload(params: ExpansionFilePath, body?: unknown, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "POST",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}` */
-  async expansionFilesUpdate(params: ExpansionFilePath, body?: JsonBody, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "PUT",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings` */
-  async apkListingsDeleteAll(params: ApkPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings` */
-  async apkListingsList(params: ApkPath, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "GET",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}` */
-  async apkListingsDelete(params: ApkListingPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}` */
-  async apkListingsGet(params: ApkListingPath, options: RequestOptions = {}): Promise<ApkListing> {
-    return this.request<ApkListing>(
-      "GET",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}` */
-  async apkListingsPatch(params: ApkListingPath, body?: ApkListing, options: RequestOptions = {}): Promise<ApkListing> {
-    return this.request<ApkListing>(
-      "PATCH",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}` */
-  async apkListingsUpdate(params: ApkListingPath, body?: ApkListing, options: RequestOptions = {}): Promise<ApkListing> {
-    return this.request<ApkListing>(
-      "PUT",
-      "/{packageName}/edits/{editId}/apks/{apkVersionCode}/listings/{language}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/bundles` */
-  async bundlesList(packageName: string, editId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/edits/{editId}/bundles", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `POST /{packageName}/edits/{editId}/bundles` */
-  async bundlesUpload(
-    packageName: string,
-    editId: string,
-    query: BundleUploadQuery = {},
-    body?: unknown,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.request<unknown>(
-      "POST",
-      "/{packageName}/edits/{editId}/bundles",
-      { packageName, editId },
-      toQuery(query),
-      body,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/details` */
-  async detailsGet(packageName: string, editId: string, options: RequestOptions = {}): Promise<AppDetails> {
-    return this.request<AppDetails>("GET", "/{packageName}/edits/{editId}/details", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/details` */
-  async detailsPatch(packageName: string, editId: string, body?: AppDetails, options: RequestOptions = {}): Promise<AppDetails> {
-    return this.request<AppDetails>("PATCH", "/{packageName}/edits/{editId}/details", { packageName, editId }, undefined, body, options);
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/details` */
-  async detailsUpdate(packageName: string, editId: string, body?: AppDetails, options: RequestOptions = {}): Promise<AppDetails> {
-    return this.request<AppDetails>("PUT", "/{packageName}/edits/{editId}/details", { packageName, editId }, undefined, body, options);
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/listings` */
-  async listingsDeleteAll(packageName: string, editId: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", "/{packageName}/edits/{editId}/listings", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/edits/{editId}/listings` */
-  async listingsList(packageName: string, editId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/edits/{editId}/listings", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/listings/{language}` */
-  async listingsDelete(packageName: string, editId: string, language: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      "/{packageName}/edits/{editId}/listings/{language}",
-      { packageName, editId, language },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/listings/{language}` */
-  async listingsGet(packageName: string, editId: string, language: string, options: RequestOptions = {}): Promise<Listing> {
-    return this.request<Listing>(
-      "GET",
-      "/{packageName}/edits/{editId}/listings/{language}",
-      { packageName, editId, language },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/listings/{language}` */
-  async listingsPatch(packageName: string, editId: string, language: string, body?: Listing, options: RequestOptions = {}): Promise<Listing> {
-    return this.request<Listing>(
-      "PATCH",
-      "/{packageName}/edits/{editId}/listings/{language}",
-      { packageName, editId, language },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/listings/{language}` */
-  async listingsUpdate(packageName: string, editId: string, language: string, body?: Listing, options: RequestOptions = {}): Promise<Listing> {
-    return this.request<Listing>(
-      "PUT",
-      "/{packageName}/edits/{editId}/listings/{language}",
-      { packageName, editId, language },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/listings/{language}/{imageType}` */
-  async imagesDeleteAll(params: ImagePath, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "DELETE",
-      "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/listings/{language}/{imageType}` */
-  async imagesList(params: ImagePath, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "GET",
-      "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/edits/{editId}/listings/{language}/{imageType}` */
-  async imagesUpload(params: ImagePath, body?: unknown, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>(
-      "POST",
-      "/{packageName}/edits/{editId}/listings/{language}/{imageType}",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /{packageName}/edits/{editId}/listings/{language}/{imageType}/{imageId}` */
-  async imagesDelete(params: ImageIdPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      "/{packageName}/edits/{editId}/listings/{language}/{imageType}/{imageId}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/edits/{editId}/testers/{track}` */
-  async testersGet(params: TrackPath, options: RequestOptions = {}): Promise<Testers> {
-    return this.request<Testers>("GET", "/{packageName}/edits/{editId}/testers/{track}", { ...params }, undefined, undefined, options);
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/testers/{track}` */
-  async testersPatch(params: TrackPath, body?: Testers, options: RequestOptions = {}): Promise<Testers> {
-    return this.request<Testers>("PATCH", "/{packageName}/edits/{editId}/testers/{track}", { ...params }, undefined, body, options);
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/testers/{track}` */
-  async testersUpdate(params: TrackPath, body?: Testers, options: RequestOptions = {}): Promise<Testers> {
-    return this.request<Testers>("PUT", "/{packageName}/edits/{editId}/testers/{track}", { ...params }, undefined, body, options);
-  }
-
-  /** `GET /{packageName}/edits/{editId}/tracks` */
-  async tracksList(packageName: string, editId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/edits/{editId}/tracks", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/edits/{editId}/tracks/{track}` */
-  async tracksGet(params: TrackPath, options: RequestOptions = {}): Promise<Track> {
-    return this.request<Track>("GET", "/{packageName}/edits/{editId}/tracks/{track}", { ...params }, undefined, undefined, options);
-  }
-
-  /** `PATCH /{packageName}/edits/{editId}/tracks/{track}` */
-  async tracksPatch(params: TrackPath, body?: Track, options: RequestOptions = {}): Promise<Track> {
-    return this.request<Track>("PATCH", "/{packageName}/edits/{editId}/tracks/{track}", { ...params }, undefined, body, options);
-  }
-
-  /** `PUT /{packageName}/edits/{editId}/tracks/{track}` */
-  async tracksUpdate(params: TrackPath, body?: Track, options: RequestOptions = {}): Promise<Track> {
-    return this.request<Track>("PUT", "/{packageName}/edits/{editId}/tracks/{track}", { ...params }, undefined, body, options);
-  }
-
-  /** `POST /{packageName}/edits/{editId}:commit` */
-  async editsCommit(packageName: string, editId: string, options: RequestOptions = {}): Promise<AppEdit> {
-    return this.request<AppEdit>("POST", "/{packageName}/edits/{editId}:commit", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `POST /{packageName}/edits/{editId}:validate` */
-  async editsValidate(packageName: string, editId: string, options: RequestOptions = {}): Promise<AppEdit> {
-    return this.request<AppEdit>("POST", "/{packageName}/edits/{editId}:validate", { packageName, editId }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/inappproducts` */
-  async inappproductsList(packageName: string, query: InappproductsListQuery = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/inappproducts", { packageName }, toQuery(query), undefined, options);
-  }
-
-  /** `POST /{packageName}/inappproducts` */
-  async inappproductsInsert(
-    packageName: string,
-    query: InappproductWriteQuery = {},
-    body?: InAppProduct,
-    options: RequestOptions = {}
-  ): Promise<InAppProduct> {
-    return this.request<InAppProduct>("POST", "/{packageName}/inappproducts", { packageName }, toQuery(query), body, options);
-  }
-
-  /** `DELETE /{packageName}/inappproducts/{sku}` */
-  async inappproductsDelete(packageName: string, sku: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", "/{packageName}/inappproducts/{sku}", { packageName, sku }, undefined, undefined, options);
-  }
-
-  /** `GET /{packageName}/inappproducts/{sku}` */
-  async inappproductsGet(packageName: string, sku: string, options: RequestOptions = {}): Promise<InAppProduct> {
-    return this.request<InAppProduct>("GET", "/{packageName}/inappproducts/{sku}", { packageName, sku }, undefined, undefined, options);
-  }
-
-  /** `PATCH /{packageName}/inappproducts/{sku}` */
-  async inappproductsPatch(
-    packageName: string,
-    sku: string,
-    query: InappproductWriteQuery = {},
-    body?: InAppProduct,
-    options: RequestOptions = {}
-  ): Promise<InAppProduct> {
-    return this.request<InAppProduct>("PATCH", "/{packageName}/inappproducts/{sku}", { packageName, sku }, toQuery(query), body, options);
-  }
-
-  /** `PUT /{packageName}/inappproducts/{sku}` */
-  async inappproductsUpdate(
-    packageName: string,
-    sku: string,
-    query: InappproductWriteQuery = {},
-    body?: InAppProduct,
-    options: RequestOptions = {}
-  ): Promise<InAppProduct> {
-    return this.request<InAppProduct>("PUT", "/{packageName}/inappproducts/{sku}", { packageName, sku }, toQuery(query), body, options);
-  }
-
-  /** `POST /{packageName}/orders/{orderId}:refund` */
-  async ordersRefund(params: OrderPath, query: OrderRefundQuery = {}, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", "/{packageName}/orders/{orderId}:refund", { ...params }, toQuery(query), undefined, options);
-  }
-
-  /** `GET /{packageName}/purchases/products/{productId}/tokens/{token}` */
-  async purchasesProductsGet(params: ProductPurchasePath, options: RequestOptions = {}): Promise<ProductPurchase> {
-    return this.request<ProductPurchase>(
-      "GET",
-      "/{packageName}/purchases/products/{productId}/tokens/{token}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}` */
-  async purchasesSubscriptionsGet(params: SubscriptionPath, options: RequestOptions = {}): Promise<SubscriptionPurchase> {
-    return this.request<SubscriptionPurchase>(
-      "GET",
-      "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel` */
-  async purchasesSubscriptionsCancel(params: SubscriptionPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer` */
-  async purchasesSubscriptionsDefer(
-    params: SubscriptionPath,
-    body?: SubscriptionPurchasesDeferRequest,
-    options: RequestOptions = {}
-  ): Promise<SubscriptionPurchasesDeferResponse> {
-    return this.request<SubscriptionPurchasesDeferResponse>(
-      "POST",
-      "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer",
-      { ...params },
-      undefined,
-      body,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund` */
-  async purchasesSubscriptionsRefund(params: SubscriptionPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke` */
-  async purchasesSubscriptionsRevoke(params: SubscriptionPath, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      "/{packageName}/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke",
-      { ...params },
-      undefined,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{packageName}/purchases/voidedpurchases` */
-  async purchasesVoidedpurchasesList(packageName: string, query: VoidedPurchasesQuery = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/purchases/voidedpurchases", { packageName }, toQuery(query), undefined, options);
-  }
-
-  /** `GET /{packageName}/reviews` */
-  async reviewsList(packageName: string, query: ReviewsListQuery = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/{packageName}/reviews", { packageName }, toQuery(query), undefined, options);
-  }
-
-  /** `GET /{packageName}/reviews/{reviewId}` */
-  async reviewsGet(packageName: string, reviewId: string, translationLanguage?: string, options: RequestOptions = {}): Promise<Review> {
-    return this.request<Review>(
-      "GET",
-      "/{packageName}/reviews/{reviewId}",
-      { packageName, reviewId },
-      translationLanguage === undefined ? undefined : { translationLanguage },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /{packageName}/reviews/{reviewId}:reply` */
-  async reviewsReply(packageName: string, reviewId: string, body?: ReviewsReplyRequest, options: RequestOptions = {}): Promise<ReviewsReplyResponse> {
-    return this.request<ReviewsReplyResponse>(
-      "POST",
-      "/{packageName}/reviews/{reviewId}:reply",
-      { packageName, reviewId },
-      undefined,
-      body,
-      options
-    );
-  }
-
   private async request<T>(
     method: string,
     path: string,
@@ -1179,12 +557,7 @@ export class AndroidPublisherClient {
           headers.set("Content-Type", "application/json");
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -1224,6 +597,120 @@ export class AndroidPublisherClient {
       return Math.min(retryAfter * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
+  }
+}
+
+/** Typed operation methods generated from {@link ROUTES}. */
+export interface AndroidPublisherClient {
+  editsInsert(packageName: string, body?: AppEdit, options?: RequestOptions): Promise<AppEdit>;
+  editsDelete(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
+  editsGet(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
+  apksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  apksUpload(packageName: string, editId: string, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  apksAddExternallyHosted(packageName: string, editId: string, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  deobfuscationFilesUpload(params: DeobfuscationFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  expansionFilesGet(params: ExpansionFilePath, options?: RequestOptions): Promise<unknown>;
+  expansionFilesPatch(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  expansionFilesUpload(params: ExpansionFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  expansionFilesUpdate(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  apkListingsDeleteAll(params: ApkPath, options?: RequestOptions): Promise<void>;
+  apkListingsList(params: ApkPath, options?: RequestOptions): Promise<unknown>;
+  apkListingsDelete(params: ApkListingPath, options?: RequestOptions): Promise<void>;
+  apkListingsGet(params: ApkListingPath, options?: RequestOptions): Promise<ApkListing>;
+  apkListingsPatch(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
+  apkListingsUpdate(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
+  bundlesList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  bundlesUpload(packageName: string, editId: string, query?: BundleUploadQuery, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  detailsGet(packageName: string, editId: string, options?: RequestOptions): Promise<AppDetails>;
+  detailsPatch(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
+  detailsUpdate(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
+  listingsDeleteAll(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
+  listingsList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  listingsDelete(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<void>;
+  listingsGet(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<Listing>;
+  listingsPatch(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
+  listingsUpdate(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
+  imagesDeleteAll(params: ImagePath, options?: RequestOptions): Promise<unknown>;
+  imagesList(params: ImagePath, options?: RequestOptions): Promise<unknown>;
+  imagesUpload(params: ImagePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  imagesDelete(params: ImageIdPath, options?: RequestOptions): Promise<void>;
+  testersGet(params: TrackPath, options?: RequestOptions): Promise<Testers>;
+  testersPatch(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
+  testersUpdate(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
+  tracksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  tracksGet(params: TrackPath, options?: RequestOptions): Promise<Track>;
+  tracksPatch(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
+  tracksUpdate(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
+  editsCommit(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
+  editsValidate(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
+  inappproductsList(packageName: string, query?: InappproductsListQuery, options?: RequestOptions): Promise<unknown>;
+  inappproductsInsert(packageName: string, query?: InappproductWriteQuery, body?: InAppProduct, options?: RequestOptions): Promise<InAppProduct>;
+  inappproductsDelete(packageName: string, sku: string, options?: RequestOptions): Promise<void>;
+  inappproductsGet(packageName: string, sku: string, options?: RequestOptions): Promise<InAppProduct>;
+  inappproductsPatch(packageName: string, sku: string, query?: InappproductWriteQuery, body?: InAppProduct, options?: RequestOptions): Promise<InAppProduct>;
+  inappproductsUpdate(packageName: string, sku: string, query?: InappproductWriteQuery, body?: InAppProduct, options?: RequestOptions): Promise<InAppProduct>;
+  ordersRefund(params: OrderPath, query?: OrderRefundQuery, options?: RequestOptions): Promise<void>;
+  purchasesProductsGet(params: ProductPurchasePath, options?: RequestOptions): Promise<ProductPurchase>;
+  purchasesSubscriptionsGet(params: SubscriptionPath, options?: RequestOptions): Promise<SubscriptionPurchase>;
+  purchasesSubscriptionsCancel(params: SubscriptionPath, options?: RequestOptions): Promise<void>;
+  purchasesSubscriptionsDefer(params: SubscriptionPath, body?: SubscriptionPurchasesDeferRequest, options?: RequestOptions): Promise<SubscriptionPurchasesDeferResponse>;
+  purchasesSubscriptionsRefund(params: SubscriptionPath, options?: RequestOptions): Promise<void>;
+  purchasesSubscriptionsRevoke(params: SubscriptionPath, options?: RequestOptions): Promise<void>;
+  purchasesVoidedpurchasesList(packageName: string, query?: VoidedPurchasesQuery, options?: RequestOptions): Promise<unknown>;
+  reviewsList(packageName: string, query?: ReviewsListQuery, options?: RequestOptions): Promise<unknown>;
+  reviewsGet(packageName: string, reviewId: string, translationLanguage?: string, options?: RequestOptions): Promise<Review>;
+  reviewsReply(packageName: string, reviewId: string, body?: ReviewsReplyRequest, options?: RequestOptions): Promise<ReviewsReplyResponse>;
+}
+
+type MethodMap = Record<string, (this: AndroidPublisherClient, ...args: unknown[]) => unknown>;
+
+/**
+ * Translate the positional arguments of a generated method into path
+ * parameters, query values, body and options, then dispatch through
+ * {@link AndroidPublisherClient.call}.
+ */
+function invoke(client: AndroidPublisherClient, index: number, args: unknown[]): Promise<unknown> {
+  const entry = ROUTES[index];
+  if (entry === undefined) {
+    throw new Error(`Unknown route index: ${index}`);
+  }
+  const flags = Number(FLAGS[index] ?? "0");
+  const rest = args.slice();
+  const path = API_PREFIX + entry[1];
+  const params: Record<string, PathValue> = {};
+  const head = rest[0];
+  if (head !== null && typeof head === "object") {
+    Object.assign(params, rest.shift() as Record<string, PathValue>);
+  } else {
+    for (const match of path.matchAll(PATH_PARAM)) {
+      const key = match[1] ?? "";
+      const value = rest.shift();
+      if (typeof value === "string" || typeof value === "number") {
+        params[key] = value;
+      } else {
+        throw new Error(`Missing required path parameter: ${key}`);
+      }
+    }
+  }
+  let query: Record<string, QueryValue> | undefined;
+  if (flags === 4) {
+    const value = rest.shift() as QueryValue;
+    query = value === undefined ? undefined : { translationLanguage: value };
+  } else if (flags & 2) {
+    query = toQuery(rest.shift() as object | undefined);
+  }
+  const body = flags & 1 ? rest.shift() : undefined;
+  const options = (rest.shift() as RequestOptions | undefined) ?? {};
+  return client.call(entry[0], path, params, body, query, options);
+}
+
+const proto = AndroidPublisherClient.prototype as unknown as MethodMap;
+for (let i = 0; i < NAMES.length; i += 1) {
+  const name = NAMES[i];
+  if (name !== undefined) {
+    proto[name] = function (this: AndroidPublisherClient, ...args: unknown[]): unknown {
+      return invoke(this, i, args);
+    };
   }
 }
 
