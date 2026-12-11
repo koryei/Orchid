@@ -1,0 +1,5 @@
+This scratch path is intentionally empty.
+
+Chaos coverage for this package lives in:
+- test/chaos.test.ts
+- test/chaos-retry.test.ts

@@ -307,6 +307,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Cancellation error surfaced when the caller aborts (never retried). */
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Runtime abort check kept outside the loop body so narrowing never hides live state. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 const scope = (subscriptionId: string, resourceGroupName: string): Record<string, string> => ({
   subscriptionId,
   resourceGroupName,
@@ -453,7 +465,13 @@ export class VirtualNetworkGatewayClient {
     return url;
   }
 
-  /** Resolve the bearer token, de-duplicating concurrent refreshes. */
+  /**
+   * Resolve the bearer token, de-duplicating concurrent refreshes.
+   *
+   * Single-flight contract: while one provider call is in flight every
+   * concurrent caller awaits the same promise. A rejected refresh is cleared
+   * (never cached) so the next caller retries instead of inheriting the error.
+   */
   private async currentToken(): Promise<string | undefined> {
     const provider = this.t.tokenProvider;
     if (provider === undefined) return this.t.token;
@@ -503,11 +521,13 @@ export class VirtualNetworkGatewayClient {
     if (body !== undefined) assertSafeValue(body, this.t.maxBytes);
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const callerSignal = options.signal;
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(callerSignal)) throw abortError();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t.timeoutMs);
       const forward = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forward, { once: true });
+      callerSignal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.t.headers)) {
@@ -534,11 +554,13 @@ export class VirtualNetworkGatewayClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, redactSecrets(parsed));
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.t.maxRetries) throw error;
+        if (error instanceof ApiError) throw error;
+        if (isAborted(callerSignal)) throw abortError();
+        if (attempt >= this.t.maxRetries) throw error;
         await sleep(this.t.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forward);
+        callerSignal?.removeEventListener("abort", forward);
       }
     }
   }
