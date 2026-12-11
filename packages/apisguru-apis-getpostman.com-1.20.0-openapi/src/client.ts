@@ -11,66 +11,87 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/apis", operationId: "getAllApIs" },
-  { method: "POST", path: "/apis", operationId: "createApi" },
-  { method: "DELETE", path: "/apis/{apiId}", operationId: "deleteAnApi" },
-  { method: "GET", path: "/apis/{apiId}", operationId: "singleApi" },
-  { method: "PUT", path: "/apis/{apiId}", operationId: "updateAnApi" },
-  { method: "GET", path: "/apis/{apiId}/versions", operationId: "getAllApiVersions" },
-  { method: "POST", path: "/apis/{apiId}/versions", operationId: "createApiVersion" },
-  { method: "DELETE", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "deleteAnApiVersion" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "getAnApiVersion" },
-  { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "updateAnApiVersion" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/contracttest", operationId: "getContractTestRelations" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/documentation", operationId: "getDocumentationRelations" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/environment", operationId: "getEnvironmentRelations" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/integrationtest", operationId: "getIntegrationTestRelations" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/monitor", operationId: "getMonitorRelations" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/relations", operationId: "getLinkedRelations" },
-  { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/relations", operationId: "createRelations" },
-  { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/schemas", operationId: "createSchema" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", operationId: "getSchema" },
-  { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", operationId: "updateSchema" },
-  { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}/collections", operationId: "createCollectionFromSchema" },
-  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/testsuite", operationId: "getTestSuiteRelations" },
-  { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}/{entityType}/{entityId}/syncWithSchema", operationId: "syncRelationsWithSchema" },
-  { method: "GET", path: "/collections", operationId: "allCollections" },
-  { method: "POST", path: "/collections", operationId: "createCollection" },
-  { method: "POST", path: "/collections/fork/{collection_uid}", operationId: "createAFork" },
-  { method: "POST", path: "/collections/merge", operationId: "mergeAFork" },
-  { method: "DELETE", path: "/collections/{collection_uid}", operationId: "deleteCollection" },
-  { method: "GET", path: "/collections/{collection_uid}", operationId: "singleCollection" },
-  { method: "PUT", path: "/collections/{collection_uid}", operationId: "updateCollection" },
-  { method: "GET", path: "/environments", operationId: "allEnvironments" },
-  { method: "POST", path: "/environments", operationId: "createEnvironment" },
-  { method: "DELETE", path: "/environments/{environment_uid}", operationId: "deleteEnvironment" },
-  { method: "GET", path: "/environments/{environment_uid}", operationId: "singleEnvironment" },
-  { method: "PUT", path: "/environments/{environment_uid}", operationId: "updateEnvironment" },
-  { method: "POST", path: "/import/exported", operationId: "importExportedData" },
-  { method: "POST", path: "/import/openapi", operationId: "importExternalApiSpecification" },
-  { method: "GET", path: "/me", operationId: "apiKeyOwner" },
-  { method: "GET", path: "/mocks", operationId: "allMocks" },
-  { method: "POST", path: "/mocks", operationId: "createMock" },
-  { method: "DELETE", path: "/mocks/{mock_uid}", operationId: "deleteMock" },
-  { method: "GET", path: "/mocks/{mock_uid}", operationId: "singleMock" },
-  { method: "PUT", path: "/mocks/{mock_uid}", operationId: "updateMock" },
-  { method: "POST", path: "/mocks/{mock_uid}/publish", operationId: "publishMock" },
-  { method: "DELETE", path: "/mocks/{mock_uid}/unpublish", operationId: "unpublishMock" },
-  { method: "GET", path: "/monitors", operationId: "allMonitors" },
-  { method: "POST", path: "/monitors", operationId: "createMonitor" },
-  { method: "DELETE", path: "/monitors/{monitor_uid}", operationId: "deleteMonitor" },
-  { method: "GET", path: "/monitors/{monitor_uid}", operationId: "singleMonitor" },
-  { method: "PUT", path: "/monitors/{monitor_uid}", operationId: "updateMonitor" },
-  { method: "POST", path: "/monitors/{monitor_uid}/run", operationId: "runAMonitor" },
-  { method: "POST", path: "/webhooks", operationId: "createWebhook" },
-  { method: "GET", path: "/workspaces", operationId: "allWorkspaces" },
-  { method: "POST", path: "/workspaces", operationId: "createWorkspace" },
-  { method: "DELETE", path: "/workspaces/{workspace_id}", operationId: "deleteWorkspace" },
-  { method: "GET", path: "/workspaces/{workspace_id}", operationId: "singleWorkspace" },
-  { method: "PUT", path: "/workspaces/{workspace_id}", operationId: "updateWorkspace" },
+/**
+ * One row of the operation table.
+ *
+ * `method`, `path` and `operationId` describe the OpenAPI operation; `args`
+ * lists the positional arguments of the generated client method, one letter
+ * per argument (`p` path parameters, `b` body, `q` query, `t` text payload),
+ * always followed by an optional {@link RequestOptions}.
+ */
+export type EndpointRow = readonly [method: string, path: string, operationId: string, args: string];
+
+const ROWS: readonly EndpointRow[] = [
+  ["GET", "/apis", "getAllApIs", "q"],
+  ["POST", "/apis", "createApi", "bq"],
+  ["DELETE", "/apis/{apiId}", "deleteAnApi", "p"],
+  ["GET", "/apis/{apiId}", "singleApi", "p"],
+  ["PUT", "/apis/{apiId}", "updateAnApi", "pb"],
+  ["GET", "/apis/{apiId}/versions", "getAllApiVersions", "p"],
+  ["POST", "/apis/{apiId}/versions", "createApiVersion", "pb"],
+  ["DELETE", "/apis/{apiId}/versions/{apiVersionId}", "deleteAnApiVersion", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}", "getAnApiVersion", "p"],
+  ["PUT", "/apis/{apiId}/versions/{apiVersionId}", "updateAnApiVersion", "pb"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/contracttest", "getContractTestRelations", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/documentation", "getDocumentationRelations", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/environment", "getEnvironmentRelations", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/integrationtest", "getIntegrationTestRelations", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/monitor", "getMonitorRelations", "p"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/relations", "getLinkedRelations", "p"],
+  ["POST", "/apis/{apiId}/versions/{apiVersionId}/relations", "createRelations", "pb"],
+  ["POST", "/apis/{apiId}/versions/{apiVersionId}/schemas", "createSchema", "pb"],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", "getSchema", "p"],
+  ["PUT", "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", "updateSchema", "pb"],
+  [
+    "POST",
+    "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}/collections",
+    "createCollectionFromSchema",
+    "pbq",
+  ],
+  ["GET", "/apis/{apiId}/versions/{apiVersionId}/testsuite", "getTestSuiteRelations", "p"],
+  ["PUT", "/apis/{apiId}/versions/{apiVersionId}/{entityType}/{entityId}/syncWithSchema", "syncRelationsWithSchema", "p"],
+  ["GET", "/collections", "allCollections", ""],
+  ["POST", "/collections", "createCollection", "b"],
+  ["POST", "/collections/fork/{collection_uid}", "createAFork", "pbq"],
+  ["POST", "/collections/merge", "mergeAFork", "b"],
+  ["DELETE", "/collections/{collection_uid}", "deleteCollection", "p"],
+  ["GET", "/collections/{collection_uid}", "singleCollection", "p"],
+  ["PUT", "/collections/{collection_uid}", "updateCollection", "pb"],
+  ["GET", "/environments", "allEnvironments", ""],
+  ["POST", "/environments", "createEnvironment", "b"],
+  ["DELETE", "/environments/{environment_uid}", "deleteEnvironment", "p"],
+  ["GET", "/environments/{environment_uid}", "singleEnvironment", "p"],
+  ["PUT", "/environments/{environment_uid}", "updateEnvironment", "pb"],
+  ["POST", "/import/exported", "importExportedData", "t"],
+  ["POST", "/import/openapi", "importExternalApiSpecification", "b"],
+  ["GET", "/me", "apiKeyOwner", ""],
+  ["GET", "/mocks", "allMocks", ""],
+  ["POST", "/mocks", "createMock", "b"],
+  ["DELETE", "/mocks/{mock_uid}", "deleteMock", "p"],
+  ["GET", "/mocks/{mock_uid}", "singleMock", "p"],
+  ["PUT", "/mocks/{mock_uid}", "updateMock", "pb"],
+  ["POST", "/mocks/{mock_uid}/publish", "publishMock", "p"],
+  ["DELETE", "/mocks/{mock_uid}/unpublish", "unpublishMock", "p"],
+  ["GET", "/monitors", "allMonitors", ""],
+  ["POST", "/monitors", "createMonitor", "b"],
+  ["DELETE", "/monitors/{monitor_uid}", "deleteMonitor", "p"],
+  ["GET", "/monitors/{monitor_uid}", "singleMonitor", "p"],
+  ["PUT", "/monitors/{monitor_uid}", "updateMonitor", "pb"],
+  ["POST", "/monitors/{monitor_uid}/run", "runAMonitor", "p"],
+  ["POST", "/webhooks", "createWebhook", "bq"],
+  ["GET", "/workspaces", "allWorkspaces", ""],
+  ["POST", "/workspaces", "createWorkspace", "b"],
+  ["DELETE", "/workspaces/{workspace_id}", "deleteWorkspace", "p"],
+  ["GET", "/workspaces/{workspace_id}", "singleWorkspace", "p"],
+  ["PUT", "/workspaces/{workspace_id}", "updateWorkspace", "pb"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -219,9 +240,12 @@ const DEFAULT_BASE_URL = "https://api.getpostman.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_SEGMENT = /[\\/]/;
 const MAX_RETRY_DELAY_MS = 2_000;
+const PLACEHOLDER = /\{([^}]+)\}/g;
+const CRLF = /[\r\n]/;
+const SECONDS = /^\d+(?:\.\d+)?$/;
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -241,7 +265,7 @@ function sleep(ms: number): Promise<void> {
  */
 export function fillPath(template: string, raw?: object): string {
   const params = (raw ?? {}) as Record<string, unknown>;
-  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
+  return template.replace(PLACEHOLDER, (_match: string, key: string) => {
     const value = params[key];
     if (typeof value !== "string" && typeof value !== "number") {
       throw new Error(`Missing path parameter: ${key}`);
@@ -291,13 +315,50 @@ export function parseRetryAfter(value: string | null): number | null {
   if (value === null) return null;
   const text = value.trim();
   if (text.length === 0) return null;
-  const seconds = /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
+  const seconds = SECONDS.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
 }
 
+function encodeBody(body: unknown, contentType: string): BodyInit {
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array) return new Blob([new Uint8Array(body).buffer]);
+  if (body instanceof ArrayBuffer) return body;
+  if (body instanceof Blob) return body;
+  if (body instanceof FormData) return body;
+  if (body instanceof URLSearchParams) return body;
+  if (contentType.includes("json")) return JSON.stringify(body);
+  return String(body);
+}
+
+/** Map the positional arguments of a generated method onto {@link CallArgs}. */
+function argsFor(code: string, args: readonly unknown[]): CallArgs {
+  const call: CallArgs = {};
+  for (let index = 0; index < code.length; index += 1) {
+    const kind = code[index];
+    const value = args[index];
+    if (kind === "p") {
+      call.path = value as object;
+    } else if (kind === "q") {
+      call.query = value as object;
+    } else if (kind === "b") {
+      call.body = value;
+    } else {
+      call.body = { payload: value };
+    }
+  }
+  const options = args[code.length];
+  if (options !== undefined) {
+    call.options = options as RequestOptions;
+  }
+  return call;
+}
+
 /**
  * Typed client for the Postman API.
+ *
+ * Every operation of the document is a method generated from the operation
+ * table and is also reachable through {@link OrchidClient.call}.
  *
  * @example
  * const client = new OrchidClient({ apiKey: process.env.POSTMAN_API_KEY });
@@ -345,7 +406,7 @@ export class OrchidClient {
     const url = this.buildUrl(fillPath(template, args.path), args.query);
     const hasBody = args.body !== undefined;
     const contentType = args.contentType ?? "application/json";
-    const payload = hasBody ? this.encodeBody(args.body, contentType) : undefined;
+    const payload = hasBody ? encodeBody(args.body, contentType) : undefined;
     const label = `${method} ${template}`;
     const external = args.options?.signal;
     let attempt = 0;
@@ -440,17 +501,6 @@ export class OrchidClient {
     await this.pendingRefresh;
   }
 
-  private encodeBody(body: unknown, contentType: string): BodyInit {
-    if (typeof body === "string") return body;
-    if (body instanceof Uint8Array) return new Blob([new Uint8Array(body).buffer]);
-    if (body instanceof ArrayBuffer) return body;
-    if (body instanceof Blob) return body;
-    if (body instanceof FormData) return body;
-    if (body instanceof URLSearchParams) return body;
-    if (contentType.includes("json")) return JSON.stringify(body);
-    return String(body);
-  }
-
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
     if (retryAfter !== null) {
@@ -458,316 +508,96 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /** `GET /apis` — list every API visible to the key holder. */
-  getAllApIs(params: ApiListQuery = {}, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis", { query: params, options });
-  }
-
-  /** `POST /apis` — create an API with a default version. */
-  createApi(body: JsonObject, params: WorkspaceQuery = {}, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/apis", { query: params, body, options });
-  }
-
-  /** `DELETE /apis/{apiId}` — delete an API. */
-  deleteAnApi(params: ApiId, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/apis/{apiId}", { path: params, options });
-  }
-
-  /** `GET /apis/{apiId}` — fetch a single API. */
-  singleApi(params: ApiId, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}", { path: params, options });
-  }
-
-  /** `PUT /apis/{apiId}` — update an API. */
-  updateAnApi(params: ApiId, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/apis/{apiId}", { path: params, body, options });
-  }
-
-  /** `GET /apis/{apiId}/versions` — list API versions. */
-  getAllApiVersions(params: ApiId, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions", { path: params, options });
-  }
-
-  /** `POST /apis/{apiId}/versions` — create an API version. */
-  createApiVersion(params: ApiId, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/apis/{apiId}/versions", { path: params, body, options });
-  }
-
-  /** `DELETE /apis/{apiId}/versions/{apiVersionId}` — delete an API version. */
-  deleteAnApiVersion(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/apis/{apiId}/versions/{apiVersionId}", { path: params, options });
-  }
-
-  /** `GET /apis/{apiId}/versions/{apiVersionId}` — fetch an API version. */
-  getAnApiVersion(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}", { path: params, options });
-  }
-
-  /** `PUT /apis/{apiId}/versions/{apiVersionId}` — rename an API version. */
-  updateAnApiVersion(params: ApiVersionRef, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/apis/{apiId}/versions/{apiVersionId}", { path: params, body, options });
-  }
-
-  /** `GET .../contracttest` — contract test relations of a version. */
-  getContractTestRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/contracttest", { path: params, options });
-  }
-
-  /** `GET .../documentation` — documentation relations of a version. */
-  getDocumentationRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/documentation", { path: params, options });
-  }
-
-  /** `GET .../environment` — environment relations of a version. */
-  getEnvironmentRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/environment", { path: params, options });
-  }
-
-  /** `GET .../integrationtest` — integration test relations of a version. */
-  getIntegrationTestRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/integrationtest", { path: params, options });
-  }
-
-  /** `GET .../monitor` — monitor relations of a version. */
-  getMonitorRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/monitor", { path: params, options });
-  }
-
-  /** `GET .../relations` — every relation linked to a version. */
-  getLinkedRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/relations", { path: params, options });
-  }
-
-  /** `POST .../relations` — link existing entities to a version. */
-  createRelations(params: ApiVersionRef, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/apis/{apiId}/versions/{apiVersionId}/relations", { path: params, body, options });
-  }
-
-  /** `POST .../schemas` — attach a schema to a version. */
-  createSchema(params: ApiVersionRef, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/apis/{apiId}/versions/{apiVersionId}/schemas", { path: params, body, options });
-  }
-
-  /** `GET .../schemas/{schemaId}` — fetch one schema. */
-  getSchema(params: SchemaRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", { path: params, options });
-  }
-
-  /** `PUT .../schemas/{schemaId}` — update one schema. */
-  updateSchema(params: SchemaRef, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", {
-      path: params,
-      body,
-      options,
-    });
-  }
-
-  /** `POST .../schemas/{schemaId}/collections` — generate a collection from a schema. */
+/** One generated method per OpenAPI operation, declared from the table. */
+export interface OrchidClient {
+  getAllApIs(query?: ApiListQuery, options?: RequestOptions): Promise<ApiResponse>;
+  createApi(body: JsonObject, query?: WorkspaceQuery, options?: RequestOptions): Promise<ApiResponse>;
+  deleteAnApi(params: ApiId, options?: RequestOptions): Promise<ApiResponse>;
+  singleApi(params: ApiId, options?: RequestOptions): Promise<ApiResponse>;
+  updateAnApi(params: ApiId, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  getAllApiVersions(params: ApiId, options?: RequestOptions): Promise<ApiResponse>;
+  createApiVersion(params: ApiId, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteAnApiVersion(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getAnApiVersion(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  updateAnApiVersion(params: ApiVersionRef, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  getContractTestRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getDocumentationRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getEnvironmentRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getIntegrationTestRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getMonitorRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  getLinkedRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  createRelations(params: ApiVersionRef, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  createSchema(params: ApiVersionRef, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  getSchema(params: SchemaRef, options?: RequestOptions): Promise<ApiResponse>;
+  updateSchema(params: SchemaRef, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
   createCollectionFromSchema(
     params: SchemaRef,
     body: JsonObject,
-    query: WorkspaceQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ApiResponse> {
-    return this.call("POST", "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}/collections", {
-      path: params,
-      query,
-      body,
-      options,
-    });
-  }
+    query?: WorkspaceQuery,
+    options?: RequestOptions
+  ): Promise<ApiResponse>;
+  getTestSuiteRelations(params: ApiVersionRef, options?: RequestOptions): Promise<ApiResponse>;
+  syncRelationsWithSchema(params: EntityRef, options?: RequestOptions): Promise<ApiResponse>;
+  allCollections(options?: RequestOptions): Promise<ApiResponse>;
+  createCollection(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  createAFork(params: CollectionUid, body: JsonObject, query?: WorkspaceQuery, options?: RequestOptions): Promise<ApiResponse>;
+  mergeAFork(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteCollection(params: CollectionUid, options?: RequestOptions): Promise<ApiResponse>;
+  singleCollection(params: CollectionUid, options?: RequestOptions): Promise<ApiResponse>;
+  updateCollection(params: CollectionUid, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  allEnvironments(options?: RequestOptions): Promise<ApiResponse>;
+  createEnvironment(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteEnvironment(params: EnvironmentUid, options?: RequestOptions): Promise<ApiResponse>;
+  singleEnvironment(params: EnvironmentUid, options?: RequestOptions): Promise<ApiResponse>;
+  updateEnvironment(params: EnvironmentUid, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  importExportedData(payload: string, options?: RequestOptions): Promise<ApiResponse>;
+  importExternalApiSpecification(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  apiKeyOwner(options?: RequestOptions): Promise<MeResponse>;
+  allMocks(options?: RequestOptions): Promise<ApiResponse>;
+  createMock(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteMock(params: MockUid, options?: RequestOptions): Promise<ApiResponse>;
+  singleMock(params: MockUid, options?: RequestOptions): Promise<ApiResponse>;
+  updateMock(params: MockUid, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  publishMock(params: MockUid, options?: RequestOptions): Promise<ApiResponse>;
+  unpublishMock(params: MockUid, options?: RequestOptions): Promise<ApiResponse>;
+  allMonitors(options?: RequestOptions): Promise<ApiResponse>;
+  createMonitor(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteMonitor(params: MonitorUid, options?: RequestOptions): Promise<ApiResponse>;
+  singleMonitor(params: MonitorUid, options?: RequestOptions): Promise<ApiResponse>;
+  updateMonitor(params: MonitorUid, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  runAMonitor(params: MonitorUid, options?: RequestOptions): Promise<ApiResponse>;
+  createWebhook(body: JsonObject, query?: WorkspaceQuery, options?: RequestOptions): Promise<ApiResponse>;
+  allWorkspaces(options?: RequestOptions): Promise<ApiResponse>;
+  createWorkspace(body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+  deleteWorkspace(params: WorkspaceId, options?: RequestOptions): Promise<ApiResponse>;
+  singleWorkspace(params: WorkspaceId, options?: RequestOptions): Promise<ApiResponse>;
+  updateWorkspace(params: WorkspaceId, body: JsonObject, options?: RequestOptions): Promise<ApiResponse>;
+}
 
-  /** `GET .../testsuite` — test suite relations of a version. */
-  getTestSuiteRelations(params: ApiVersionRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/apis/{apiId}/versions/{apiVersionId}/testsuite", { path: params, options });
-  }
-
-  /** `PUT .../{entityType}/{entityId}/syncWithSchema` — resync a relation with the schema. */
-  syncRelationsWithSchema(params: EntityRef, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/apis/{apiId}/versions/{apiVersionId}/{entityType}/{entityId}/syncWithSchema", {
-      path: params,
-      options,
-    });
-  }
-
-  /** `GET /collections` — list every collection. */
-  allCollections(options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/collections", { options });
-  }
-
-  /** `POST /collections` — create a collection from a v2 body. */
-  createCollection(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/collections", { body, options });
-  }
-
-  /** `POST /collections/fork/{collection_uid}` — fork a collection. */
-  createAFork(
-    params: CollectionUid,
-    body: JsonObject,
-    query: WorkspaceQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ApiResponse> {
-    return this.call("POST", "/collections/fork/{collection_uid}", { path: params, query, body, options });
-  }
-
-  /** `POST /collections/merge` — merge a forked collection back. */
-  mergeAFork(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/collections/merge", { body, options });
-  }
-
-  /** `DELETE /collections/{collection_uid}` — delete a collection. */
-  deleteCollection(params: CollectionUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/collections/{collection_uid}", { path: params, options });
-  }
-
-  /** `GET /collections/{collection_uid}` — fetch a collection. */
-  singleCollection(params: CollectionUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/collections/{collection_uid}", { path: params, options });
-  }
-
-  /** `PUT /collections/{collection_uid}` — replace a collection. */
-  updateCollection(params: CollectionUid, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/collections/{collection_uid}", { path: params, body, options });
-  }
-
-  /** `GET /environments` — list every environment. */
-  allEnvironments(options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/environments", { options });
-  }
-
-  /** `POST /environments` — create an environment. */
-  createEnvironment(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/environments", { body, options });
-  }
-
-  /** `DELETE /environments/{environment_uid}` — delete an environment. */
-  deleteEnvironment(params: EnvironmentUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/environments/{environment_uid}", { path: params, options });
-  }
-
-  /** `GET /environments/{environment_uid}` — fetch an environment. */
-  singleEnvironment(params: EnvironmentUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/environments/{environment_uid}", { path: params, options });
-  }
-
-  /** `PUT /environments/{environment_uid}` — replace an environment. */
-  updateEnvironment(params: EnvironmentUid, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/environments/{environment_uid}", { path: params, body, options });
-  }
-
-  /** `POST /import/exported` — import an exported archive. */
-  importExportedData(payload: string, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/import/exported", { body: { payload }, options });
-  }
-
-  /** `POST /import/openapi` — import an external specification. */
-  importExternalApiSpecification(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/import/openapi", { body, options });
-  }
-
-  /** `GET /me` — owner of the API key. */
-  apiKeyOwner(options: RequestOptions = {}): Promise<MeResponse> {
-    return this.call<MeResponse>("GET", "/me", { options });
-  }
-
-  /** `GET /mocks` — list every mock server. */
-  allMocks(options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/mocks", { options });
-  }
-
-  /** `POST /mocks` — create a mock server. */
-  createMock(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/mocks", { body, options });
-  }
-
-  /** `DELETE /mocks/{mock_uid}` — delete a mock server. */
-  deleteMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/mocks/{mock_uid}", { path: params, options });
-  }
-
-  /** `GET /mocks/{mock_uid}` — fetch a mock server. */
-  singleMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/mocks/{mock_uid}", { path: params, options });
-  }
-
-  /** `PUT /mocks/{mock_uid}` — update a mock server. */
-  updateMock(params: MockUid, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/mocks/{mock_uid}", { path: params, body, options });
-  }
-
-  /** `POST /mocks/{mock_uid}/publish` — publish a mock server. */
-  publishMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/mocks/{mock_uid}/publish", { path: params, options });
-  }
-
-  /** `DELETE /mocks/{mock_uid}/unpublish` — unpublish a mock server. */
-  unpublishMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/mocks/{mock_uid}/unpublish", { path: params, options });
-  }
-
-  /** `GET /monitors` — list every monitor. */
-  allMonitors(options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/monitors", { options });
-  }
-
-  /** `POST /monitors` — create a monitor. */
-  createMonitor(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/monitors", { body, options });
-  }
-
-  /** `DELETE /monitors/{monitor_uid}` — delete a monitor. */
-  deleteMonitor(params: MonitorUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/monitors/{monitor_uid}", { path: params, options });
-  }
-
-  /** `GET /monitors/{monitor_uid}` — fetch a monitor. */
-  singleMonitor(params: MonitorUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/monitors/{monitor_uid}", { path: params, options });
-  }
-
-  /** `PUT /monitors/{monitor_uid}` — update a monitor. */
-  updateMonitor(params: MonitorUid, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/monitors/{monitor_uid}", { path: params, body, options });
-  }
-
-  /** `POST /monitors/{monitor_uid}/run` — run a monitor now. */
-  runAMonitor(params: MonitorUid, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/monitors/{monitor_uid}/run", { path: params, options });
-  }
-
-  /** `POST /webhooks` — create a webhook. */
-  createWebhook(body: JsonObject, query: WorkspaceQuery = {}, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/webhooks", { query, body, options });
-  }
-
-  /** `GET /workspaces` — list every workspace. */
-  allWorkspaces(options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/workspaces", { options });
-  }
-
-  /** `POST /workspaces` — create a workspace. */
-  createWorkspace(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/workspaces", { body, options });
-  }
-
-  /** `DELETE /workspaces/{workspace_id}` — delete a workspace. */
-  deleteWorkspace(params: WorkspaceId, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("DELETE", "/workspaces/{workspace_id}", { path: params, options });
-  }
-
-  /** `GET /workspaces/{workspace_id}` — fetch a workspace. */
-  singleWorkspace(params: WorkspaceId, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("GET", "/workspaces/{workspace_id}", { path: params, options });
-  }
-
-  /** `PUT /workspaces/{workspace_id}` — update a workspace. */
-  updateWorkspace(params: WorkspaceId, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("PUT", "/workspaces/{workspace_id}", { path: params, body, options });
-  }
+const METHODS = OrchidClient.prototype as unknown as Record<string, unknown>;
+for (const [method, path, operationId, code] of ROWS) {
+  METHODS[operationId] = function generated(this: OrchidClient, ...args: unknown[]): Promise<ApiResponse> {
+    return this.call(method, path, argsFor(code, args));
+  };
 }
 
 /** Create a client with the given options. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Positional argument code of every operation, keyed by `operationId`. */
+const ARGS: ReadonlyMap<string, string> = new Map(ROWS.map(([, , operationId, code]) => [operationId, code]));
+
+/**
+ * Positional argument code of an operation.
+ *
+ * One letter per client method argument (`p` path parameters, `b` body,
+ * `q` query, `t` text payload), always followed by an optional
+ * {@link RequestOptions}; empty for operations that take no input.
+ */
+export function endpointArgs(operationId: string): string {
+  return ARGS.get(operationId) ?? "";
 }
