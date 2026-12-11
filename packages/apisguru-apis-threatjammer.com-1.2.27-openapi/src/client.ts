@@ -3,6 +3,9 @@
  * (`apisguru-apis-threatjammer.com-1.2.27-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is reachable through {@link OrchidClient.request} and the
+ * compact {@link OrchidClient.call} route dispatcher; the few hot operations
+ * get a typed convenience method on top.
  */
 import {
   assertSafePath,
@@ -124,6 +127,12 @@ GET /v1/ua/type/{code}
 GET /v1/ua/vendor/{code}
 GET /v1/ua/{user_agent_urlencoded}`;
 
+/** Split one `METHOD path` row of {@link ROUTES}. */
+function splitRoute(route: string): { method: string; path: string } {
+  const gap = route.indexOf(" ");
+  return { method: route.slice(0, gap), path: route.slice(gap + 1) };
+}
+
 /** Stable, deterministic operation id derived from the route itself. */
 function operationIdOf(method: string, path: string): string {
   return `${method.toLowerCase()}${path.replace(/[^a-z0-9]+/gi, "_")}`;
@@ -131,10 +140,8 @@ function operationIdOf(method: string, path: string): string {
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.split("\n").map((line: string): EndpointSpec => {
-  const gap = line.indexOf(" ");
-  const method = line.slice(0, gap);
-  const path = line.slice(gap + 1);
-  return { method, path, operationId: operationIdOf(method, path) };
+  const route = splitRoute(line);
+  return { method: route.method, path: route.path, operationId: operationIdOf(route.method, route.path) };
 });
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -289,6 +296,12 @@ export class OrchidClient {
     return url;
   }
 
+  /** Dispatch one route such as `"GET /v1/token"` with optional extras. */
+  call<T>(route: string, init: Partial<RequestSpec> = {}, options: RequestOptions = {}): Promise<T> {
+    const base = splitRoute(route);
+    return this.request<T>({ method: base.method, path: base.path, ...init }, options);
+  }
+
   /** Execute any operation described by {@link RequestSpec}. */
   async request<T>(spec: RequestSpec, options: RequestOptions = {}): Promise<T> {
     const path = fillPath(spec.path, spec.pathParams);
@@ -360,573 +373,51 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 
-  /** Dispatch one route, merging any path/query/body extras into the spec. */
-  private op<T>(method: string, path: string, options: RequestOptions, extra: Partial<RequestSpec> = {}): Promise<T> {
-    return this.request<T>({ method, path, ...extra }, options);
-  }
-
-  /** `POST /v1/allowlist/private` */
-  createPrivateAllowlist(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/allowlist/private", options, { body });
-  }
-
-  /** `GET /v1/allowlist/private/all` */
-  getAllPrivateAllowlists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/private/all", options);
-  }
-
-  /** `GET /v1/allowlist/private/all/{resource_type}` */
-  getAllPrivateAllowlistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/private/all/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `GET /v1/allowlist/private/ip/{address}` */
-  queryPrivateAllowlistsByIp(address: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/private/ip/{address}", options, { pathParams: { address } });
-  }
-
-  /** `DELETE /v1/allowlist/private/{allowlist_id}` */
-  deletePrivateAllowlist(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/allowlist/private/{allowlist_id}", options, { pathParams: { allowlist_id: allowlistId } });
-  }
-
-  /** `GET /v1/allowlist/private/{allowlist_id}` */
-  getPrivateAllowlist(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/private/{allowlist_id}", options, { pathParams: { allowlist_id: allowlistId } });
-  }
-
-  /** `PUT /v1/allowlist/private/{allowlist_id}` */
-  updatePrivateAllowlist(allowlistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/allowlist/private/{allowlist_id}", options, {
-      pathParams: { allowlist_id: allowlistId },
-      body,
-    });
-  }
-
-  /** `DELETE /v1/allowlist/private/{allowlist_id}/content` */
-  deletePrivateAllowlistContent(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/allowlist/private/{allowlist_id}/content", options, {
-      pathParams: { allowlist_id: allowlistId },
-    });
-  }
-
-  /** `GET /v1/allowlist/private/{allowlist_id}/content` */
-  getPrivateAllowlistContent(allowlistId: string, params: PageParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/private/{allowlist_id}/content", options, {
-      pathParams: { allowlist_id: allowlistId },
-      query: pageQuery(params),
-    });
-  }
-
-  /** `PUT /v1/allowlist/private/{allowlist_id}/content` */
-  updatePrivateAllowlistContent(allowlistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/allowlist/private/{allowlist_id}/content", options, {
-      pathParams: { allowlist_id: allowlistId },
-      body,
-    });
-  }
-
-  /** `PUT /v1/allowlist/private/{allowlist_id}/origin` */
-  changePrivateAllowlistOriginStatus(allowlistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/allowlist/private/{allowlist_id}/origin", options, {
-      pathParams: { allowlist_id: allowlistId },
-      body,
-    });
-  }
-
-  /** `GET /v1/allowlist/public/all` */
-  getAllPublicAllowlists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/all", options);
-  }
-
-  /** `GET /v1/allowlist/public/all/{resource_type}` */
-  getAllPublicAllowlistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/all/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `GET /v1/allowlist/public/ip/{address}` */
-  queryPublicAllowlistsByIp(address: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/ip/{address}", options, { pathParams: { address } });
-  }
-
-  /** `GET /v1/allowlist/public/owned` */
-  getOwnedPublicAllowlists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/owned", options);
-  }
-
-  /** `GET /v1/allowlist/public/owned/{resource_type}` */
-  getOwnedPublicAllowlistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/owned/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `DELETE /v1/allowlist/public/{allowlist_id}` */
-  deletePublicAllowlist(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/allowlist/public/{allowlist_id}", options, { pathParams: { allowlist_id: allowlistId } });
-  }
-
-  /** `GET /v1/allowlist/public/{allowlist_id}` */
-  getPublicAllowlist(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/allowlist/public/{allowlist_id}", options, { pathParams: { allowlist_id: allowlistId } });
-  }
-
-  /** `PUT /v1/allowlist/public/{allowlist_id}` */
-  changePublicAllowlistStatus(allowlistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/allowlist/public/{allowlist_id}", options, {
-      pathParams: { allowlist_id: allowlistId },
-      body,
-    });
-  }
-
-  /** `PUT /v1/allowlist/public/{allowlist_id}/origin` */
-  changePublicAllowlistOriginStatus(allowlistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/allowlist/public/{allowlist_id}/origin", options, {
-      pathParams: { allowlist_id: allowlistId },
-      body,
-    });
-  }
-
-  /** `GET /v1/asn/ip/{ip_address}` */
-  queryAsnByIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/ip/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `POST /v1/asn/prefix` */
-  queryAsnPrefix(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/asn/prefix", options, { body });
-  }
-
-  /** `GET /v1/asn/registry/all` */
-  queryAsnRegistries(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/registry/all", options);
-  }
-
-  /** `GET /v1/asn/registry/{code}` */
-  queryAsnRegistry(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/registry/{code}", options, { pathParams: { code } });
-  }
-
-  /** `GET /v1/asn/status/all` */
-  queryAsnStatuses(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/status/all", options);
-  }
-
-  /** `GET /v1/asn/status/{code}` */
-  queryAsnStatus(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/status/{code}", options, { pathParams: { code } });
-  }
-
-  /** `GET /v1/asn/{number}` */
-  queryAsn(number: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/{number}", options, { pathParams: { number } });
-  }
-
-  /** `GET /v1/asn/{number}/prefixes` */
-  queryAsnPrefixes(number: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/asn/{number}/prefixes", options, { pathParams: { number } });
-  }
-
-  /** `POST /v1/assess/ip` */
-  assessIpSet(addresses: readonly string[], options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/assess/ip", options, { body: addresses });
-  }
-
-  /** `POST /v1/assess/ip/csv` */
-  assessIpSetCsv(csvFile: Blob, strictParse?: boolean, options: RequestOptions = {}): Promise<unknown> {
-    const form = new FormData();
-    form.set("csv_file", csvFile);
-    return this.op("POST", "/v1/assess/ip/csv", options, { query: { strict_parse: strictParse }, form });
-  }
-
-  /** `GET /v1/assess/ip/{ip_address}` */
-  assessIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/assess/ip/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `GET /v1/datacenter/ip/{ip_address}` */
-  queryDatacenterByIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/datacenter/ip/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `POST /v1/datacenter/prefix` */
-  queryDatacenterPrefix(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/datacenter/prefix", options, { body });
-  }
-
-  /** `GET /v1/datacenter/{datacenter_id}` */
-  queryDatacenter(datacenterId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/datacenter/{datacenter_id}", options, { pathParams: { datacenter_id: datacenterId } });
-  }
-
-  /** `GET /v1/datacenter/{datacenter_id}/prefixes` */
-  queryDatacenterPrefixes(datacenterId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/datacenter/{datacenter_id}/prefixes", options, { pathParams: { datacenter_id: datacenterId } });
-  }
-
-  /** `GET /v1/dataset/ip` */
-  queryDatasets(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/dataset/ip", options);
-  }
-
-  /** `GET /v1/dataset/ip/{name}` */
-  queryDataset(name: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/dataset/ip/{name}", options, { pathParams: { name } });
-  }
-
-  /** `POST /v1/denylist/private` */
-  createPrivateDenylist(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/denylist/private", options, { body });
-  }
-
-  /** `GET /v1/denylist/private/all` */
-  getAllPrivateDenylists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/private/all", options);
-  }
-
-  /** `GET /v1/denylist/private/all/{resource_type}` */
-  getAllPrivateDenylistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/private/all/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `GET /v1/denylist/private/ip/{address}` */
-  queryPrivateDenylistsByIp(address: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/private/ip/{address}", options, { pathParams: { address } });
-  }
-
-  /** `DELETE /v1/denylist/private/{denylist_id}` */
-  deletePrivateDenylist(denylistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/denylist/private/{denylist_id}", options, { pathParams: { denylist_id: denylistId } });
-  }
-
-  /** `GET /v1/denylist/private/{denylist_id}` */
-  getPrivateDenylist(denylistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/private/{denylist_id}", options, { pathParams: { denylist_id: denylistId } });
-  }
-
-  /** `PUT /v1/denylist/private/{denylist_id}` */
-  updatePrivateDenylist(denylistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/denylist/private/{denylist_id}", options, {
-      pathParams: { denylist_id: denylistId },
-      body,
-    });
-  }
-
-  /** `DELETE /v1/denylist/private/{denylist_id}/content` */
-  deletePrivateDenylistContent(denylistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/denylist/private/{denylist_id}/content", options, {
-      pathParams: { denylist_id: denylistId },
-    });
-  }
-
-  /** `GET /v1/denylist/private/{denylist_id}/content` */
-  getPrivateDenylistContent(denylistId: string, params: PageParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/private/{denylist_id}/content", options, {
-      pathParams: { denylist_id: denylistId },
-      query: pageQuery(params),
-    });
-  }
-
-  /** `PUT /v1/denylist/private/{denylist_id}/content` */
-  updatePrivateDenylistContent(denylistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/denylist/private/{denylist_id}/content", options, {
-      pathParams: { denylist_id: denylistId },
-      body,
-    });
-  }
-
-  /** `PUT /v1/denylist/private/{denylist_id}/origin` */
-  changePrivateDenylistOriginStatus(denylistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/denylist/private/{denylist_id}/origin", options, {
-      pathParams: { denylist_id: denylistId },
-      body,
-    });
-  }
-
-  /** `GET /v1/denylist/public/all` */
-  getAllPublicDenylists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/all", options);
-  }
-
-  /** `GET /v1/denylist/public/all/{resource_type}` */
-  getAllPublicDenylistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/all/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `GET /v1/denylist/public/ip/{address}` */
-  queryPublicDenylistsByIp(address: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/ip/{address}", options, { pathParams: { address } });
-  }
-
-  /** `GET /v1/denylist/public/owned` */
-  getOwnedPublicDenylists(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/owned", options);
-  }
-
-  /** `GET /v1/denylist/public/owned/{resource_type}` */
-  getOwnedPublicDenylistsByResourceType(resourceType: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/owned/{resource_type}", options, { pathParams: { resource_type: resourceType } });
-  }
-
-  /** `DELETE /v1/denylist/public/{denylist_id}` */
-  deletePublicDenylist(denylistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/denylist/public/{denylist_id}", options, { pathParams: { denylist_id: denylistId } });
-  }
-
-  /** `GET /v1/denylist/public/{denylist_id}` */
-  getPublicDenylist(denylistId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/public/{denylist_id}", options, { pathParams: { denylist_id: denylistId } });
-  }
-
-  /** `PUT /v1/denylist/public/{denylist_id}` */
-  changePublicDenylistStatus(denylistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/denylist/public/{denylist_id}", options, {
-      pathParams: { denylist_id: denylistId },
-      body,
-    });
-  }
-
-  /** `PUT /v1/denylist/public/{denylist_id}/origin` */
-  changePublicDenylistOriginStatus(denylistId: string, body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/denylist/public/{denylist_id}/origin", options, {
-      pathParams: { denylist_id: denylistId },
-      body,
-    });
-  }
-
-  /** `GET /v1/denylist/reported/ip` */
-  queryReportedIps(params: ReportedIpParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/reported/ip", options, {
-      query: {
-        dataset: params.dataset,
-        reported_before: params.reportedBefore,
-        reported_after: params.reportedAfter,
-        expires_before: params.expiresBefore,
-        expires_after: params.expiresAfter,
-        greater_than: params.greaterThan,
-        less_than: params.lessThan,
-        ip_protocol_version: params.ipProtocolVersion,
-        output_format: params.outputFormat,
-      },
-    });
-  }
-
-  /** `DELETE /v1/denylist/reported/ip/all` */
-  deleteAllReportedIps(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/denylist/reported/ip/all", options);
-  }
-
-  /** `DELETE /v1/denylist/reported/ip/{ip_address}` */
-  deleteReportedIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/denylist/reported/ip/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `GET /v1/denylist/reported/ip/{ip_address}` */
-  getReportedIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/denylist/reported/ip/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `POST /v1/geo` */
-  geolocateIpSet(addresses: readonly string[], options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/geo", options, { body: addresses });
-  }
-
-  /** `POST /v1/geo/csv` */
-  geolocateIpSetCsv(csvFile: Blob, strictParse?: boolean, options: RequestOptions = {}): Promise<unknown> {
-    const form = new FormData();
-    form.set("csv_file", csvFile);
-    return this.op("POST", "/v1/geo/csv", options, { query: { strict_parse: strictParse }, form });
-  }
-
-  /** `GET /v1/geo/{ip_address}` */
-  geolocateIp(ipAddress: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/geo/{ip_address}", options, { pathParams: { ip_address: ipAddress } });
-  }
-
-  /** `GET /v1/log/ip/id/{logchange_id}` */
-  getIpLogById(logchangeId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/log/ip/id/{logchange_id}", options, { pathParams: { logchange_id: logchangeId } });
-  }
-
-  /** `GET /v1/log/ip/{ip_address}` */
-  getIpLogs(ipAddress: string, params: IpLogParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/log/ip/{ip_address}", options, {
-      pathParams: { ip_address: ipAddress },
-      query: { dataset: params.dataset, logged_after: params.loggedAfter },
-    });
-  }
-
-  /** `GET /v1/origin` */
-  getOrigin(query: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin", options, { query: { query } });
-  }
-
-  /** `PUT /v1/origin` */
-  updateOrigin(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/origin", options, { body });
-  }
-
-  /** `GET /v1/origin/addresses` */
-  getOriginAddresses(query: string, params: PageParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/addresses", options, { query: { query, ...pageQuery(params) } });
-  }
-
-  /** `GET /v1/origin/all` */
-  getAllOrigins(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/all", options);
-  }
-
-  /** `GET /v1/origin/client/analysis` */
-  getOriginClientAnalysis(params: OriginAnalysisParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/client/analysis", options, {
-      query: {
-        query: params.query,
-        interval: params.interval,
-        from_timestamp: params.fromTimestamp,
-        to_timestamp: params.toTimestamp,
-      },
-    });
-  }
-
-  /** `GET /v1/origin/cookies` */
-  getOriginCookies(query: string, params: PageParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/cookies", options, { query: { query, ...pageQuery(params) } });
-  }
-
-  /** `GET /v1/origin/scripts` */
-  getOriginScripts(query: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/scripts", options, { query: { query } });
-  }
-
-  /** `POST /v1/origin/status` */
-  queryOriginStatus(query: string, body: JsonObject = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/origin/status", options, { query: { query }, body });
-  }
-
-  /** `PUT /v1/origin/status` */
-  updateOriginStatus(query: string, body: JsonObject = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/origin/status", options, { query: { query }, body });
-  }
-
-  /** `GET /v1/origin/status/detail/{status_id}` */
-  getOriginStatusDetail(statusId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/status/detail/{status_id}", options, { pathParams: { status_id: statusId } });
-  }
-
-  /** `GET /v1/origin/status/details` */
-  getOriginStatusDetails(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/status/details", options);
-  }
-
-  /** `GET /v1/origin/traffic/analysis` */
-  getOriginTrafficAnalysis(params: OriginAnalysisParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin/traffic/analysis", options, {
-      query: {
-        query: params.query,
-        interval: params.interval,
-        from_timestamp: params.fromTimestamp,
-        to_timestamp: params.toTimestamp,
-      },
-    });
-  }
-
-  /** `DELETE /v1/origin_token` */
-  deleteOriginToken(originTokenId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("DELETE", "/v1/origin_token", options, { body: { origin_token_id: originTokenId } });
-  }
-
-  /** `POST /v1/origin_token` */
-  getOriginTokenInfo(originTokenId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/origin_token", options, { body: { origin_token_id: originTokenId } });
-  }
-
-  /** `GET /v1/origin_token/all` */
-  getAllOriginTokens(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/origin_token/all", options);
-  }
-
-  /** `PUT /v1/origin_token/disable` */
-  disableOriginToken(originTokenId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/origin_token/disable", options, { body: { origin_token_id: originTokenId } });
-  }
-
-  /** `PUT /v1/origin_token/enable` */
-  enableOriginToken(originTokenId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("PUT", "/v1/origin_token/enable", options, { body: { origin_token_id: originTokenId } });
-  }
-
-  /** `POST /v1/origin_token/new` */
-  createOriginToken(origin: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/origin_token/new", options, { body: { origin } });
-  }
-
-  /** `GET /v1/source/ip` */
-  getAllSources(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/source/ip", options);
-  }
-
-  /** `GET /v1/source/ip/{source}` */
-  getSource(source: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/source/ip/{source}", options, { pathParams: { source } });
-  }
-
-  /** `GET /v1/source/ip/{source}/range/{time_range}` */
-  getSourceTimeRange(source: string, timeRange: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/source/ip/{source}/range/{time_range}", options, {
-      pathParams: { source, time_range: timeRange },
-    });
-  }
-
   /** `GET /v1/token` */
   queryTokenInfo(options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/token", options);
+    return this.call("GET /v1/token", {}, options);
   }
 
   /** `GET /v1/token/activity` */
   queryTokenActivity(params: PageParams = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/token/activity", options, { query: pageQuery(params) });
+    return this.call("GET /v1/token/activity", { query: pageQuery(params) }, options);
   }
 
-  /** `POST /v1/ua` */
-  parseUserAgents(userAgents: readonly string[], options: RequestOptions = {}): Promise<unknown> {
-    return this.op("POST", "/v1/ua", options, { body: userAgents });
+  /** `GET /v1/denylist/private/{denylist_id}/content` */
+  getPrivateDenylistContent(
+    denylistId: string,
+    params: PageParams = {},
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    return this.call(
+      "GET /v1/denylist/private/{denylist_id}/content",
+      { pathParams: { denylist_id: denylistId }, query: pageQuery(params) },
+      options
+    );
   }
 
-  /** `POST /v1/ua/csv` */
-  parseUserAgentsCsv(csvFile: Blob, options: RequestOptions = {}): Promise<unknown> {
-    const form = new FormData();
-    form.set("csv_file", csvFile);
-    return this.op("POST", "/v1/ua/csv", options, { form });
+  /** `GET /v1/allowlist/private/{allowlist_id}` */
+  getPrivateAllowlist(allowlistId: string, options: RequestOptions = {}): Promise<unknown> {
+    return this.call("GET /v1/allowlist/private/{allowlist_id}", { pathParams: { allowlist_id: allowlistId } }, options);
   }
 
-  /** `GET /v1/ua/device/{code}` */
-  getUserAgentDevice(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/device/{code}", options, { pathParams: { code } });
+  /** `PUT /v1/origin` */
+  updateOrigin(body: JsonObject, options: RequestOptions = {}): Promise<unknown> {
+    return this.call("PUT /v1/origin", { body }, options);
   }
 
-  /** `GET /v1/ua/family/{code}` */
-  getUserAgentFamily(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/family/{code}", options, { pathParams: { code } });
-  }
-
-  /** `GET /v1/ua/os/{code}` */
-  getUserAgentOs(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/os/{code}", options, { pathParams: { code } });
-  }
-
-  /** `GET /v1/ua/type/{code}` */
-  getUserAgentType(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/type/{code}", options, { pathParams: { code } });
-  }
-
-  /** `GET /v1/ua/vendor/{code}` */
-  getUserAgentVendor(code: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/vendor/{code}", options, { pathParams: { code } });
+  /** `POST /v1/assess/ip` */
+  assessIpSet(addresses: readonly string[], options: RequestOptions = {}): Promise<unknown> {
+    return this.call("POST /v1/assess/ip", { body: addresses }, options);
   }
 
   /** `GET /v1/ua/{user_agent_urlencoded}` */
   parseUserAgent(userAgentUrlencoded: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.op("GET", "/v1/ua/{user_agent_urlencoded}", options, {
-      pathParams: { user_agent_urlencoded: userAgentUrlencoded },
-    });
+    return this.call(
+      "GET /v1/ua/{user_agent_urlencoded}",
+      { pathParams: { user_agent_urlencoded: userAgentUrlencoded } },
+      options
+    );
   }
 }
 
