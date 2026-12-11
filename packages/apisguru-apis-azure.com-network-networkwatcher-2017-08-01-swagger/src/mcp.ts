@@ -2,30 +2,12 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  SDK_ENDPOINTS,
   assertNoPrototypePollution,
   redactSecrets,
   type ClientOptions,
-  type ConnectivityInformation,
-  type ConnectivityParameters,
-  type FlowLogInformation,
-  type FlowLogStatusParameters,
-  type NetworkWatcher,
-  type NetworkWatcherListResult,
-  type NextHopParameters,
-  type NextHopResult,
-  type PacketCapture,
-  type PacketCaptureListResult,
-  type PacketCaptureQueryStatusResult,
-  type PacketCaptureResult,
-  type QueryTroubleshootingParameters,
-  type SecurityGroupViewParameters,
-  type SecurityGroupViewResult,
-  type Topology,
-  type TopologyParameters,
-  type TroubleshootingParameters,
-  type TroubleshootingResult,
-  type VerificationIPFlowParameters,
-  type VerificationIPFlowResult,
+  type EndpointSpec,
+  type PathValue,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -80,11 +62,6 @@ export const MCP_LIMITS = {
 const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\r\n]/;
 
-const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
-const WATCHER = `${WATCHERS}/{networkWatcherName}`;
-const CAPTURES = `${WATCHER}/packetCaptures`;
-const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
-
 /** Reject control characters (CRLF injection) and anything longer than `max`. */
 function text(max: number = MCP_LIMITS.text) {
   return z
@@ -96,10 +73,7 @@ function text(max: number = MCP_LIMITS.text) {
 
 /** A single URL path segment: no separators, no traversal, no control characters. */
 function pathSegment(max: number) {
-  return text(max).refine(
-    (value) => !value.includes("..") && !/[/\\]/.test(value),
-    "Unsafe path segment"
-  );
+  return text(max).refine((value) => !value.includes("..") && !/[/\\]/.test(value), "Unsafe path segment");
 }
 
 const subscriptionIdSchema = z
@@ -128,13 +102,20 @@ const apiVersionSchema = z
   .optional()
   .describe("Client API version override (defaults to 2017-08-01).");
 
+/** Schema of a templated path parameter, keyed by the placeholder name. */
+const PARAM_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  subscriptionId: subscriptionIdSchema,
+  resourceGroupName: resourceGroupNameSchema,
+  networkWatcherName: networkWatcherNameSchema,
+  packetCaptureName: packetCaptureNameSchema,
+};
+
 const resourceIdSchema = text(MCP_LIMITS.id).describe("The Azure resource identifier.");
 
 const tagsSchema = z
   .record(z.string().max(MCP_LIMITS.tagValue))
   .refine(
-    (tags) =>
-      Object.keys(tags).length <= MCP_LIMITS.tags && !Object.keys(tags).some((key) => POLLUTION_KEYS.has(key)),
+    (tags) => Object.keys(tags).length <= MCP_LIMITS.tags && !Object.keys(tags).some((key) => POLLUTION_KEYS.has(key)),
     "Unsafe or too many tags"
   )
   .optional()
@@ -292,50 +273,53 @@ const troubleshootingSchema = z
   })
   .strict();
 
-const subscriptionSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+/** Request body schema of every operation that accepts one, keyed by operationId. */
+const BODY_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  NetworkWatchers_CreateOrUpdate: networkWatcherBodySchema,
+  NetworkWatchers_SetFlowLogConfiguration: flowLogInformationSchema,
+  NetworkWatchers_CheckConnectivity: connectivityParametersSchema,
+  NetworkWatchers_VerifyIPFlow: verificationIPFlowSchema,
+  NetworkWatchers_GetNextHop: nextHopSchema,
+  PacketCaptures_Create: packetCaptureBodySchema,
+  NetworkWatchers_GetFlowLogStatus: flowLogStatusSchema,
+  NetworkWatchers_GetTroubleshootingResult: queryTroubleshootingSchema,
+  NetworkWatchers_GetVMSecurityRules: securityGroupViewSchema,
+  NetworkWatchers_GetTopology: topologySchema,
+  NetworkWatchers_GetTroubleshooting: troubleshootingSchema,
+};
 
-const groupSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+/** One-line summary of every operation, keyed by operationId. */
+const SUMMARIES: Readonly<Record<string, string>> = {
+  NetworkWatchers_ListAll: "Gets all network watchers by subscription.",
+  NetworkWatchers_List: "Gets all network watchers by resource group.",
+  NetworkWatchers_Delete: "Deletes the specified network watcher resource (long running operation).",
+  NetworkWatchers_Get: "Gets the specified network watcher by resource group.",
+  NetworkWatchers_CreateOrUpdate: "Creates or updates a network watcher in the specified resource group.",
+  NetworkWatchers_SetFlowLogConfiguration: "Configures flow log on a specified resource (long running operation).",
+  NetworkWatchers_CheckConnectivity: "Verifies whether a direct TCP connection to a given endpoint is possible.",
+  NetworkWatchers_VerifyIPFlow: "Verifies IP flow from the specified VM given the currently configured NSG rules.",
+  NetworkWatchers_GetNextHop: "Gets the next hop from the specified VM.",
+  PacketCaptures_List: "Lists all packet capture sessions within the specified resource group.",
+  PacketCaptures_Delete: "Deletes the specified packet capture session (long running operation).",
+  PacketCaptures_Get: "Gets a packet capture session by name.",
+  PacketCaptures_Create: "Creates and starts a packet capture on the specified VM (long running operation).",
+  PacketCaptures_GetStatus: "Queries the status of a running packet capture session (long running operation).",
+  PacketCaptures_Stop: "Stops a specified packet capture session (long running operation).",
+  NetworkWatchers_GetFlowLogStatus: "Queries the status of flow log on a specified resource.",
+  NetworkWatchers_GetTroubleshootingResult: "Gets the last completed troubleshooting result on a specified resource.",
+  NetworkWatchers_GetVMSecurityRules: "Gets the configured and effective security group rules on the specified VM.",
+  NetworkWatchers_GetTopology: "Gets the current network topology by resource group.",
+  NetworkWatchers_GetTroubleshooting: "Initiates troubleshooting on a specified resource (long running operation).",
+};
 
-const watcherSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    networkWatcherName: networkWatcherNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const captureSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    networkWatcherName: networkWatcherNameSchema,
-    packetCaptureName: packetCaptureNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-function withBody<Schema extends z.ZodTypeAny>(base: z.ZodObject<z.ZodRawShape>, body: Schema): z.ZodObject<z.ZodRawShape> {
-  return base.extend({ body });
-}
+/** Parsed MCP tool input: path parameters, optional `apiVersion` and optional `body`. */
+type ParsedInput = Record<string, unknown>;
 
 /**
  * Bound the shape of hostile input before Zod ever walks it: rejects
- * prototype-pollution keys, pathological nesting and oversized payloads.
+ * pathological nesting or oversized payloads, then prototype-pollution keys.
  */
 export function guardInput(input: unknown): void {
-  assertNoPrototypePollution(input);
   const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 1 }];
   let visited = 0;
   while (stack.length > 0) {
@@ -357,6 +341,7 @@ export function guardInput(input: unknown): void {
   if (typeof serialized === "string" && serialized.length > MCP_LIMITS.inputBytes) {
     throw new Error("Input rejected: payload too large");
   }
+  assertNoPrototypePollution(input);
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -374,15 +359,15 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
+async function run(
+  schema: z.ZodTypeAny,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: ParsedInput) => Promise<unknown>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
+  let parsed: ParsedInput;
   try {
     guardInput(input);
-    parsed = schema.parse(input);
+    parsed = (await schema.parseAsync(input)) as ParsedInput;
   } catch (error) {
     return errorResult(error);
   }
@@ -393,395 +378,61 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
+/** `NetworkWatchers_GetVMSecurityRules` -> `network_watchers_get_vm_security_rules`. */
+function toolName(operationId: string): string {
+  return operationId
+    .split("_")
+    .flatMap((part) => part.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? [])
+    .map((word) => word.toLowerCase())
+    .join("_");
+}
+
+/** Placeholder names of a templated path, in order. */
+function placeholders(path: string): readonly string[] {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+}
+
+/** Strict input schema generated from the path parameters a route declares. */
+function paramsSchema(path: string, body?: z.ZodTypeAny): z.ZodObject<z.ZodRawShape> {
+  const shape: z.ZodRawShape = { apiVersion: apiVersionSchema };
+  for (const key of placeholders(path)) {
+    shape[key] = PARAM_SCHEMAS[key] ?? text();
+  }
+  if (body) {
+    shape.body = body;
+  }
+  return z.object(shape).strict();
+}
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "network_watchers_list_all",
-      description: "Gets all network watchers by subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
-      operationId: "NetworkWatchers_ListAll",
-      inputSchema: subscriptionSchema,
+  return SDK_ENDPOINTS.map((spec: EndpointSpec): McpTool => {
+    const keys = placeholders(spec.path);
+    const schema = paramsSchema(spec.path, BODY_SCHEMAS[spec.operationId]);
+    return {
+      name: toolName(spec.operationId),
+      description:
+        SUMMARIES[spec.operationId] ?? `${spec.method} ${spec.path}`,
+      method: spec.method,
+      path: spec.path,
+      operationId: spec.operationId,
+      inputSchema: schema,
       handler: (input) =>
-        run(subscriptionSchema, input, async (parsed): Promise<NetworkWatcherListResult> =>
-          client.networkWatchersListAll(parsed.subscriptionId, { apiVersion: parsed.apiVersion })
-        ),
-    },
-    {
-      name: "network_watchers_list",
-      description: "Gets all network watchers by resource group.",
-      method: "GET",
-      path: WATCHERS,
-      operationId: "NetworkWatchers_List",
-      inputSchema: groupSchema,
-      handler: (input) =>
-        run(groupSchema, input, async (parsed): Promise<NetworkWatcherListResult> =>
-          client.networkWatchersList(
-            { subscriptionId: parsed.subscriptionId, resourceGroupName: parsed.resourceGroupName },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_delete",
-      description: "Deletes the specified network watcher resource (long running operation).",
-      method: "DELETE",
-      path: WATCHER,
-      operationId: "NetworkWatchers_Delete",
-      inputSchema: watcherSchema,
-      handler: (input) =>
-        run(watcherSchema, input, async (parsed): Promise<void> =>
-          client.networkWatchersDelete(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get",
-      description: "Gets the specified network watcher by resource group.",
-      method: "GET",
-      path: WATCHER,
-      operationId: "NetworkWatchers_Get",
-      inputSchema: watcherSchema,
-      handler: (input) =>
-        run(watcherSchema, input, async (parsed): Promise<NetworkWatcher> =>
-          client.networkWatchersGet(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_create_or_update",
-      description: "Creates or updates a network watcher in the specified resource group.",
-      method: "PUT",
-      path: WATCHER,
-      operationId: "NetworkWatchers_CreateOrUpdate",
-      inputSchema: withBody(watcherSchema, networkWatcherBodySchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, networkWatcherBodySchema), input, async (parsed): Promise<NetworkWatcher> =>
-          client.networkWatchersCreateOrUpdate(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as NetworkWatcher,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_set_flow_log_configuration",
-      description: "Configures flow log on a specified resource (long running operation).",
-      method: "POST",
-      path: `${WATCHER}/configureFlowLog`,
-      operationId: "NetworkWatchers_SetFlowLogConfiguration",
-      inputSchema: withBody(watcherSchema, flowLogInformationSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, flowLogInformationSchema), input, async (parsed): Promise<FlowLogInformation> =>
-          client.networkWatchersSetFlowLogConfiguration(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as FlowLogInformation,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_check_connectivity",
-      description: "Verifies the possibility of establishing a direct TCP connection to a given endpoint.",
-      method: "POST",
-      path: `${WATCHER}/connectivityCheck`,
-      operationId: "NetworkWatchers_CheckConnectivity",
-      inputSchema: withBody(watcherSchema, connectivityParametersSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, connectivityParametersSchema), input, async (parsed): Promise<ConnectivityInformation> =>
-          client.networkWatchersCheckConnectivity(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as ConnectivityParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_verify_ip_flow",
-      description: "Verify IP flow from the specified VM to a location given the currently configured NSG rules.",
-      method: "POST",
-      path: `${WATCHER}/ipFlowVerify`,
-      operationId: "NetworkWatchers_VerifyIPFlow",
-      inputSchema: withBody(watcherSchema, verificationIPFlowSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, verificationIPFlowSchema), input, async (parsed): Promise<VerificationIPFlowResult> =>
-          client.networkWatchersVerifyIPFlow(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as VerificationIPFlowParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_next_hop",
-      description: "Gets the next hop from the specified VM.",
-      method: "POST",
-      path: `${WATCHER}/nextHop`,
-      operationId: "NetworkWatchers_GetNextHop",
-      inputSchema: withBody(watcherSchema, nextHopSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, nextHopSchema), input, async (parsed): Promise<NextHopResult> =>
-          client.networkWatchersGetNextHop(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as NextHopParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_list",
-      description: "Lists all packet capture sessions within the specified resource group.",
-      method: "GET",
-      path: CAPTURES,
-      operationId: "PacketCaptures_List",
-      inputSchema: watcherSchema,
-      handler: (input) =>
-        run(watcherSchema, input, async (parsed): Promise<PacketCaptureListResult> =>
-          client.packetCapturesList(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_delete",
-      description: "Deletes the specified packet capture session (long running operation).",
-      method: "DELETE",
-      path: CAPTURE,
-      operationId: "PacketCaptures_Delete",
-      inputSchema: captureSchema,
-      handler: (input) =>
-        run(captureSchema, input, async (parsed): Promise<void> =>
-          client.packetCapturesDelete(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-              packetCaptureName: parsed.packetCaptureName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_get",
-      description: "Gets a packet capture session by name.",
-      method: "GET",
-      path: CAPTURE,
-      operationId: "PacketCaptures_Get",
-      inputSchema: captureSchema,
-      handler: (input) =>
-        run(captureSchema, input, async (parsed): Promise<PacketCaptureResult> =>
-          client.packetCapturesGet(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-              packetCaptureName: parsed.packetCaptureName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_create",
-      description: "Create and start a packet capture on the specified VM (long running operation).",
-      method: "PUT",
-      path: CAPTURE,
-      operationId: "PacketCaptures_Create",
-      inputSchema: withBody(captureSchema, packetCaptureBodySchema),
-      handler: (input) =>
-        run(withBody(captureSchema, packetCaptureBodySchema), input, async (parsed): Promise<PacketCaptureResult> =>
-          client.packetCapturesCreate(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-              packetCaptureName: parsed.packetCaptureName,
-            },
-            parsed.body as PacketCapture,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_get_status",
-      description: "Query the status of a running packet capture session (long running operation).",
-      method: "POST",
-      path: `${CAPTURE}/queryStatus`,
-      operationId: "PacketCaptures_GetStatus",
-      inputSchema: captureSchema,
-      handler: (input) =>
-        run(captureSchema, input, async (parsed): Promise<PacketCaptureQueryStatusResult> =>
-          client.packetCapturesGetStatus(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-              packetCaptureName: parsed.packetCaptureName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "packet_captures_stop",
-      description: "Stops a specified packet capture session (long running operation).",
-      method: "POST",
-      path: `${CAPTURE}/stop`,
-      operationId: "PacketCaptures_Stop",
-      inputSchema: captureSchema,
-      handler: (input) =>
-        run(captureSchema, input, async (parsed): Promise<void> =>
-          client.packetCapturesStop(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-              packetCaptureName: parsed.packetCaptureName,
-            },
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_flow_log_status",
-      description: "Queries status of flow log on a specified resource (long running operation).",
-      method: "POST",
-      path: `${WATCHER}/queryFlowLogStatus`,
-      operationId: "NetworkWatchers_GetFlowLogStatus",
-      inputSchema: withBody(watcherSchema, flowLogStatusSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, flowLogStatusSchema), input, async (parsed): Promise<FlowLogInformation> =>
-          client.networkWatchersGetFlowLogStatus(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as FlowLogStatusParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_troubleshooting_result",
-      description: "Get the last completed troubleshooting result on a specified resource.",
-      method: "POST",
-      path: `${WATCHER}/queryTroubleshootResult`,
-      operationId: "NetworkWatchers_GetTroubleshootingResult",
-      inputSchema: withBody(watcherSchema, queryTroubleshootingSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, queryTroubleshootingSchema), input, async (parsed): Promise<TroubleshootingResult> =>
-          client.networkWatchersGetTroubleshootingResult(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as QueryTroubleshootingParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_vm_security_rules",
-      description: "Gets the configured and effective security group rules on the specified VM.",
-      method: "POST",
-      path: `${WATCHER}/securityGroupView`,
-      operationId: "NetworkWatchers_GetVMSecurityRules",
-      inputSchema: withBody(watcherSchema, securityGroupViewSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, securityGroupViewSchema), input, async (parsed): Promise<SecurityGroupViewResult> =>
-          client.networkWatchersGetVMSecurityRules(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as SecurityGroupViewParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_topology",
-      description: "Gets the current network topology by resource group.",
-      method: "POST",
-      path: `${WATCHER}/topology`,
-      operationId: "NetworkWatchers_GetTopology",
-      inputSchema: withBody(watcherSchema, topologySchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, topologySchema), input, async (parsed): Promise<Topology> =>
-          client.networkWatchersGetTopology(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as TopologyParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-    {
-      name: "network_watchers_get_troubleshooting",
-      description: "Initiate troubleshooting on a specified resource (long running operation).",
-      method: "POST",
-      path: `${WATCHER}/troubleshoot`,
-      operationId: "NetworkWatchers_GetTroubleshooting",
-      inputSchema: withBody(watcherSchema, troubleshootingSchema),
-      handler: (input) =>
-        run(withBody(watcherSchema, troubleshootingSchema), input, async (parsed): Promise<TroubleshootingResult> =>
-          client.networkWatchersGetTroubleshooting(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              networkWatcherName: parsed.networkWatcherName,
-            },
-            parsed.body as TroubleshootingParameters,
-            { apiVersion: parsed.apiVersion }
-          )
-        ),
-    },
-  ];
+        run(schema, input, async (parsed) => {
+          const params: Record<string, PathValue> = {};
+          for (const key of keys) {
+            params[key] = parsed[key] as PathValue;
+          }
+          return client.request(
+            spec.method,
+            spec.path,
+            params,
+            { apiVersion: parsed.apiVersion as string | undefined },
+            parsed.body
+          );
+        }),
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
