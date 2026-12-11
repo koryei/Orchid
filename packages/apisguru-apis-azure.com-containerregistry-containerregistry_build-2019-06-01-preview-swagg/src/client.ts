@@ -790,6 +790,11 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** True when the error came from an aborted request rather than a transport fault. */
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 /**
  * Typed client for the Azure Container Registry Build API.
  *
@@ -1130,6 +1135,9 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted) {
+        controller.abort();
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1172,6 +1180,10 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        const callerAborted = options.signal?.aborted === true;
+        if (callerAborted || isAbortError(error) && callerAborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
