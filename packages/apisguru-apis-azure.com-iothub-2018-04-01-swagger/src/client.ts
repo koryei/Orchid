@@ -179,6 +179,17 @@ function normalizeBase(baseUrl: string): string {
   return trimmed;
 }
 
+/** Message of an arbitrary thrown value, with secrets masked. */
+function messageOf(error: unknown): string {
+  const raw = error instanceof Error ? error.message : "Request failed";
+  return redact(raw);
+}
+
+/** True when the caller signal has already fired (kept out of line, so TS cannot narrow it). */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 /**
  * Typed client for the Azure IoT Hub API.
  *
@@ -259,8 +270,17 @@ export class OrchidClient {
     });
   }
 
-  /** Execute one OpenAPI operation. */
+  /**
+   * Execute one OpenAPI operation.
+   *
+   * A caller abort is terminal (never retried), a per-attempt timeout and a
+   * network failure are retried, and 429/502/503/504 honour `Retry-After`.
+   */
   async request<T = JsonValue>(method: string, pathTemplate: string, params: CallParams = {}): Promise<T> {
+    const callerSignal = params.signal;
+    if (isAborted(callerSignal)) {
+      throw new Error("Request aborted");
+    }
     const path = this.expandPath(pathTemplate, params.path);
     const query: Record<string, QueryValue> = {
       "api-version": params.apiVersion ?? this.apiVersion,
@@ -270,10 +290,13 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(callerSignal)) {
+        throw new Error("Request aborted");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      params.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -290,7 +313,13 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
+        if (isAborted(callerSignal)) {
+          throw new Error("Request aborted");
+        }
         const text = await response.text();
+        if (isAborted(callerSignal)) {
+          throw new Error("Request aborted");
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -309,25 +338,22 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(callerSignal)) {
+          throw new Error("Request aborted");
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        if (error instanceof Error) {
-          throw new Error(redact(error.message));
-        }
-        throw error;
+        throw new Error(messageOf(error));
       } finally {
         clearTimeout(timer);
-        params.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(messageOf(lastError));
   }
 
   private retryDelay(response: Response, attempt: number): number {
