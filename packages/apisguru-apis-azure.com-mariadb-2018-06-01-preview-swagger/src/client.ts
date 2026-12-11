@@ -319,6 +319,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async OAuth token source; concurrent callers share one in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -352,6 +354,14 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
 const RETRYABLE: readonly number[] = [429, 502, 503, 504];
+const CRLF = /[\r\n\u0000]/;
+const SEGMENT_BREAK = /[/\\\r\n\u0000]/;
+const UNSAFE_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
+const MAX_DEPTH = 64;
+const MAX_NODES = 20_000;
+const MAX_CHARS = 8 * 1024 * 1024;
+const MAX_DECODE_ROUNDS = 4;
+const REDACTED = "[redacted]";
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -367,11 +377,129 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** True for keys that would pollute object prototypes when merged. */
+export function isUnsafeKey(key: string): boolean {
+  return UNSAFE_KEYS.includes(key);
+}
+
+/** Reject header values containing CRLF or NUL bytes (header injection). */
+export function sanitizeHeaderValue(value: string): string {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Reject header names that are not RFC 7230 tokens. */
+export function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Recursively copy plain data, dropping `__proto__`/`constructor`/`prototype`
+ * keys and bounding depth, node count and payload size (denial-of-service guard).
+ */
+export function sanitizeValue(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload nesting depth exceeded");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_CHARS) {
+      throw new Error("Payload too large");
+    }
+    return value;
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_NODES) {
+      throw new Error("Payload too large");
+    }
+    return value.map((entry) => sanitizeValue(entry, depth + 1));
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > MAX_NODES) {
+    throw new Error("Payload too large");
+  }
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, entry] of entries) {
+    if (isUnsafeKey(key)) {
+      continue;
+    }
+    out[key] = sanitizeValue(entry, depth + 1);
+  }
+  return out;
+}
+
+/** Remove every occurrence of the bearer token from a diagnostic string. */
+export function redactSecret(message: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length === 0) {
+    return message;
+  }
+  return message.split(secret).join(REDACTED);
+}
+
+/** Build a single-flight token refresher: concurrent callers share one promise. */
+export function createTokenRefresher(provider: () => Promise<string>): () => Promise<string> {
+  let inFlight: Promise<string> | null = null;
+  return (): Promise<string> => {
+    if (inFlight === null) {
+      inFlight = provider().finally(() => {
+        inFlight = null;
+      });
+    }
+    return inFlight;
+  };
+}
+
+/**
+ * True for path parameter values that could escape their segment: dot
+ * segments, literal or percent-encoded separators (`/`, `\`) and CRLF/NUL
+ * control bytes, including multiply-encoded payloads such as `%252e%252e%252f`.
+ * Values without a separator, like `%2e%2e`, are safe because `fillPath`
+ * percent-encodes them again (`%252e%252e`) and they cannot traverse.
+ */
+export function isUnsafePathSegment(value: string): boolean {
+  if (value === "." || value === ".." || SEGMENT_BREAK.test(value)) {
+    return true;
+  }
+  let decoded = value;
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return true;
+    }
+    if (next === decoded) {
+      return false;
+    }
+    decoded = next;
+    if (SEGMENT_BREAK.test(decoded)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Fill a path template, rejecting traversal segments, encoded slashes and CRLF. */
+export function fillPath(template: string, values: readonly (string | undefined)[]): string {
+  let index = 0;
+  const filled = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[index++];
+    if (value === undefined || value.length === 0) {
+      throw new Error(`Missing path parameter: ${key}`);
+    }
+    if (isUnsafePathSegment(value)) {
+      throw new Error("Path traversal segment rejected");
+    }
+    return encodeURIComponent(value);
+  });
+  return filled.replace(/\/{2,}/g, "/");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -380,34 +508,23 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function fill(template: string, values: readonly (string | undefined)[]): string {
-  let index = 0;
-  return template
-    .replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = values[index++];
-      if (value === undefined || value.length === 0) {
-        throw new Error(`Missing path parameter: ${key}`);
-      }
-      if (value === "." || value === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
-      return encodeURIComponent(value);
-    })
-    .replace(/\/{2,}/g, "/");
-}
-
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_CHARS) {
+    throw new ApiError("Response body too large", ok ? 200 : 0, undefined);
+  }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
-    return text;
+    return undefined;
   }
+  return ok ? sanitizeValue(parsed) : parsed;
 }
 
 /**
@@ -420,7 +537,8 @@ function parseBody(text: string, ok: boolean): unknown {
 export class MariaDBClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private tokenValue: string | undefined;
+  private readonly refresh: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -430,7 +548,8 @@ export class MariaDBClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
+    this.tokenValue = options.token;
+    this.refresh = options.tokenProvider ? createTokenRefresher(options.tokenProvider) : undefined;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -441,14 +560,18 @@ export class MariaDBClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/$/, "");
+    const baseUrl = new URL(base);
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isUnsafeKey(key)) {
+        throw new Error("Unsafe query parameter name rejected");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -740,13 +863,27 @@ export class MariaDBClient {
     o: RequestOptions,
     body?: unknown
   ): Promise<T> {
-    const result = await this.sendRaw(method, fill(template, values), { body, signal: o.signal });
+    const result = await this.sendRaw(method, fillPath(template, values), { body, signal: o.signal });
     return result.data as T;
+  }
+
+  private async currentToken(): Promise<string | undefined> {
+    if (this.refresh === undefined) {
+      return this.tokenValue;
+    }
+    try {
+      this.tokenValue = await this.refresh();
+    } catch {
+      throw new Error("OAuth token refresh failed");
+    }
+    return this.tokenValue;
   }
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText =
+      options.body === undefined ? undefined : JSON.stringify(sanitizeValue(options.body));
+    const token = await this.currentToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -756,15 +893,15 @@ export class MariaDBClient {
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitize(value));
+        for (const [name, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderName(name), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -782,7 +919,11 @@ export class MariaDBClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecret(`HTTP ${response.status} for ${method} ${path}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -792,7 +933,8 @@ export class MariaDBClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecret(`${message} (${method} ${path})`, token));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
@@ -800,7 +942,7 @@ export class MariaDBClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecret(lastError.message, token));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
