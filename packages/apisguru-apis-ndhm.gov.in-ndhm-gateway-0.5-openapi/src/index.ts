@@ -39,3 +39,25 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HARDENED_MCP_TOOLS,
+  boundedInput,
+  forbiddenKeysIn,
+  hardenTool,
+} from "./mcp-guard";
+
+export {
+  DEFAULT_JSON_LIMITS,
+  SecurityError,
+  SingleFlight,
+  assertSafeUrlPath,
+  jsonWithinLimits,
+  redactSecrets,
+  resolveSameOrigin,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathParam,
+  type JsonLimits,
+} from "./security";

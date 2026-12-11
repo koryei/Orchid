@@ -3,7 +3,20 @@
  * (`apisguru-apis-ndhm.gov.in-ndhm-gateway-0.5-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All hostile input (URLs, path parameters, headers, JSON bodies) is funnelled
+ * through the hardening helpers in `./security`.
  */
+
+import {
+  SecurityError,
+  SingleFlight,
+  redactSecrets,
+  resolveSameOrigin,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathParam,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -238,7 +251,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -247,13 +260,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://dev.ndhm.gov.in/gateway";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -275,6 +282,21 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || header.length === 0) {
+    return null;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(header);
+  if (Number.isFinite(date)) {
+    return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
+  }
+  return null;
+}
+
 /**
  * Typed client for the NDHM Gateway API.
  *
@@ -289,6 +311,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenFlight = new SingleFlight<string, SessionResponse>();
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -301,16 +324,7 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    return url;
+    return resolveSameOrigin(this.baseUrl, path);
   }
 
   /** `GET /.well-known/openid-configuration` — OpenID provider metadata. */
@@ -430,9 +444,10 @@ export class OrchidClient {
 
   /** `GET /hi-services/{service-id}` — bridge service profile. */
   async getServiceProfile(serviceId: string, options: GatewayRequestOptions = {}): Promise<ServiceProfileResponse> {
+    const id = sanitizePathParam("service-id", serviceId);
     return this.send<ServiceProfileResponse>(
       "GET",
-      `/v0.5/hi-services/${encodeURIComponent(serviceId)}`,
+      `/v0.5/hi-services/${encodeURIComponent(id)}`,
       undefined,
       options
     );
@@ -501,6 +516,18 @@ export class OrchidClient {
   /** `POST /sessions` — exchange client credentials for an access token. */
   async createSession(body: SessionRequest, options: GatewayRequestOptions = {}): Promise<SessionResponse> {
     return this.send<SessionResponse>("POST", "/v0.5/sessions", body, options);
+  }
+
+  /**
+   * Refresh the access token once for concurrent callers: every concurrent
+   * refresh for the same refresh token shares one network round-trip, so a
+   * token can never be spent twice or leak between callers.
+   */
+  refreshSession(refreshToken: string, clientId: string, clientSecret: string): Promise<SessionResponse> {
+    const key = `${clientId}:${refreshToken}`;
+    return this.tokenFlight.run(key, () =>
+      this.createSession({ clientId, clientSecret, grantType: "refresh_token", refreshToken })
+    );
   }
 
   /** `POST /subscription-requests/cm/init` — HIU requests a subscription. */
@@ -581,31 +608,34 @@ export class OrchidClient {
 
   private buildHeaders(options: GatewayRequestOptions): Headers {
     const headers = new Headers({ Accept: "application/json" });
+    const set = (name: string, value: string): void => {
+      headers.set(sanitizeHeaderName(name), sanitizeHeaderValue(value));
+    };
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      set(key, value);
     }
     if (options.authorization) {
-      headers.set("Authorization", sanitizeHeaderValue(options.authorization));
+      set("Authorization", options.authorization);
     }
     if (options.cmId) {
-      headers.set("X-CM-ID", sanitizeHeaderValue(options.cmId));
+      set("X-CM-ID", options.cmId);
     }
     if (options.hipId) {
-      headers.set("X-HIP-ID", sanitizeHeaderValue(options.hipId));
+      set("X-HIP-ID", options.hipId);
     }
     if (options.hiuId) {
-      headers.set("X-HIU-ID", sanitizeHeaderValue(options.hiuId));
+      set("X-HIU-ID", options.hiuId);
     }
     for (const [key, value] of Object.entries(options.headers ?? {})) {
-      headers.set(key, sanitizeHeaderValue(value));
+      set(key, value);
     }
     return headers;
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const fromHeader = retryAfterMs(response.headers.get("Retry-After"));
+    if (fromHeader !== null) {
+      return fromHeader;
     }
     return this.baseDelayMs * (attempt + 1);
   }
@@ -617,6 +647,7 @@ export class OrchidClient {
     options: GatewayRequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
+    const safeBody = body === undefined ? undefined : sanitizeJson(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -627,9 +658,9 @@ export class OrchidClient {
       try {
         const headers = this.buildHeaders(options);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (safeBody !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(safeBody);
         }
         const response = await this.fetchFn(url, init);
         const text = await response.text();
@@ -643,7 +674,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
@@ -661,7 +692,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redactSecrets(`Request failed: ${method} ${path}`));
   }
 }
 
