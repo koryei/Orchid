@@ -157,22 +157,67 @@ export interface CallOptions extends RequestOptions {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Error raised when the caller aborts a request. */
+function abortError(): Error {
+  const error = new Error("Request aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Abort-aware backoff so an aborted request never waits out a retry delay. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+/**
+ * Parse a `Retry-After` header, accepting both delta-seconds and HTTP-date
+ * forms (RFC 9110). Returns milliseconds, or `null` when absent/unparseable.
+ */
+function parseRetryAfter(header: string | null): number | null {
+  if (header === null) {
+    return null;
+  }
+  const value = header.trim();
+  if (value.length === 0) {
+    return null;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, Math.round(seconds * 1000));
+  }
+  const timestamp = Date.parse(value);
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+  return Math.max(0, timestamp - Date.now());
+}
+
+/** Decode a response body, preserving the real status for malformed JSON. */
+function parseBody(text: string, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+    if (status >= 200 && status < 300) {
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -647,9 +692,15 @@ export class OrchidClient {
       assertSafeJsonValue(opts.body);
     }
     const url = this.buildUrl(path, opts.pathParams ?? {}, opts.query ?? {});
+    // One token resolution per logical call: every retry attempt reuses the
+    // same Authorization value, so a refresh race cannot rotate it mid-call.
+    const auth = await this.resolveAuth();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (opts.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -663,7 +714,6 @@ export class OrchidClient {
           headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const auth = await this.resolveAuth();
         if (auth) {
           headers.set("Authorization", sanitizeHeaderValue(auth));
         }
@@ -680,13 +730,13 @@ export class OrchidClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), opts.signal);
           continue;
         }
         throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
@@ -695,8 +745,11 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (opts.signal?.aborted) {
+          throw abortError();
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), opts.signal);
           continue;
         }
         throw redactError(error);
@@ -712,10 +765,14 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  /**
+   * Backoff for a retryable response: `Retry-After` (seconds or HTTP-date)
+   * wins, capped at {@link MAX_RETRY_DELAY_MS}; otherwise linear backoff.
+   */
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return Math.min(retryAfter, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
