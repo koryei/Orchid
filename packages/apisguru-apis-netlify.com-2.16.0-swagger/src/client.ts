@@ -3,7 +3,21 @@
  * (`apisguru-apis-netlify.com-2.16.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path parameters, query values, headers, bodies) is
+ * hardened in `./security` before it can reach the network.
  */
+import {
+  assertSafePayload,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  SanitizeError,
+} from "./security";
+import type { ResponseTypes } from "./models";
+
+export type { ResponseTypes } from "./models";
+export { SanitizeError } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -20,6 +34,15 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Arbitrary JSON object payload. */
 export type Json = Record<string, unknown>;
+
+/** OAuth token state handed to the refresh callback. */
+export interface TokenState {
+  readonly accessToken: string;
+  readonly refreshToken?: string;
+}
+
+/** Refreshes an expired access token; called at most once per race window. */
+export type RefreshHandler = (state: TokenState) => Promise<TokenState>;
 
 /** Per-request options. */
 export interface RequestOptions {
@@ -41,6 +64,10 @@ export interface ClientOptions {
   baseUrl?: string;
   /** OAuth access token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** OAuth refresh token handed to {@link ClientOptions.refresh}. */
+  refreshToken?: string;
+  /** Concurrent-safe OAuth refresh callback. */
+  refresh?: RefreshHandler;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -69,13 +96,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.netlify.com/api/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -102,427 +122,16 @@ function fillPath(template: string, params?: Record<string, string | number>): s
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    return sanitizePathParam(key, value);
   });
 }
 
-// ---------------------------------------------------------------------------
-// Response models (OpenAPI components.schemas, structural subset)
-// ---------------------------------------------------------------------------
-
-/** A Netlify user. */
-export interface User {
-  readonly id?: string;
-  readonly uid?: string;
-  readonly email?: string;
-  readonly full_name?: string;
-  readonly avatar_url?: string;
-  readonly created_at?: string;
-  readonly last_login?: string;
-  readonly login_providers?: readonly string[];
-  readonly site_count?: number;
-  readonly affiliate_id?: string;
-}
-
-/** A team/account membership. */
-export interface AccountMembership {
-  readonly id?: string;
-  readonly name?: string;
-  readonly slug?: string;
-  readonly type?: string;
-  readonly type_id?: string;
-  readonly type_name?: string;
-  readonly billing_email?: string;
-  readonly billing_name?: string;
-  readonly billing_period?: string;
-  readonly owner_ids?: readonly string[];
-  readonly roles_allowed?: readonly string[];
-  readonly capabilities?: Record<string, { included?: number; used?: number }>;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** An account plan. */
-export interface AccountType {
-  readonly id?: string;
-  readonly name?: string;
-  readonly description?: string;
-  readonly capabilities?: Record<string, unknown>;
-  readonly monthly_dollar_price?: number;
-  readonly yearly_dollar_price?: number;
-}
-
-/** A team member. */
-export interface Member {
-  readonly id?: string;
-  readonly email?: string;
-  readonly full_name?: string;
-  readonly role?: string;
-  readonly avatar?: string;
-}
-
-/** An audit log entry. */
-export interface AuditLog {
-  readonly id?: string;
-  readonly account_id?: string;
-  readonly payload?: Record<string, unknown>;
-}
-
-/** A payment method. */
-export interface PaymentMethod {
-  readonly id?: string;
-  readonly type?: string;
-  readonly method_name?: string;
-  readonly state?: string;
-  readonly data?: { card_type?: string; email?: string; last4?: string };
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** An environment variable value. */
-export interface EnvVarValue {
-  readonly id?: string;
-  readonly value?: string;
-  readonly context?: string;
-}
-
-/** An environment variable. */
-export interface EnvVar {
-  readonly key?: string;
-  readonly scopes?: readonly string[];
-  readonly values?: readonly EnvVarValue[];
-  readonly updated_at?: string;
-  readonly updated_by?: { id?: string; email?: string; full_name?: string; avatar_url?: string };
-}
-
-/** A Netlify site. */
-export interface Site {
-  readonly id?: string;
-  readonly name?: string;
-  readonly url?: string;
-  readonly ssl_url?: string;
-  readonly admin_url?: string;
-  readonly deploy_url?: string;
-  readonly custom_domain?: string;
-  readonly domain_aliases?: readonly string[];
-  readonly account_id?: string;
-  readonly account_name?: string;
-  readonly account_slug?: string;
-  readonly state?: string;
-  readonly plan?: string;
-  readonly ssl?: boolean;
-  readonly force_ssl?: boolean;
-  readonly managed_dns?: boolean;
-  readonly notification_email?: string;
-  readonly build_image?: string;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-  readonly user_id?: string;
-  readonly published_deploy?: Deploy;
-  readonly capabilities?: Record<string, unknown>;
-}
-
-/** A deploy of a site. */
-export interface Deploy {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly build_id?: string;
-  readonly name?: string;
-  readonly url?: string;
-  readonly ssl_url?: string;
-  readonly deploy_url?: string;
-  readonly deploy_ssl_url?: string;
-  readonly admin_url?: string;
-  readonly branch?: string;
-  readonly context?: string;
-  readonly state?: string;
-  readonly draft?: boolean;
-  readonly locked?: boolean;
-  readonly skipped?: boolean;
-  readonly title?: string;
-  readonly commit_ref?: string;
-  readonly commit_url?: string;
-  readonly error_message?: string;
-  readonly framework?: string;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-  readonly published_at?: string;
-  readonly user_id?: string;
-}
-
-/** A build of a deploy. */
-export interface Build {
-  readonly id?: string;
-  readonly deploy_id?: string;
-  readonly sha?: string;
-  readonly done?: boolean;
-  readonly error?: string;
-  readonly created_at?: string;
-}
-
-/** Build usage status for an account. */
-export interface BuildStatus {
-  readonly active?: number;
-  readonly enqueued?: number;
-  readonly build_count?: number;
-  readonly pending_concurrency?: number;
-  readonly minutes?: Record<string, unknown>;
-}
-
-/** A build hook. */
-export interface BuildHook {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly title?: string;
-  readonly branch?: string;
-  readonly url?: string;
-  readonly created_at?: string;
-}
-
-/** A deploy key. */
-export interface DeployKey {
-  readonly id?: string;
-  readonly public_key?: string;
-  readonly created_at?: string;
-}
-
-/** A deployed branch. */
-export interface DeployedBranch {
-  readonly id?: string;
-  readonly name?: string;
-  readonly slug?: string;
-  readonly deploy_id?: string;
-  readonly url?: string;
-  readonly ssl_url?: string;
-}
-
-/** A DNS zone. */
-export interface DnsZone {
-  readonly id?: string;
-  readonly name?: string;
-  readonly domain?: string;
-  readonly account_id?: string;
-  readonly account_name?: string;
-  readonly account_slug?: string;
-  readonly site_id?: string;
-  readonly user_id?: string;
-  readonly dedicated?: boolean;
-  readonly ipv6_enabled?: boolean;
-  readonly errors?: readonly string[];
-  readonly dns_servers?: readonly string[];
-  readonly supported_record_types?: readonly string[];
-  readonly records?: readonly DnsRecord[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A DNS record. */
-export interface DnsRecord {
-  readonly id?: string;
-  readonly dns_zone_id?: string;
-  readonly hostname?: string;
-  readonly type?: string;
-  readonly value?: string;
-  readonly ttl?: number;
-  readonly priority?: number;
-  readonly flag?: number;
-  readonly tag?: string;
-  readonly managed?: boolean;
-  readonly site_id?: string;
-}
-
-/** A webhook. */
-export interface Hook {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly type?: string;
-  readonly event?: string;
-  readonly data?: Record<string, unknown>;
-  readonly disabled?: boolean;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A webhook type. */
-export interface HookType {
-  readonly name?: string;
-  readonly events?: readonly string[];
-  readonly fields?: readonly Record<string, unknown>[];
-}
-
-/** A site file entry. */
-export interface FileEntry {
-  readonly id?: string;
-  readonly path?: string;
-  readonly sha?: string;
-  readonly mime_type?: string;
-  readonly size?: number;
-}
-
-/** A site metadata document. */
-export interface Metadata {
-  readonly [key: string]: unknown;
-}
-
-/** A form. */
-export interface Form {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly name?: string;
-  readonly paths?: readonly string[];
-  readonly fields?: readonly Record<string, unknown>[];
-  readonly submission_count?: number;
-  readonly created_at?: string;
-}
-
-/** A form submission. */
-export interface Submission {
-  readonly id?: string;
-  readonly number?: number;
-  readonly email?: string;
-  readonly name?: string;
-  readonly first_name?: string;
-  readonly last_name?: string;
-  readonly company?: string;
-  readonly summary?: string;
-  readonly body?: string;
-  readonly data?: Record<string, unknown>;
-  readonly site_url?: string;
-  readonly created_at?: string;
-}
-
-/** A site snippet. */
-export interface Snippet {
-  readonly id?: number;
-  readonly site_id?: string;
-  readonly title?: string;
-  readonly general?: string;
-  readonly general_position?: string;
-  readonly goal?: string;
-  readonly goal_position?: string;
-}
-
-/** A split test. */
-export interface SplitTest {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly name?: string;
-  readonly path?: string;
-  readonly active?: boolean;
-  readonly branches?: readonly Record<string, unknown>[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-  readonly unpublished_at?: string;
-}
-
-/** An SNI certificate. */
-export interface SniCertificate {
-  readonly state?: string;
-  readonly domains?: readonly string[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-  readonly expires_at?: string;
-}
-
-/** A service (add-on) offered in the Netlify directory. */
-export interface Service {
-  readonly id?: string;
-  readonly name?: string;
-  readonly slug?: string;
-  readonly description?: string;
-  readonly long_description?: string;
-  readonly icon?: string;
-  readonly manifest_url?: string;
-  readonly service_path?: string;
-  readonly environments?: readonly string[];
-  readonly tags?: readonly string[];
-  readonly events?: readonly Record<string, unknown>[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** An instance of a service bound to a site. */
-export interface ServiceInstance {
-  readonly id?: string;
-  readonly url?: string;
-  readonly auth_url?: string;
-  readonly config?: Record<string, unknown>;
-  readonly env?: Record<string, unknown>;
-  readonly external_attributes?: Record<string, unknown>;
-  readonly service_name?: string;
-  readonly service_path?: string;
-  readonly service_slug?: string;
-  readonly snippets?: readonly Record<string, unknown>[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A large-media asset. */
-export interface Asset {
-  readonly id?: string;
-  readonly site_id?: string;
-  readonly name?: string;
-  readonly key?: string;
-  readonly url?: string;
-  readonly content_type?: string;
-  readonly size?: number;
-  readonly state?: string;
-  readonly visibility?: string;
-  readonly creator_id?: string;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A signed upload form for an asset. */
-export interface AssetSignature {
-  readonly asset?: Asset;
-  readonly form?: { url?: string; fields?: Record<string, string> };
-}
-
-/** The public signature of an asset. */
-export interface AssetPublicSignature {
-  readonly url?: string;
-}
-
-/** A plugin attached to a site. */
-export interface Plugin {
-  readonly package?: string;
-  readonly pinned_version?: string;
-}
-
-/** A plugin run record. */
-export interface PluginRun {
-  readonly package?: string;
-  readonly version?: string;
-  readonly state?: string;
-  readonly title?: string;
-  readonly summary?: string;
-  readonly text?: string;
-  readonly deploy_id?: string;
-}
-
-/** A function uploaded with a deploy. */
-export interface Function {
-  readonly id?: string;
-  readonly name?: string;
-  readonly sha?: string;
-}
-
-/** An OAuth ticket. */
-export interface Ticket {
-  readonly id?: string;
-  readonly client_id?: string;
-  readonly authorized?: boolean;
-  readonly created_at?: string;
-}
-
-/** An OAuth access token. */
-export interface AccessToken {
-  readonly id?: string;
-  readonly access_token?: string;
-  readonly user_id?: string;
-  readonly user_email?: string;
-  readonly created_at?: string;
+function appendQuery(url: URL, query?: Record<string, QueryValue>): void {
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null && value !== "") {
+      url.searchParams.set(key, String(value));
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -671,103 +280,6 @@ export type CallParams<P extends string = string> = RequestOptions &
     ? { path?: Record<string, string | number> }
     : { path: Record<PathParamNames<P>, string | number> });
 
-/** Response types for operations with a modelled payload. */
-export interface ResponseTypes {
-  getCurrentUser: User[];
-  listAccountsForUser: AccountMembership[];
-  createAccount: AccountMembership;
-  getAccount: AccountMembership[];
-  updateAccount: AccountMembership;
-  listAccountTypesForUser: AccountType[];
-  listPaymentMethodsForUser: PaymentMethod[];
-  listMembersForAccount: Member[];
-  addMemberToAccount: Member[];
-  getAccountMember: Member;
-  updateAccountMember: Member;
-  getEnvVars: EnvVar[];
-  createEnvVars: EnvVar[];
-  getEnvVar: EnvVar;
-  setEnvVarValue: EnvVar;
-  updateEnvVar: EnvVar;
-  listAccountAuditEvents: AuditLog[];
-  listSites: Site[];
-  createSite: Site;
-  getSite: Site;
-  updateSite: Site;
-  listSitesForAccount: Site[];
-  createSiteInTeam: Site;
-  unlinkSiteRepo: Site;
-  listSiteDeploys: Deploy[];
-  createSiteDeploy: Deploy;
-  getSiteDeploy: Deploy;
-  updateSiteDeploy: Deploy;
-  restoreSiteDeploy: Deploy;
-  getDeploy: Deploy;
-  cancelSiteDeploy: Deploy;
-  lockDeploy: Deploy;
-  unlockDeploy: Deploy;
-  listSiteBuilds: Build[];
-  createSiteBuild: Build;
-  getSiteBuild: Build;
-  getAccountBuildStatus: BuildStatus[];
-  listSiteBuildHooks: BuildHook[];
-  createSiteBuildHook: BuildHook;
-  getSiteBuildHook: BuildHook;
-  listDeployKeys: DeployKey[];
-  createDeployKey: DeployKey;
-  getDeployKey: DeployKey;
-  listSiteDeployedBranches: DeployedBranch[];
-  getDnsZones: DnsZone[];
-  createDnsZone: DnsZone;
-  getDnsZone: DnsZone;
-  getDnsRecords: DnsRecord[];
-  createDnsRecord: DnsRecord;
-  getIndividualDnsRecord: DnsRecord;
-  transferDnsZone: DnsZone;
-  getDNSForSite: DnsZone[];
-  configureDNSForSite: DnsZone[];
-  listHooksBySiteId: Hook[];
-  createHookBySiteId: Hook;
-  getHook: Hook;
-  updateHook: Hook;
-  enableHook: Hook;
-  listHookTypes: HookType[];
-  listSiteFiles: FileEntry[];
-  getSiteFileByPathName: FileEntry;
-  getSiteMetadata: Metadata;
-  listSiteForms: Form[];
-  listFormSubmissions: Submission[];
-  listSiteSubmissions: Submission[];
-  listFormSubmission: Submission[];
-  listSiteSnippets: Snippet[];
-  createSiteSnippet: Snippet;
-  getSiteSnippet: Snippet;
-  getSplitTests: SplitTest[];
-  createSplitTest: SplitTest;
-  getSplitTest: SplitTest;
-  updateSplitTest: SplitTest;
-  showSiteTLSCertificate: SniCertificate;
-  provisionSiteTLSCertificate: SniCertificate;
-  getServices: Service[];
-  showService: Service;
-  showServiceManifest: Record<string, unknown>;
-  listServiceInstancesForSite: ServiceInstance[];
-  createServiceInstance: ServiceInstance;
-  showServiceInstance: ServiceInstance;
-  listSiteAssets: Asset[];
-  createSiteAsset: AssetSignature;
-  getSiteAssetInfo: Asset;
-  updateSiteAsset: Asset;
-  getSiteAssetPublicSignature: AssetPublicSignature;
-  updatePlugin: Plugin;
-  getLatestPluginRuns: PluginRun[];
-  createPluginRun: PluginRun;
-  uploadDeployFunction: Function;
-  createTicket: Ticket;
-  showTicket: Ticket;
-  exchangeTicket: AccessToken;
-}
-
 /** The operation methods generated for every OpenAPI operation. */
 export type Operations = {
   [Entry in EndpointTuple as Entry[2]]: (
@@ -786,7 +298,10 @@ export class OrchidClient {
   readonly baseUrl: string;
   /** One typed method per OpenAPI operation. */
   readonly operations: Operations;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private refreshToken: string | undefined;
+  private readonly refresh: RefreshHandler | undefined;
+  private readonly refreshInFlight: { current: Promise<TokenState> | null } = { current: null };
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -796,6 +311,8 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.token = options.token;
+    this.refreshToken = options.refreshToken;
+    this.refresh = options.refresh;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -804,22 +321,29 @@ export class OrchidClient {
     this.operations = this.buildOperations();
   }
 
+  /** Current access token (never included in error messages). */
+  get accessToken(): string | undefined {
+    return this.token;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\r\n]/.test(path)) {
+      throw new SanitizeError("Invalid CRLF sequence in request path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new SanitizeError(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new SanitizeError("Credentials in URL are not allowed");
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new SanitizeError("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
+    appendQuery(url, query);
     return url;
   }
 
@@ -833,9 +357,44 @@ export class OrchidClient {
     return this.request<T>(method, fillPath(template, pathParams ?? params.path), params);
   }
 
+  /**
+   * Refresh the access token at most once per race window: concurrent callers
+   * share the single in-flight refresh instead of minting parallel tokens.
+   */
+  refreshAccessToken(): Promise<TokenState> {
+    const inFlight = this.refreshInFlight.current;
+    if (inFlight !== null) {
+      return inFlight;
+    }
+    const handler = this.refresh;
+    if (handler === undefined) {
+      return Promise.reject(new SanitizeError("No OAuth refresh handler configured"));
+    }
+    const state: TokenState = { accessToken: this.token ?? "", refreshToken: this.refreshToken };
+    const pending = handler(state).then((next) => {
+      this.token = next.accessToken;
+      this.refreshToken = next.refreshToken;
+      this.refreshInFlight.current = null;
+      return next;
+    });
+    this.refreshInFlight.current = pending.catch(() => {
+      this.refreshInFlight.current = null;
+      return state;
+    });
+    return pending;
+  }
+
+  /** Redact every known credential from a message. */
+  redact(message: string): string {
+    return redactSecrets(message, [this.token, this.refreshToken]);
+  }
+
   /** Low-level request with timeout, retry and abort handling. */
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, options.query);
+    if (options.body !== undefined && typeof options.body !== "string") {
+      assertSafePayload(options.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -846,10 +405,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
@@ -870,13 +429,21 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.refresh !== undefined && attempt < this.maxRetries) {
+          await this.refreshAccessToken().catch(() => undefined);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SanitizeError) {
           throw error;
         }
         lastError = error;
@@ -894,7 +461,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${method} ${path}`));
   }
 
   private buildOperations(): Operations {

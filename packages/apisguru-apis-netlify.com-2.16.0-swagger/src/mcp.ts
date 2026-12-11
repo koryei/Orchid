@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
+import {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  SanitizeError,
+  type ClientOptions,
+} from "./client";
+import { MAX_STRING_LENGTH, redactSecrets as redact } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,16 +43,43 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-netlify.com-2.16.0-swagger";
 const SERVER_VERSION = "2.16.0";
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+/** Longest query key or header name accepted by a tool. */
+export const MAX_KEY_LENGTH = 128;
+/** Maximum number of query parameters or headers per tool call. */
+export const MAX_ENTRIES = 64;
+
+const queryValueSchema = z.union([
+  z.string().max(MAX_STRING_LENGTH),
+  z.number(),
+  z.boolean(),
+]);
+
+const keySchema = z
+  .string()
+  .min(1)
+  .max(MAX_KEY_LENGTH)
+  .refine((key) => !/[\r\n\u0000-\u001f]/.test(key), "Control characters are not allowed in keys");
+
+const headerNameSchema = keySchema.refine(
+  (key) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key),
+  "Invalid HTTP header name"
+);
+
+const headerValueSchema = z
+  .string()
+  .max(MAX_STRING_LENGTH)
+  .refine((value) => !/[\r\n\u0000-\u001f]/.test(value), "CRLF or control characters in header value");
 
 const sharedShape = {
   query: z
-    .record(queryValueSchema)
+    .record(keySchema, queryValueSchema)
+    .refine((value) => Object.keys(value).length <= MAX_ENTRIES, "Too many query parameters")
     .optional()
     .describe("Query-string parameters, e.g. { page: 1, per_page: 20 }"),
   body: z.unknown().optional().describe("JSON request body matching the OpenAPI request schema"),
   headers: z
-    .record(z.string())
+    .record(headerNameSchema, headerValueSchema)
+    .refine((value) => Object.keys(value).length <= MAX_ENTRIES, "Too many headers")
     .optional()
     .describe("Extra request headers, e.g. { 'X-Nf-Retry-Count': '1' }"),
 } as const;
@@ -53,7 +87,22 @@ const sharedShape = {
 const pathParamKeys = (template: string): string[] =>
   [...template.matchAll(/\{([^{}]+)\}/g)].map((match) => String(match[1]));
 
-/** Build the strict Zod input schema for one operation. */
+const pathValueSchema = z
+  .union([z.string().max(2_048).min(1), z.number()])
+  .refine(
+    (value) => !/[\r\n\u0000-\u001f]/.test(String(value)),
+    "Control characters are not allowed in path parameters"
+  )
+  .refine(
+    (value) => !/%2e|%2f|%5c/i.test(String(value)),
+    "Encoded path traversal is not allowed in path parameters"
+  )
+  .refine(
+    (value) => !String(value).split(/[\\/]+/).some((part) => part === "." || part === ".."),
+    "Path traversal is not allowed in path parameters"
+  );
+
+/** Build the strict, bounded Zod input schema for one operation. */
 export function buildInputSchema(template: string): z.ZodTypeAny {
   const keys = pathParamKeys(template);
   if (keys.length === 0) {
@@ -61,9 +110,7 @@ export function buildInputSchema(template: string): z.ZodTypeAny {
   }
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const key of keys) {
-    shape[key] = z
-      .union([z.string().min(1), z.number()])
-      .describe(`Path parameter \`${key}\` from the OpenAPI path template`);
+    shape[key] = pathValueSchema.describe(`Path parameter \`${key}\` from the OpenAPI path template`);
   }
   return z
     .object({
@@ -89,12 +136,14 @@ function toolName(operationId: string): string {
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : data === undefined ? "204 No Content" : JSON.stringify(data);
+  const text =
+    typeof data === "string" ? data : data === undefined ? "204 No Content" : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, redactFn: (message: string) => string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactFn(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -109,12 +158,7 @@ interface ParsedInput {
   readonly headers?: Record<string, string>;
 }
 
-function defineTool(
-  client: OrchidClient,
-  method: string,
-  path: string,
-  operationId: string
-): McpTool {
+function defineTool(client: OrchidClient, method: string, path: string, operationId: string): McpTool {
   const inputSchema = buildInputSchema(path);
   return {
     name: toolName(operationId),
@@ -126,7 +170,10 @@ function defineTool(
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(new Error(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")));
+        return errorResult(
+          new Error(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")),
+          (message) => client.redact(message)
+        );
       }
       const data = parsed.data as ParsedInput;
       try {
@@ -138,7 +185,10 @@ function defineTool(
         );
         return textResult(result);
       } catch (error) {
-        return errorResult(error);
+        if (error instanceof SanitizeError) {
+          return errorResult(error, (message) => client.redact(message));
+        }
+        return errorResult(error, (message) => client.redact(message));
       }
     },
   };
@@ -184,4 +234,9 @@ export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 /** Build an MCP server from client options instead of an existing client. */
 export function createMcpServerFromOptions(options: ClientOptions = {}): McpServer {
   return createMcpServer(new OrchidClient(options));
+}
+
+/** Redact credentials from an arbitrary message using no known secrets. */
+export function redactMessage(message: string): string {
+  return redact(message, []);
 }
