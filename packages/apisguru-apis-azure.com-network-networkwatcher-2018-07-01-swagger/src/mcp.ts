@@ -22,6 +22,7 @@ import {
   type TroubleshootingResult,
   type VerificationIPFlowResult,
 } from "./client";
+import { MAX_BODY_DEPTH, MAX_BODY_LENGTH, MAX_PARAM_LENGTH, isPrototypeKey } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -63,20 +64,82 @@ export const SERVER_VERSION = "0.0.1";
 /** Any JSON value accepted in an Azure request body. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const TRAVERSAL = /(?:\.\.|%2e|%2f|%5c|[\\/])/i;
+
+/**
+ * Reject prototype-polluting keys and payloads nested deeper than
+ * {@link MAX_BODY_DEPTH}. Runs on the raw input so a `__proto__` key cannot be
+ * swallowed by object construction before the check happens.
+ */
+function hasForbiddenKey(value: unknown, depth = 0): boolean {
+  if (depth > MAX_BODY_DEPTH) {
+    return true;
+  }
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  const entries: readonly (readonly [string, unknown])[] = Array.isArray(value)
+    ? value.map((item: unknown, index: number): readonly [string, unknown] => [String(index), item])
+    : Object.entries(value as Record<string, unknown>);
+  for (const [key, child] of entries) {
+    if (isPrototypeKey(key) || hasForbiddenKey(child, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function bodySize(value: unknown): number {
+  try {
+    const text = JSON.stringify(value);
+    return typeof text === "string" ? text.length : Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const jsonBody = z
+  .custom<Record<string, unknown>>(
+    (value) => isPlainObject(value) && !hasForbiddenKey(value) && bodySize(value) <= MAX_BODY_LENGTH,
+    { message: "Invalid body: forbidden key, excessive nesting or oversized payload" }
+  )
+  .describe("JSON request body exactly as documented by the OpenAPI operation.");
+
+function pathParam(description: string, name: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: `Illegal control character in ${name}` })
+    .refine((value) => !TRAVERSAL.test(value), { message: `Illegal traversal sequence in ${name}` })
+    .describe(description);
+}
+
+const subscriptionField = pathParam(
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription.",
+  "subscriptionId"
 );
+const resourceGroupField = pathParam("The name of the resource group.", "resourceGroupName");
+const watcherField = pathParam("The name of the network watcher.", "networkWatcherName");
+const monitorField = pathParam("The name of the connection monitor.", "connectionMonitorName");
+const captureField = pathParam("The name of the packet capture session.", "packetCaptureName");
 
-const jsonBody = z.record(jsonValue).describe("JSON request body exactly as documented by the OpenAPI operation.");
-
-const subscriptionField = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupField = z.string().min(1).describe("The name of the resource group.");
-const watcherField = z.string().min(1).describe("The name of the network watcher.");
-const monitorField = z.string().min(1).describe("The name of the connection monitor.");
-const captureField = z.string().min(1).describe("The name of the packet capture session.");
+const tagsRecord = z
+  .custom<Record<string, string>>(
+    (value) =>
+      isPlainObject(value) &&
+      !hasForbiddenKey(value) &&
+      Object.entries(value).every(
+        ([key, entry]) => !isPrototypeKey(key) && typeof entry === "string" && entry.length <= MAX_PARAM_LENGTH
+      ),
+    { message: "Invalid tags: forbidden key or oversized value" }
+  )
+  .describe("Resource tags.");
 
 const subOnly = z.object({ subscriptionId: subscriptionField }).strict();
 const groupOnly = z.object({ subscriptionId: subscriptionField, resourceGroupName: resourceGroupField }).strict();
@@ -104,7 +167,7 @@ const watcherOptionalBody = watcherOnly.extend({ body: jsonBody.optional() }).st
 const monitorBody = monitorOnly.extend({ body: jsonBody }).strict();
 const captureBody = captureOnly.extend({ body: jsonBody }).strict();
 const tagsBody = watcherOnly
-  .extend({ body: z.object({ tags: z.record(z.string()).optional().describe("Resource tags.") }).strict() })
+  .extend({ body: z.object({ tags: tagsRecord.optional() }).strict() })
   .strict();
 
 function textResult(data: unknown): McpToolResult {
@@ -112,8 +175,18 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function scrubMessage(message: string): string {
+  return message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  if (error instanceof z.ZodError) {
+    const summary = error.issues
+      .map((issue) => `${issue.path.length > 0 ? issue.path.join(".") : "input"}: ${issue.code}`)
+      .join("; ");
+    return { content: [{ type: "text", text: `Invalid input: ${summary}` }], isError: true };
+  }
+  const message = scrubMessage(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -495,7 +568,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const entry = tools.find((candidate) => candidate.name === name);
       if (!entry) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return entry.handler(input);
     },

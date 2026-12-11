@@ -4,6 +4,16 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafePath,
+  fillPath,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeQuery,
+  serializeBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -264,23 +274,8 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
-    const value = params[key];
-    if (value === undefined || value === "") {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
+const MAX_TOKEN_LENGTH = 8_192;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -312,15 +307,17 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(base).toString();
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
     this.headers = options.headers ?? {};
@@ -333,21 +330,131 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertSafePath(path);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL are not allowed (SSRF blocked)");
+    }
     const origin = new URL(base).origin;
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    for (const [key, value] of sanitizeQuery({ ...(query ?? {}) })) {
+      url.searchParams.set(key, value);
     }
     return url;
+  }
+
+  /**
+   * Refresh the bearer token at most once for concurrent callers.
+   *
+   * Concurrent requests share the single in-flight refresh promise, so a burst
+   * of 401 responses can never start a refresh stampede or observe a
+   * half-written token.
+   */
+  refreshToken(source: () => Promise<string>): Promise<string> {
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = source()
+        .then((value: string) => {
+          const next = sanitizeHeaderValue(value);
+          if (next.length > MAX_TOKEN_LENGTH) {
+            throw new Error("Refreshed token is too long");
+          }
+          this.token = next;
+          return next;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  private redact(message: string): string {
+    return redactSecrets(message, [this.token]);
+  }
+
+  private async request<T>(
+    method: string,
+    template: string,
+    pathParams: Record<string, string>,
+    query: Record<string, QueryValue>,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    const path = fillPath(template, pathParams);
+    const url = this.buildUrl(path, { ...query, "api-version": options.apiVersion ?? this.apiVersion });
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        }
+        const payload = serializeBody(body);
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+        }
+
+        const response = await this.fetchFn(url, {
+          method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const text = await response.text();
+        const parsed = parseBody(text, response.ok);
+
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response, attempt));
+          continue;
+        }
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw new ApiError(this.redact(error.message), error.status, error.body);
+        }
+        const message = error instanceof Error ? this.redact(error.message) : "Unknown request failure";
+        lastError = new Error(message);
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw lastError;
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+
+    if (lastError instanceof Error) {
+      throw lastError;
+    }
+    throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers` */
@@ -503,85 +610,6 @@ export class OrchidClient {
   /** `POST .../troubleshoot` */
   async getTroubleshooting(subscriptionId: string, resourceGroupName: string, networkWatcherName: string, body: unknown, options: RequestOptions = {}): Promise<TroubleshootingResult> {
     return this.request<TroubleshootingResult>("POST", `${WATCHERS}/troubleshoot`, { subscriptionId, resourceGroupName, networkWatcherName }, {}, body, options);
-  }
-
-  private async request<T>(
-    method: string,
-    template: string,
-    pathParams: Record<string, string>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const path = fillPath(template, pathParams);
-    const url = this.buildUrl(path, { ...query, "api-version": options.apiVersion ?? this.apiVersion });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
