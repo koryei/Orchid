@@ -5,6 +5,16 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import { ApiError } from "./types";
+import {
+  TRAVERSAL_MESSAGE,
+  guardHeaderName,
+  guardKey,
+  guardPath,
+  guardSegment,
+  cleanHeaderValue,
+  redactText,
+  redactValue,
+} from "./guard";
 import type {
   Balance,
   Budget,
@@ -71,7 +81,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = EP.map(([method, path, ope
 
 const BASE = "https://management.azure.com";
 const VER = "2019-01-01";
-const TRAVERSAL = "Path traversal segment rejected";
 const SSRF = "URL origin mismatch (SSRF blocked)";
 const RETRYABLE = [429, 502, 503, 504];
 const UNAUTHORIZED = 401;
@@ -83,13 +92,6 @@ interface SendOptions {
   readonly query?: Record<string, QueryValue>;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
-}
-
-function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 /** Race a promise against an abort signal so a hanging fetch can never wedge a caller. */
@@ -134,16 +136,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** Encode an Azure scope, rejecting traversal segments and encoded separators. */
 function scopePath(value: string): string {
-  const segments = value
-    .split("/")
-    .filter(Boolean)
-    .map((part) => {
-      if (part === "." || part === "..") {
-        throw new Error(TRAVERSAL);
-      }
-      return encodeURIComponent(part);
-    });
+  const segments = value.split("/").filter(Boolean).map(guardSegment);
   if (segments.length === 0) {
     throw new Error("Missing path parameter: scope");
   }
@@ -161,9 +156,9 @@ function fill(template: string, params: Readonly<Record<string, string | undefin
         return scopePath(value);
       }
       if (value === "." || value === "..") {
-        throw new Error(TRAVERSAL);
+        throw new Error(TRAVERSAL_MESSAGE);
       }
-      return encodeURIComponent(value);
+      return guardSegment(value);
     })
     .replace(/\/{2,}/g, "/");
 }
@@ -189,6 +184,20 @@ function retryDelay(response: Response, attempt: number, base: number, cap: numb
     return Math.min(seconds * 1000, cap);
   }
   return base * (attempt + 1);
+}
+
+/** Rebuild an error with every credential occurrence scrubbed. */
+function scrub(error: unknown, secret: string | undefined): unknown {
+  if (secret === undefined) {
+    return error;
+  }
+  if (error instanceof ApiError) {
+    return new ApiError(redactText(error.message, secret), error.status, redactValue(error.body, secret));
+  }
+  if (error instanceof Error) {
+    return new Error(redactText(error.message, secret));
+  }
+  return error;
 }
 
 /**
@@ -223,6 +232,11 @@ export class ConsumptionClient {
     this.dl = options.baseDelayMs ?? 50;
     this.cap = options.maxRetryAfterMs ?? 2_000;
     this.fx = options.fetch ?? globalThis.fetch;
+    for (const key of Object.keys(this.hd)) {
+      guardKey(key);
+      guardHeaderName(key);
+      cleanHeaderValue(this.hd[key] ?? "");
+    }
   }
 
   /**
@@ -232,6 +246,7 @@ export class ConsumptionClient {
    * result whose origin differs from the configured base URL (SSRF guard).
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    guardPath(path);
     if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//") || path.includes("\\")) {
       throw new Error(SSRF);
     }
@@ -245,6 +260,7 @@ export class ConsumptionClient {
       throw new Error(SSRF);
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      guardKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -504,7 +520,8 @@ export class ConsumptionClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<{ data: unknown }> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const body =
+      options.body === undefined ? undefined : JSON.stringify(redactValue(options.body, undefined));
     let replayed = false;
     for (let attempt = 0; ; attempt += 1) {
       const caller = options.signal;
@@ -520,14 +537,14 @@ export class ConsumptionClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.hd)) {
-          headers.set(key, clean(value));
+          headers.set(guardHeaderName(key), cleanHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${clean(token)}`);
+          headers.set("Authorization", `Bearer ${cleanHeaderValue(token)}`);
         }
         const request = this.fx(url, { method, headers, body, signal: controller.signal });
         const response = await abortable(request, controller.signal, reason);
@@ -549,7 +566,7 @@ export class ConsumptionClient {
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || caller?.aborted || attempt >= this.mx) {
-          throw error;
+          throw scrub(error, token);
         }
         await sleep(this.dl * (attempt + 1), caller);
       } finally {
