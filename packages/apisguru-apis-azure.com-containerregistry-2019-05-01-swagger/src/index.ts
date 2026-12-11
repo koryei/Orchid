@@ -79,3 +79,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { TokenSource, authorizedFetch, type TokenProvider } from "./auth";
