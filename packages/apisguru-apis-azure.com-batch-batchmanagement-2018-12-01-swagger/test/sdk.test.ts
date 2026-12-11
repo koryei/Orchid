@@ -102,6 +102,20 @@ describe("OrchidClient", () => {
     expect(calls[0]?.headers.get("If-None-Match")).toBe("W/\"0x1\"");
   });
 
+  test("certificateUpdate omits If-None-Match when it is not supplied", async () => {
+    const { fetch, calls } = mockFetch(() => json({ name: "SHA1-abc" }));
+    const client = new OrchidClient({ fetch, subscriptionId: "subid" });
+    await client.certificateUpdate({
+      resourceGroupName: "rg",
+      accountName: "acct",
+      certificateName: "SHA1-abc",
+      body: { properties: { data: "base64" } },
+    });
+    expect(calls[0]?.method).toBe("PATCH");
+    expect(calls[0]?.headers.get("If-Match")).toBeNull();
+    expect(calls[0]?.headers.get("If-None-Match")).toBeNull();
+  });
+
   test("204 responses resolve to undefined", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch, subscriptionId: "subid" });
@@ -171,6 +185,79 @@ describe("OrchidClient", () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Test": "a\r\nb" } });
     await expect(client.operationsList()).rejects.toThrow("Invalid CRLF sequence");
+  });
+});
+
+describe("OrchidClient.send and URL construction", () => {
+  test("send forwards method, path params and query, defaulting api-version", async () => {
+    const { fetch, calls } = mockFetch(() => json({ name: "poll1" }));
+    const client = new OrchidClient({ fetch, subscriptionId: "subid" });
+    const result = await client.send<{ name: string }>({
+      method: "GET",
+      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
+      pathParams: { resourceGroupName: "rg", accountName: "acct", poolName: "poll1" },
+      query: { maxresults: 2 },
+    });
+    expect(result).toEqual({ name: "poll1" });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname.endsWith("/batchAccounts/acct/pools/poll1")).toBe(true);
+    expect(url.searchParams.get("api-version")).toBe("2018-12-01");
+    expect(url.searchParams.get("maxresults")).toBe("2");
+  });
+
+  test("send honours an explicit api-version and a path-prefixed base URL", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch, baseUrl: "https://management.azure.com/tenant/", apiVersion: "2020-01-01" });
+    await client.send({ method: "GET", path: "/providers/Microsoft.Batch/operations", query: { "api-version": "2019-01-01" } });
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe("/tenant/providers/Microsoft.Batch/operations");
+    expect(url.searchParams.get("api-version")).toBe("2019-01-01");
+  });
+
+  test("buildUrl drops empty query values", () => {
+    const client = new OrchidClient();
+    const url = client.buildUrl("/providers/Microsoft.Batch/operations", {}, { empty: "", missing: undefined, nil: null, keep: 0 });
+    expect(url.search).toBe("?keep=0");
+  });
+
+  test("times out a hanging request through the internal AbortController", async () => {
+    const fetchImpl: FetchLike = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("timed out")));
+      });
+    const client = new OrchidClient({ fetch: fetchImpl, timeoutMs: 5, maxRetries: 0 });
+    await expect(client.operationsList()).rejects.toThrow("timed out");
+  });
+
+  test("retries network failures up to maxRetries and then rethrows", async () => {
+    let attempts = 0;
+    const fetchImpl: FetchLike = async () => {
+      attempts += 1;
+      throw new Error("socket hang up");
+    };
+    const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 2, baseDelayMs: 1 });
+    await expect(client.operationsList()).rejects.toThrow("socket hang up");
+    expect(attempts).toBe(3);
+  });
+
+  test("surfaces a non-JSON error body as plain text", async () => {
+    const { fetch } = mockFetch(() => new Response("upstream unavailable", { status: 500 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const error = await client.operationsList().catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(500);
+      expect(error.body).toBe("upstream unavailable");
+    }
+  });
+
+  test("falls back to the base delay when Retry-After is absent", async () => {
+    const { fetch, calls } = mockFetch((_url, _init, call) =>
+      call === 1 ? json({ error: { code: "ServiceUnavailable" } }, 502) : json({ accountQuota: 3 })
+    );
+    const client = new OrchidClient({ fetch, subscriptionId: "subid", baseDelayMs: 1, maxRetries: 2 });
+    await expect(client.locationGetQuotas({ locationName: "japaneast" })).resolves.toEqual({ accountQuota: 3 });
+    expect(calls).toHaveLength(2);
   });
 });
 
