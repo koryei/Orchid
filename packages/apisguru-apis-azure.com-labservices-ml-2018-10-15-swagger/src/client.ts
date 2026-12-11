@@ -2,6 +2,8 @@
  * Zero-dependency TypeScript SDK for the Azure Managed Labs API
  * (`apisguru-apis-azure.com-labservices-ml-2018-10-15-swagger`).
  *
+ * Every operation is one row of {@link ROUTES}; the typed methods are bound
+ * from that table at load time, so the runtime stays tiny.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -25,62 +27,65 @@ const USERS = `${LAB}/users`;
 const USR = `${USERS}/{userName}`;
 const GU = `${SVC}/users/{userName}`;
 
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", OPS, "ProviderOperations_List"],
-  ["POST", `${GU}/getEnvironment`, "GlobalUsers_GetEnvironment"],
-  ["POST", `${GU}/getOperationBatchStatus`, "GlobalUsers_GetOperationBatchStatus"],
-  ["POST", `${GU}/getOperationStatus`, "GlobalUsers_GetOperationStatus"],
-  ["POST", `${GU}/getPersonalPreferences`, "GlobalUsers_GetPersonalPreferences"],
-  ["POST", `${GU}/listEnvironments`, "GlobalUsers_ListEnvironments"],
-  ["POST", `${GU}/listLabs`, "GlobalUsers_ListLabs"],
-  ["POST", `${GU}/register`, "GlobalUsers_Register"],
-  ["POST", `${GU}/resetPassword`, "GlobalUsers_ResetPassword"],
-  ["POST", `${GU}/startEnvironment`, "GlobalUsers_StartEnvironment"],
-  ["POST", `${GU}/stopEnvironment`, "GlobalUsers_StopEnvironment"],
-  ["GET", `${SUB}${SVC}/labaccounts`, "LabAccounts_ListBySubscription"],
-  ["GET", `${SUB}${SVC}/locations/{locationName}/operations/{operationName}`, "Operations_Get"],
-  ["GET", `${RG}${SVC}/labaccounts`, "LabAccounts_ListByResourceGroup"],
-  ["DELETE", ACC, "LabAccounts_Delete"],
-  ["GET", ACC, "LabAccounts_Get"],
-  ["PATCH", ACC, "LabAccounts_Update"],
-  ["PUT", ACC, "LabAccounts_CreateOrUpdate"],
-  ["POST", `${ACC}/createLab`, "LabAccounts_CreateLab"],
-  ["GET", `${ACC}/galleryimages`, "GalleryImages_List"],
-  ["DELETE", GAL, "GalleryImages_Delete"],
-  ["GET", GAL, "GalleryImages_Get"],
-  ["PATCH", GAL, "GalleryImages_Update"],
-  ["PUT", GAL, "GalleryImages_CreateOrUpdate"],
-  ["POST", `${ACC}/getRegionalAvailability`, "LabAccounts_GetRegionalAvailability"],
-  ["GET", `${ACC}/labs`, "Labs_List"],
-  ["DELETE", LAB, "Labs_Delete"],
-  ["GET", LAB, "Labs_Get"],
-  ["PATCH", LAB, "Labs_Update"],
-  ["PUT", LAB, "Labs_CreateOrUpdate"],
-  ["POST", `${LAB}/addUsers`, "Labs_AddUsers"],
-  ["GET", `${LAB}/environmentsettings`, "EnvironmentSettings_List"],
-  ["DELETE", SET, "EnvironmentSettings_Delete"],
-  ["GET", SET, "EnvironmentSettings_Get"],
-  ["PATCH", SET, "EnvironmentSettings_Update"],
-  ["PUT", SET, "EnvironmentSettings_CreateOrUpdate"],
-  ["POST", `${SET}/claimAny`, "EnvironmentSettings_ClaimAny"],
-  ["GET", `${SET}/environments`, "Environments_List"],
-  ["DELETE", ENV, "Environments_Delete"],
-  ["GET", ENV, "Environments_Get"],
-  ["PATCH", ENV, "Environments_Update"],
-  ["PUT", ENV, "Environments_CreateOrUpdate"],
-  ["POST", `${ENV}/claim`, "Environments_Claim"],
-  ["POST", `${ENV}/resetPassword`, "Environments_ResetPassword"],
-  ["POST", `${ENV}/start`, "Environments_Start"],
-  ["POST", `${ENV}/stop`, "Environments_Stop"],
-  ["POST", `${SET}/publish`, "EnvironmentSettings_Publish"],
-  ["POST", `${SET}/start`, "EnvironmentSettings_Start"],
-  ["POST", `${SET}/stop`, "EnvironmentSettings_Stop"],
-  ["POST", `${LAB}/register`, "Labs_Register"],
-  ["GET", USERS, "Users_List"],
-  ["DELETE", USR, "Users_Delete"],
-  ["GET", USR, "Users_Get"],
-  ["PATCH", USR, "Users_Update"],
-  ["PUT", USR, "Users_CreateOrUpdate"],
+/** `[method, path, operationId, shape]`; shape letters: A path args, P params, B body, Q query. */
+type Row = readonly [string, string, string, string];
+
+const ROUTES: readonly Row[] = [
+  ["GET", OPS, "ProviderOperations_List", ""],
+  ["POST", `${GU}/getEnvironment`, "GlobalUsers_GetEnvironment", "ABQ"],
+  ["POST", `${GU}/getOperationBatchStatus`, "GlobalUsers_GetOperationBatchStatus", "AB"],
+  ["POST", `${GU}/getOperationStatus`, "GlobalUsers_GetOperationStatus", "AB"],
+  ["POST", `${GU}/getPersonalPreferences`, "GlobalUsers_GetPersonalPreferences", "AB"],
+  ["POST", `${GU}/listEnvironments`, "GlobalUsers_ListEnvironments", "AB"],
+  ["POST", `${GU}/listLabs`, "GlobalUsers_ListLabs", "A"],
+  ["POST", `${GU}/register`, "GlobalUsers_Register", "AB"],
+  ["POST", `${GU}/resetPassword`, "GlobalUsers_ResetPassword", "AB"],
+  ["POST", `${GU}/startEnvironment`, "GlobalUsers_StartEnvironment", "AB"],
+  ["POST", `${GU}/stopEnvironment`, "GlobalUsers_StopEnvironment", "AB"],
+  ["GET", `${SUB}${SVC}/labaccounts`, "LabAccounts_ListBySubscription", "AQ"],
+  ["GET", `${SUB}${SVC}/locations/{locationName}/operations/{operationName}`, "Operations_Get", "A"],
+  ["GET", `${RG}${SVC}/labaccounts`, "LabAccounts_ListByResourceGroup", "PQ"],
+  ["DELETE", ACC, "LabAccounts_Delete", "P"],
+  ["GET", ACC, "LabAccounts_Get", "PQ"],
+  ["PATCH", ACC, "LabAccounts_Update", "PB"],
+  ["PUT", ACC, "LabAccounts_CreateOrUpdate", "PB"],
+  ["POST", `${ACC}/createLab`, "LabAccounts_CreateLab", "PB"],
+  ["GET", `${ACC}/galleryimages`, "GalleryImages_List", "PQ"],
+  ["DELETE", GAL, "GalleryImages_Delete", "P"],
+  ["GET", GAL, "GalleryImages_Get", "PQ"],
+  ["PATCH", GAL, "GalleryImages_Update", "PB"],
+  ["PUT", GAL, "GalleryImages_CreateOrUpdate", "PB"],
+  ["POST", `${ACC}/getRegionalAvailability`, "LabAccounts_GetRegionalAvailability", "P"],
+  ["GET", `${ACC}/labs`, "Labs_List", "PQ"],
+  ["DELETE", LAB, "Labs_Delete", "P"],
+  ["GET", LAB, "Labs_Get", "PQ"],
+  ["PATCH", LAB, "Labs_Update", "PB"],
+  ["PUT", LAB, "Labs_CreateOrUpdate", "PB"],
+  ["POST", `${LAB}/addUsers`, "Labs_AddUsers", "PB"],
+  ["GET", `${LAB}/environmentsettings`, "EnvironmentSettings_List", "PQ"],
+  ["DELETE", SET, "EnvironmentSettings_Delete", "P"],
+  ["GET", SET, "EnvironmentSettings_Get", "PQ"],
+  ["PATCH", SET, "EnvironmentSettings_Update", "PB"],
+  ["PUT", SET, "EnvironmentSettings_CreateOrUpdate", "PB"],
+  ["POST", `${SET}/claimAny`, "EnvironmentSettings_ClaimAny", "P"],
+  ["GET", `${SET}/environments`, "Environments_List", "PQ"],
+  ["DELETE", ENV, "Environments_Delete", "P"],
+  ["GET", ENV, "Environments_Get", "PQ"],
+  ["PATCH", ENV, "Environments_Update", "PB"],
+  ["PUT", ENV, "Environments_CreateOrUpdate", "PB"],
+  ["POST", `${ENV}/claim`, "Environments_Claim", "P"],
+  ["POST", `${ENV}/resetPassword`, "Environments_ResetPassword", "PB"],
+  ["POST", `${ENV}/start`, "Environments_Start", "P"],
+  ["POST", `${ENV}/stop`, "Environments_Stop", "P"],
+  ["POST", `${SET}/publish`, "EnvironmentSettings_Publish", "PB"],
+  ["POST", `${SET}/start`, "EnvironmentSettings_Start", "P"],
+  ["POST", `${SET}/stop`, "EnvironmentSettings_Stop", "P"],
+  ["POST", `${LAB}/register`, "Labs_Register", "P"],
+  ["GET", USERS, "Users_List", "PQ"],
+  ["DELETE", USR, "Users_Delete", "P"],
+  ["GET", USR, "Users_Get", "PQ"],
+  ["PATCH", USR, "Users_Update", "PB"],
+  ["PUT", USR, "Users_CreateOrUpdate", "PB"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -400,7 +405,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-10-15";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -437,13 +442,13 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
-/**
- * Typed client for the Azure Managed Labs API.
- *
- * @example
- * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
- * const accounts = await client.labAccountsListBySubscription(subscriptionId);
- */
+/** `LabAccounts_Get` becomes `labAccountsGet`. */
+function methodName(operationId: string): string {
+  const [head = "", ...rest] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + rest.join("");
+}
+
+/** Typed client for the Azure Managed Labs API. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
@@ -496,502 +501,17 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.LabServices/operations` — list REST API operations. */
-  async providerOperationsList(options: RequestOptions = {}): Promise<ProviderOperationResult> {
-    return this.request<ProviderOperationResult>("GET", OPS, {}, {}, options);
-  }
-
-  /** `POST .../users/{userName}/getEnvironment` — get the virtual machine details. */
-  async globalUsersGetEnvironment(
-    userName: string,
-    body: EnvironmentOperationsPayload,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<GetEnvironmentResponse> {
-    return this.request<GetEnvironmentResponse>(
-      "POST",
-      `${GU}/getEnvironment`,
-      { userName },
-      query,
-      options,
-      body
-    );
-  }
-
-  /** `POST .../users/{userName}/getOperationBatchStatus` — get batch operation status. */
-  async globalUsersGetOperationBatchStatus(
-    userName: string,
-    body: OperationBatchStatusPayload,
-    options: RequestOptions = {}
-  ): Promise<OperationBatchStatusResponse> {
-    return this.request<OperationBatchStatusResponse>(
-      "POST",
-      `${GU}/getOperationBatchStatus`,
-      { userName },
-      {},
-      options,
-      body
-    );
-  }
-
-  /** `POST .../users/{userName}/getOperationStatus` — get long running operation status. */
-  async globalUsersGetOperationStatus(
-    userName: string,
-    body: OperationStatusPayload,
-    options: RequestOptions = {}
-  ): Promise<OperationStatusResponse> {
-    return this.request<OperationStatusResponse>(
-      "POST",
-      `${GU}/getOperationStatus`,
-      { userName },
-      {},
-      options,
-      body
-    );
-  }
-
-  /** `POST .../users/{userName}/getPersonalPreferences` — get personal preferences. */
-  async globalUsersGetPersonalPreferences(
-    userName: string,
-    body: PersonalPreferencesOperationsPayload,
-    options: RequestOptions = {}
-  ): Promise<GetPersonalPreferencesResponse> {
-    return this.request<GetPersonalPreferencesResponse>(
-      "POST",
-      `${GU}/getPersonalPreferences`,
-      { userName },
-      {},
-      options,
-      body
-    );
-  }
-
-  /** `POST .../users/{userName}/listEnvironments` — list environments owned by a user. */
-  async globalUsersListEnvironments(
-    userName: string,
-    body: ListEnvironmentsPayload,
-    options: RequestOptions = {}
-  ): Promise<ListEnvironmentsResponse> {
-    return this.request<ListEnvironmentsResponse>(
-      "POST",
-      `${GU}/listEnvironments`,
-      { userName },
-      {},
-      options,
-      body
-    );
-  }
-
-  /** `POST .../users/{userName}/listLabs` — list labs for the user. */
-  async globalUsersListLabs(userName: string, options: RequestOptions = {}): Promise<ListLabsResponse> {
-    return this.request<ListLabsResponse>("POST", `${GU}/listLabs`, { userName }, {}, options);
-  }
-
-  /** `POST .../users/{userName}/register` — register a user to a managed lab. */
-  async globalUsersRegister(
-    userName: string,
-    body: RegisterPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${GU}/register`, { userName }, {}, options, body);
-  }
-
-  /** `POST .../users/{userName}/resetPassword` — reset the user password on an environment. */
-  async globalUsersResetPassword(
-    userName: string,
-    body: ResetPasswordPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${GU}/resetPassword`, { userName }, {}, options, body);
-  }
-
-  /** `POST .../users/{userName}/startEnvironment` — start all resources of an environment. */
-  async globalUsersStartEnvironment(
-    userName: string,
-    body: EnvironmentOperationsPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${GU}/startEnvironment`, { userName }, {}, options, body);
-  }
-
-  /** `POST .../users/{userName}/stopEnvironment` — stop all resources of an environment. */
-  async globalUsersStopEnvironment(
-    userName: string,
-    body: EnvironmentOperationsPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${GU}/stopEnvironment`, { userName }, {}, options, body);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.LabServices/labaccounts`. */
-  async labAccountsListBySubscription(
-    subscriptionId: string,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<LabAccount>> {
-    return this.request<PageOf<LabAccount>>(
-      "GET",
-      `${SUB}${SVC}/labaccounts`,
-      { subscriptionId },
-      query,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts`. */
-  async labAccountsListByResourceGroup(
-    params: ResourceGroupParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<LabAccount>> {
-    return this.request<PageOf<LabAccount>>("GET", `${RG}${SVC}/labaccounts`, params, query, options);
-  }
-
-  /** `GET .../locations/{locationName}/operations/{operationName}` — get operation. */
-  async operationsGet(
-    subscriptionId: string,
-    locationName: string,
-    operationName: string,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    return this.request<OperationResult>(
-      "GET",
-      `${SUB}${SVC}/locations/{locationName}/operations/{operationName}`,
-      { subscriptionId, locationName, operationName },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../labaccounts/{labAccountName}` — get lab account. */
-  async labAccountsGet(
-    params: LabAccountParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<LabAccount> {
-    return this.request<LabAccount>("GET", ACC, params, query, options);
-  }
-
-  /** `PUT .../labaccounts/{labAccountName}` — create or replace a lab account. */
-  async labAccountsCreateOrUpdate(
-    params: LabAccountParams,
-    body: LabAccount,
-    options: RequestOptions = {}
-  ): Promise<LabAccount> {
-    return this.request<LabAccount>("PUT", ACC, params, {}, options, body);
-  }
-
-  /** `PATCH .../labaccounts/{labAccountName}` — modify lab account properties. */
-  async labAccountsUpdate(
-    params: LabAccountParams,
-    body: LabAccount,
-    options: RequestOptions = {}
-  ): Promise<LabAccount> {
-    return this.request<LabAccount>("PATCH", ACC, params, {}, options, body);
-  }
-
-  /** `DELETE .../labaccounts/{labAccountName}` — delete a lab account. */
-  async labAccountsDelete(params: LabAccountParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", ACC, params, {}, options);
-  }
-
-  /** `POST .../labaccounts/{labAccountName}/createLab` — create a lab in a lab account. */
-  async labAccountsCreateLab(
-    params: LabAccountParams,
-    body: CreateLabProperties,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${ACC}/createLab`, params, {}, options, body);
-  }
-
-  /** `POST .../labaccounts/{labAccountName}/getRegionalAvailability`. */
-  async labAccountsGetRegionalAvailability(
-    params: LabAccountParams,
-    options: RequestOptions = {}
-  ): Promise<GetRegionalAvailabilityResponse> {
-    return this.request<GetRegionalAvailabilityResponse>(
-      "POST",
-      `${ACC}/getRegionalAvailability`,
-      params,
-      {},
-      options
-    );
-  }
-
-  /** `GET .../labaccounts/{labAccountName}/galleryimages` — list gallery images. */
-  async galleryImagesList(
-    params: LabAccountParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<GalleryImage>> {
-    return this.request<PageOf<GalleryImage>>("GET", `${ACC}/galleryimages`, params, query, options);
-  }
-
-  /** `GET .../galleryimages/{galleryImageName}` — get a gallery image. */
-  async galleryImagesGet(
-    params: GalleryImageParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("GET", GAL, params, query, options);
-  }
-
-  /** `PUT .../galleryimages/{galleryImageName}` — create or replace a gallery image. */
-  async galleryImagesCreateOrUpdate(
-    params: GalleryImageParams,
-    body: GalleryImage,
-    options: RequestOptions = {}
-  ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PUT", GAL, params, {}, options, body);
-  }
-
-  /** `PATCH .../galleryimages/{galleryImageName}` — modify gallery image properties. */
-  async galleryImagesUpdate(
-    params: GalleryImageParams,
-    body: GalleryImage,
-    options: RequestOptions = {}
-  ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PATCH", GAL, params, {}, options, body);
-  }
-
-  /** `DELETE .../galleryimages/{galleryImageName}` — delete a gallery image. */
-  async galleryImagesDelete(params: GalleryImageParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", GAL, params, {}, options);
-  }
-
-  /** `GET .../labaccounts/{labAccountName}/labs` — list labs in a lab account. */
-  async labsList(
-    params: LabAccountParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<Lab>> {
-    return this.request<PageOf<Lab>>("GET", `${ACC}/labs`, params, query, options);
-  }
-
-  /** `GET .../labs/{labName}` — get lab. */
-  async labsGet(
-    params: LabParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Lab> {
-    return this.request<Lab>("GET", LAB, params, query, options);
-  }
-
-  /** `PUT .../labs/{labName}` — create or replace a lab. */
-  async labsCreateOrUpdate(params: LabParams, body: Lab, options: RequestOptions = {}): Promise<Lab> {
-    return this.request<Lab>("PUT", LAB, params, {}, options, body);
-  }
-
-  /** `PATCH .../labs/{labName}` — modify lab properties. */
-  async labsUpdate(params: LabParams, body: Lab, options: RequestOptions = {}): Promise<Lab> {
-    return this.request<Lab>("PATCH", LAB, params, {}, options, body);
-  }
-
-  /** `DELETE .../labs/{labName}` — delete a lab. */
-  async labsDelete(params: LabParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", LAB, params, {}, options);
-  }
-
-  /** `POST .../labs/{labName}/addUsers` — add users to a lab. */
-  async labsAddUsers(params: LabParams, body: AddUsersPayload, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${LAB}/addUsers`, params, {}, options, body);
-  }
-
-  /** `POST .../labs/{labName}/register` — register to a managed lab. */
-  async labsRegister(params: LabParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${LAB}/register`, params, {}, options);
-  }
-
-  /** `GET .../labs/{labName}/environmentsettings` — list environment settings. */
-  async environmentSettingsList(
-    params: LabParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<EnvironmentSetting>> {
-    return this.request<PageOf<EnvironmentSetting>>(
-      "GET",
-      `${LAB}/environmentsettings`,
-      params,
-      query,
-      options
-    );
-  }
-
-  /** `GET .../environmentsettings/{environmentSettingName}` — get environment setting. */
-  async environmentSettingsGet(
-    params: EnvironmentSettingParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>("GET", SET, params, query, options);
-  }
-
-  /** `PUT .../environmentsettings/{environmentSettingName}` — create or replace a setting. */
-  async environmentSettingsCreateOrUpdate(
-    params: EnvironmentSettingParams,
-    body: EnvironmentSetting,
-    options: RequestOptions = {}
-  ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>("PUT", SET, params, {}, options, body);
-  }
-
-  /** `PATCH .../environmentsettings/{environmentSettingName}` — modify a setting. */
-  async environmentSettingsUpdate(
-    params: EnvironmentSettingParams,
-    body: EnvironmentSetting,
-    options: RequestOptions = {}
-  ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>("PATCH", SET, params, {}, options, body);
-  }
-
-  /** `DELETE .../environmentsettings/{environmentSettingName}` — delete a setting. */
-  async environmentSettingsDelete(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", SET, params, {}, options);
-  }
-
-  /** `POST .../environmentsettings/{environmentSettingName}/claimAny` — claim any environment. */
-  async environmentSettingsClaimAny(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${SET}/claimAny`, params, {}, options);
-  }
-
-  /** `POST .../environmentsettings/{environmentSettingName}/publish` — publish a setting. */
-  async environmentSettingsPublish(
-    params: EnvironmentSettingParams,
-    body: PublishPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${SET}/publish`, params, {}, options, body);
-  }
-
-  /** `POST .../environmentsettings/{environmentSettingName}/start` — start a template. */
-  async environmentSettingsStart(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${SET}/start`, params, {}, options);
-  }
-
-  /** `POST .../environmentsettings/{environmentSettingName}/stop` — stop a template. */
-  async environmentSettingsStop(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${SET}/stop`, params, {}, options);
-  }
-
-  /** `GET .../environmentsettings/{environmentSettingName}/environments` — list environments. */
-  async environmentsList(
-    params: EnvironmentSettingParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<Environment>> {
-    return this.request<PageOf<Environment>>("GET", `${SET}/environments`, params, query, options);
-  }
-
-  /** `GET .../environments/{environmentName}` — get environment. */
-  async environmentsGet(
-    params: EnvironmentParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Environment> {
-    return this.request<Environment>("GET", ENV, params, query, options);
-  }
-
-  /** `PUT .../environments/{environmentName}` — create or replace an environment. */
-  async environmentsCreateOrUpdate(
-    params: EnvironmentParams,
-    body: Environment,
-    options: RequestOptions = {}
-  ): Promise<Environment> {
-    return this.request<Environment>("PUT", ENV, params, {}, options, body);
-  }
-
-  /** `PATCH .../environments/{environmentName}` — modify environment properties. */
-  async environmentsUpdate(
-    params: EnvironmentParams,
-    body: Environment,
-    options: RequestOptions = {}
-  ): Promise<Environment> {
-    return this.request<Environment>("PATCH", ENV, params, {}, options, body);
-  }
-
-  /** `DELETE .../environments/{environmentName}` — delete an environment. */
-  async environmentsDelete(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", ENV, params, {}, options);
-  }
-
-  /** `POST .../environments/{environmentName}/claim` — claim an environment. */
-  async environmentsClaim(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/claim`, params, {}, options);
-  }
-
-  /** `POST .../environments/{environmentName}/resetPassword` — reset the environment password. */
-  async environmentsResetPassword(
-    params: EnvironmentParams,
-    body: ResetPasswordPayload,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("POST", `${ENV}/resetPassword`, params, {}, options, body);
-  }
-
-  /** `POST .../environments/{environmentName}/start` — start an environment. */
-  async environmentsStart(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/start`, params, {}, options);
-  }
-
-  /** `POST .../environments/{environmentName}/stop` — stop an environment. */
-  async environmentsStop(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/stop`, params, {}, options);
-  }
-
-  /** `GET .../labs/{labName}/users` — list users in a lab. */
-  async usersList(
-    params: LabParams,
-    query: ListQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PageOf<LabUser>> {
-    return this.request<PageOf<LabUser>>("GET", USERS, params, query, options);
-  }
-
-  /** `GET .../labs/{labName}/users/{userName}` — get user. */
-  async usersGet(
-    params: LabUserParams,
-    query: { $expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<LabUser> {
-    return this.request<LabUser>("GET", USR, params, query, options);
-  }
-
-  /** `PUT .../labs/{labName}/users/{userName}` — create or replace a user. */
-  async usersCreateOrUpdate(
-    params: LabUserParams,
-    body: LabUser,
-    options: RequestOptions = {}
-  ): Promise<LabUser> {
-    return this.request<LabUser>("PUT", USR, params, {}, options, body);
-  }
-
-  /** `PATCH .../labs/{labName}/users/{userName}` — modify user properties. */
-  async usersUpdate(params: LabUserParams, body: LabUser, options: RequestOptions = {}): Promise<LabUser> {
-    return this.request<LabUser>("PATCH", USR, params, {}, options, body);
-  }
-
-  /** `DELETE .../labs/{labName}/users/{userName}` — delete a user. */
-  async usersDelete(params: LabUserParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", USR, params, {}, options);
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private async request<T>(
+  /** Execute one request with timeout, retry and auth handling. */
+  async send<T>(
     method: string,
     pathTemplate: string,
-    pathParams: object,
-    query: object,
+    pathParams: Record<string, PathValue>,
+    query: Record<string, QueryValue>,
     options: RequestOptions,
     body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams as Record<string, PathValue>, {
-      ...(query as Record<string, QueryValue>),
+    const url = this.buildUrl(pathTemplate, pathParams, {
+      ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
     let lastError: unknown = null;
@@ -1007,7 +527,8 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const token = await this.resolveToken();
+        const token =
+          typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -1029,7 +550,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1063,6 +584,209 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Query shape accepted by the operations that support `$expand`. */
+export interface ExpandQuery {
+  readonly $expand?: string;
+}
+
+/** Typed surface of {@link OrchidClient}, bound from {@link ROUTES}. */
+export interface OrchidClient {
+  providerOperationsList(options?: RequestOptions): Promise<ProviderOperationResult>;
+  globalUsersGetEnvironment(
+    userName: string,
+    body: EnvironmentOperationsPayload,
+    query?: ExpandQuery,
+    options?: RequestOptions
+  ): Promise<GetEnvironmentResponse>;
+  globalUsersGetOperationBatchStatus(
+    userName: string,
+    body: OperationBatchStatusPayload,
+    options?: RequestOptions
+  ): Promise<OperationBatchStatusResponse>;
+  globalUsersGetOperationStatus(
+    userName: string,
+    body: OperationStatusPayload,
+    options?: RequestOptions
+  ): Promise<OperationStatusResponse>;
+  globalUsersGetPersonalPreferences(
+    userName: string,
+    body: PersonalPreferencesOperationsPayload,
+    options?: RequestOptions
+  ): Promise<GetPersonalPreferencesResponse>;
+  globalUsersListEnvironments(
+    userName: string,
+    body: ListEnvironmentsPayload,
+    options?: RequestOptions
+  ): Promise<ListEnvironmentsResponse>;
+  globalUsersListLabs(userName: string, options?: RequestOptions): Promise<ListLabsResponse>;
+  globalUsersRegister(userName: string, body: RegisterPayload, options?: RequestOptions): Promise<void>;
+  globalUsersResetPassword(userName: string, body: ResetPasswordPayload, options?: RequestOptions): Promise<void>;
+  globalUsersStartEnvironment(
+    userName: string,
+    body: EnvironmentOperationsPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  globalUsersStopEnvironment(
+    userName: string,
+    body: EnvironmentOperationsPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  labAccountsListBySubscription(
+    subscriptionId: string,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<PageOf<LabAccount>>;
+  labAccountsListByResourceGroup(
+    params: ResourceGroupParams,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<PageOf<LabAccount>>;
+  operationsGet(
+    subscriptionId: string,
+    locationName: string,
+    operationName: string,
+    options?: RequestOptions
+  ): Promise<OperationResult>;
+  labAccountsGet(params: LabAccountParams, query?: ExpandQuery, options?: RequestOptions): Promise<LabAccount>;
+  labAccountsCreateOrUpdate(
+    params: LabAccountParams,
+    body: LabAccount,
+    options?: RequestOptions
+  ): Promise<LabAccount>;
+  labAccountsUpdate(params: LabAccountParams, body: LabAccount, options?: RequestOptions): Promise<LabAccount>;
+  labAccountsDelete(params: LabAccountParams, options?: RequestOptions): Promise<void>;
+  labAccountsCreateLab(
+    params: LabAccountParams,
+    body: CreateLabProperties,
+    options?: RequestOptions
+  ): Promise<void>;
+  labAccountsGetRegionalAvailability(
+    params: LabAccountParams,
+    options?: RequestOptions
+  ): Promise<GetRegionalAvailabilityResponse>;
+  galleryImagesList(
+    params: LabAccountParams,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<PageOf<GalleryImage>>;
+  galleryImagesGet(
+    params: GalleryImageParams,
+    query?: ExpandQuery,
+    options?: RequestOptions
+  ): Promise<GalleryImage>;
+  galleryImagesCreateOrUpdate(
+    params: GalleryImageParams,
+    body: GalleryImage,
+    options?: RequestOptions
+  ): Promise<GalleryImage>;
+  galleryImagesUpdate(
+    params: GalleryImageParams,
+    body: GalleryImage,
+    options?: RequestOptions
+  ): Promise<GalleryImage>;
+  galleryImagesDelete(params: GalleryImageParams, options?: RequestOptions): Promise<void>;
+  labsList(params: LabAccountParams, query?: ListQuery, options?: RequestOptions): Promise<PageOf<Lab>>;
+  labsGet(params: LabParams, query?: ExpandQuery, options?: RequestOptions): Promise<Lab>;
+  labsCreateOrUpdate(params: LabParams, body: Lab, options?: RequestOptions): Promise<Lab>;
+  labsUpdate(params: LabParams, body: Lab, options?: RequestOptions): Promise<Lab>;
+  labsDelete(params: LabParams, options?: RequestOptions): Promise<void>;
+  labsAddUsers(params: LabParams, body: AddUsersPayload, options?: RequestOptions): Promise<void>;
+  labsRegister(params: LabParams, options?: RequestOptions): Promise<void>;
+  environmentSettingsList(
+    params: LabParams,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<PageOf<EnvironmentSetting>>;
+  environmentSettingsGet(
+    params: EnvironmentSettingParams,
+    query?: ExpandQuery,
+    options?: RequestOptions
+  ): Promise<EnvironmentSetting>;
+  environmentSettingsCreateOrUpdate(
+    params: EnvironmentSettingParams,
+    body: EnvironmentSetting,
+    options?: RequestOptions
+  ): Promise<EnvironmentSetting>;
+  environmentSettingsUpdate(
+    params: EnvironmentSettingParams,
+    body: EnvironmentSetting,
+    options?: RequestOptions
+  ): Promise<EnvironmentSetting>;
+  environmentSettingsDelete(params: EnvironmentSettingParams, options?: RequestOptions): Promise<void>;
+  environmentSettingsClaimAny(params: EnvironmentSettingParams, options?: RequestOptions): Promise<void>;
+  environmentSettingsPublish(
+    params: EnvironmentSettingParams,
+    body: PublishPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  environmentSettingsStart(params: EnvironmentSettingParams, options?: RequestOptions): Promise<void>;
+  environmentSettingsStop(params: EnvironmentSettingParams, options?: RequestOptions): Promise<void>;
+  environmentsList(
+    params: EnvironmentSettingParams,
+    query?: ListQuery,
+    options?: RequestOptions
+  ): Promise<PageOf<Environment>>;
+  environmentsGet(
+    params: EnvironmentParams,
+    query?: ExpandQuery,
+    options?: RequestOptions
+  ): Promise<Environment>;
+  environmentsCreateOrUpdate(
+    params: EnvironmentParams,
+    body: Environment,
+    options?: RequestOptions
+  ): Promise<Environment>;
+  environmentsUpdate(
+    params: EnvironmentParams,
+    body: Environment,
+    options?: RequestOptions
+  ): Promise<Environment>;
+  environmentsDelete(params: EnvironmentParams, options?: RequestOptions): Promise<void>;
+  environmentsClaim(params: EnvironmentParams, options?: RequestOptions): Promise<void>;
+  environmentsResetPassword(
+    params: EnvironmentParams,
+    body: ResetPasswordPayload,
+    options?: RequestOptions
+  ): Promise<void>;
+  environmentsStart(params: EnvironmentParams, options?: RequestOptions): Promise<void>;
+  environmentsStop(params: EnvironmentParams, options?: RequestOptions): Promise<void>;
+  usersList(params: LabParams, query?: ListQuery, options?: RequestOptions): Promise<PageOf<LabUser>>;
+  usersGet(params: LabUserParams, query?: ExpandQuery, options?: RequestOptions): Promise<LabUser>;
+  usersCreateOrUpdate(params: LabUserParams, body: LabUser, options?: RequestOptions): Promise<LabUser>;
+  usersUpdate(params: LabUserParams, body: LabUser, options?: RequestOptions): Promise<LabUser>;
+  usersDelete(params: LabUserParams, options?: RequestOptions): Promise<void>;
+}
+
+const NAMES = (template: string): readonly string[] =>
+  Array.from(template.matchAll(/\{([^}]+)\}/g), (match) => String(match[1]));
+
+const proto = OrchidClient.prototype as unknown as Record<string, unknown>;
+
+for (const [method, path, operationId, shape] of ROUTES) {
+  const names = NAMES(path);
+  proto[methodName(operationId)] = function dispatch(
+    this: OrchidClient,
+    ...args: readonly unknown[]
+  ): Promise<unknown> {
+    let index = 0;
+    let pathParams: Record<string, PathValue> = {};
+    if (shape.includes("P")) {
+      pathParams = (args[index++] ?? {}) as Record<string, PathValue>;
+    } else {
+      for (const name of names) {
+        pathParams[name] = args[index++] as PathValue;
+      }
+    }
+    let body: unknown;
+    if (shape.includes("B")) {
+      body = args[index++];
+    }
+    const query = (shape.includes("Q") ? (args[index++] ?? {}) : {}) as Record<string, QueryValue>;
+    const options = (args[index] ?? {}) as RequestOptions;
+    return this.send(method, path, pathParams, query, options, body);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
