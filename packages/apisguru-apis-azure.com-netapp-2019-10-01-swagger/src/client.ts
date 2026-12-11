@@ -3,6 +3,11 @@
  * (`apisguru-apis-azure.com-netapp-2019-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Every untrusted input crosses one hardened boundary: path parameters are
+ * single-segment encoded, query keys and header names/values are validated,
+ * payloads are depth/size bounded before serialization, and error messages are
+ * redacted so a bearer token can never leak into logs.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -430,9 +435,49 @@ export class ApiError extends Error {
 }
 
 const MAX_DELAY_MS = 2_000;
-const UNSAFE_PATH = /\.\.|[/\\]/;
-const CRLF = /[\r\n]/;
+const MAX_PATH_PARAM = 256;
+const MAX_BODY_DEPTH = 32;
+const MAX_BODY_NODES = 20_000;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
+/** Dot-dot traversal, raw separators, control characters, and encoded variants. */
+const UNSAFE_SEGMENT = /\.\.|[\\/]|[\u0000-\u001f\u007f]/;
+/** RFC 7230 token characters only: no colon, space, CR or LF can survive. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CRLF = /[\r\n\u0000]/;
+const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Reject a path parameter that could escape its segment. The raw value is
+ * never echoed back, so nothing reflected from the caller can reach a log.
+ */
+function sanitizePathParam(value: PathValue): string {
+  const raw = String(value);
+  if (raw.length === 0 || raw.length > MAX_PATH_PARAM) {
+    throw new Error("Invalid path parameter length");
+  }
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  if (UNSAFE_SEGMENT.test(raw) || UNSAFE_SEGMENT.test(decoded)) {
+    throw new Error("Unsafe path parameter");
+  }
+  return encodeURIComponent(raw);
+}
+
+/** Validate a header name against the RFC 7230 token grammar. */
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject CR/LF and NUL so a value can never split a header block. */
 function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -440,12 +485,35 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (UNSAFE_PATH.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+/**
+ * Copy a payload into null-prototype containers, bounded by depth and node
+ * count. A `__proto__` key stays a plain own property and can never reach
+ * `Object.prototype`.
+ */
+function hardenPayload(value: unknown, depth = 0, counter: { nodes: number } = { nodes: 0 }): unknown {
+  counter.nodes += 1;
+  if (counter.nodes > MAX_BODY_NODES) {
+    throw new Error("Payload too large");
   }
-  return encodeURIComponent(raw);
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value as readonly unknown[]) {
+      items.push(hardenPayload(item, depth + 1, counter));
+    }
+    return items;
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const source = value as Record<string, unknown>;
+  const target: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(source)) {
+    target[key] = hardenPayload(source[key], depth + 1, counter);
+  }
+  return target;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -487,6 +555,8 @@ function retryable(status: number): boolean {
   return status === 429 || (status > 501 && status < 505);
 }
 
+const REDACTED = "[redacted]";
+
 /**
  * Typed client for the Microsoft NetApp Azure Resource Provider API.
  *
@@ -504,6 +574,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly secrets: string[] = [];
   private inflightToken: Promise<string | undefined> | null = null;
   private tokenGeneration = 0;
 
@@ -519,11 +590,20 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   *
+   * The base URL must be http(s), credential-free, and every interpolated
+   * segment is validated, so a hostile path parameter cannot change the
+   * request origin or escape its segment.
+   */
   buildUrl(pathTemplate: string, pathParams: PathParams = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username || base.password) {
+      throw new Error("Base URL must not embed credentials");
     }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
       const supplied = Object.hasOwn(pathParams, key) ? pathParams[key] : undefined;
@@ -535,13 +615,20 @@ export class OrchidClient {
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${basePath}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (FORBIDDEN_KEYS.has(key) || !QUERY_KEY.test(key)) {
+        throw new Error("Invalid query parameter name");
       }
+      if (value === undefined || value === null || value === "") {
+        continue;
+      }
+      if (typeof value === "object") {
+        throw new Error("Invalid query parameter value");
+      }
+      url.searchParams.set(key, String(value));
     }
     return url;
   }
@@ -699,6 +786,35 @@ export class OrchidClient {
     await this.request("DELETE", SNAPSHOT, params, options);
   }
 
+  /** Scrub every known secret from text before it can reach a message or log. */
+  private redact(text: string): string {
+    let output = text;
+    for (const secret of this.secrets) {
+      if (secret) {
+        output = output.split(secret).join(REDACTED);
+      }
+    }
+    return output;
+  }
+
+  /**
+   * Preserve the original error type and stack (TypeError, AbortError, …) while
+   * guaranteeing its message is redacted.
+   */
+  private redactedError(error: unknown, timedOut: boolean): Error {
+    if (timedOut) {
+      return new Error(`Request timed out after ${this.timeoutMs}ms`);
+    }
+    if (error instanceof Error) {
+      const safe = this.redact(error.message);
+      if (safe !== error.message) {
+        error.message = safe;
+      }
+      return error;
+    }
+    return new Error("Request failed");
+  }
+
   /**
    * Resolve the bearer token, collapsing concurrent refreshes into a single
    * in-flight promise so a token endpoint is never stampeded.
@@ -706,6 +822,9 @@ export class OrchidClient {
   private resolveToken(): Promise<string | undefined> {
     const source = this.accessToken;
     if (typeof source !== "function") {
+      if (source) {
+        this.secrets.push(source);
+      }
       return Promise.resolve(source);
     }
     if (this.inflightToken !== null) {
@@ -714,6 +833,12 @@ export class OrchidClient {
     const generation = ++this.tokenGeneration;
     const pending = Promise.resolve()
       .then(() => source())
+      .then((token: string) => {
+        if (token) {
+          this.secrets.push(token);
+        }
+        return token;
+      })
       .finally(() => {
         if (this.tokenGeneration === generation) {
           this.inflightToken = null;
@@ -733,7 +858,13 @@ export class OrchidClient {
     const url = this.buildUrl(pathTemplate, pathParams as PathParams, {
       "api-version": options.apiVersion ?? this.apiVersion,
     });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      payload = JSON.stringify(hardenPayload(body));
+      if (payload.length > MAX_BODY_BYTES) {
+        throw new Error("Payload too large");
+      }
+    }
     const token = await this.resolveToken();
     const signal = options.signal;
     let lastError: unknown = null;
@@ -753,7 +884,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -773,12 +904,12 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${pathTemplate}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = timedOut ? new Error(`Request timed out after ${this.timeoutMs}ms`) : error;
+        lastError = this.redactedError(error, timedOut);
         if (signal?.aborted) {
           throw lastError;
         }

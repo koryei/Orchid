@@ -122,10 +122,11 @@ const snapshotNameSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
   .optional()
   .describe("Client API version override (defaults to 2019-10-01)");
 
-const tagsSchema = z.record(z.string()).describe("Tags as a list of key-value pairs describing the resource");
+const tagsSchema = z.record(z.string().max(256)).describe("Tags as a list of key-value pairs describing the resource");
 
 const serviceLevelSchema = z
   .enum(["Standard", "Premium", "Ultra"])
@@ -133,7 +134,7 @@ const serviceLevelSchema = z
 
 const exportPolicyRuleSchema = z
   .object({
-    allowedClients: z.string().optional(),
+    allowedClients: z.string().max(1024).optional(),
     cifs: z.boolean().optional(),
     nfsv3: z.boolean().optional(),
     nfsv41: z.boolean().optional(),
@@ -145,46 +146,46 @@ const exportPolicyRuleSchema = z
 
 const exportPolicySchema = z
   .object({
-    rules: z.array(exportPolicyRuleSchema).optional(),
+    rules: z.array(exportPolicyRuleSchema).max(64).optional(),
   })
   .strict();
 
 const replicationObjectSchema = z
   .object({
     endpointType: z.enum(["src", "dst"]).optional(),
-    remoteVolumeRegion: z.string().optional(),
-    remoteVolumeResourceId: z.string().min(1),
-    replicationId: z.string().optional(),
+    remoteVolumeRegion: z.string().max(256).optional(),
+    remoteVolumeResourceId: z.string().min(1).max(2048),
+    replicationId: z.string().max(256).optional(),
     replicationSchedule: z.enum(["_10minutely", "hourly", "daily", "weekly", "monthly"]),
   })
   .strict();
 
 const activeDirectorySchema = z
   .object({
-    activeDirectoryId: z.string().optional(),
-    dns: z.string().optional(),
-    domain: z.string().optional(),
-    organizationalUnit: z.string().optional(),
-    password: z.string().optional(),
-    smbServerName: z.string().optional(),
-    status: z.string().optional(),
-    username: z.string().optional(),
+    activeDirectoryId: z.string().max(256).optional(),
+    dns: z.string().max(256).optional(),
+    domain: z.string().max(256).optional(),
+    organizationalUnit: z.string().max(256).optional(),
+    password: z.string().max(256).optional(),
+    smbServerName: z.string().max(64).optional(),
+    status: z.string().max(64).optional(),
+    username: z.string().max(256).optional(),
   })
   .strict();
 
 const accountPropertiesSchema = z
   .object({
-    activeDirectories: z.array(activeDirectorySchema).optional(),
-    provisioningState: z.string().optional(),
+    activeDirectories: z.array(activeDirectorySchema).max(16).optional(),
+    provisioningState: z.string().max(64).optional(),
   })
   .strict();
 
 const netAppAccountSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).describe("Resource location"),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).describe("Resource location"),
     tags: tagsSchema.optional(),
     properties: accountPropertiesSchema.optional(),
   })
@@ -192,10 +193,10 @@ const netAppAccountSchema = z
 
 const netAppAccountPatchSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).optional(),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).optional(),
     tags: tagsSchema.optional(),
     properties: accountPropertiesSchema.optional(),
   })
@@ -203,8 +204,8 @@ const netAppAccountPatchSchema = z
 
 const poolPropertiesSchema = z
   .object({
-    poolId: z.string().optional(),
-    provisioningState: z.string().optional(),
+    poolId: z.string().max(256).optional(),
+    provisioningState: z.string().max(64).optional(),
     serviceLevel: serviceLevelSchema,
     size: z
       .number()
@@ -224,10 +225,10 @@ const poolPatchPropertiesSchema = z
 
 const capacityPoolSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).describe("Resource location"),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).describe("Resource location"),
     tags: tagsSchema.optional(),
     properties: poolPropertiesSchema,
   })
@@ -235,10 +236,10 @@ const capacityPoolSchema = z
 
 const capacityPoolPatchSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).optional(),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).optional(),
     tags: tagsSchema.optional(),
     properties: poolPatchPropertiesSchema.optional(),
   })
@@ -246,25 +247,25 @@ const capacityPoolPatchSchema = z
 
 const volumePropertiesSchema = z
   .object({
-    baremetalTenantId: z.string().optional(),
+    baremetalTenantId: z.string().max(256).optional(),
     creationToken: z.string().min(16).max(40).describe("A unique file path for the volume"),
     dataProtection: z.object({ replication: replicationObjectSchema.optional() }).strict().optional(),
     exportPolicy: exportPolicySchema.optional(),
-    fileSystemId: z.string().optional(),
+    fileSystemId: z.string().max(256).optional(),
     isRestoring: z.boolean().optional(),
-    mountTargets: z.array(z.object({}).strict()).optional(),
-    protocolTypes: z.array(z.string()).optional(),
-    provisioningState: z.string().optional(),
+    mountTargets: z.array(z.object({}).strict()).max(64).optional(),
+    protocolTypes: z.array(z.string().max(32)).max(16).optional(),
+    provisioningState: z.string().max(64).optional(),
     serviceLevel: serviceLevelSchema.optional(),
-    snapshotId: z.string().optional(),
-    subnetId: z.string().min(1).describe("The Azure Resource URI for a delegated subnet"),
+    snapshotId: z.string().max(256).optional(),
+    subnetId: z.string().min(1).max(2048).describe("The Azure Resource URI for a delegated subnet"),
     usageThreshold: z
       .number()
       .int()
       .min(107374182400)
       .max(109951162777600)
       .describe("Maximum storage quota allowed for a file system in bytes"),
-    volumeType: z.string().optional(),
+    volumeType: z.string().max(64).optional(),
   })
   .strict();
 
@@ -278,10 +279,10 @@ const volumePatchPropertiesSchema = z
 
 const volumeSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).describe("Resource location"),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).describe("Resource location"),
     tags: tagsSchema.optional(),
     properties: volumePropertiesSchema,
   })
@@ -289,10 +290,10 @@ const volumeSchema = z
 
 const volumePatchSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).optional(),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).optional(),
     tags: tagsSchema.optional(),
     properties: volumePatchPropertiesSchema.optional(),
   })
@@ -300,19 +301,19 @@ const volumePatchSchema = z
 
 const snapshotPropertiesSchema = z
   .object({
-    created: z.string().optional(),
-    fileSystemId: z.string().optional(),
-    provisioningState: z.string().optional(),
-    snapshotId: z.string().optional(),
+    created: z.string().max(64).optional(),
+    fileSystemId: z.string().max(256).optional(),
+    provisioningState: z.string().max(64).optional(),
+    snapshotId: z.string().max(256).optional(),
   })
   .strict();
 
 const snapshotSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).describe("Resource location"),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().min(1).max(64).describe("Resource location"),
     tags: tagsSchema.optional(),
     properties: snapshotPropertiesSchema.optional(),
   })
@@ -326,14 +327,14 @@ const snapshotPatchSchema = z
 
 const authorizeRequestSchema = z
   .object({
-    remoteVolumeResourceId: z.string().min(1).optional().describe("Resource id of the remote volume"),
+    remoteVolumeResourceId: z.string().min(1).max(2048).optional().describe("Resource id of the remote volume"),
   })
   .strict();
 
 const availabilityRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Resource name to verify"),
-    resourceGroup: z.string().min(1).describe("Resource group name"),
+    name: z.string().min(1).max(256).describe("Resource name to verify"),
+    resourceGroup: z.string().min(1).max(90).describe("Resource group name"),
     type: z
       .enum([
         "Microsoft.NetApp/netAppAccounts",
@@ -553,19 +554,43 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+const MAX_TOOL_INPUT_BYTES = 256 * 1024;
+
+/**
+ * Reject oversized tool input before Zod walks it, so a hostile client cannot
+ * force unbounded parsing work through the schema.
+ */
+function guardInputSize(input: unknown): McpToolResult | null {
+  let size = 0;
+  try {
+    size = typeof input === "string" ? input.length : (JSON.stringify(input ?? null) ?? "").length;
+  } catch {
+    return { content: [{ type: "text", text: "Input is not serializable" }], isError: true };
+  }
+  if (size > MAX_TOOL_INPUT_BYTES) {
+    return { content: [{ type: "text", text: "Input too large" }], isError: true };
+  }
+  return null;
+}
+
 async function run<S extends z.ZodTypeAny, Out>(
   schema: S,
   input: unknown,
   execute: (parsed: z.infer<S>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<S>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const oversized = guardInputSize(input);
+  if (oversized) {
+    return oversized;
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      content: [{ type: "text", text: parsed.error.issues.map((issue) => issue.message).join("; ") }],
+      isError: true,
+    };
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -992,7 +1017,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
