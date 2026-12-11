@@ -155,10 +155,10 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactText(message));
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactValue(body);
   }
 }
 
@@ -297,9 +297,10 @@ POST /security/refresh refreshAccessToken`;
 const OPS: Record<string, readonly [string, string]> = {};
 for (const line of ROUTES.split("\n")) {
   const [method = "", path = "", operationId = ""] = line.split(" ");
-  if (operationId) {
-    OPS[operationId] = [method, path];
+  if (!operationId || isDangerousKey(operationId)) {
+    continue;
   }
+  OPS[operationId] = [method, path];
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -331,13 +332,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function sanitizeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function parseJson(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -347,6 +341,20 @@ function parseJson(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/** Parse a `Retry-After` header without letting a huge value stall the client. */
+function retryAfterMs(response: Response): number {
+  const raw = response.headers.get("Retry-After") ?? "0";
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 2_000);
+  }
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) {
+    return Math.min(Math.max(date - Date.now(), 0), 2_000);
+  }
+  return 0;
 }
 
 /**
@@ -376,17 +384,21 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Query): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isDangerousKey(key)) {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -394,7 +406,7 @@ export class OrchidClient {
 
   /** Invoke any operation by its `operationId` from {@link SDK_ENDPOINTS}. */
   async call<T>(operationId: string, options: CallOptions = {}, kind: ResponseKind = "json"): Promise<T> {
-    const spec = OPS[operationId];
+    const spec = Object.prototype.hasOwnProperty.call(OPS, operationId) ? OPS[operationId] : undefined;
     if (!spec) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
@@ -404,7 +416,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter "${name}" for ${operationId}`);
       }
-      return encodeURIComponent(String(value));
+      return sanitizePathValue(name, value);
     });
     return this.send<T>(operationId, method, resolved, options, kind);
   }
@@ -417,7 +429,8 @@ export class OrchidClient {
     kind: ResponseKind
   ): Promise<T> {
     const url = this.buildUrl(path, options.query);
-    const payload = options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
+    const payload =
+      options.form ?? (options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body)));
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -427,10 +440,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeader(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeader(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", kind === "json" ? "application/json" : "*/*");
         if (payload !== undefined && typeof payload === "string") {
@@ -447,7 +460,7 @@ export class OrchidClient {
         if (!response.ok) {
           const body = parseJson(await response.text());
           if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-            await sleep(this.retryDelay(response, attempt));
+            await sleep(retryAfterMs(response) || this.baseDelayMs * (attempt + 1));
             continue;
           }
           throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
@@ -476,7 +489,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error ? new Error(redactText(error.message)) : error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -484,14 +497,6 @@ export class OrchidClient {
     }
 
     throw new Error(`Request failed: ${method} ${operationId}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
@@ -673,3 +678,13 @@ for (const [operationId, [, route]] of Object.entries(OPS)) {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+import {
+  isDangerousKey,
+  redactText,
+  redactValue,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathValue,
+  sanitizeQueryValue,
+} from "./security";

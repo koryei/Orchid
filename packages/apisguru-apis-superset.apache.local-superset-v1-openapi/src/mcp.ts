@@ -10,6 +10,7 @@ import {
   type Query,
   type ResponseKind,
 } from "./client";
+import { isSafePayload, redactText, sanitizeJson, sanitizePathValue } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -51,17 +52,51 @@ for (const endpoint of SDK_ENDPOINTS) {
   ENDPOINTS[endpoint.operationId] = endpoint;
 }
 
-const querySchema = z
-  .record(z.union([z.string(), z.number(), z.boolean()]))
+const UNSAFE = "Unsafe payload: too deep, too wide, or contains a prototype-polluting key";
+
+/**
+ * Guard that inspects the RAW input before Zod copies it into a fresh object:
+ * a `__proto__` key would otherwise be lost during that copy and slip through.
+ */
+const safeObject = z.unknown().superRefine((value, ctx) => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expected an object" });
+    return;
+  }
+  if (!isSafePayload(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: UNSAFE });
+  }
+});
+
+const querySchema = safeObject
+  .pipe(z.record(z.union([z.string(), z.number(), z.boolean()])))
   .describe("Query string parameters, e.g. {\"q\": \"(page:0,page_size:20)\"}");
 
-const bodySchema = z
-  .record(z.unknown())
+const bodySchema = safeObject
+  .pipe(z.record(z.unknown()))
   .describe("JSON request body matching the operation's OpenAPI schema");
 
-const formSchema = z
-  .record(z.union([z.string(), z.number(), z.boolean()]))
+const formSchema = safeObject
+  .pipe(z.record(z.union([z.string(), z.number(), z.boolean()])))
   .describe("Multipart form fields; file fields take the uploaded content");
+
+/** Path parameter schema: bounded, and refused when it could escape its segment. */
+function pathSchema(name: string, method: string, path: string): z.ZodTypeAny {
+  return z
+    .union([z.number(), z.string().min(1)])
+    .refine(
+      (value) => {
+        try {
+          sanitizePathValue(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Unsafe path parameter \`${name}\`` }
+    )
+    .describe(`Path parameter \`${name}\` of ${method} ${path}`);
+}
 
 /** Declarative description of one MCP tool. */
 interface ToolEntry {
@@ -206,14 +241,14 @@ function toFormData(fields: Record<string, string | number | boolean>): FormData
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text =
-    typeof data === "string" ? data : data === undefined ? "" : JSON.stringify(data);
+  const text = typeof data === "string" ? data : data === undefined ? "" : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const status = error instanceof ApiError ? error.status : 0;
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactText(raw);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -230,9 +265,7 @@ function makeTool(entry: ToolEntry, client: OrchidClient): McpTool {
 
   const shape: z.ZodRawShape = {};
   for (const name of pathNames) {
-    shape[name] = z
-      .union([z.number(), z.string().min(1)])
-      .describe(`Path parameter \`${name}\` of ${method} ${path}`);
+    shape[name] = pathSchema(name, method, path);
   }
   if (entry.query) {
     shape.query = querySchema.optional();
@@ -260,7 +293,7 @@ function makeTool(entry: ToolEntry, client: OrchidClient): McpTool {
       const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
         return {
-          content: [{ type: "text", text: `Invalid input: ${parsed.error.message}` }],
+          content: [{ type: "text", text: `Invalid input: ${redactText(parsed.error.message)}` }],
           isError: true,
         };
       }
@@ -274,10 +307,10 @@ function makeTool(entry: ToolEntry, client: OrchidClient): McpTool {
       }
       const options: CallOptions = { path: pathParams };
       if (entry.query && typeof raw.query === "object" && raw.query !== null) {
-        options.query = raw.query as Query;
+        options.query = sanitizeJson(raw.query) as Query;
       }
       if (typeof raw.body === "object" && raw.body !== null) {
-        options.body = raw.body as JsonObject;
+        options.body = sanitizeJson(raw.body) as JsonObject;
       }
       if (entry.form && typeof raw.form === "object" && raw.form !== null) {
         options.form = toFormData(raw.form as Record<string, string | number | boolean>);
@@ -312,7 +345,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((candidate) => candidate.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactText(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
