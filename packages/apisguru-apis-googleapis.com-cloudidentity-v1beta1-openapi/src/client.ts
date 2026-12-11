@@ -34,6 +34,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff sleep in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
   /** OAuth access token supplier, invoked before every attempt. */
@@ -392,6 +394,7 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path,
   operationId,
 }));
 
+/** Reject header values that would split the request (CRLF injection). */
 function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("CRLF in header value");
@@ -410,10 +413,37 @@ function encodePathParam(value: string | number): string {
     .join("/");
 }
 
+/**
+ * Parse a `Retry-After` header: delta-seconds or an HTTP-date.
+ * Returns 0 when the header is absent or unparseable.
+ */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number {
+  if (value === null) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.max(0, Number(trimmed) * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - now);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** True when the failure was caused by an abort rather than the network. */
+function isAbort(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "name" in error && (error as { name: unknown }).name === "AbortError";
 }
 
 /** Perform one request with timeout, auth, retries and JSON decoding. */
@@ -428,6 +458,9 @@ async function send<T>(
 ): Promise<T> {
   const url = client.buildUrl(path, pathParams, query);
   for (let attempt = 0; ; attempt += 1) {
+    if (options.signal?.aborted) {
+      throw new ApiError("Request aborted", 0, undefined);
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), client.timeoutMs);
     const signal = options.signal;
@@ -462,7 +495,7 @@ async function send<T>(
           parsed = JSON.parse(text);
         } catch {
           if (response.ok) {
-            throw new ApiError("Malformed JSON response", 200, text);
+            throw new ApiError("Malformed JSON response", response.status, text);
           }
           parsed = text;
         }
@@ -472,8 +505,9 @@ async function send<T>(
       }
       const status = response.status;
       if (attempt < client.maxRetries && (status === 429 || (status > 501 && status < 505))) {
-        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : client.baseDelayMs * (attempt + 1));
+        const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+        const backoff = retryAfter > 0 ? retryAfter : client.baseDelayMs * (attempt + 1);
+        await sleep(Math.min(backoff, client.maxDelayMs));
         continue;
       }
       throw new ApiError(`HTTP ${status}`, status, parsed);
@@ -481,7 +515,10 @@ async function send<T>(
       if (error instanceof ApiError || attempt >= client.maxRetries) {
         throw error;
       }
-      await sleep(client.baseDelayMs * (attempt + 1));
+      if (isAbort(error) || signal?.aborted) {
+        throw error;
+      }
+      await sleep(Math.min(client.baseDelayMs * (attempt + 1), client.maxDelayMs));
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forwardAbort);
@@ -502,6 +539,7 @@ export class CloudIdentityClient {
   declare readonly timeoutMs: number;
   declare readonly maxRetries: number;
   declare readonly baseDelayMs: number;
+  declare readonly maxDelayMs: number;
   declare readonly fetchFn: FetchLike;
   declare readonly getAccessToken?: () => Promise<string | undefined> | string | undefined;
 
@@ -511,7 +549,9 @@ export class CloudIdentityClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    const injected = options.fetch;
+    this.fetchFn = injected ?? ((input, init) => globalThis.fetch(input, init));
     this.getAccessToken = options.getAccessToken;
   }
 

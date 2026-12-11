@@ -1,4 +1,4 @@
-export { CloudIdentityClient, ApiError, SDK_ENDPOINTS, createClient } from "./client";
+export { CloudIdentityClient, ApiError, SDK_ENDPOINTS, createClient, parseRetryAfter } from "./client";
 export type {
   CallOptions,
   ClientOptions,
@@ -41,5 +41,7 @@ export type {
   LookupSelfDeviceUsersResponse,
   GoogleApiQuery,
 } from "./client";
+export { createTokenProvider } from "./auth";
+export type { AccessTokenProvider, TokenProviderOptions } from "./auth";
 export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
 export type { McpServer, McpTool, McpToolResult, McpTextContent } from "./mcp";
