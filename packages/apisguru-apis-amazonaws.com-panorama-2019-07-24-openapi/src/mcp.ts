@@ -4,16 +4,27 @@
  * Every operation row of the SDK becomes one MCP tool: its Zod input schema is
  * generated from the row's path placeholders (plus a few shared query fields)
  * and its handler dispatches straight into the generic SDK request function.
+ *
+ * Hostile input is contained here: schemas bound every string length and use
+ * only anchored, backtracking-free patterns; raw input is depth- and
+ * prototype-checked before Zod sees it; and validation failures are reported
+ * with field paths only, never with the submitted values.
  */
 import { z } from "zod";
 import { PanoramaClient, ROWS, type JsonObject } from "./client";
+import { isUnsafeKey } from "./security";
+
+/** Maximum nesting depth accepted for any MCP tool input. */
+export const MAX_INPUT_DEPTH = 8;
+/** Maximum number of values accepted for any MCP tool input. */
+export const MAX_INPUT_NODES = 2048;
 
 /** Identifier constrained to letters, digits, dash and underscore. */
 const idSchema = z
   .string()
   .min(1)
   .max(255)
-  .regex(/^[a-zA-Z0-9\-_]+$/)
+  .regex(/^[a-zA-Z0-9_-]+$/)
   .describe("Resource identifier: letters, digits, dash and underscore.");
 
 /** Package identifier, which may embed forward slashes. */
@@ -21,7 +32,7 @@ const packageIdSchema = z
   .string()
   .min(1)
   .max(255)
-  .regex(/^[a-zA-Z0-9\-_/]+$/)
+  .regex(/^[a-zA-Z0-9_/-]+$/)
   .describe("Package ID: letters, digits, dash, underscore or forward slash.");
 
 /** Node identifier, which may embed dots. */
@@ -29,7 +40,7 @@ const nodeIdSchema = z
   .string()
   .min(1)
   .max(255)
-  .regex(/^[a-zA-Z0-9\-_.]+$/)
+  .regex(/^[a-zA-Z0-9_.-]+$/)
   .describe("Node ID: letters, digits, dash, underscore or dot.");
 
 /** ARN of an AWS resource. */
@@ -55,7 +66,10 @@ const nextTokenSchema = z
   .describe("Pagination token returned by a previous truncated response");
 
 /** Map of tag key to tag value. */
-const tagMapSchema = z.record(z.string().max(256)).describe("Tag map of key/value pairs");
+const tagMapSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= 50, { message: "at most 50 tags" })
+  .describe("Tag map of key/value pairs");
 
 const paramSchemas: Record<string, z.ZodTypeAny> = {
   PackageId: packageIdSchema,
@@ -86,7 +100,7 @@ const overrides: Record<string, Record<string, z.ZodTypeAny>> = {
         "REBOOTING",
       ])
       .optional(),
-    NameFilter: z.string().optional(),
+    NameFilter: z.string().max(255).optional(),
     SortBy: z.enum(["DEVICE_ID", "CREATED_TIME", "NAME", "DEVICE_AGGREGATED_STATUS"]).optional(),
     SortOrder: z.enum(["ASCENDING", "DESCENDING"]).optional(),
   },
@@ -95,7 +109,7 @@ const overrides: Record<string, Record<string, z.ZodTypeAny>> = {
       .string()
       .min(1)
       .max(128)
-      .regex(/^[a-zA-Z0-9\-_]+$/)
+      .regex(/^[a-zA-Z0-9_-]+$/)
       .describe("Name of the package to create"),
     Tags: tagMapSchema.optional(),
   },
@@ -138,6 +152,40 @@ function schemaFor(row: Row): z.ZodTypeAny {
   }
   Object.assign(shape, overrides[row.operationId] ?? {});
   return z.object(shape);
+}
+
+/**
+ * Walks raw input before validation, rejecting prototype-polluting keys and
+ * inputs deep or wide enough to exhaust memory or the stack.
+ *
+ * @throws Error when the input is hostile or oversized.
+ */
+export function assertSafeInput(value: unknown): void {
+  let nodes = 0;
+  const visit = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input rejected: too many values");
+    }
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input rejected: nesting too deep");
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        visit(item, depth + 1);
+      }
+      return;
+    }
+    if (typeof node === "object" && node !== null) {
+      for (const key of Object.keys(node)) {
+        if (isUnsafeKey(key)) {
+          throw new Error("Input rejected: unsafe key");
+        }
+        visit((node as Record<string, unknown>)[key], depth + 1);
+      }
+    }
+  };
+  visit(value, 0);
 }
 
 /** Context handed to every MCP tool handler. */
@@ -202,6 +250,7 @@ export const MCP_TOOLS: McpTool[] = PARSED.map((row) => {
     path: row.path,
     inputSchema,
     handler: (input: unknown, client?: PanoramaClient): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = inputSchema.parse(input) as JsonObject;
       return invoke(row, parsed, client ?? getSharedClient());
     },
@@ -211,6 +260,24 @@ export const MCP_TOOLS: McpTool[] = PARSED.map((row) => {
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name);
+}
+
+/**
+ * Validates `input` against the tool schema, reporting only field paths so a
+ * rejected secret can never be echoed back in the error message.
+ *
+ * @throws Error when the tool is unknown or the input is invalid.
+ */
+function validate(tool: McpTool, input: unknown): JsonObject {
+  assertSafeInput(input);
+  const result = tool.inputSchema.safeParse(input);
+  if (!result.success) {
+    const paths = result.error.issues.map((issue) =>
+      issue.path.length === 0 ? "(root)" : issue.path.join(".")
+    );
+    throw new Error(`Invalid input for MCP tool ${tool.name}: ${paths.join(", ")}`);
+  }
+  return result.data as JsonObject;
 }
 
 /** Invokes a tool by name with raw input, validating it against its Zod schema. */
@@ -223,7 +290,15 @@ export async function callTool(
   if (tool === undefined) {
     throw new Error(`Unknown MCP tool: ${name}`);
   }
-  return tool.handler(input, client);
+  return invoke(parseRowFromTool(tool), validate(tool, input), client ?? getSharedClient());
+}
+
+function parseRowFromTool(tool: McpTool): Row {
+  const found = PARSED.find((row) => row.operationId === tool.name);
+  if (found === undefined) {
+    throw new Error(`Unknown MCP tool: ${tool.name}`);
+  }
+  return found;
 }
 
 /** Lists the tools in MCP `tools/list` shape. */

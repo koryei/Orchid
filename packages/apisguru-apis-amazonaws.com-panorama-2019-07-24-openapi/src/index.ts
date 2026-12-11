@@ -8,6 +8,16 @@ export {
 
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url";
 
+export {
+  CONTROL_CHARS,
+  TokenProvider,
+  assertSafeHeaderPart,
+  isUnsafeKey,
+  redactSecrets,
+} from "./security";
+
+export type { TokenSource } from "./security";
+
 export type {
   ApplicationInstance,
   Device,
@@ -45,6 +55,15 @@ export type {
   TagMap,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MCP_TOOLS,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  assertSafeInput,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

@@ -5,6 +5,12 @@
  * function and a loop build both the prototype methods and SDK_ENDPOINTS, so
  * the bundle stays far below the 5 KB gzipped target.
  */
+import {
+  TokenProvider,
+  assertSafeHeaderPart,
+  redactSecrets,
+  type TokenSource,
+} from "./security";
 import { appendQuery, fillPath, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -33,6 +39,7 @@ export interface PanoramaClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  tokenSource?: TokenSource;
 }
 
 /** Identifier constrained to letters, digits, dash and underscore. */
@@ -336,6 +343,15 @@ function firstPlaceholder(template: string): string {
   return match?.[1] ?? "id";
 }
 
+/** Strips credential-shaped text from an error before it escapes the SDK. */
+function redactError(error: unknown): unknown {
+  if (!(error instanceof Error)) {
+    return error;
+  }
+  const safe = redactSecrets(error.message);
+  return safe === error.message ? error : new Error(safe);
+}
+
 /** Client for AWS Panorama. */
 export class PanoramaClient {
   private readonly baseUrl: string;
@@ -344,6 +360,7 @@ export class PanoramaClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: TokenProvider | null;
 
   constructor(config: PanoramaClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -352,10 +369,14 @@ export class PanoramaClient {
       Accept: "application/json",
       ...config.headers,
     };
+    for (const [key, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeaderPart(key, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenSource === undefined ? null : new TokenProvider(config.tokenSource);
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -407,16 +428,24 @@ export class PanoramaClient {
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    const extraHeaders = options?.headers ?? {};
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      assertSafeHeaderPart(key, value);
+    }
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        if (this.tokenProvider !== null) {
+          headers.set("Authorization", await this.tokenProvider.getToken());
+        }
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -430,8 +459,14 @@ export class PanoramaClient {
         if (response.ok) {
           return parsed as JsonObject;
         }
+        if (response.status === 401 && this.tokenProvider !== null && !refreshed) {
+          refreshed = true;
+          this.tokenProvider.invalidate();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          attempt += 1;
+          await sleep(backoffMs(attempt - 1, 50, response.headers.get("Retry-After")));
           continue;
         }
         throw new PanoramaApiError(
@@ -440,21 +475,20 @@ export class PanoramaClient {
           parsed
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof PanoramaApiError) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          attempt += 1;
+          await sleep(backoffMs(attempt - 1, 50, null));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 }
 
