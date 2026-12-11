@@ -69,3 +69,12 @@ export {
 } from "./mcp.js";
 
 export type { McpTool, McpToolContext } from "./mcp.js";
+
+export { OAuthError, SingleFlightTokenProvider, createOAuthFetch } from "./oauth.js";
+
+export type {
+  OAuthTokenConfig,
+  TokenFetch,
+  TokenProvider,
+  TokenResponse,
+} from "./oauth.js";
