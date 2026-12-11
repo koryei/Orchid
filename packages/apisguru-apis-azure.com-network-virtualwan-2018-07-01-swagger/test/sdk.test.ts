@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, methodName, type FetchLike } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 import {
   GATEWAY,
@@ -40,9 +40,9 @@ interface Recorded {
   body: string | null;
 }
 
-function mockFetch(
-  handler: (url: URL, init: RequestInit | undefined, call: number) => Response
-): { fetch: FetchLike; calls: Recorded[] } {
+type Handler = (url: URL, init: RequestInit | undefined, call: number) => Response;
+
+function mockFetch(handler: Handler): { fetch: FetchLike; calls: Recorded[] } {
   const calls: Recorded[] = [];
   const fetchImpl: FetchLike = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -77,6 +77,12 @@ describe("SDK endpoint manifest", () => {
     expect(ids.size).toBe(SDK_ENDPOINTS.length);
     const keys = new Set(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`));
     expect(keys.size).toBe(SDK_ENDPOINTS.length);
+  });
+
+  test("derives method names from operationIds", () => {
+    expect(methodName("VirtualHubs_List")).toBe("virtualHubsList");
+    expect(methodName("VirtualWANs_CreateOrUpdate")).toBe("virtualWansCreateOrUpdate");
+    expect(methodName("VpnSitesConfiguration_Download")).toBe("vpnSitesConfigurationDownload");
   });
 });
 
@@ -435,4 +441,12 @@ describe("MCP server", () => {
     expect(server.listTools()).toHaveLength(SDK_ENDPOINTS.length);
     expect(server.name).toBe("apisguru-apis-azure.com-network-virtualwan-2018-07-01-swagger");
   });
+});
+test("duplicate path parameters with different casing resolve case-insensitively", () => {
+  const client = new OrchidClient({ fetch: mockFetch(() => json({})).fetch });
+  const url = client.buildUrl("/subscriptions/{subscriptionId}/virtualWans/{virtualWANName}", {
+    subscriptionId: "sub",
+    VirtualWANName: "wan",
+  });
+  expect(url.pathname).toBe("/subscriptions/sub/virtualWans/wan");
 });
