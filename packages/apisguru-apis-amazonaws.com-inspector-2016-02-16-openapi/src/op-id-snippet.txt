@@ -1,0 +1,3 @@
+Manifest row markers used by src/client.ts:
+  trailing +  paginated operation (maxResults/nextToken travel in the query string)
+  trailing ~  bodyless operation (first argument is the request options)
