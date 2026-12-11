@@ -8,6 +8,7 @@ import {
   type TagDescriptionContract,
   type TagResourceCollection,
 } from "./client";
+import { redactText } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -62,6 +63,11 @@ const PRODUCT_TAG = `${PRODUCT_TAGS}/{tagId}`;
 const SERVICE_TAGS = `${SERVICE_BASE}/tags`;
 const OPERATIONS_BY_TAGS = `${API_PATH}/operationsByTags`;
 
+/** Longest string any MCP field accepts, bounding payload size. */
+const MAX_FIELD = 4096;
+/** Deepest object/array nesting any MCP body accepts. */
+const MAX_DEPTH = 8;
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -114,17 +120,22 @@ const tagIdSchema = z
 const ifMatchSchema = z
   .string()
   .min(1)
+  .max(256)
+  .regex(/^[\w.:/*+-]+$/)
   .describe("ETag of the entity; use * for an unconditional operation");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
   .optional()
   .describe("Client API version override (defaults to 2018-01-01)");
 
-const filterSchema = z.string().optional().describe("OData filter expression");
-const topSchema = z.number().int().min(1).optional().describe("Number of records to return");
-const skipSchema = z.number().int().min(0).optional().describe("Number of records to skip");
+const filterSchema = z.string().max(MAX_FIELD).optional().describe("OData filter expression");
+const topSchema = z.number().int().min(1).max(1000).optional().describe("Number of records to return");
+const skipSchema = z.number().int().min(0).max(1_000_000).optional().describe("Number of records to skip");
+const tagsFilterSchema = z.string().max(MAX_FIELD).optional().describe("Comma separated tag names");
 
 const serviceFields = {
   subscriptionId: subscriptionIdSchema,
@@ -144,8 +155,9 @@ const listFields = { filter: filterSchema, top: topSchema, skip: skipSchema };
 
 const serviceListSchema = z.object({ ...serviceFields, ...listFields }).strict();
 const apiListSchema = z.object({ ...apiFields, ...listFields }).strict();
-const productListSchema = z.object({ ...productFields, ...listFields }).strict();
 const operationListSchema = z.object({ ...operationFields, ...listFields }).strict();
+const operationByTagsSchema = z.object({ ...apiFields, ...listFields, tags: tagsFilterSchema }).strict();
+const productListSchema = z.object({ ...productFields, ...listFields }).strict();
 const tagSchema = z.object(tagFields).strict();
 const operationTagSchema = z.object(operationTagFields).strict();
 const apiTagSchema = z.object(apiTagFields).strict();
@@ -174,8 +186,8 @@ const tagDescriptionCreateParametersSchema = z
   .object({
     properties: z
       .object({
-        description: z.string().optional(),
-        externalDocsDescription: z.string().optional(),
+        description: z.string().max(MAX_FIELD).optional(),
+        externalDocsDescription: z.string().max(MAX_FIELD).optional(),
         externalDocsUrl: z.string().max(2000).optional(),
       })
       .strict()
@@ -191,14 +203,44 @@ const tagDescriptionCreateSchema = z
   .object({ ...apiTagFields, ifMatch: ifMatchSchema.optional(), body: tagDescriptionCreateParametersSchema })
   .strict();
 
+/**
+ * Reject prototype-polluting payloads before Zod even looks at them: a key
+ * named `__proto__`, `constructor` or `prototype` anywhere in the tree is an
+ * injection attempt, and absurdly deep nesting is a denial-of-service attempt.
+ */
+function assertSafeInput(input: unknown, depth = 0): void {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      assertSafeInput(item, depth + 1);
+    }
+    return;
+  }
+  for (const key of Object.getOwnPropertyNames(input)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      throw new Error(`Unsafe object key in tool input: ${key}`);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (descriptor && "value" in descriptor) {
+      assertSafeInput(descriptor.value, depth + 1);
+    }
+  }
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secret?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const message = redactText(raw, secret);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -212,6 +254,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -363,12 +406,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: OPERATIONS_BY_TAGS,
       operationId: "Operation_ListByTags",
-      inputSchema: apiListSchema,
+      inputSchema: operationByTagsSchema,
       handler: (input) =>
-        run(apiListSchema, input, async (parsed): Promise<TagResourceCollection> =>
-          client.operationListByTags(apiArgs(parsed), listArgs(parsed), {
-            apiVersion: parsed.apiVersion,
-          })
+        run(operationByTagsSchema, input, async (parsed): Promise<TagResourceCollection> =>
+          client.operationListByTags(
+            apiArgs(parsed),
+            { ...listArgs(parsed), tags: parsed.tags },
+            { apiVersion: parsed.apiVersion }
+          )
         ),
     },
     {

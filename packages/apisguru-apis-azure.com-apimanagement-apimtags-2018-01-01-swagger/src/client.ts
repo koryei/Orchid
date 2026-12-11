@@ -3,7 +3,13 @@
  * (`apisguru-apis-azure.com-apimanagement-apimtags-2018-01-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (base URL, path parameter, query value, header value,
+ * body key) is validated before it can reach the network, and secrets are
+ * redacted from every error, so hostile input is refused or neutralised
+ * instead of being smuggled into a request or echoed back.
  */
+
+import { TokenGate, redactDeep, redactText } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -305,6 +311,27 @@ const DEFAULT_API_VERSION = "2018-01-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const JSON_CONTENT_TYPE = "application/json";
 
+/** Header names a caller may never override through `headers`. */
+const RESERVED_HEADERS = new Set(["authorization", "host", "content-length", "transfer-encoding", "connection"]);
+/** Path keys that must be numeric Azure subscription ids. */
+const SUBSCRIPTION_KEYS = new Set(["subscriptionId"]);
+/** Path keys that carry an ETag / version style identifier. */
+const ETAG_KEYS = new Set(["operationId"]);
+/** Query keys that must be plain integers. */
+const INTEGER_QUERY_KEYS = new Set(["$top", "$skip"]);
+
+const SUBSCRIPTION_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const RESOURCE_GROUP_RE = /^[0-9a-zA-Z._()-]{1,90}$/;
+const SERVICE_NAME_RE = /^[a-zA-Z](?:[a-zA-Z0-9-]{0,48}[a-zA-Z0-9])?$/;
+const SEGMENT_RE = /^[\w. -]{1,256}$/;
+const ETAG_VALUE_RE = /^[\w.:/*+-]{1,256}$/;
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const MAX_QUERY_LENGTH = 4096;
+const MAX_BODY_DEPTH = 16;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+// Linear scan with no backtracking, so a hostile value cannot blow up.
+const DOT_SEQUENCE_RE = /[.\u2024\u3002\uff0e]{2,}/;
+
 type ResponseType = "json" | "text" | "empty";
 
 interface RequestConfig {
@@ -317,18 +344,127 @@ interface RequestConfig {
 }
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  if (CONTROL_RE.test(value)) {
+    throw new Error("Invalid control or CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function sanitizePathParam(key: string, value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (CONTROL_RE.test(raw) || raw.includes("\\")) {
+    throw new Error(`Unsafe path parameter: ${key}`);
   }
-  return encodeURIComponent(raw);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  if (decoded !== raw || /[/\\]/.test(decoded) || DOT_SEQUENCE_RE.test(decoded)) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+  if (SUBSCRIPTION_KEYS.has(key)) {
+    if (!SUBSCRIPTION_RE.test(decoded)) {
+      throw new Error(`Invalid path parameter format: ${key}`);
+    }
+  } else if (key === "resourceGroupName") {
+    if (!RESOURCE_GROUP_RE.test(decoded)) {
+      throw new Error(`Invalid path parameter format: ${key}`);
+    }
+  } else if (key === "serviceName") {
+    if (!SERVICE_NAME_RE.test(decoded)) {
+      throw new Error(`Invalid path parameter format: ${key}`);
+    }
+  } else if (ETAG_KEYS.has(key)) {
+    if (!ETAG_VALUE_RE.test(decoded)) {
+      throw new Error(`Invalid path parameter format: ${key}`);
+    }
+  } else if (!SEGMENT_RE.test(decoded)) {
+    throw new Error(`Invalid path parameter format: ${key}`);
+  }
+  return encodeURIComponent(decoded);
+}
+
+function sanitizeQuery(key: string, value: QueryValue): string {
+  const text = String(value);
+  if (text.length > MAX_QUERY_LENGTH || CONTROL_RE.test(text)) {
+    throw new Error(`Unsafe query parameter: ${key}`);
+  }
+  if (INTEGER_QUERY_KEYS.has(key) && !/^\d{1,9}$/.test(text)) {
+    throw new Error(`Invalid query parameter format: ${key}`);
+  }
+  return text;
+}
+
+function assertSafeStructure(body: unknown): void {
+  if (body === null || typeof body !== "object") {
+    return;
+  }
+  const queue: { value: unknown; depth: number }[] = [{ value: body, depth: 0 }];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    if (!current) {
+      break;
+    }
+    if (current.depth > MAX_BODY_DEPTH) {
+      throw new Error("Request body nesting too deep");
+    }
+    const value = current.value;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        queue.push({ value: item, depth: current.depth + 1 });
+      }
+      continue;
+    }
+    if (typeof value !== "object") {
+      continue;
+    }
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Unsafe object key in request body: ${key}`);
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor && "value" in descriptor) {
+        queue.push({ value: descriptor.value, depth: current.depth + 1 });
+      }
+    }
+  }
+}
+
+function isIpLiteral(hostname: string): boolean {
+  const bare = hostname.replace(/^\[/, "").replace(/\]$/, "");
+  if (bare.includes(":")) {
+    return true;
+  }
+  const parts = bare.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
+function sanitizeBaseUrl(raw: string): URL {
+  let base: URL;
+  try {
+    base = new URL(raw);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Credentials are not allowed in the base URL");
+  }
+  if (base.search !== "" || base.hash !== "") {
+    throw new Error("Query strings and fragments are not allowed in the base URL");
+  }
+  const host = base.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || isIpLiteral(host) || host.startsWith("0x")) {
+    throw new Error("Blocked base URL host (SSRF)");
+  }
+  return base;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -402,6 +538,8 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly gate: TokenGate | null;
+  private lastToken: string | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -412,6 +550,7 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.gate = typeof options.accessToken === "function" ? new TokenGate(options.accessToken) : null;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -420,26 +559,30 @@ export class OrchidClient {
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = sanitizeBaseUrl(this.baseUrl);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = Object.prototype.hasOwnProperty.call(pathParams, key) ? pathParams[key] : undefined;
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return sanitizePathParam(key, value);
     });
+    if (resolved.includes("..") || resolved.includes("\\") || CONTROL_RE.test(resolved)) {
+      throw new Error("Unsafe path template");
+    }
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query)) {
+    for (const key of Object.getOwnPropertyNames(query)) {
+      const value = query[key];
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQuery(key, value));
       }
     }
     return url;
@@ -752,10 +895,22 @@ export class OrchidClient {
   }
 
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    if (this.gate) {
+      const token = await this.gate.current();
+      this.lastToken = token;
+      return token;
     }
+    if (typeof this.accessToken === "function") {
+      const token = await this.accessToken();
+      this.lastToken = token;
+      return token;
+    }
+    this.lastToken = this.accessToken;
     return this.accessToken;
+  }
+
+  private redact(message: string): string {
+    return redactText(message, this.lastToken);
   }
 
   private async request<T>(method: string, pathTemplate: string, config: RequestConfig): Promise<T> {
@@ -765,6 +920,9 @@ export class OrchidClient {
       ...(config.query ?? {}),
       "api-version": options.apiVersion ?? this.apiVersion,
     });
+    if (config.body !== undefined) {
+      assertSafeStructure(config.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -775,6 +933,9 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (RESERVED_HEADERS.has(key.toLowerCase())) {
+            throw new Error(`Reserved header cannot be overridden: ${key}`);
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", responseType === "json" ? JSON_CONTENT_TYPE : "*/*");
@@ -802,7 +963,14 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        if (response.status === 401) {
+          this.gate?.invalidate();
+        }
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${pathTemplate}`),
+          response.status,
+          redactDeep(parsed, this.lastToken)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -812,7 +980,11 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        if (error instanceof Error) {
+          error.message = this.redact(error.message);
+          throw error;
+        }
+        throw new Error(this.redact(`Request failed: ${method} ${pathTemplate}`));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -820,9 +992,10 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
+      lastError.message = this.redact(lastError.message);
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(this.redact(`Request failed: ${method} ${pathTemplate}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
