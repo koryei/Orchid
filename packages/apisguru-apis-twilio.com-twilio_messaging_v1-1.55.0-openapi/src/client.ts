@@ -8,6 +8,11 @@
  * Every operation is described by one compact row of {@link ROUTES}; the
  * exported manifest, the operation lookup table and the typed helpers are all
  * derived from that single source of truth.
+ *
+ * Hostile input is refused before it reaches the network: path parameters are
+ * restricted to plain unreserved segments, header values are CRLF-checked,
+ * query/form keys are checked for prototype-pollution keys, and error messages
+ * never echo credentials.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -87,7 +92,8 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    // A hostile upstream payload never gets to poison a prototype.
+    this.body = isPolluted(body) ? undefined : body;
   }
 }
 
@@ -165,21 +171,40 @@ export function pathParamNames(pathTemplate: string): string[] {
 const DEFAULT_BASE_URL = "https://messaging.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_CHARS = /[\r\n\0]/;
+/** A path parameter may only carry unreserved characters plus space, dot and dash. */
+const SAFE_SEGMENT = /^[A-Za-z0-9 ._-]+$/;
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** True when a parsed value carries a prototype-polluting key. */
+export function isPolluted(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(isPolluted);
+  if (value === null || typeof value !== "object") return false;
+  for (const [key, nested] of Object.entries(value)) {
+    if (POLLUTION_KEYS.has(key)) return true;
+    if (isPolluted(nested)) return true;
+  }
+  return false;
+}
+
+function assertSafeKey(kind: string, key: string): string {
+  if (POLLUTION_KEYS.has(key)) throw new Error(`Unsafe ${kind} key: ${key}`);
+  if (UNSAFE_CHARS.test(key)) throw new Error(`Unsafe characters in ${kind} key`);
+  return key;
+}
 
 function assertSafeHeader(name: string, value: string): string {
   if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
   return value;
 }
 
+/**
+ * Whitelist a path parameter: no separators, no percent-escapes, no dot
+ * segments, no query/fragment delimiters, no control characters. Anything else
+ * could rewrite the request target or reach another origin.
+ */
 function encodePathSegment(value: string): string {
-  if (
-    value.length === 0 ||
-    value.includes("..") ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    UNSAFE_CHARS.test(value)
-  ) {
-    throw new Error(`Unsafe path parameter: ${value}`);
+  if (value.length === 0 || !SAFE_SEGMENT.test(value) || value.includes("..") || UNSAFE_CHARS.test(value)) {
+    throw new Error("Unsafe path parameter: must be a single plain path segment");
   }
   return encodeURIComponent(value);
 }
@@ -203,6 +228,7 @@ function parseBody(text: string): unknown {
 function encodeForm(body: FormBody): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(body)) {
+    assertSafeKey("form", key);
     if (value === undefined || value === null) continue;
     if (Array.isArray(value)) {
       for (const item of value) params.append(key, item);
@@ -221,16 +247,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function resolveBase(baseUrl: string): URL {
+  const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username || base.password) throw new Error("Credentials in the base URL are not allowed");
+  return base;
+}
+
 export function buildUrl(
   baseUrl: string,
   pathTemplate: string,
   pathParams?: PathParams,
   query?: QueryParams
 ): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = resolveBase(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
@@ -242,7 +274,9 @@ export function buildUrl(
   if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+      assertSafeKey("query", key);
+      if (value === undefined || value === null) continue;
+      url.searchParams.set(key, String(value));
     }
   }
   return url;
@@ -266,7 +300,7 @@ export class TwilioMessagingClient {
 
     const headers: { [key: string]: string } = { Accept: "application/json" };
     for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
+      headers[assertSafeKey("header", key)] = assertSafeHeader(key, value);
     }
     if (config.accountSid && config.authToken) {
       headers.Authorization = `Basic ${encodeBase64(`${config.accountSid}:${config.authToken}`)}`;
@@ -277,7 +311,7 @@ export class TwilioMessagingClient {
   /** Invoke any OpenAPI operation by its `operationId`. */
   async request<T = Resource>(operationId: string, input: CallInput = {}): Promise<T> {
     const endpoint = BY_OPERATION.get(operationId);
-    if (!endpoint) throw new Error(`Unknown operation: ${operationId}`);
+    if (!endpoint) throw new Error("Unknown operation");
     return (await this.send(endpoint.method, endpoint.path, input)) as T;
   }
 
@@ -287,7 +321,7 @@ export class TwilioMessagingClient {
     for (;;) {
       const headers = new Headers(this.defaultHeaders);
       for (const [key, value] of Object.entries(input.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
+        headers.set(assertSafeKey("header", key), assertSafeHeader(key, value));
       }
       let body: string | undefined;
       if (input.form !== undefined) {
@@ -312,11 +346,15 @@ export class TwilioMessagingClient {
         if (response.status >= 300 && response.status < 400 && payload !== undefined) return payload;
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
+          const delay =
+            retryAfter > 0 && Number.isFinite(retryAfter)
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * 2 ** attempt;
           await sleep(delay);
           attempt += 1;
           continue;
         }
+        // The message carries the status only: never the token or the request URL.
         throw new ApiError(`Twilio request failed with status ${response.status}`, response.status, payload);
       } catch (error) {
         if (error instanceof ApiError) throw error;

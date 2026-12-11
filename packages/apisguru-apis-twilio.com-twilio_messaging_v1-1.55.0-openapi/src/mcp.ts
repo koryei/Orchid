@@ -4,11 +4,16 @@
  * One MCP tool per OpenAPI operation. Tools, names, path-parameter schemas and
  * handlers are all derived from the {@link SDK_ENDPOINTS} manifest, so the MCP
  * surface can never drift from the SDK surface.
+ *
+ * Every schema is bounded (string length, array length, finite numbers) and
+ * every handler re-validates the raw input for depth, node count and forbidden
+ * prototype keys before parsing, so hostile payloads are refused cheaply.
  */
 import { z } from "zod";
 import {
   SDK_ENDPOINTS,
   TwilioMessagingClient,
+  isPolluted,
   pathParamNames,
   type ClientConfig,
   type FormBody,
@@ -35,10 +40,55 @@ export interface McpTool {
 /** Twilio SIDs are a two letter resource prefix plus 32 hex characters. */
 const SID_PATTERN = /^[A-Z]{2}[0-9a-fA-F]{32}$/;
 
+/** Hard bounds applied to every MCP input, at the schema and the handler level. */
+export const MAX_STRING_LENGTH = 4096;
+export const MAX_ARRAY_LENGTH = 64;
+export const MAX_INPUT_DEPTH = 8;
+export const MAX_INPUT_NODES = 256;
+
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function boundedString(description: string): z.ZodString {
+  return z.string().max(MAX_STRING_LENGTH).describe(description);
+}
+
+/**
+ * Walk an untrusted value iteratively (never recursively) and refuse oversized
+ * strings, over-long arrays, deep nesting, too many nodes and prototype keys.
+ */
+export function assertSafeInput(input: unknown): void {
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined) break;
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) throw new Error("MCP input exceeds the maximum node count");
+    if (next.depth > MAX_INPUT_DEPTH) throw new Error("MCP input exceeds the maximum nesting depth");
+    const value = next.value;
+    if (typeof value === "string") {
+      if (value.length > MAX_STRING_LENGTH) throw new Error("MCP input string exceeds the maximum length");
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length > MAX_ARRAY_LENGTH) throw new Error("MCP input array exceeds the maximum length");
+      for (const item of value) stack.push({ value: item, depth: next.depth + 1 });
+      continue;
+    }
+    if (value !== null && typeof value === "object") {
+      for (const [key, nested] of Object.entries(value)) {
+        if (POLLUTION_KEYS.has(key)) throw new Error(`MCP input contains a forbidden key: ${key}`);
+        stack.push({ value: nested, depth: next.depth + 1 });
+      }
+    }
+  }
+}
+
 function pathSchema(name: string): z.ZodTypeAny {
   const prefix = name === "DomainSid" ? "DN" : name.startsWith("Brand") ? "BN" : "MG";
   return z
     .string()
+    .max(34)
     .regex(SID_PATTERN)
     .describe(`The ${name} path parameter, e.g. ${prefix}${"a".repeat(32)}.`);
 }
@@ -103,11 +153,11 @@ const BODY_FIELDS = [
 ].join(" ");
 
 function fieldSchema(type: string): z.ZodTypeAny {
-  if (type === "n") return z.number();
+  if (type === "n") return z.number().finite();
   if (type === "b") return z.boolean();
-  if (type === "a") return z.array(z.string());
-  if (type === "u") return z.unknown();
-  return z.string();
+  if (type === "a") return z.array(boundedString("A list item.")).max(MAX_ARRAY_LENGTH);
+  if (type === "u") return z.unknown().refine((value) => typeof value !== "object" || value === null);
+  return boundedString("A Twilio Messaging API string parameter.");
 }
 
 function parseFields(spec: string): Record<string, z.ZodTypeAny> {
@@ -117,9 +167,7 @@ function parseFields(spec: string): Record<string, z.ZodTypeAny> {
     const parts = entry.split(":");
     const name = parts[0] ?? "";
     if (name.length === 0) continue;
-    shape[name] = fieldSchema(parts[1] ?? "s")
-      .optional()
-      .describe(`${name} parameter of the Twilio Messaging API.`);
+    shape[name] = fieldSchema(parts[1] ?? "s").optional().describe(`${name} parameter of the Twilio Messaging API.`);
   }
   return shape;
 }
@@ -146,12 +194,16 @@ function buildTool(endpoint: (typeof SDK_ENDPOINTS)[number]): McpTool {
     operationId: endpoint.operationId,
     inputSchema,
     handler: async (input, context) => {
+      assertSafeInput(input);
+      if (isPolluted(input)) throw new Error("MCP input contains a forbidden key");
       const values = inputSchema.parse(input) as Record<string, unknown>;
       const path: Record<string, string> = {};
       for (const name of names) path[name] = String(values[name]);
       const rest: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(values)) {
-        if (!names.includes(key) && value !== undefined) rest[key] = value;
+        if (names.includes(key) || value === undefined) continue;
+        if (POLLUTION_KEYS.has(key)) throw new Error(`MCP input contains a forbidden key: ${key}`);
+        rest[key] = value;
       }
       const call =
         endpoint.method === "POST" ? { path, form: rest as FormBody } : { path, query: rest as QueryParams };

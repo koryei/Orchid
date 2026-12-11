@@ -1,0 +1,4 @@
+Hardened surface for the redteam milestone (see test/redteam.test.ts):
+path params are whitelisted to plain segments, header/query/form keys are
+checked for CRLF and prototype-pollution keys, MCP inputs are bounded by depth,
+node count, string and array length, and error messages carry the status only.
