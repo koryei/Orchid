@@ -13,6 +13,13 @@ import {
   type VirtualNetworkGatewayConnection,
   type VpnClientIPsecParameters,
 } from "./client";
+import {
+  MAX_PARAM_LENGTH,
+  assertSafeJsonPayload,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redactSecrets,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,45 +66,121 @@ const GATEWAYS =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways";
 const GATEWAY = `${GATEWAYS}/{virtualNetworkGatewayName}`;
 
+/** A bounded string that cannot carry traversal, CRLF or oversized input. */
+function safeText(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine(
+      (value: string) => {
+        try {
+          assertSafePathParam(label, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Unsafe value for ${label}` }
+    );
+}
+
+/** A bounded query string that cannot carry CRLF injection. */
+function safeQuery(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine(
+      (value: string) => {
+        try {
+          assertSafeQueryValue(label, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Unsafe value for ${label}` }
+    );
+}
+
+/**
+ * A JSON object payload with a bounded depth/size and without
+ * prototype-polluting keys. `z.custom` inspects the raw input, so a
+ * `__proto__` own key is still visible (a parsed record would hide it).
+ */
+const safeJsonObject = z
+  .custom<Record<string, unknown>>(
+    (value) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+      try {
+        assertSafeJsonPayload(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Unsafe JSON payload" }
+  )
+  .describe("Azure resource payload");
+
 const subscriptionId = z
   .string()
-  .min(1)
+  .max(MAX_PARAM_LENGTH)
   .optional()
+  .refine(
+    (value: string | undefined) => {
+      if (value === undefined || value.length === 0) return true;
+      try {
+        assertSafePathParam("subscriptionId", value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Unsafe value for subscriptionId" }
+  )
   .describe("Azure subscription id (defaults to the client subscription)");
-const resourceGroupName = z.string().min(1).describe("Resource group name");
-const connectionName = z.string().min(1).describe("Virtual network gateway connection name");
-const localGatewayName = z.string().min(1).describe("Local network gateway name");
-const gatewayName = z.string().min(1).describe("Virtual network gateway name");
-const tags = z.record(z.string(), z.string()).optional().describe("Resource tags to apply");
-const peerOptional = z.string().min(1).optional().describe("Peer IP address");
-const peerRequired = z.string().min(1).describe("Peer IP address");
-const gatewayVip = z.string().min(1).optional().describe("Virtual network gateway VIP address");
+const resourceGroupName = safeText("resourceGroupName").describe("Resource group name");
+const connectionName = safeText("virtualNetworkGatewayConnectionName").describe(
+  "Virtual network gateway connection name"
+);
+const localGatewayName = safeText("localNetworkGatewayName").describe("Local network gateway name");
+const gatewayName = safeText("virtualNetworkGatewayName").describe("Virtual network gateway name");
+const tags = z
+  .record(z.string().max(MAX_PARAM_LENGTH), z.string().max(MAX_PARAM_LENGTH))
+  .refine((value: Record<string, string>) => Object.keys(value).length <= 64, { message: "Too many tags" })
+  .optional()
+  .describe("Resource tags to apply");
+const peerOptional = safeQuery("peer").optional().describe("Peer IP address");
+const peerRequired = safeQuery("peer").describe("Peer IP address");
+const gatewayVip = safeQuery("gatewayVip").optional().describe("Virtual network gateway VIP address");
 
 const connectionParams = { subscriptionId, resourceGroupName, virtualNetworkGatewayConnectionName: connectionName };
 const localParams = { subscriptionId, resourceGroupName, localNetworkGatewayName: localGatewayName };
 const gatewayParams = { subscriptionId, resourceGroupName, virtualNetworkGatewayName: gatewayName };
 
-const resourceBody = z.record(z.string(), z.unknown()).describe("Azure resource payload");
+const resourceBody = safeJsonObject;
 const vpnClientShape = {
   authenticationMethod: z.enum(["EAPTLS", "EAPMSCHAPv2"]).optional(),
-  clientRootCertificates: z.array(z.string()).optional(),
+  clientRootCertificates: z.array(z.string().max(MAX_PARAM_LENGTH)).max(16).optional(),
   processorArchitecture: z.enum(["Amd64", "X86"]).optional(),
-  radiusServerAuthCertificate: z.string().optional(),
+  radiusServerAuthCertificate: z.string().max(MAX_PARAM_LENGTH).optional(),
 };
 const deviceScriptShape = {
-  vendor: z.string().optional(),
-  deviceFamily: z.string().optional(),
-  firmwareVersion: z.string().optional(),
+  vendor: z.string().max(256).optional(),
+  deviceFamily: z.string().max(256).optional(),
+  firmwareVersion: z.string().max(256).optional(),
 };
 const ipsecShape = {
-  saLifeTimeSeconds: z.number().int().nonnegative(),
-  saDataSizeKilobytes: z.number().int().nonnegative(),
-  ipsecEncryption: z.string().min(1),
-  ipsecIntegrity: z.string().min(1),
-  ikeEncryption: z.string().min(1),
-  ikeIntegrity: z.string().min(1),
-  dhGroup: z.string().min(1),
-  pfsGroup: z.string().min(1),
+  saLifeTimeSeconds: z.number().int().nonnegative().max(2_147_483_647),
+  saDataSizeKilobytes: z.number().int().nonnegative().max(2_147_483_647),
+  ipsecEncryption: z.string().min(1).max(64),
+  ipsecIntegrity: z.string().min(1).max(64),
+  ikeEncryption: z.string().min(1).max(64),
+  ikeIntegrity: z.string().min(1).max(64),
+  dhGroup: z.string().min(1).max(64),
+  pfsGroup: z.string().min(1).max(64),
 };
 
 function textResult(data: unknown): McpToolResult {
@@ -107,11 +190,12 @@ function textResult(data: unknown): McpToolResult {
   } else if (data !== undefined) {
     text = JSON.stringify(data) ?? "OK";
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -124,14 +208,13 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "input").join(", ");
+    return errorResult(new Error(`Invalid input: ${fields}`));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -143,7 +226,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   const connSchema = z.object(connectionParams).strict();
   const connTagsSchema = z.object({ ...connectionParams, tags }).strict();
   const connBodySchema = z.object({ ...connectionParams, body: resourceBody }).strict();
-  const connKeySchema = z.object({ ...connectionParams, value: z.string().min(1).describe("Shared key value") }).strict();
+  const connKeySchema = z
+    .object({ ...connectionParams, value: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Shared key value") })
+    .strict();
   const connResetSchema = z
     .object({ ...connectionParams, keyLength: z.number().int().min(1).max(128).describe("New key length (1-128)") })
     .strict();
@@ -678,7 +763,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

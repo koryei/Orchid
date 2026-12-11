@@ -3,7 +3,20 @@
  * (`apisguru-apis-azure.com-network-virtualnetworkgateway-2018-12-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every attacker-controlled value (path segment, query value, header, JSON body)
+ * passes through the hardening helpers in `./security` before it reaches `fetch`.
  */
+
+import {
+  InputRejectedError,
+  assertSafeBaseUrl,
+  assertSafeHeaderValue,
+  assertSafeJsonPayload,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redactSecrets,
+  safeJsonParse,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -211,6 +224,8 @@ export interface ClientOptions {
   subscriptionId?: string;
   /** Azure AD bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async token source; concurrent callers share exactly one in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
   /** `api-version` query value (default `2018-12-01`). */
   apiVersion?: string;
   /** Extra headers merged into every request. */
@@ -243,7 +258,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -253,13 +268,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-12-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const UNSAFE_METHOD = /[^A-Z]/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -267,17 +276,25 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function assertSafeMethod(method: string): string {
+  const upper = method.toUpperCase();
+  if (upper.length === 0 || UNSAFE_METHOD.test(upper)) {
+    throw new InputRejectedError("Unsafe HTTP method");
+  }
+  return upper;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return safeJsonParse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redactSecrets(text));
     }
-    return text;
+    return redactSecrets(text);
   }
 }
 
@@ -287,7 +304,7 @@ function fillPath(template: string, params: PathParams): string {
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
 }
 
@@ -303,17 +320,21 @@ export class OrchidClient {
   readonly apiVersion: string;
   private readonly subscriptionId: string | undefined;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private inFlightRefresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.subscriptionId = options.subscriptionId;
-    this.token = options.token;
+    this.token = options.token === undefined ? undefined : assertSafeHeaderValue("Authorization", options.token);
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -333,9 +354,38 @@ export class OrchidClient {
     return this.subscriptionId ?? "";
   }
 
+  /**
+   * Resolve the bearer token for one attempt. Concurrent callers share a single
+   * in-flight refresh, so a token race cannot mint two tokens or leak an old one.
+   */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.inFlightRefresh === null) {
+      this.inFlightRefresh = this.tokenProvider()
+        .then((value) => {
+          this.cachedToken = assertSafeHeaderValue("Authorization", value);
+          return this.cachedToken;
+        })
+        .finally(() => {
+          this.inFlightRefresh = null;
+        });
+    }
+    return this.inFlightRefresh;
+  }
+
+  /** Drop the cached token so the next call performs exactly one refresh. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: PathParams = {}, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = assertSafeBaseUrl(this.baseUrl);
     const filled = fillPath(path, pathParams);
     const relative = filled.startsWith("/") ? filled : `/${filled}`;
     const url = new URL(`${base}${relative}`);
@@ -343,12 +393,12 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new InputRejectedError("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -361,7 +411,9 @@ export class OrchidClient {
     params: RequestParams = {},
     options: RequestOptions = {}
   ): Promise<T> {
+    const verb = assertSafeMethod(method);
     const url = this.buildUrl(path, params.path ?? {}, params.query ?? {});
+    assertSafeJsonPayload(params.body);
     const body = params.body === undefined ? undefined : JSON.stringify(params.body);
     let lastError: unknown = null;
 
@@ -373,17 +425,18 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderValue(key, key), assertSafeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const bearer = await this.currentToken();
+        if (bearer !== undefined) {
+          headers.set("Authorization", `Bearer ${assertSafeHeaderValue("Authorization", bearer)}`);
         }
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
 
-        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
+        const response = await this.fetchFn(url, { method: verb, headers, body, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -394,9 +447,9 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof InputRejectedError) {
           throw error;
         }
         lastError = error;
@@ -414,7 +467,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${verb} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {

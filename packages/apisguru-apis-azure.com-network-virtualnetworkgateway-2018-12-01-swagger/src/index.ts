@@ -29,6 +29,21 @@ export {
 } from "./client";
 
 export {
+  InputRejectedError,
+  MAX_JSON_DEPTH,
+  MAX_PARAM_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeHeaderValue,
+  assertSafeJsonPayload,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  jsonDepth,
+  purgeDangerousKeys,
+  redactSecrets,
+  safeJsonParse,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
