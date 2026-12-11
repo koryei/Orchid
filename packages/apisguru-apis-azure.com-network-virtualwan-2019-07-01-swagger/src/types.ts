@@ -409,3 +409,22 @@ export interface CallOptions extends RequestOptions {
   readonly apiVersion?: string;
   readonly subscriptionId?: string;
 }
+
+/** Options of a single-flight OAuth token source. */
+export interface OAuthTokenOptions {
+  /** Initial access token, if one was already obtained. */
+  readonly token?: string;
+  /** Epoch milliseconds at which the initial token expires (0 = unknown). */
+  readonly expiresAt?: number;
+  /** Refresh margin in milliseconds before expiry (default 30000). */
+  readonly skewMs?: number;
+  /** Async refresh used at most once per expiry window. */
+  readonly refresh: () => Promise<{ token: string; expiresAt?: number }>;
+}
+
+export interface ClientOptions {
+  /** Single-flight OAuth token source used to sign every request. */
+  readonly oauth?: OAuthTokenOptions;
+  /** Upper bound for a single retry delay in milliseconds (default 2000). */
+  readonly maxDelayMs?: number;
+}

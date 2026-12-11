@@ -7,6 +7,7 @@
  * surface is dispatched through a single shared request function.
  */
 import { ROUTES } from "./routes";
+import { TokenSource, abortReason, abortableSleep, parseRetryAfter } from "./auth";
 import type {
   CallOptions,
   ClientOptions,
@@ -32,6 +33,7 @@ import type {
 } from "./types";
 
 export * from "./types";
+export { EXPIRY_SKEW_MS, TokenSource, abortableSleep, parseRetryAfter } from "./auth";
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, path, , , operationId]) => ({
@@ -57,8 +59,6 @@ const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-07-01";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const PLACEHOLDER = /\{([^}]+)\}/g;
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const safe = (value: string): string => {
   if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
@@ -192,10 +192,12 @@ export class OrchidClient {
   readonly apiVersion: string;
   private readonly subId: string | undefined;
   private readonly token: string | undefined;
+  private readonly oauth: TokenSource | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -203,10 +205,12 @@ export class OrchidClient {
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.subId = options.subscriptionId;
     this.token = options.token;
+    this.oauth = options.oauth ? new TokenSource(options.oauth) : undefined;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -255,16 +259,25 @@ export class OrchidClient {
     }
     const path = OrchidClient.fillPath(template, params);
     const url = this.buildUrl(path, { "api-version": options.apiVersion ?? this.apiVersion });
+    const signal = options.signal;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (signal?.aborted) throw abortReason(signal);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(
+        () => controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`)),
+        this.timeoutMs
+      );
+      const forwardAbort = (): void => controller.abort(abortReason(signal));
+      signal?.addEventListener("abort", forwardAbort, { once: true });
+      let retryDelay = 0;
       try {
+        const token = this.oauth ? await this.oauth.get() : this.token;
+        if (signal?.aborted) throw abortReason(signal);
+
         const headers: Record<string, string> = { Accept: "application/json" };
         for (const [key, value] of Object.entries(this.headers)) headers[key] = safe(value);
-        if (this.token) headers.Authorization = `Bearer ${safe(this.token)}`;
+        if (token) headers.Authorization = `Bearer ${safe(token)}`;
         let payload: string | undefined;
         if (body !== undefined) {
           headers["Content-Type"] = "application/json";
@@ -273,28 +286,23 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parse(await response.text(), response.ok);
-
         if (response.ok) return parsed as T;
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+
+        const failure = new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        if (!RETRYABLE.has(response.status) || attempt >= this.maxRetries) throw failure;
+        const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+        retryDelay = retryAfterMs === undefined ? this.baseDelayMs * 2 ** attempt : Math.min(retryAfterMs, this.maxDelayMs);
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        if (signal?.aborted) throw abortReason(signal);
+        if (attempt >= this.maxRetries) throw error;
+        retryDelay = this.baseDelayMs * 2 ** attempt;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
+      await abortableSleep(retryDelay, signal);
     }
-
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 }
 
