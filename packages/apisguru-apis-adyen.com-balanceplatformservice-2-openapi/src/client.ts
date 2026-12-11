@@ -51,8 +51,6 @@ export interface OperationDescriptor extends EndpointSpec {
   readonly method: HttpMethod;
   /** Name of the SDK method that implements this operation. */
   readonly sdkMethod: string;
-  readonly summary: string;
-  readonly tag: string;
 }
 
 /** Configuration for {@link BalancePlatformClient}. */
@@ -90,8 +88,6 @@ export const RETRYABLE_STATUS_CODES: ReadonlySet<number> = new Set([429, 502, 50
 
 /** Upper bound for a single retry delay, in milliseconds. */
 export const MAX_RETRY_DELAY_MS = 2_000;
-
-const RETRYABLE_STATUS = RETRYABLE_STATUS_CODES;
 
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
@@ -611,62 +607,62 @@ export interface RestServiceError extends JsonObject {
 // Endpoint manifest
 // ---------------------------------------------------------------------------
 
-function operation(
-  method: HttpMethod,
-  path: string,
-  operationId: string,
-  sdkMethod: string,
-  summary: string,
-  tag: string
-): OperationDescriptor {
-  return { method, path, operationId, sdkMethod, summary, tag };
+interface Route {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly sdkMethod: string;
 }
 
-/** Every (method, path) pair exposed by this SDK, in OpenAPI declaration order. */
-export const SDK_OPERATIONS: readonly OperationDescriptor[] = [
-  operation("POST", "/accountHolders", "post-accountHolders", "createAccountHolder", "Create an account holder", "Account holders"),
-  operation("GET", "/accountHolders/{id}", "get-accountHolders-id", "getAccountHolder", "Get an account holder", "Account holders"),
-  operation("PATCH", "/accountHolders/{id}", "patch-accountHolders-id", "updateAccountHolder", "Update an account holder", "Account holders"),
-  operation("GET", "/accountHolders/{id}/balanceAccounts", "get-accountHolders-id-balanceAccounts", "getAllBalanceAccountsOfAccountHolder", "Get all balance accounts of an account holder", "Account holders"),
-  operation("GET", "/accountHolders/{id}/taxForms", "get-accountHolders-id-taxForms", "getTaxForm", "Get a tax form", "Account holders"),
-  operation("POST", "/balanceAccounts", "post-balanceAccounts", "createBalanceAccount", "Create a balance account", "Balance accounts"),
-  operation("GET", "/balanceAccounts/{balanceAccountId}/sweeps", "get-balanceAccounts-balanceAccountId-sweeps", "getAllSweepsForBalanceAccount", "Get all sweeps for a balance account", "Balance accounts"),
-  operation("POST", "/balanceAccounts/{balanceAccountId}/sweeps", "post-balanceAccounts-balanceAccountId-sweeps", "createSweep", "Create a sweep", "Balance accounts"),
-  operation("DELETE", "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", "delete-balanceAccounts-balanceAccountId-sweeps-sweepId", "deleteSweep", "Delete a sweep", "Balance accounts"),
-  operation("GET", "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", "get-balanceAccounts-balanceAccountId-sweeps-sweepId", "getSweep", "Get a sweep", "Balance accounts"),
-  operation("PATCH", "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", "patch-balanceAccounts-balanceAccountId-sweeps-sweepId", "updateSweep", "Update a sweep", "Balance accounts"),
-  operation("GET", "/balanceAccounts/{id}", "get-balanceAccounts-id", "getBalanceAccount", "Get a balance account", "Balance accounts"),
-  operation("PATCH", "/balanceAccounts/{id}", "patch-balanceAccounts-id", "updateBalanceAccount", "Update a balance account", "Balance accounts"),
-  operation("GET", "/balanceAccounts/{id}/paymentInstruments", "get-balanceAccounts-id-paymentInstruments", "getPaymentInstrumentsLinkedToBalanceAccount", "Get payment instruments linked to a balance account", "Balance accounts"),
-  operation("GET", "/balancePlatforms/{id}", "get-balancePlatforms-id", "getBalancePlatform", "Get a balance platform", "Platform"),
-  operation("GET", "/balancePlatforms/{id}/accountHolders", "get-balancePlatforms-id-accountHolders", "getAllAccountHoldersUnderBalancePlatform", "Get all account holders under a balance platform", "Platform"),
-  operation("GET", "/cardorders", "get-cardorders", "listCardOrders", "Get a list of card orders", "Card orders"),
-  operation("GET", "/cardorders/{id}/items", "get-cardorders-id-items", "getCardOrderItems", "Get card order items", "Card orders"),
-  operation("GET", "/grantAccounts/{id}", "get-grantAccounts-id", "getGrantAccount", "Get a grant account", "Grant accounts"),
-  operation("GET", "/grantOffers", "get-grantOffers", "getAllAvailableGrantOffers", "Get all available grant offers", "Grant offers"),
-  operation("GET", "/grantOffers/{grantOfferId}", "get-grantOffers-grantOfferId", "getGrantOffer", "Get a grant offer", "Grant offers"),
-  operation("GET", "/networkTokens/{networkTokenId}", "get-networkTokens-networkTokenId", "getNetworkToken", "Get a network token", "Network tokens"),
-  operation("PATCH", "/networkTokens/{networkTokenId}", "patch-networkTokens-networkTokenId", "updateNetworkToken", "Update a network token", "Network tokens"),
-  operation("POST", "/paymentInstrumentGroups", "post-paymentInstrumentGroups", "createPaymentInstrumentGroup", "Create a payment instrument group", "Payment instrument groups"),
-  operation("GET", "/paymentInstrumentGroups/{id}", "get-paymentInstrumentGroups-id", "getPaymentInstrumentGroup", "Get a payment instrument group", "Payment instrument groups"),
-  operation("GET", "/paymentInstrumentGroups/{id}/transactionRules", "get-paymentInstrumentGroups-id-transactionRules", "getAllTransactionRulesForPaymentInstrumentGroup", "Get all transaction rules for a payment instrument group", "Payment instrument groups"),
-  operation("POST", "/paymentInstruments", "post-paymentInstruments", "createPaymentInstrument", "Create a payment instrument", "Payment instruments"),
-  operation("POST", "/paymentInstruments/reveal", "post-paymentInstruments-reveal", "revealDataOfPaymentInstrument", "Reveal the data of a payment instrument", "Payment instruments"),
-  operation("GET", "/paymentInstruments/{id}", "get-paymentInstruments-id", "getPaymentInstrument", "Get a payment instrument", "Payment instruments"),
-  operation("PATCH", "/paymentInstruments/{id}", "patch-paymentInstruments-id", "updatePaymentInstrument", "Update a payment instrument", "Payment instruments"),
-  operation("GET", "/paymentInstruments/{id}/networkTokens", "get-paymentInstruments-id-networkTokens", "listNetworkTokens", "List network tokens", "Payment instruments"),
-  operation("GET", "/paymentInstruments/{id}/reveal", "get-paymentInstruments-id-reveal", "getPanOfPaymentInstrument", "Get the PAN of a payment instrument", "Payment instruments"),
-  operation("GET", "/paymentInstruments/{id}/transactionRules", "get-paymentInstruments-id-transactionRules", "getAllTransactionRulesForPaymentInstrument", "Get all transaction rules for a payment instrument", "Payment instruments"),
-  operation("POST", "/pins/change", "post-pins-change", "changeCardPin", "Change a card PIN", "Manage card PIN"),
-  operation("POST", "/pins/reveal", "post-pins-reveal", "revealCardPin", "Reveal a card PIN", "Manage card PIN"),
-  operation("GET", "/publicKey", "get-publicKey", "getPublicKey", "Get an RSA public key", "Manage card PIN"),
-  operation("POST", "/transactionRules", "post-transactionRules", "createTransactionRule", "Create a transaction rule", "Transaction rules"),
-  operation("DELETE", "/transactionRules/{transactionRuleId}", "delete-transactionRules-transactionRuleId", "deleteTransactionRule", "Delete a transaction rule", "Transaction rules"),
-  operation("GET", "/transactionRules/{transactionRuleId}", "get-transactionRules-transactionRuleId", "getTransactionRule", "Get a transaction rule", "Transaction rules"),
-  operation("PATCH", "/transactionRules/{transactionRuleId}", "patch-transactionRules-transactionRuleId", "updateTransactionRule", "Update a transaction rule", "Transaction rules"),
-  operation("POST", "/transferRoutes/calculate", "post-transferRoutes-calculate", "calculateTransferRoutes", "Calculate transfer routes", "Transfer routes"),
-  operation("POST", "/validateBankAccountIdentification", "post-validateBankAccountIdentification", "validateBankAccountIdentification", "Validate a bank account", "Bank account validation"),
+const ROUTES: readonly Route[] = [
+  { method: "POST", path: "/accountHolders", sdkMethod: "createAccountHolder" },
+  { method: "GET", path: "/accountHolders/{id}", sdkMethod: "getAccountHolder" },
+  { method: "PATCH", path: "/accountHolders/{id}", sdkMethod: "updateAccountHolder" },
+  { method: "GET", path: "/accountHolders/{id}/balanceAccounts", sdkMethod: "getAllBalanceAccountsOfAccountHolder" },
+  { method: "GET", path: "/accountHolders/{id}/taxForms", sdkMethod: "getTaxForm" },
+  { method: "POST", path: "/balanceAccounts", sdkMethod: "createBalanceAccount" },
+  { method: "GET", path: "/balanceAccounts/{balanceAccountId}/sweeps", sdkMethod: "getAllSweepsForBalanceAccount" },
+  { method: "POST", path: "/balanceAccounts/{balanceAccountId}/sweeps", sdkMethod: "createSweep" },
+  { method: "DELETE", path: "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", sdkMethod: "deleteSweep" },
+  { method: "GET", path: "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", sdkMethod: "getSweep" },
+  { method: "PATCH", path: "/balanceAccounts/{balanceAccountId}/sweeps/{sweepId}", sdkMethod: "updateSweep" },
+  { method: "GET", path: "/balanceAccounts/{id}", sdkMethod: "getBalanceAccount" },
+  { method: "PATCH", path: "/balanceAccounts/{id}", sdkMethod: "updateBalanceAccount" },
+  { method: "GET", path: "/balanceAccounts/{id}/paymentInstruments", sdkMethod: "getPaymentInstrumentsLinkedToBalanceAccount" },
+  { method: "GET", path: "/balancePlatforms/{id}", sdkMethod: "getBalancePlatform" },
+  { method: "GET", path: "/balancePlatforms/{id}/accountHolders", sdkMethod: "getAllAccountHoldersUnderBalancePlatform" },
+  { method: "GET", path: "/cardorders", sdkMethod: "listCardOrders" },
+  { method: "GET", path: "/cardorders/{id}/items", sdkMethod: "getCardOrderItems" },
+  { method: "GET", path: "/grantAccounts/{id}", sdkMethod: "getGrantAccount" },
+  { method: "GET", path: "/grantOffers", sdkMethod: "getAllAvailableGrantOffers" },
+  { method: "GET", path: "/grantOffers/{grantOfferId}", sdkMethod: "getGrantOffer" },
+  { method: "GET", path: "/networkTokens/{networkTokenId}", sdkMethod: "getNetworkToken" },
+  { method: "PATCH", path: "/networkTokens/{networkTokenId}", sdkMethod: "updateNetworkToken" },
+  { method: "POST", path: "/paymentInstrumentGroups", sdkMethod: "createPaymentInstrumentGroup" },
+  { method: "GET", path: "/paymentInstrumentGroups/{id}", sdkMethod: "getPaymentInstrumentGroup" },
+  { method: "GET", path: "/paymentInstrumentGroups/{id}/transactionRules", sdkMethod: "getAllTransactionRulesForPaymentInstrumentGroup" },
+  { method: "POST", path: "/paymentInstruments", sdkMethod: "createPaymentInstrument" },
+  { method: "POST", path: "/paymentInstruments/reveal", sdkMethod: "revealDataOfPaymentInstrument" },
+  { method: "GET", path: "/paymentInstruments/{id}", sdkMethod: "getPaymentInstrument" },
+  { method: "PATCH", path: "/paymentInstruments/{id}", sdkMethod: "updatePaymentInstrument" },
+  { method: "GET", path: "/paymentInstruments/{id}/networkTokens", sdkMethod: "listNetworkTokens" },
+  { method: "GET", path: "/paymentInstruments/{id}/reveal", sdkMethod: "getPanOfPaymentInstrument" },
+  { method: "GET", path: "/paymentInstruments/{id}/transactionRules", sdkMethod: "getAllTransactionRulesForPaymentInstrument" },
+  { method: "POST", path: "/pins/change", sdkMethod: "changeCardPin" },
+  { method: "POST", path: "/pins/reveal", sdkMethod: "revealCardPin" },
+  { method: "GET", path: "/publicKey", sdkMethod: "getPublicKey" },
+  { method: "POST", path: "/transactionRules", sdkMethod: "createTransactionRule" },
+  { method: "DELETE", path: "/transactionRules/{transactionRuleId}", sdkMethod: "deleteTransactionRule" },
+  { method: "GET", path: "/transactionRules/{transactionRuleId}", sdkMethod: "getTransactionRule" },
+  { method: "PATCH", path: "/transactionRules/{transactionRuleId}", sdkMethod: "updateTransactionRule" },
+  { method: "POST", path: "/transferRoutes/calculate", sdkMethod: "calculateTransferRoutes" },
+  { method: "POST", path: "/validateBankAccountIdentification", sdkMethod: "validateBankAccountIdentification" },
 ];
+
+/** Every (method, path) pair exposed by this SDK, in OpenAPI declaration order. */
+export const SDK_OPERATIONS: readonly OperationDescriptor[] = ROUTES.map((route) => ({
+  ...route,
+  operationId: `${route.method.toLowerCase()}${route.path.replace(/[{}]/g, "").replace(/\//g, "-")}`,
+}));
 
 /** Minimal `{ method, path, operationId }` manifest required by every Orchid SDK. */
 export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = SDK_OPERATIONS.map((op) => ({
@@ -789,7 +785,7 @@ export class BalancePlatformClient {
         if (response.status === 401 && this.tokens !== null) {
           this.tokens.invalidate();
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS_CODES.has(response.status) && attempt < this.maxRetries) {
           await sleep(retryDelayMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
