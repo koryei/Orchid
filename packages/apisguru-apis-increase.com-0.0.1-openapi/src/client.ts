@@ -7,6 +7,11 @@
  * Every operation lives once in the compact route table (`./endpoints`); the
  * {@link SDK_ENDPOINTS} manifest and the typed client methods are derived from
  * it, so there is no per-endpoint boilerplate to keep in sync.
+ *
+ * All request material (path parameters, query keys, JSON bodies, header names
+ * and values) passes through the guards in this module before it can reach the
+ * network, which neutralises SSRF origin overrides, path traversal, prototype
+ * pollution, CRLF header injection and oversized/deeply nested payloads.
  */
 import { TABLE, paramKeys, type HttpMethod } from "./endpoints/index.js";
 
@@ -37,6 +42,7 @@ export interface RequestOptions {
 export interface ClientConfig {
   readonly baseUrl?: string;
   readonly apiKey?: string;
+  readonly tokenSource?: TokenSource;
   readonly fetch?: FetchLike;
   readonly headers?: HeaderMap;
   readonly timeoutMs?: number;
@@ -102,18 +108,133 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.increase.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
 
-function assertSafeHeader(name: string, value: string): string {
+const UNSAFE_CHARS = /[\r\n\0]/;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_KEY_LENGTH = 200;
+const MAX_DEPTH = 64;
+const MAX_BODY_BYTES = 1_000_000;
+const REDACTED = "[redacted]";
+
+/** Reject header names that are not RFC 7230 tokens and values with CR/LF/NUL. */
+export function assertSafeHeader(name: string, value: string): string {
+  if (!HEADER_NAME.test(name)) throw new Error("Unsafe header name");
   if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
   return value;
 }
 
+/** Reject object keys that would pollute prototypes when merged server-side. */
+export function assertSafeKey(key: string): string {
+  if (!key || key.length > MAX_KEY_LENGTH || FORBIDDEN_KEYS.has(key) || UNSAFE_CHARS.test(key)) {
+    throw new Error(`Unsafe payload key: ${key.slice(0, 32)}`);
+  }
+  return key;
+}
+
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Every decoding stage of a value, so double-encoded traversal cannot slip through. */
+function decodeStages(value: string): string[] {
+  const stages: string[] = [value];
+  let current = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = decodeOnce(current);
+    if (next === current) break;
+    stages.push(next);
+    current = next;
+  }
+  return stages;
+}
+
+/** Encode one path parameter, rejecting traversal and separator smuggling. */
 export function encodePathSegment(value: string): string {
-  if (!value || value.includes("..") || value.includes("/") || value.includes("\\") || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
+  if (!value) throw new Error("Unsafe path parameter");
+  for (const stage of decodeStages(value)) {
+    if (
+      stage === "." ||
+      stage.includes("..") ||
+      stage.includes("/") ||
+      stage.includes("\\") ||
+      UNSAFE_CHARS.test(stage)
+    ) {
+      throw new Error("Unsafe path parameter");
+    }
   }
   return encodeURIComponent(value);
+}
+
+/**
+ * Deep-copy a JSON payload while rejecting dangerous keys and absurd nesting.
+ * Own enumerable keys only, so inherited properties never survive the copy.
+ */
+export function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) throw new Error("Payload nesting too deep");
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item, depth + 1));
+  const source = value as { readonly [key: string]: unknown };
+  const out: { [key: string]: unknown } = {};
+  for (const key of Object.keys(source)) {
+    assertSafeKey(key);
+    out[key] = sanitizeJson(source[key], depth + 1);
+  }
+  return out;
+}
+
+function redactSecrets(value: unknown, secrets: readonly string[]): unknown {
+  const usable = secrets.filter((secret) => secret.length > 0);
+  if (usable.length === 0) return value;
+  if (typeof value === "string") {
+    let out = value;
+    for (const secret of usable) out = out.split(secret).join(REDACTED);
+    return out;
+  }
+  if (Array.isArray(value)) return value.map((item) => redactSecrets(item, usable));
+  if (value && typeof value === "object") {
+    const out: { [key: string]: unknown } = {};
+    for (const [key, item] of Object.entries(value)) out[key] = redactSecrets(item, usable);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Single-flight credential source.
+ *
+ * Many concurrent requests share one in-flight refresh, so an expiring OAuth
+ * token is minted exactly once instead of racing and leaking stale tokens.
+ */
+export class TokenSource {
+  private readonly mint: () => Promise<string>;
+  private pending: Promise<string> | null = null;
+  private token: string | null = null;
+
+  constructor(mint: () => Promise<string>) {
+    this.mint = mint;
+  }
+
+  get cached(): string | null {
+    return this.token;
+  }
+
+  refresh(): Promise<string> {
+    if (this.pending) return this.pending;
+    const pending = this.mint().then((token) => {
+      this.token = token;
+      return token;
+    });
+    this.pending = pending.finally(() => {
+      this.pending = null;
+    });
+    return this.pending;
+  }
 }
 
 function parseBody(text: string): unknown {
@@ -134,6 +255,16 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Pat
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username || base.password) throw new Error("Credentials are not allowed in the base URL");
+  if (
+    !pathTemplate.startsWith("/") ||
+    pathTemplate.startsWith("//") ||
+    pathTemplate.includes("\\") ||
+    SCHEME.test(pathTemplate) ||
+    pathTemplate.split("/").some((segment) => segment === ".." || segment === ".")
+  ) {
+    throw new Error("Unsafe path template");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
@@ -145,6 +276,7 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Pat
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null) continue;
+      assertSafeKey(key);
       if (Array.isArray(value)) {
         const joined = value.filter((item) => item !== undefined && item !== null).join(",");
         if (joined) url.searchParams.set(key, joined);
@@ -160,6 +292,7 @@ export class IncreaseClient {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly defaultHeaders: HeaderMap;
+  private readonly tokenSource: TokenSource | null;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -167,6 +300,7 @@ export class IncreaseClient {
   constructor(config: ClientConfig = {}) {
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
     this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.tokenSource = config.tokenSource ?? null;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
@@ -185,16 +319,23 @@ export class IncreaseClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
+    let payload: string | undefined;
+    if (options?.body !== undefined) {
+      payload = JSON.stringify(sanitizeJson(options.body));
+      if (payload.length > MAX_BODY_BYTES) throw new Error("Request body too large");
+    }
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers(this.defaultHeaders as { [key: string]: string });
       for (const [key, value] of Object.entries(options?.headers ?? {})) {
         headers.set(key, assertSafeHeader(key, value));
       }
-      let body: string | undefined;
-      if (options?.body !== undefined) {
-        headers.set("Content-Type", "application/json");
-        body = JSON.stringify(options.body);
+      if (this.tokenSource) {
+        const token = await this.tokenSource.refresh();
+        headers.set("Authorization", `Bearer ${assertSafeHeader("Authorization", token)}`);
       }
+      const authorization = headers.get("authorization");
+      const secrets = authorization ? [authorization.replace(/^Bearer\s+/i, ""), authorization] : [];
+      if (payload !== undefined) headers.set("Content-Type", "application/json");
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       if (options?.signal) {
@@ -202,7 +343,7 @@ export class IncreaseClient {
         else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
       }
       try {
-        const response = await this.fetchImpl(url.toString(), { method, headers, body, signal: controller.signal });
+        const response = await this.fetchImpl(url.toString(), { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         if (response.ok) return parseBody(text) as T;
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
@@ -210,7 +351,8 @@ export class IncreaseClient {
           await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt);
           continue;
         }
-        throw new ApiError(`Increase request failed with status ${response.status}`, response.status, parseBody(text));
+        const safeBody = redactSecrets(parseBody(text), secrets);
+        throw new ApiError(`Increase request failed with status ${response.status}`, response.status, safeBody);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) throw error;
         await sleep(this.baseDelayMs * 2 ** attempt);
