@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  SecurityError,
   createClient,
   type AccountPath,
   type AccountWebinar,
@@ -60,6 +61,8 @@ export {
   type WebinarReqCreate,
   type WebinarReqUpdate,
 } from "./client";
+
+export { MAX_PAYLOAD_DEPTH, assertSafePayload, redact, sanitizeHeaderValue } from "./security";
 
 export {
   MCP_SERVER,

@@ -5,7 +5,29 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation is declared once in the compact `ROUTES` table, which drives
  * both the exported `SDK_ENDPOINTS` manifest and the generated client methods.
+ *
+ * The client is hardened against hostile input: path parameters can never
+ * escape their segment, request URLs can never leave the configured origin or
+ * base path, header values reject control characters, request payloads reject
+ * prototype-polluting keys and unbounded depth, OAuth refreshes are
+ * single-flight, and access tokens never leak into error messages.
  */
+import {
+  ApiError,
+  SecurityError,
+  assertSafePayload,
+  buildQuery,
+  fillPath,
+  parseBody,
+  redactUnknown,
+  retryDelayMs,
+  sanitizeHeaderValue,
+  sleep,
+  type Params,
+  type QueryValue,
+} from "./security";
+
+export { ApiError, SecurityError };
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -20,8 +42,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted in a path segment. */
 export type PathValue = string | number;
 
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
+export type { QueryValue };
 
 /** Per-call options shared by every SDK method. */
 export interface RequestOptions {
@@ -37,6 +58,11 @@ export interface ClientOptions {
   baseUrl?: string;
   /** OAuth access token sent in the `Authorization` header. */
   accessToken?: string;
+  /**
+   * Single-flight OAuth refresh hook, invoked at most once per concurrent
+   * burst of `401` responses. The returned token replaces the current one.
+   */
+  refreshAccessToken?: () => Promise<string | undefined>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -590,70 +616,10 @@ export interface OrchidApi {
   getSurveys(params: SessionPath, options?: RequestOptions): Promise<Poll[]>;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
+type Caller = (params: Params, options?: RequestOptions) => Promise<unknown>;
 
 const DEFAULT_BASE_URL = "https://api.getgo.com/G2W/rest";
 const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
-
-type Params = Record<string, unknown>;
-type Caller = (params: Params, options?: RequestOptions) => Promise<unknown>;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-function fillPath(template: string, params: Params): string {
-  return template.replace(/\{(\w+)\}/g, (_match: string, name: string) => {
-    const value = params[name];
-    if (value === undefined || value === null || value === "") {
-      throw new Error(`Missing path parameter: ${name}`);
-    }
-    return encodeURIComponent(String(value));
-  });
-}
-
-function buildQuery(params: Params): Record<string, QueryValue> {
-  const query: Record<string, QueryValue> = {};
-  for (const [key, value] of Object.entries(params)) {
-    if (key === "body" || key === "accept" || key === "signal" || key === "headers") continue;
-    query[key] = value as QueryValue;
-  }
-  return query;
-}
 
 /**
  * Typed client for the GoToWebinar API.
@@ -667,7 +633,9 @@ function buildQuery(params: Params): Record<string, QueryValue> {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
+  private readonly refreshHook: (() => Promise<string | undefined>) | undefined;
+  private refreshInFlight: Promise<string | undefined> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -690,6 +658,7 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accessToken = options.accessToken;
+    this.refreshHook = options.refreshAccessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -697,20 +666,35 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Build a same-origin, same-base-path URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.startsWith("//") || /^\/[a-z][a-z0-9+.-]*:/i.test(relative)) {
-      throw new Error("Invalid path: absolute URL rejected (SSRF blocked)");
+      throw new SecurityError("Invalid path: absolute URL rejected (SSRF blocked)");
     }
-    const origin = new URL(base);
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(relative) || /[\u0000-\u001f\u007f]/.test(relative)) {
+      throw new SecurityError("Invalid path: traversal rejected");
+    }
+    let origin: URL;
+    try {
+      origin = new URL(base);
+    } catch {
+      throw new SecurityError("Invalid base URL");
+    }
+    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
+      throw new SecurityError(`Unsupported protocol: ${origin.protocol}`);
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+    }
+    const prefix = origin.pathname.endsWith("/") ? origin.pathname : `${origin.pathname}/`;
+    if (prefix !== "/" && !`${url.pathname}/`.startsWith(prefix)) {
+      throw new SecurityError("URL escaped the configured base path (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -720,7 +704,34 @@ export class OrchidClient {
     return url;
   }
 
+  /**
+   * Single-flight OAuth refresh: concurrent callers share one in-flight
+   * refresh so a token can never be refreshed (or rotated) twice at once.
+   */
+  private refreshToken(): Promise<string | undefined> {
+    if (this.refreshHook === undefined) {
+      return Promise.resolve(undefined);
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = this.refreshHook()
+        .then((token) => {
+          if (token !== undefined) {
+            sanitizeHeaderValue(token);
+            this.accessToken = token;
+          }
+          return token;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
   private async send<T>(method: string, pathTemplate: string, params: Params, options: RequestOptions): Promise<T> {
+    if (params.body !== undefined) {
+      assertSafePayload(params.body);
+    }
     const path = fillPath(pathTemplate, params);
     const query = buildQuery(params);
     for (const match of pathTemplate.matchAll(/\{(\w+)\}/g)) {
@@ -731,6 +742,7 @@ export class OrchidClient {
     const body = params.body;
     const hasBody = body !== undefined;
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -741,7 +753,7 @@ export class OrchidClient {
         const headers = new Headers();
         const setAll = (source: Readonly<Record<string, string>>): void => {
           for (const [key, value] of Object.entries(source)) {
-            headers.set(key, sanitizeHeaderValue(value));
+            headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
           }
         };
         setAll(this.headers);
@@ -765,18 +777,30 @@ export class OrchidClient {
           body: hasBody ? JSON.stringify(body) : undefined,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text(), response.ok);
+        const text = await response.text();
+
+        if (response.status === 401 && !refreshed && this.refreshHook !== undefined) {
+          refreshed = true;
+          await this.refreshToken();
+          continue;
+        }
+
+        const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryDelayMs(response.headers, attempt, this.baseDelayMs));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${path}`,
+          response.status,
+          redactUnknown(parsed, this.accessToken)
+        );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
@@ -795,14 +819,6 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
