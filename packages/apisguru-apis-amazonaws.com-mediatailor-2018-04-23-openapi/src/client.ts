@@ -3,10 +3,10 @@
  * (`apisguru-apis-amazonaws.com-mediatailor-2018-04-23-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All path, query, header, and body input passes through the hardening helpers
- * in `./security` before it can reach the network.
+ * Every operation is one row of the {@link ROUTES} table: `SDK_ENDPOINTS`, the
+ * typed methods and the request dispatcher are all derived from it, so OpenAPI
+ * parity stays exact and the bundle stays small.
  */
-
 import {
   SecurityError,
   assertSafeBaseUrl,
@@ -25,54 +25,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "PUT", path: "/configureLogs/channel", operationId: "ConfigureLogsForChannel" },
-  { method: "PUT", path: "/configureLogs/playbackConfiguration", operationId: "ConfigureLogsForPlaybackConfiguration" },
-  { method: "POST", path: "/channel/{ChannelName}", operationId: "CreateChannel" },
-  { method: "DELETE", path: "/channel/{ChannelName}", operationId: "DeleteChannel" },
-  { method: "GET", path: "/channel/{ChannelName}", operationId: "DescribeChannel" },
-  { method: "PUT", path: "/channel/{ChannelName}", operationId: "UpdateChannel" },
-  { method: "POST", path: "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", operationId: "CreateLiveSource" },
-  { method: "DELETE", path: "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", operationId: "DeleteLiveSource" },
-  { method: "GET", path: "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", operationId: "DescribeLiveSource" },
-  { method: "PUT", path: "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", operationId: "UpdateLiveSource" },
-  { method: "POST", path: "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", operationId: "CreatePrefetchSchedule" },
-  { method: "DELETE", path: "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", operationId: "DeletePrefetchSchedule" },
-  { method: "GET", path: "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", operationId: "GetPrefetchSchedule" },
-  { method: "POST", path: "/channel/{ChannelName}/program/{ProgramName}", operationId: "CreateProgram" },
-  { method: "DELETE", path: "/channel/{ChannelName}/program/{ProgramName}", operationId: "DeleteProgram" },
-  { method: "GET", path: "/channel/{ChannelName}/program/{ProgramName}", operationId: "DescribeProgram" },
-  { method: "PUT", path: "/channel/{ChannelName}/program/{ProgramName}", operationId: "UpdateProgram" },
-  { method: "POST", path: "/sourceLocation/{SourceLocationName}", operationId: "CreateSourceLocation" },
-  { method: "DELETE", path: "/sourceLocation/{SourceLocationName}", operationId: "DeleteSourceLocation" },
-  { method: "GET", path: "/sourceLocation/{SourceLocationName}", operationId: "DescribeSourceLocation" },
-  { method: "PUT", path: "/sourceLocation/{SourceLocationName}", operationId: "UpdateSourceLocation" },
-  { method: "POST", path: "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", operationId: "CreateVodSource" },
-  { method: "DELETE", path: "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", operationId: "DeleteVodSource" },
-  { method: "GET", path: "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", operationId: "DescribeVodSource" },
-  { method: "PUT", path: "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", operationId: "UpdateVodSource" },
-  { method: "DELETE", path: "/channel/{ChannelName}/policy", operationId: "DeleteChannelPolicy" },
-  { method: "GET", path: "/channel/{ChannelName}/policy", operationId: "GetChannelPolicy" },
-  { method: "PUT", path: "/channel/{ChannelName}/policy", operationId: "PutChannelPolicy" },
-  { method: "DELETE", path: "/playbackConfiguration/{Name}", operationId: "DeletePlaybackConfiguration" },
-  { method: "GET", path: "/playbackConfiguration/{Name}", operationId: "GetPlaybackConfiguration" },
-  { method: "GET", path: "/channel/{ChannelName}/schedule", operationId: "GetChannelSchedule" },
-  { method: "GET", path: "/alerts#resourceArn", operationId: "ListAlerts" },
-  { method: "GET", path: "/channels", operationId: "ListChannels" },
-  { method: "GET", path: "/sourceLocation/{SourceLocationName}/liveSources", operationId: "ListLiveSources" },
-  { method: "GET", path: "/playbackConfigurations", operationId: "ListPlaybackConfigurations" },
-  { method: "POST", path: "/prefetchSchedule/{PlaybackConfigurationName}", operationId: "ListPrefetchSchedules" },
-  { method: "GET", path: "/sourceLocations", operationId: "ListSourceLocations" },
-  { method: "GET", path: "/tags/{ResourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource" },
-  { method: "GET", path: "/sourceLocation/{SourceLocationName}/vodSources", operationId: "ListVodSources" },
-  { method: "PUT", path: "/playbackConfiguration", operationId: "PutPlaybackConfiguration" },
-  { method: "PUT", path: "/channel/{ChannelName}/start", operationId: "StartChannel" },
-  { method: "PUT", path: "/channel/{ChannelName}/stop", operationId: "StopChannel" },
-  { method: "DELETE", path: "/tags/{ResourceArn}#tagKeys", operationId: "UntagResource" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -90,6 +42,11 @@ export type AuthProvider = () => Promise<string | undefined> | string | undefine
 
 /** Path parameters accepted by a request. */
 export type PathParams = Record<string, string | number>;
+
+/** Per-call options. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
@@ -111,11 +68,6 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
 /** Pagination query parameters shared by the list operations. */
 export interface PaginationParams {
   maxResults?: number;
@@ -134,6 +86,115 @@ export interface ListAlertsParams extends PaginationParams {
   resourceArn: string;
 }
 
+/** Options accepted by the low-level {@link OrchidClient.call} helper. */
+export interface CallOptions extends RequestOptions {
+  pathParams?: PathParams;
+  query?: Record<string, QueryValue>;
+  body?: JsonBody;
+  headers?: Record<string, string>;
+}
+
+/** One route row: HTTP method, OpenAPI path, operationId and argument flags. */
+interface Route {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly flags: string;
+}
+
+/**
+ * Every OpenAPI operation as one compact row: `<METHOD> <path> <operationId> <flags>`.
+ *
+ * Flags describe the arguments that follow the path parameters: `b` = JSON
+ * body, `q` = query parameters, `k` = `tagKeys` query list. A trailing
+ * {@link RequestOptions} object is always accepted.
+ */
+const ROUTES: readonly Route[] = [
+  "PUT /configureLogs/channel ConfigureLogsForChannel b",
+  "PUT /configureLogs/playbackConfiguration ConfigureLogsForPlaybackConfiguration b",
+  "POST /channel/{ChannelName} CreateChannel b",
+  "DELETE /channel/{ChannelName} DeleteChannel",
+  "GET /channel/{ChannelName} DescribeChannel",
+  "PUT /channel/{ChannelName} UpdateChannel b",
+  "POST /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName} CreateLiveSource b",
+  "DELETE /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName} DeleteLiveSource",
+  "GET /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName} DescribeLiveSource",
+  "PUT /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName} UpdateLiveSource b",
+  "POST /prefetchSchedule/{PlaybackConfigurationName}/{Name} CreatePrefetchSchedule b",
+  "DELETE /prefetchSchedule/{PlaybackConfigurationName}/{Name} DeletePrefetchSchedule",
+  "GET /prefetchSchedule/{PlaybackConfigurationName}/{Name} GetPrefetchSchedule",
+  "POST /channel/{ChannelName}/program/{ProgramName} CreateProgram b",
+  "DELETE /channel/{ChannelName}/program/{ProgramName} DeleteProgram",
+  "GET /channel/{ChannelName}/program/{ProgramName} DescribeProgram",
+  "PUT /channel/{ChannelName}/program/{ProgramName} UpdateProgram b",
+  "POST /sourceLocation/{SourceLocationName} CreateSourceLocation b",
+  "DELETE /sourceLocation/{SourceLocationName} DeleteSourceLocation",
+  "GET /sourceLocation/{SourceLocationName} DescribeSourceLocation",
+  "PUT /sourceLocation/{SourceLocationName} UpdateSourceLocation b",
+  "POST /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName} CreateVodSource b",
+  "DELETE /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName} DeleteVodSource",
+  "GET /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName} DescribeVodSource",
+  "PUT /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName} UpdateVodSource b",
+  "DELETE /channel/{ChannelName}/policy DeleteChannelPolicy",
+  "GET /channel/{ChannelName}/policy GetChannelPolicy",
+  "PUT /channel/{ChannelName}/policy PutChannelPolicy b",
+  "DELETE /playbackConfiguration/{Name} DeletePlaybackConfiguration",
+  "GET /playbackConfiguration/{Name} GetPlaybackConfiguration",
+  "GET /channel/{ChannelName}/schedule GetChannelSchedule q",
+  "GET /alerts#resourceArn ListAlerts q",
+  "GET /channels ListChannels q",
+  "GET /sourceLocation/{SourceLocationName}/liveSources ListLiveSources q",
+  "GET /playbackConfigurations ListPlaybackConfigurations q",
+  "POST /prefetchSchedule/{PlaybackConfigurationName} ListPrefetchSchedules bq",
+  "GET /sourceLocations ListSourceLocations q",
+  "GET /tags/{ResourceArn} ListTagsForResource",
+  "POST /tags/{ResourceArn} TagResource b",
+  "GET /sourceLocation/{SourceLocationName}/vodSources ListVodSources q",
+  "PUT /playbackConfiguration PutPlaybackConfiguration b",
+  "PUT /channel/{ChannelName}/start StartChannel",
+  "PUT /channel/{ChannelName}/stop StopChannel",
+  "DELETE /tags/{ResourceArn}#tagKeys UntagResource k",
+].map((row) => {
+  const [method = "", path = "", operationId = "", flags = ""] = row.split(" ");
+  return { method, path, operationId, flags };
+});
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(({ method, path, operationId }) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Path parameter names of a route, in template order. */
+function paramNames(path: string): string[] {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+}
+
+/** Dispatch one table row: path parameters first, then the flagged arguments. */
+function invoke(client: OrchidClient, route: Route, args: readonly unknown[]): Promise<JsonPayload> {
+  const names = paramNames(route.path);
+  const pathParams: PathParams = {};
+  names.forEach((name, index) => {
+    pathParams[name] = args[index] as string;
+  });
+  let next = names.length;
+  const opts: CallOptions = { pathParams };
+  for (const flag of route.flags) {
+    const value = args[next];
+    next += 1;
+    if (flag === "b") {
+      opts.body = value as JsonBody;
+    } else if (flag === "q") {
+      opts.query = value as Record<string, QueryValue>;
+    } else {
+      opts.query = { tagKeys: value as readonly string[] };
+    }
+  }
+  const tail = (args[next] as RequestOptions | undefined) ?? {};
+  return client.call(route.method, route.path, { ...opts, ...tail });
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -145,14 +206,6 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
-}
-
-/** Options accepted by the low-level {@link OrchidClient.call} helper. */
-export interface CallOptions extends RequestOptions {
-  pathParams?: PathParams;
-  query?: Record<string, QueryValue>;
-  body?: JsonBody;
-  headers?: Record<string, string>;
 }
 
 const DEFAULT_REGION = "us-east-1";
@@ -232,12 +285,178 @@ function redactError(error: unknown): Error {
 }
 
 /**
- * Typed client for AWS MediaTailor.
- *
- * @example
- * const client = new OrchidClient({ region: "eu-west-1", auth: signV4 });
- * const channels = await client.listChannels({ maxResults: 10 });
+ * The typed surface of {@link OrchidClient}: every method is implemented at
+ * runtime by {@link OPERATIONS} from the {@link ROUTES} table, so this
+ * interface is the single place that has to describe the signatures.
  */
+export interface OrchidClient {
+  /** `PUT /configureLogs/channel` — configure CloudWatch logs for a channel. */
+  configureLogsForChannel(body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /configureLogs/playbackConfiguration` — configure logs for a playback configuration. */
+  configureLogsForPlaybackConfiguration(body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `POST /channel/{ChannelName}` — create a channel. */
+  createChannel(channelName: string, body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `DELETE /channel/{ChannelName}` — delete a channel. */
+  deleteChannel(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /channel/{ChannelName}` — describe a channel. */
+  describeChannel(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /channel/{ChannelName}` — update a channel. */
+  updateChannel(channelName: string, body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `POST /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — create a live source. */
+  createLiveSource(
+    sourceLocationName: string,
+    liveSourceName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — delete a live source. */
+  deleteLiveSource(sourceLocationName: string, liveSourceName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — describe a live source. */
+  describeLiveSource(
+    sourceLocationName: string,
+    liveSourceName: string,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `PUT /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — update a live source. */
+  updateLiveSource(
+    sourceLocationName: string,
+    liveSourceName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `POST /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — create a prefetch schedule. */
+  createPrefetchSchedule(
+    playbackConfigurationName: string,
+    name: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — delete a prefetch schedule. */
+  deletePrefetchSchedule(
+    playbackConfigurationName: string,
+    name: string,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `GET /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — get a prefetch schedule. */
+  getPrefetchSchedule(
+    playbackConfigurationName: string,
+    name: string,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `POST /channel/{ChannelName}/program/{ProgramName}` — create a program. */
+  createProgram(
+    channelName: string,
+    programName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /channel/{ChannelName}/program/{ProgramName}` — delete a program. */
+  deleteProgram(channelName: string, programName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /channel/{ChannelName}/program/{ProgramName}` — describe a program. */
+  describeProgram(channelName: string, programName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /channel/{ChannelName}/program/{ProgramName}` — update a program. */
+  updateProgram(
+    channelName: string,
+    programName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `POST /sourceLocation/{SourceLocationName}` — create a source location. */
+  createSourceLocation(
+    sourceLocationName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /sourceLocation/{SourceLocationName}` — delete a source location. */
+  deleteSourceLocation(sourceLocationName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /sourceLocation/{SourceLocationName}` — describe a source location. */
+  describeSourceLocation(sourceLocationName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /sourceLocation/{SourceLocationName}` — update a source location. */
+  updateSourceLocation(
+    sourceLocationName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `POST /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — create a VOD source. */
+  createVodSource(
+    sourceLocationName: string,
+    vodSourceName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — delete a VOD source. */
+  deleteVodSource(sourceLocationName: string, vodSourceName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — describe a VOD source. */
+  describeVodSource(
+    sourceLocationName: string,
+    vodSourceName: string,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `PUT /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — update a VOD source. */
+  updateVodSource(
+    sourceLocationName: string,
+    vodSourceName: string,
+    body: JsonBody,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `DELETE /channel/{ChannelName}/policy` — delete a channel policy. */
+  deleteChannelPolicy(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /channel/{ChannelName}/policy` — get a channel policy. */
+  getChannelPolicy(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /channel/{ChannelName}/policy` — put a channel policy. */
+  putChannelPolicy(channelName: string, body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `DELETE /playbackConfiguration/{Name}` — delete a playback configuration. */
+  deletePlaybackConfiguration(name: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /playbackConfiguration/{Name}` — get a playback configuration. */
+  getPlaybackConfiguration(name: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /channel/{ChannelName}/schedule` — get a channel schedule. */
+  getChannelSchedule(
+    channelName: string,
+    params?: GetChannelScheduleParams,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `GET /alerts#resourceArn` — list alerts for a channel assembly resource. */
+  listAlerts(params: ListAlertsParams, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /channels` — list channels. */
+  listChannels(params?: PaginationParams, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /sourceLocation/{SourceLocationName}/liveSources` — list live sources. */
+  listLiveSources(
+    sourceLocationName: string,
+    params?: PaginationParams,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `GET /playbackConfigurations` — list playback configurations. */
+  listPlaybackConfigurations(params?: PaginationParams, options?: RequestOptions): Promise<JsonPayload>;
+  /** `POST /prefetchSchedule/{PlaybackConfigurationName}` — list prefetch schedules. */
+  listPrefetchSchedules(
+    playbackConfigurationName: string,
+    body: JsonBody,
+    params?: PaginationParams,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `GET /sourceLocations` — list source locations. */
+  listSourceLocations(params?: PaginationParams, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /tags/{ResourceArn}` — list tags for a resource. */
+  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `POST /tags/{ResourceArn}` — tag a resource. */
+  tagResource(resourceArn: string, body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `GET /sourceLocation/{SourceLocationName}/vodSources` — list VOD sources. */
+  listVodSources(
+    sourceLocationName: string,
+    params?: PaginationParams,
+    options?: RequestOptions
+  ): Promise<JsonPayload>;
+  /** `PUT /playbackConfiguration` — create or update a playback configuration. */
+  putPlaybackConfiguration(body: JsonBody, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /channel/{ChannelName}/start` — start a channel. */
+  startChannel(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `PUT /channel/{ChannelName}/stop` — stop a channel. */
+  stopChannel(channelName: string, options?: RequestOptions): Promise<JsonPayload>;
+  /** `DELETE /tags/{ResourceArn}#tagKeys` — remove the given tag keys from a resource. */
+  untagResource(resourceArn: string, tagKeys: readonly string[], options?: RequestOptions): Promise<JsonPayload>;
+}
+
+/** Typed client for AWS MediaTailor. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
@@ -302,363 +521,6 @@ export class OrchidClient {
       }
     }
     return url;
-  }
-
-  /** `PUT /configureLogs/channel` — configure CloudWatch logs for a channel. */
-  configureLogsForChannel(body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/configureLogs/channel", { body, ...options });
-  }
-
-  /** `PUT /configureLogs/playbackConfiguration` — configure CloudWatch logs for a playback configuration. */
-  configureLogsForPlaybackConfiguration(body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/configureLogs/playbackConfiguration", { body, ...options });
-  }
-
-  /** `POST /channel/{ChannelName}` — create a channel. */
-  createChannel(channelName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("POST", "/channel/{ChannelName}", { pathParams: { ChannelName: channelName }, body, ...options });
-  }
-
-  /** `DELETE /channel/{ChannelName}` — delete a channel. */
-  deleteChannel(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/channel/{ChannelName}", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `GET /channel/{ChannelName}` — describe a channel. */
-  describeChannel(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/channel/{ChannelName}", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `PUT /channel/{ChannelName}` — update a channel. */
-  updateChannel(channelName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/channel/{ChannelName}", { pathParams: { ChannelName: channelName }, body, ...options });
-  }
-
-  /** `POST /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — create a live source. */
-  createLiveSource(
-    sourceLocationName: string,
-    liveSourceName: string,
-    body: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("POST", "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, LiveSourceName: liveSourceName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — delete a live source. */
-  deleteLiveSource(sourceLocationName: string, liveSourceName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, LiveSourceName: liveSourceName },
-      ...options,
-    });
-  }
-
-  /** `GET /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — describe a live source. */
-  describeLiveSource(sourceLocationName: string, liveSourceName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, LiveSourceName: liveSourceName },
-      ...options,
-    });
-  }
-
-  /** `PUT /sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}` — update a live source. */
-  updateLiveSource(
-    sourceLocationName: string,
-    liveSourceName: string,
-    body: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("PUT", "/sourceLocation/{SourceLocationName}/liveSource/{LiveSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, LiveSourceName: liveSourceName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `POST /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — create a prefetch schedule. */
-  createPrefetchSchedule(
-    playbackConfigurationName: string,
-    name: string,
-    body: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("POST", "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", {
-      pathParams: { PlaybackConfigurationName: playbackConfigurationName, Name: name },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — delete a prefetch schedule. */
-  deletePrefetchSchedule(
-    playbackConfigurationName: string,
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("DELETE", "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", {
-      pathParams: { PlaybackConfigurationName: playbackConfigurationName, Name: name },
-      ...options,
-    });
-  }
-
-  /** `GET /prefetchSchedule/{PlaybackConfigurationName}/{Name}` — get a prefetch schedule. */
-  getPrefetchSchedule(
-    playbackConfigurationName: string,
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("GET", "/prefetchSchedule/{PlaybackConfigurationName}/{Name}", {
-      pathParams: { PlaybackConfigurationName: playbackConfigurationName, Name: name },
-      ...options,
-    });
-  }
-
-  /** `POST /channel/{ChannelName}/program/{ProgramName}` — create a program. */
-  createProgram(channelName: string, programName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("POST", "/channel/{ChannelName}/program/{ProgramName}", {
-      pathParams: { ChannelName: channelName, ProgramName: programName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /channel/{ChannelName}/program/{ProgramName}` — delete a program. */
-  deleteProgram(channelName: string, programName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/channel/{ChannelName}/program/{ProgramName}", {
-      pathParams: { ChannelName: channelName, ProgramName: programName },
-      ...options,
-    });
-  }
-
-  /** `GET /channel/{ChannelName}/program/{ProgramName}` — describe a program. */
-  describeProgram(channelName: string, programName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/channel/{ChannelName}/program/{ProgramName}", {
-      pathParams: { ChannelName: channelName, ProgramName: programName },
-      ...options,
-    });
-  }
-
-  /** `PUT /channel/{ChannelName}/program/{ProgramName}` — update a program. */
-  updateProgram(channelName: string, programName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/channel/{ChannelName}/program/{ProgramName}", {
-      pathParams: { ChannelName: channelName, ProgramName: programName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `POST /sourceLocation/{SourceLocationName}` — create a source location. */
-  createSourceLocation(sourceLocationName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("POST", "/sourceLocation/{SourceLocationName}", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /sourceLocation/{SourceLocationName}` — delete a source location. */
-  deleteSourceLocation(sourceLocationName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/sourceLocation/{SourceLocationName}", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      ...options,
-    });
-  }
-
-  /** `GET /sourceLocation/{SourceLocationName}` — describe a source location. */
-  describeSourceLocation(sourceLocationName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocation/{SourceLocationName}", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      ...options,
-    });
-  }
-
-  /** `PUT /sourceLocation/{SourceLocationName}` — update a source location. */
-  updateSourceLocation(sourceLocationName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/sourceLocation/{SourceLocationName}", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `POST /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — create a VOD source. */
-  createVodSource(
-    sourceLocationName: string,
-    vodSourceName: string,
-    body: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("POST", "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, VodSourceName: vodSourceName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — delete a VOD source. */
-  deleteVodSource(sourceLocationName: string, vodSourceName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, VodSourceName: vodSourceName },
-      ...options,
-    });
-  }
-
-  /** `GET /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — describe a VOD source. */
-  describeVodSource(sourceLocationName: string, vodSourceName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, VodSourceName: vodSourceName },
-      ...options,
-    });
-  }
-
-  /** `PUT /sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}` — update a VOD source. */
-  updateVodSource(
-    sourceLocationName: string,
-    vodSourceName: string,
-    body: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("PUT", "/sourceLocation/{SourceLocationName}/vodSource/{VodSourceName}", {
-      pathParams: { SourceLocationName: sourceLocationName, VodSourceName: vodSourceName },
-      body,
-      ...options,
-    });
-  }
-
-  /** `DELETE /channel/{ChannelName}/policy` — delete a channel policy. */
-  deleteChannelPolicy(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/channel/{ChannelName}/policy", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `GET /channel/{ChannelName}/policy` — get a channel policy. */
-  getChannelPolicy(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/channel/{ChannelName}/policy", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `PUT /channel/{ChannelName}/policy` — put a channel policy. */
-  putChannelPolicy(channelName: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/channel/{ChannelName}/policy", { pathParams: { ChannelName: channelName }, body, ...options });
-  }
-
-  /** `DELETE /playbackConfiguration/{Name}` — delete a playback configuration. */
-  deletePlaybackConfiguration(name: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/playbackConfiguration/{Name}", { pathParams: { Name: name }, ...options });
-  }
-
-  /** `GET /playbackConfiguration/{Name}` — get a playback configuration. */
-  getPlaybackConfiguration(name: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/playbackConfiguration/{Name}", { pathParams: { Name: name }, ...options });
-  }
-
-  /** `GET /channel/{ChannelName}/schedule` — get a channel schedule. */
-  getChannelSchedule(
-    channelName: string,
-    params: GetChannelScheduleParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("GET", "/channel/{ChannelName}/schedule", {
-      pathParams: { ChannelName: channelName },
-      query: { ...params },
-      ...options,
-    });
-  }
-
-  /** `GET /alerts#resourceArn` — list alerts for a channel assembly resource. */
-  listAlerts(params: ListAlertsParams, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/alerts#resourceArn", { query: { ...params }, ...options });
-  }
-
-  /** `GET /channels` — list channels. */
-  listChannels(params: PaginationParams = {}, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/channels", { query: { ...params }, ...options });
-  }
-
-  /** `GET /sourceLocation/{SourceLocationName}/liveSources` — list live sources. */
-  listLiveSources(
-    sourceLocationName: string,
-    params: PaginationParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocation/{SourceLocationName}/liveSources", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      query: { ...params },
-      ...options,
-    });
-  }
-
-  /** `GET /playbackConfigurations` — list playback configurations. */
-  listPlaybackConfigurations(params: PaginationParams = {}, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/playbackConfigurations", { query: { ...params }, ...options });
-  }
-
-  /** `POST /prefetchSchedule/{PlaybackConfigurationName}` — list prefetch schedules. */
-  listPrefetchSchedules(
-    playbackConfigurationName: string,
-    body: JsonBody,
-    params: PaginationParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("POST", "/prefetchSchedule/{PlaybackConfigurationName}", {
-      pathParams: { PlaybackConfigurationName: playbackConfigurationName },
-      query: { ...params },
-      body,
-      ...options,
-    });
-  }
-
-  /** `GET /sourceLocations` — list source locations. */
-  listSourceLocations(params: PaginationParams = {}, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocations", { query: { ...params }, ...options });
-  }
-
-  /** `GET /tags/{ResourceArn}` — list tags for a resource. */
-  listTagsForResource(resourceArn: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("GET", "/tags/{ResourceArn}", { pathParams: { ResourceArn: resourceArn }, ...options });
-  }
-
-  /** `POST /tags/{ResourceArn}` — tag a resource. */
-  tagResource(resourceArn: string, body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("POST", "/tags/{ResourceArn}", { pathParams: { ResourceArn: resourceArn }, body, ...options });
-  }
-
-  /** `GET /sourceLocation/{SourceLocationName}/vodSources` — list VOD sources. */
-  listVodSources(
-    sourceLocationName: string,
-    params: PaginationParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPayload> {
-    return this.call("GET", "/sourceLocation/{SourceLocationName}/vodSources", {
-      pathParams: { SourceLocationName: sourceLocationName },
-      query: { ...params },
-      ...options,
-    });
-  }
-
-  /** `PUT /playbackConfiguration` — create or update a playback configuration. */
-  putPlaybackConfiguration(body: JsonBody, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/playbackConfiguration", { body, ...options });
-  }
-
-  /** `PUT /channel/{ChannelName}/start` — start a channel. */
-  startChannel(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/channel/{ChannelName}/start", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `PUT /channel/{ChannelName}/stop` — stop a channel. */
-  stopChannel(channelName: string, options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("PUT", "/channel/{ChannelName}/stop", { pathParams: { ChannelName: channelName }, ...options });
-  }
-
-  /** `DELETE /tags/{ResourceArn}#tagKeys` — remove the given tag keys from a resource. */
-  untagResource(resourceArn: string, tagKeys: readonly string[], options: RequestOptions = {}): Promise<JsonPayload> {
-    return this.call("DELETE", "/tags/{ResourceArn}#tagKeys", {
-      pathParams: { ResourceArn: resourceArn },
-      query: { tagKeys },
-      ...options,
-    });
   }
 
   /**
@@ -776,6 +638,20 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/**
+ * Install one typed method per route. The table is the single source of truth:
+ * a route that leaves it also leaves the runtime surface and the manifest.
+ */
+for (const route of ROUTES) {
+  const key = route.operationId.charAt(0).toLowerCase() + route.operationId.slice(1);
+  (OrchidClient.prototype as unknown as Record<string, unknown>)[key] = function (
+    this: OrchidClient,
+    ...args: readonly unknown[]
+  ): Promise<JsonPayload> {
+    return invoke(this, route, args);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
