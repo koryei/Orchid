@@ -4,9 +4,14 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link AirbyteClient}.
+ *
+ * Tool arguments are untrusted: each handler runs the payload guard from
+ * `./security` (prototype-pollution keys, cycles, oversized or deeply nested
+ * input) before the strict Zod schema is applied.
  */
 import { z } from "zod";
 import { AirbyteClient } from "./client";
+import { assertSafePayload } from "./security";
 
 /** A single MCP tool exposing one configuration API operation. */
 export interface McpTool {
@@ -28,8 +33,8 @@ interface ToolSpec<S extends z.ZodTypeAny> {
 }
 
 /**
- * Builds a strongly typed {@link McpTool}: the handler receives the validated
- * schema output, while the exported tool re-validates untrusted input.
+ * Builds a strongly typed {@link McpTool}: the handler guards and then
+ * validates untrusted input against the strict schema.
  */
 function op<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
@@ -38,8 +43,10 @@ function op<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     method: spec.method,
     path: spec.path,
     inputSchema: spec.inputSchema,
-    handler: (args: unknown, client: AirbyteClient): Promise<unknown> =>
-      spec.call(client, spec.inputSchema.parse(args)),
+    handler: (args: unknown, client: AirbyteClient): Promise<unknown> => {
+      assertSafePayload(args);
+      return spec.call(client, spec.inputSchema.parse(args));
+    },
   };
 }
 
@@ -65,7 +72,9 @@ const sourceIdBody = z.object({ sourceId: z.string().uuid() }).strict();
 const destinationIdBody = z.object({ destinationId: z.string().uuid() }).strict();
 const operationIdBody = z.object({ operationId: z.string().uuid() }).strict();
 const jobIdBody = z.object({ id: z.number().int().nonnegative() }).strict();
-const slugBody = z.object({ slug: z.string().min(1) }).strict();
+const slugBody = z
+  .object({ slug: z.string().min(1).max(256).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/) })
+  .strict();
 const logsBody = z.object({ logType: z.enum(["server", "scheduler"]) }).strict();
 const feedbackBody = z.object({ workspaceId: z.string().uuid() }).strict();
 const attemptBody = z

@@ -7,6 +7,10 @@
  * Every operation of the OpenAPI document is implemented here and declared in
  * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
  * `specs/valid/apisguru-apis-airbyte.local-config-1.0.0-openapi.json`.
+ *
+ * Hardened against hostile input: origin escapes (SSRF), path traversal,
+ * header injection, prototype-polluting or oversized bodies, credential
+ * leakage in error messages, and concurrent auth-refresh stampedes.
  */
 import type {
   ActorCatalogWithUpdatedAt,
@@ -52,6 +56,17 @@ import type {
   WorkspaceRead,
   WorkspaceReadList,
 } from "./types";
+import {
+  SecurityError,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePayload,
+  createSingleFlight,
+  redactSecrets,
+  redactUrl,
+} from "./security";
+
+export { SecurityError } from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -70,6 +85,12 @@ export interface AirbyteClientOptions {
   password?: string;
   /** Static bearer token, used when no basic credentials are supplied. */
   token?: string;
+  /**
+   * Auth refresh hook, invoked at most once per request after a `401`.
+   * Concurrent refreshes are collapsed into a single call. Return the new
+   * `Authorization` header value, or `undefined` to keep the current one.
+   */
+  onUnauthorized?: () => Promise<string | undefined>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Custom fetch implementation (defaults to `globalThis.fetch`). */
@@ -99,29 +120,24 @@ export class AirbyteApiError extends Error {
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "http://localhost:8000/api";
 
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
 /**
  * Joins the configured base URL with an API path, rejecting anything that
- * could escape the configured origin (SSRF / protocol smuggling).
+ * could escape the configured origin (SSRF / protocol smuggling) or walk up
+ * the path with traversal segments.
  */
 export function buildUrl(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   if (base.protocol !== "http:" && base.protocol !== "https:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  if (!path.startsWith("/")) {
-    throw new Error(`API path must start with "/": ${path}`);
-  }
+  assertSafePath(path);
   const basePath = base.pathname.replace(/\/+$/, "");
   const url = new URL(`${base.origin}${basePath}${path}`);
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
+  }
+  if (!url.pathname.startsWith(`${basePath}/`)) {
+    throw new Error("Resolved URL escaped the configured base path");
   }
   return url.toString();
 }
@@ -151,12 +167,14 @@ function sleep(ms: number): Promise<void> {
 /** Typed client for the Airbyte Configuration API. */
 export class AirbyteClient {
   readonly baseUrl: string;
-  private readonly authorization?: string;
+  private authorization?: string;
   private readonly headers: Record<string, string>;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly refreshAuthFn?: () => Promise<string | undefined>;
+  private readonly refreshFlight: (task: () => Promise<string | undefined>) => Promise<string | undefined>;
 
   constructor(options: AirbyteClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -170,15 +188,30 @@ export class AirbyteClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.refreshAuthFn = options.onUnauthorized;
+    this.refreshFlight = createSingleFlight<string | undefined>();
   }
 
-  /** Low-level transport with retries, timeouts and abort support. */
+  /** Low-level transport with retries, timeouts, auth refresh and abort support. */
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const url = buildUrl(this.baseUrl, path);
-    for (let attempt = 0; ; attempt++) {
+    let attempt = 0;
+    let refreshed = false;
+    for (;;) {
       try {
         return await this.attempt<T>(method, url, body);
       } catch (err) {
+        if (!refreshed && err instanceof AirbyteApiError && err.status === 401 && this.refreshAuthFn !== undefined) {
+          refreshed = true;
+          const next = await this.refreshFlight(this.refreshAuthFn);
+          if (next !== undefined) {
+            this.authorization = next;
+          }
+          continue;
+        }
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
         }
@@ -186,6 +219,7 @@ export class AirbyteClient {
           err instanceof AirbyteApiError && err.retryAfterMs !== undefined
             ? err.retryAfterMs
             : this.baseDelayMs * (attempt + 1);
+        attempt += 1;
         await sleep(hinted);
       }
     }
@@ -194,10 +228,10 @@ export class AirbyteClient {
   private async attempt<T>(method: string, url: string, body: unknown): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(key, assertSafeHeader(key, value));
     }
-    if (this.authorization) {
-      headers.set("Authorization", this.authorization);
+    if (this.authorization !== undefined) {
+      headers.set("Authorization", assertSafeHeader("Authorization", this.authorization));
     }
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
@@ -216,7 +250,11 @@ export class AirbyteClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new AirbyteApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const error = new AirbyteApiError(
+        redactSecrets(`HTTP ${response.status} for ${method} ${redactUrl(url)}`),
+        response.status,
+        parsed
+      );
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
