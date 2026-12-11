@@ -3,7 +3,19 @@
  * (`apisguru-apis-googleapis.com-drivelabels-v2-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path parameter, header, body) passes through the
+ * helpers in `./security` before it reaches the network.
  */
+
+import {
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeError,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -572,13 +584,6 @@ interface CallOptions {
 const DEFAULT_BASE_URL = "https://drivelabels.googleapis.com/";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -599,20 +604,13 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function encodePathValue(raw: string): string {
-  return raw
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
 function expandPath(template: string, params: Record<string, PathValue> | undefined): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params?.[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodePathValue(String(value));
+    return sanitizePathValue(String(value));
   });
 }
 
@@ -646,6 +644,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -669,11 +668,24 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== parseBaseUrl(base).origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     appendQuery(url, query);
     return url;
+  }
+
+  /**
+   * Refresh the bearer token at most once per concurrent burst: every caller
+   * that arrives while a refresh is in flight awaits the same promise.
+   */
+  refreshToken(provider: () => Promise<string>): Promise<string> {
+    if (this.refresh === null) {
+      this.refresh = provider().finally(() => {
+        this.refresh = null;
+      });
+    }
+    return this.refresh;
   }
 
   /** `GET /v2/labels` — list labels. */
@@ -913,12 +925,23 @@ export class OrchidClient {
     );
   }
 
+  private safeFetch(input: URL, init: RequestInit): Promise<Response> {
+    const finalUrl = new URL(input.toString());
+    const origin = parseBaseUrl(this.baseUrl).origin;
+    if (finalUrl.origin !== origin || finalUrl.username !== "" || finalUrl.password !== "") {
+      return Promise.reject(new Error("URL origin mismatch (SSRF blocked)"));
+    }
+    return this.fetchFn(finalUrl, init);
+  }
+
   private async request<T>(
     method: string,
     template: string,
     call: CallOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(template, call.path, call.query);
+    const payload = call.body === undefined ? undefined : sanitizeJson(call.body);
+    const secrets: readonly (string | undefined)[] = [this.accessToken];
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -929,19 +952,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (call.body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(call.body);
+          init.body = JSON.stringify(payload);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.safeFetch(url, init);
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -952,7 +975,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${template}`, secrets),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -962,7 +989,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw sanitizeError(error, secrets);
       } finally {
         clearTimeout(timer);
         call.signal?.removeEventListener("abort", forwardAbort);
@@ -970,7 +997,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw sanitizeError(lastError, secrets);
     }
     throw new Error(`Request failed: ${method} ${template}`);
   }

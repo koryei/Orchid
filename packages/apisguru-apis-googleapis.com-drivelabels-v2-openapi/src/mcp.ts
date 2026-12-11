@@ -12,6 +12,7 @@ import {
   type ListLabelPermissionsResponse,
   type UserCapabilities,
 } from "./client";
+import { isBoundedInput, sanitizeError } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -48,6 +49,15 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-drivelabels-v2-openapi";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest resource name accepted by a path parameter. */
+const MAX_NAME = 1024;
+/** Longest free-form token (page tokens, update masks, revision ids). */
+const MAX_TOKEN = 4096;
+/** Longest language code. */
+const MAX_LANGUAGE = 35;
+/** Largest batch accepted by a batch mutation. */
+const MAX_BATCH = 500;
+
 const labelView = z.enum(["LABEL_VIEW_BASIC", "LABEL_VIEW_FULL"]);
 const labelRole = z.enum(["LABEL_ROLE_UNSPECIFIED", "READER", "APPLIER", "ORGANIZER", "EDITOR"]);
 const copyMode = z.enum([
@@ -57,6 +67,9 @@ const copyMode = z.enum([
   "COPY_APPLIABLE",
 ]);
 
+const nameField = (summary: string): z.ZodString =>
+  z.string().min(1).max(MAX_NAME).describe(summary);
+
 const disabledPolicySchema = z
   .object({
     hideInSearch: z.boolean().optional(),
@@ -65,32 +78,32 @@ const disabledPolicySchema = z
   .strict();
 
 const writeControlSchema = z
-  .object({ requiredRevisionId: z.string().min(1).optional() })
+  .object({ requiredRevisionId: z.string().min(1).max(MAX_TOKEN).optional() })
   .strict();
 
 const labelPropertiesSchema = z
   .object({
-    title: z.string().min(1).optional(),
-    description: z.string().optional(),
+    title: z.string().min(1).max(MAX_NAME).optional(),
+    description: z.string().max(MAX_TOKEN).optional(),
   })
   .strict();
 
 const labelSchema = z
   .object({
     labelType: z.enum(["LABEL_TYPE_UNSPECIFIED", "SHARED", "ADMIN", "GOOGLE_APP"]).optional(),
-    learnMoreUri: z.string().optional(),
+    learnMoreUri: z.string().max(MAX_TOKEN).optional(),
     properties: labelPropertiesSchema.optional(),
-    fields: z.array(z.record(z.string(), z.unknown())).optional(),
+    fields: z.array(z.record(z.string(), z.unknown())).max(MAX_BATCH).optional(),
   })
   .strict();
 
 const permissionSchema = z
   .object({
-    name: z.string().min(1).optional(),
-    audience: z.string().min(1).optional(),
-    email: z.string().min(1).optional(),
-    group: z.string().min(1).optional(),
-    person: z.string().min(1).optional(),
+    name: z.string().min(1).max(MAX_NAME).optional(),
+    audience: z.string().min(1).max(MAX_NAME).optional(),
+    email: z.string().min(1).max(MAX_NAME).optional(),
+    group: z.string().min(1).max(MAX_NAME).optional(),
+    person: z.string().min(1).max(MAX_NAME).optional(),
     role: labelRole.optional(),
   })
   .strict();
@@ -103,19 +116,26 @@ const adminToggle = z
 const languageCodeField = z
   .string()
   .min(2)
+  .max(MAX_LANGUAGE)
   .optional()
   .describe("BCP-47 language code used to evaluate localized field labels");
 
 const pageSizeField = (max: number, summary: string): z.ZodOptional<z.ZodNumber> =>
   z.number().int().min(1).max(max).optional().describe(`${summary} Maximum ${max}.`);
 
-const pageTokenField = z.string().min(1).optional().describe("Token of the page to return");
+const pageTokenField = z
+  .string()
+  .min(1)
+  .max(MAX_TOKEN)
+  .optional()
+  .describe("Token of the page to return");
 
 const listLabelsSchema = z
   .object({
     customer: z
       .string()
       .min(1)
+      .max(MAX_NAME)
       .optional()
       .describe('Customer scope, for example "customers/abcd1234"'),
     languageCode: languageCodeField,
@@ -141,6 +161,7 @@ const getLabelLimitsSchema = z
     name: z
       .string()
       .min(1)
+      .max(MAX_NAME)
       .optional()
       .describe('Required by the API. Label revision resource name, must be "limits/label"'),
   })
@@ -148,19 +169,16 @@ const getLabelLimitsSchema = z
 
 const deleteLabelPermissionSchema = z
   .object({
-    name: z.string().min(1).describe("Label permission resource name"),
+    name: nameField("Label permission resource name"),
     useAdminAccess: adminToggle,
-    requiredRevisionId: z.string().min(1).optional(),
+    requiredRevisionId: z.string().min(1).max(MAX_TOKEN).optional(),
   })
   .strict();
 
 const getUserCapabilitiesSchema = z
   .object({
-    name: z
-      .string()
-      .min(1)
-      .describe('Resource name of the user. Only "users/me/capabilities" is supported'),
-    customer: z.string().min(1).optional(),
+    name: nameField('Resource name of the user. Only "users/me/capabilities" is supported'),
+    customer: z.string().min(1).max(MAX_NAME).optional(),
     useAdminAccess: adminToggle,
     view: labelView.optional(),
   })
@@ -168,8 +186,8 @@ const getUserCapabilitiesSchema = z
 
 const deltaUpdateLabelSchema = z
   .object({
-    name: z.string().min(1).describe("Label resource name to update"),
-    requests: z.array(z.record(z.string(), z.unknown())).optional(),
+    name: nameField("Label resource name to update"),
+    requests: z.array(z.record(z.string(), z.unknown())).max(MAX_BATCH).optional(),
     languageCode: languageCodeField,
     useAdminAccess: adminToggle,
     view: labelView.optional(),
@@ -179,10 +197,10 @@ const deltaUpdateLabelSchema = z
 
 const disableLabelSchema = z
   .object({
-    name: z.string().min(1).describe("Label resource name"),
+    name: nameField("Label resource name"),
     disabledPolicy: disabledPolicySchema.optional(),
     languageCode: languageCodeField,
-    updateMask: z.string().min(1).optional(),
+    updateMask: z.string().min(1).max(MAX_TOKEN).optional(),
     useAdminAccess: adminToggle,
     writeControl: writeControlSchema.optional(),
   })
@@ -190,7 +208,7 @@ const disableLabelSchema = z
 
 const enableLabelSchema = z
   .object({
-    name: z.string().min(1).describe("Label resource name"),
+    name: nameField("Label resource name"),
     languageCode: languageCodeField,
     useAdminAccess: adminToggle,
     writeControl: writeControlSchema.optional(),
@@ -199,7 +217,7 @@ const enableLabelSchema = z
 
 const publishLabelSchema = z
   .object({
-    name: z.string().min(1).describe("Label resource name"),
+    name: nameField("Label resource name"),
     languageCode: languageCodeField,
     useAdminAccess: adminToggle,
     writeControl: writeControlSchema.optional(),
@@ -208,7 +226,7 @@ const publishLabelSchema = z
 
 const updateLabelCopyModeSchema = z
   .object({
-    name: z.string().min(1).describe("Label resource name"),
+    name: nameField("Label resource name"),
     copyMode: copyMode.describe("How applied labels are copied with Drive items"),
     languageCode: languageCodeField,
     useAdminAccess: adminToggle,
@@ -218,7 +236,7 @@ const updateLabelCopyModeSchema = z
 
 const listLabelLocksSchema = z
   .object({
-    parent: z.string().min(1).describe("Label on which locks are applied, format labels/{label}"),
+    parent: nameField("Label on which locks are applied, format labels/{label}"),
     pageSize: pageSizeField(200, "Maximum number of locks to return per page."),
     pageToken: pageTokenField,
   })
@@ -226,7 +244,7 @@ const listLabelLocksSchema = z
 
 const listLabelPermissionsSchema = z
   .object({
-    parent: z.string().min(1).describe("Label resource name, format labels/{label}"),
+    parent: nameField("Label resource name, format labels/{label}"),
     pageSize: pageSizeField(200, "Maximum number of permissions to return per page."),
     pageToken: pageTokenField,
     useAdminAccess: adminToggle,
@@ -235,7 +253,7 @@ const listLabelPermissionsSchema = z
 
 const labelPermissionMutationSchema = z
   .object({
-    parent: z.string().min(1).describe("Label resource name, format labels/{label}"),
+    parent: nameField("Label resource name, format labels/{label}"),
     permission: permissionSchema.describe("Permission to create or update"),
     useAdminAccess: adminToggle,
   })
@@ -243,10 +261,11 @@ const labelPermissionMutationSchema = z
 
 const batchDeletePermissionsSchema = z
   .object({
-    parent: z.string().min(1).describe("Label resource name shared by all permissions"),
+    parent: nameField("Label resource name shared by all permissions"),
     requests: z
       .array(z.record(z.string(), z.unknown()))
       .min(1)
+      .max(MAX_BATCH)
       .describe("DeleteLabelPermissionRequest messages"),
     useAdminAccess: adminToggle,
   })
@@ -254,10 +273,11 @@ const batchDeletePermissionsSchema = z
 
 const batchUpdatePermissionsSchema = z
   .object({
-    parent: z.string().min(1).describe("Label resource name shared by all permissions"),
+    parent: nameField("Label resource name shared by all permissions"),
     requests: z
       .array(z.record(z.string(), z.unknown()))
       .min(1)
+      .max(MAX_BATCH)
       .describe("UpdateLabelPermissionRequest messages"),
     useAdminAccess: adminToggle,
   })
@@ -269,7 +289,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = sanitizeError(error, []).message;
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -282,6 +302,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (!isBoundedInput(input)) {
+    return {
+      content: [{ type: "text", text: "Input rejected: oversized or unsafe structure" }],
+      isError: true,
+    };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
