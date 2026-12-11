@@ -66,41 +66,136 @@ const HUB_BASE = `${NS_BASE}/eventhubs/{eventHubName}`;
 const HUB_RULE_BASE = `${HUB_BASE}/authorizationRules/{authorizationRuleName}`;
 const GROUP_BASE = `${HUB_BASE}/consumergroups/{consumerGroupName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("Subscription credentials which uniquely identify a Microsoft Azure subscription");
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const SAFE_SEGMENT_PATTERN = /^(?!.*\.\.)(?!\.$)[0-9A-Za-z._:-]+$/;
+const MAX_INPUT_DEPTH = 24;
+const MAX_INPUT_NODES = 2_000;
+const MAX_INPUT_CHARS = 262_144;
+
+function isUnsafeKey(key: string): boolean {
+  return UNSAFE_KEYS.has(key);
+}
+
+function isSafeQueryValue(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function pathSegment(schema: z.ZodString, label: string): z.ZodString {
+  return schema.regex(SAFE_SEGMENT_PATTERN, {
+    message: `${label} must be a single path segment without traversal sequences`,
+  });
+}
+
+function inspectInput(input: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  let chars = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    const { value, depth } = entry;
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return "Input rejected: too many values";
+    }
+    if (depth > MAX_INPUT_DEPTH) {
+      return "Input rejected: nesting too deep";
+    }
+    if (typeof value === "string") {
+      chars += value.length;
+      if (chars > MAX_INPUT_CHARS) {
+        return "Input rejected: payload too large";
+      }
+      continue;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        stack.push({ value: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    if (value !== null && typeof value === "object") {
+      for (const key of Object.keys(value)) {
+        if (isUnsafeKey(key)) {
+          return `Input rejected: unsafe key ${key}`;
+        }
+        chars += key.length;
+        stack.push({ value: (value as Record<string, unknown>)[key], depth: depth + 1 });
+      }
+    }
+  }
+  if (chars > MAX_INPUT_CHARS) {
+    return "Input rejected: payload too large";
+  }
+  return null;
+}
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .refine(isSafeQueryValue, { message: "apiVersion must not contain control characters" })
   .optional()
   .describe("Client API version override (defaults to 2014-09-01)");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("Name of the resource group within the azure subscription");
+const subscriptionIdSchema = pathSegment(
+  z
+    .string()
+    .min(1)
+    .max(256),
+  "subscriptionId"
+).describe("Subscription credentials which uniquely identify a Microsoft Azure subscription");
 
-const namespaceNameSchema = z.string().min(6).max(50).describe("The Namespace name");
+const resourceGroupNameSchema = pathSegment(z.string().min(1).max(90), "resourceGroupName").describe(
+  "Name of the resource group within the azure subscription"
+);
 
-const authorizationRuleNameSchema = z.string().min(1).max(50).describe("The authorization rule name");
+const namespaceNameSchema = pathSegment(z.string().min(6).max(50), "namespaceName").describe(
+  "The Namespace name"
+);
 
-const eventHubNameSchema = z.string().min(1).max(50).describe("The Event Hub name");
+const authorizationRuleNameSchema = pathSegment(
+  z.string().min(1).max(50),
+  "authorizationRuleName"
+).describe("The authorization rule name");
 
-const consumerGroupNameSchema = z.string().min(1).max(50).describe("The consumer group name");
+const eventHubNameSchema = pathSegment(z.string().min(1).max(50), "eventHubName").describe(
+  "The Event Hub name"
+);
+
+const consumerGroupNameSchema = pathSegment(
+  z.string().min(1).max(50),
+  "consumerGroupName"
+).describe("The consumer group name");
+
+const nameToCheckSchema = pathSegment(z.string().min(1).max(50), "name").describe(
+  "Name to check the namespace name availability"
+);
 
 const rightsSchema = z
   .array(z.enum(["Manage", "Send", "Listen"]))
   .min(1)
+  .max(3)
   .describe("The rights associated with the rule");
+
+const tagsSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).every((key) => !isUnsafeKey(key) && key.length <= 128), {
+    message: "Tag keys must be safe identifiers",
+  })
+  .describe("Resource tags");
 
 const skuSchema = z
   .object({
-    capacity: z.number().int().optional().describe("The Event Hubs throughput units"),
+    capacity: z.number().int().min(0).max(20).optional().describe("The Event Hubs throughput units"),
     name: z.enum(["Basic", "Standard"]).optional().describe("Name of this SKU"),
     tier: z.enum(["Basic", "Standard", "Premium"]).describe("The billing tier of this particular SKU"),
   })
@@ -108,11 +203,15 @@ const skuSchema = z
 
 const namespacePropertiesSchema = z
   .object({
-    createdAt: z.string().optional().describe("The time the Namespace was created"),
+    createdAt: z.string().max(64).optional().describe("The time the Namespace was created"),
     enabled: z.boolean().optional().describe("Specifies whether this instance is enabled"),
-    metricId: z.string().optional().describe("Identifier for Azure Insights metrics"),
-    provisioningState: z.string().optional().describe("Provisioning state of the Namespace"),
-    serviceBusEndpoint: z.string().optional().describe("Endpoint used to perform Service Bus operations"),
+    metricId: z.string().max(256).optional().describe("Identifier for Azure Insights metrics"),
+    provisioningState: z.string().max(64).optional().describe("Provisioning state of the Namespace"),
+    serviceBusEndpoint: z
+      .string()
+      .max(256)
+      .optional()
+      .describe("Endpoint used to perform Service Bus operations"),
     status: z
       .enum([
         "Unknown",
@@ -131,23 +230,23 @@ const namespacePropertiesSchema = z
       ])
       .optional()
       .describe("State of the Namespace"),
-    updatedAt: z.string().optional().describe("The time the Namespace was updated"),
+    updatedAt: z.string().max(64).optional().describe("The time the Namespace was updated"),
   })
   .strict();
 
 const namespaceCreateSchema = z
   .object({
-    location: z.string().min(1).describe("Namespace location"),
+    location: z.string().min(1).max(64).describe("Namespace location"),
     properties: namespacePropertiesSchema.optional(),
     sku: skuSchema.optional(),
-    tags: z.record(z.string()).optional().describe("Namespace tags"),
+    tags: tagsSchema.optional(),
   })
   .strict();
 
 const namespaceUpdateSchema = z
   .object({
     sku: skuSchema.optional(),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    tags: tagsSchema.optional().describe("Resource tags"),
   })
   .strict();
 
@@ -155,18 +254,34 @@ const rulePropertiesSchema = z.object({ rights: rightsSchema }).strict();
 
 const ruleCreateSchema = z
   .object({
-    location: z.string().optional().describe("Data center location"),
-    name: z.string().optional().describe("Name of the AuthorizationRule"),
+    location: z.string().max(64).optional().describe("Data center location"),
+    name: z.string().max(50).optional().describe("Name of the AuthorizationRule"),
     properties: rulePropertiesSchema.optional(),
   })
   .strict();
 
 const eventHubPropertiesSchema = z
   .object({
-    createdAt: z.string().optional().describe("Exact time the Event Hub was created"),
-    messageRetentionInDays: z.number().int().optional().describe("Number of days to retain the events"),
-    partitionCount: z.number().int().optional().describe("Number of partitions created for the Event Hub"),
-    partitionIds: z.array(z.string()).optional().describe("Current number of shards on the Event Hub"),
+    createdAt: z.string().max(64).optional().describe("Exact time the Event Hub was created"),
+    messageRetentionInDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(7)
+      .optional()
+      .describe("Number of days to retain the events"),
+    partitionCount: z
+      .number()
+      .int()
+      .min(1)
+      .max(32)
+      .optional()
+      .describe("Number of partitions created for the Event Hub"),
+    partitionIds: z
+      .array(z.string().max(32))
+      .max(32)
+      .optional()
+      .describe("Current number of shards on the Event Hub"),
     status: z
       .enum([
         "Active",
@@ -181,34 +296,34 @@ const eventHubPropertiesSchema = z
       ])
       .optional()
       .describe("Enumerates the possible values for the status of the Event Hub"),
-    updatedAt: z.string().optional().describe("The exact time the message was updated"),
+    updatedAt: z.string().max(64).optional().describe("The exact time the message was updated"),
   })
   .strict();
 
 const eventHubCreateSchema = z
   .object({
-    location: z.string().min(1).describe("Location of the resource"),
-    name: z.string().optional().describe("Name of the Event Hub"),
+    location: z.string().min(1).max(64).describe("Location of the resource"),
+    name: z.string().max(50).optional().describe("Name of the Event Hub"),
     properties: eventHubPropertiesSchema.optional(),
-    type: z.string().optional().describe("ARM type of the Namespace"),
+    type: z.string().max(128).optional().describe("ARM type of the Namespace"),
   })
   .strict();
 
 const consumerGroupPropertiesSchema = z
   .object({
-    createdAt: z.string().optional().describe("Exact time the message was created"),
-    eventHubPath: z.string().optional().describe("The path of the Event Hub"),
-    updatedAt: z.string().optional().describe("The exact time the message was updated"),
-    userMetadata: z.string().optional().describe("The user metadata"),
+    createdAt: z.string().max(64).optional().describe("Exact time the message was created"),
+    eventHubPath: z.string().max(512).optional().describe("The path of the Event Hub"),
+    updatedAt: z.string().max(64).optional().describe("The exact time the message was updated"),
+    userMetadata: z.string().max(1024).optional().describe("The user metadata"),
   })
   .strict();
 
 const consumerGroupCreateSchema = z
   .object({
-    location: z.string().min(1).describe("Location of the resource"),
-    name: z.string().optional().describe("Name of the consumer group"),
+    location: z.string().min(1).max(64).describe("Location of the resource"),
+    name: z.string().max(50).optional().describe("Name of the consumer group"),
     properties: consumerGroupPropertiesSchema.optional(),
-    type: z.string().optional().describe("ARM type of the Namespace"),
+    type: z.string().max(128).optional().describe("ARM type of the Namespace"),
   })
   .strict();
 
@@ -221,7 +336,7 @@ const operationsSchema = z
 const nameCheckSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
-    name: z.string().min(1).describe("Name to check the namespace name availability"),
+    name: nameToCheckSchema,
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -377,6 +492,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const guardMessage = inspectInput(input);
+  if (guardMessage !== null) {
+    return errorResult(new Error(guardMessage));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
