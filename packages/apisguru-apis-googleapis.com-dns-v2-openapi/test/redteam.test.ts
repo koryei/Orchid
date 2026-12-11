@@ -21,6 +21,10 @@ function deepObject(levels: number): JsonObject {
   return node;
 }
 
+const ZONE = "/dns/v2/projects/{project}/locations/{location}/managedZones";
+const ZONE1 = `${ZONE}/{managedZone}`;
+const RRSETS = `${ZONE1}/rrsets`;
+
 describe("redteam: SSRF and origin override", () => {
   test("rejects base URLs with embedded credentials, whitespace or backslashes", () => {
     for (const baseUrl of [
@@ -51,7 +55,6 @@ describe("redteam: SSRF and origin override", () => {
 describe("redteam: path traversal", () => {
   test("rejects dot segments, percent-encoded octets and encoded slashes", () => {
     const client = new CloudDnsClient({ fetch: okFetch() });
-    const path = "/dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}";
     for (const managedZone of [
       "..",
       "../secret",
@@ -62,7 +65,7 @@ describe("redteam: path traversal", () => {
       "zone\\..\\secret",
       "zone\u0000name",
     ]) {
-      expect(() => client.buildUrl(path, { project: "demo", location: "global", managedZone })).toThrow(
+      expect(() => client.buildUrl(ZONE1, { project: "demo", location: "global", managedZone })).toThrow(
         "Unsafe path parameter"
       );
     }
@@ -83,13 +86,13 @@ describe("redteam: prototype pollution", () => {
   test("rejects __proto__ and constructor.prototype keys in JSON bodies", async () => {
     const client = new CloudDnsClient({ fetch: okFetch(), maxRetries: 0 });
     const direct: JsonObject = JSON.parse('{"__proto__":{"polluted":true}}');
-    await expect(client.createManagedZone("demo", "global", direct)).rejects.toThrow(
-      "Prototype pollution key rejected"
-    );
+    await expect(
+      client.call("POST", ZONE, { project: "demo", location: "global" }, { body: direct })
+    ).rejects.toThrow("Prototype pollution key rejected");
     const nested: JsonObject = JSON.parse('{"name":"z","nested":{"constructor":{"prototype":{"x":1}}}}');
-    await expect(client.createManagedZone("demo", "global", nested)).rejects.toThrow(
-      "Prototype pollution key rejected"
-    );
+    await expect(
+      client.call("POST", ZONE, { project: "demo", location: "global" }, { body: nested })
+    ).rejects.toThrow("Prototype pollution key rejected");
     expect(({} as JsonObject).polluted).toBeUndefined();
   });
 
@@ -109,15 +112,23 @@ describe("redteam: CRLF and header injection", () => {
       headers: { "X-Trace": "a\r\nX-Injected: 1" },
       maxRetries: 0,
     });
-    await expect(injected.getProject("demo", "global")).rejects.toThrow(
-      "Invalid CRLF sequence in header value"
-    );
+    await expect(
+      injected.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("Invalid CRLF sequence in header value");
     const badName = new CloudDnsClient({
       fetch: okFetch(),
       headers: { "X-Bad\r\nInjected": "1" },
       maxRetries: 0,
     });
-    await expect(badName.getProject("demo", "global")).rejects.toThrow("Invalid header name");
+    await expect(
+      badName.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("Invalid header name");
   });
 
   test("rejects CRLF in the bearer token and control characters in query values", async () => {
@@ -126,9 +137,12 @@ describe("redteam: CRLF and header injection", () => {
       token: "abc\r\nX-Injected: 1",
       maxRetries: 0,
     });
-    await expect(client.getProject("demo", "global")).rejects.toThrow(
-      "Invalid CRLF sequence in header value"
-    );
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("Invalid CRLF sequence in header value");
     const clean = new CloudDnsClient({ fetch: okFetch() });
     expect(() => clean.buildUrl("/dns/v2/x", {}, { fields: "a\r\nb" })).toThrow(
       "Invalid control character in query value"
@@ -139,16 +153,26 @@ describe("redteam: CRLF and header injection", () => {
 describe("redteam: resource exhaustion", () => {
   test("rejects deeply nested and oversized JSON bodies", async () => {
     const client = new CloudDnsClient({ fetch: okFetch(), maxRetries: 0 });
-    await expect(client.createManagedZone("demo", "global", deepObject(20))).rejects.toThrow(
-      "nested too deeply"
-    );
-    await expect(client.createManagedZone("demo", "global", { name: "a".repeat(100_000) })).rejects.toThrow(
-      "string too long"
-    );
+    await expect(
+      client.call("POST", ZONE, { project: "demo", location: "global" }, { body: deepObject(20) })
+    ).rejects.toThrow("nested too deeply");
+    await expect(
+      client.call(
+        "POST",
+        ZONE,
+        { project: "demo", location: "global" },
+        { body: { name: "a".repeat(100_000) } }
+      )
+    ).rejects.toThrow("string too long");
     const wide: JsonObject = { rrdatas: new Array(600).fill("a") };
-    await expect(client.createResourceRecordSet("demo", "global", "z1", wide)).rejects.toThrow(
-      "maximum node count"
-    );
+    await expect(
+      client.call(
+        "POST",
+        RRSETS,
+        { project: "demo", location: "global", managedZone: "z1" },
+        { body: wide }
+      )
+    ).rejects.toThrow("maximum node count");
   });
 
   test("sanitises pathological strings in linear time", () => {
@@ -179,7 +203,7 @@ describe("redteam: resource exhaustion", () => {
       return jsonResponse({});
     };
     const server = createMcpServer(new CloudDnsClient({ fetch: fetchImpl, maxRetries: 0 }));
-    const nested = await server.callTool("dns_response_policy_rules_create", {
+    const nested = await server.callTool("dns_responsePolicyRules_create", {
       project: "demo",
       location: "global",
       responsePolicy: "rp1",
@@ -187,14 +211,14 @@ describe("redteam: resource exhaustion", () => {
     });
     expect(nested.isError).toBe(true);
     expect(nested.content[0]?.text).toContain("nested too deeply");
-    const oversized = await server.callTool("dns_managed_zones_list", {
+    const oversized = await server.callTool("dns_managedZones_list", {
       project: "demo",
       location: "global",
       query: { fields: "a".repeat(10_000) },
     });
     expect(oversized.isError).toBe(true);
     expect(oversized.content[0]?.text).toContain("MCP input string too long");
-    const polluted = await server.callTool("dns_response_policy_rules_create", {
+    const polluted = await server.callTool("dns_responsePolicyRules_create", {
       project: "demo",
       location: "global",
       responsePolicy: "rp1",
@@ -214,7 +238,9 @@ describe("redteam: credential leakage and refresh races", () => {
       throw new Error(`upstream refused Bearer ${token} (key ${apiKey})`);
     };
     const client = new CloudDnsClient({ fetch: failing, token, apiKey, maxRetries: 0 });
-    const error = await client.getProject("demo", "global").catch((err: unknown) => err);
+    const error = await client
+      .call("GET", "/dns/v2/projects/{project}/locations/{location}", { project: "demo", location: "global" })
+      .catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     const message = error instanceof Error ? error.message : "";
     expect(message).not.toContain(token);
@@ -236,8 +262,10 @@ describe("redteam: credential leakage and refresh races", () => {
       });
     const client = new CloudDnsClient({ fetch: fetchImpl, token: "shared-token-123", maxRetries: 0 });
     const controller = new AbortController();
-    const aborted = client.getProject("demo", "global", { signal: controller.signal });
-    const survivor = client.getProject("demo", "global");
+    const path = "/dns/v2/projects/{project}/locations/{location}";
+    const params = { project: "demo", location: "global" };
+    const aborted = client.call("GET", path, params, { signal: controller.signal });
+    const survivor = client.call("GET", path, params);
     controller.abort();
     await expect(aborted).rejects.toThrow("aborted");
     await expect(survivor).resolves.toEqual({ id: "demo" });
@@ -258,7 +286,12 @@ describe("redteam: credential leakage and refresh races", () => {
       return jsonResponse({ id: "demo" });
     };
     const client = new CloudDnsClient({ fetch: fetchImpl, token: "stale-token-000", maxRetries: 0 });
-    await expect(client.getProject("demo", "global")).rejects.toThrow("HTTP 401");
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("HTTP 401");
     expect(attempts).toEqual(["Bearer stale-token-000"]);
   });
 });

@@ -58,13 +58,20 @@ describe("SDK endpoint manifest", () => {
       new Set(["GET", "POST", "PUT", "PATCH", "DELETE"])
     );
   });
+
+  test("operation ids and routes are unique", () => {
+    expect(new Set(SDK_ENDPOINTS.map((entry) => entry.operationId)).size).toBe(SDK_ENDPOINTS.length);
+    expect(new Set(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`)).size).toBe(
+      SDK_ENDPOINTS.length
+    );
+  });
 });
 
 describe("CloudDnsClient", () => {
   test("getProject hits the project location path", async () => {
     const { fetch, calls } = mockFetch(() => json({ id: "demo", kind: "dns#project" }));
-    const client = new CloudDnsClient({ fetch });
-    const project = await client.getProject("demo", "global");
+    const client = createClient({ fetch });
+    const project = await client.projectsGet!({ project: "demo", location: "global" });
     expect(project.id).toBe("demo");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://dns.googleapis.com/dns/v2/projects/demo/locations/global");
@@ -75,9 +82,10 @@ describe("CloudDnsClient", () => {
   test("listManagedZones forwards query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ managedZones: [], kind: "dns#managedZonesListResponse" }));
     const client = createClient({ fetch });
-    const result = await client.listManagedZones("demo", "global", {
-      query: { maxResults: 10, dnsName: "example.com.", pageToken: undefined },
-    });
+    const result = await client.managedZonesList!(
+      { project: "demo", location: "global" },
+      { query: { maxResults: 10, dnsName: "example.com.", pageToken: undefined } }
+    );
     expect(result.managedZones).toEqual([]);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe("/dns/v2/projects/demo/locations/global/managedZones");
@@ -88,8 +96,11 @@ describe("CloudDnsClient", () => {
 
   test("createManagedZone sends a JSON body with the right content type", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: "zone1", dnsName: "example.com." }));
-    const client = new CloudDnsClient({ fetch });
-    const zone = await client.createManagedZone("demo", "global", { name: "zone1", dnsName: "example.com." });
+    const client = createClient({ fetch });
+    const zone = await client.managedZonesCreate!(
+      { project: "demo", location: "global" },
+      { body: { name: "zone1", dnsName: "example.com." } }
+    );
     expect(zone.name).toBe("zone1");
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -98,8 +109,13 @@ describe("CloudDnsClient", () => {
 
   test("getChange resolves nested path parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ id: "42", status: "DONE" }));
-    const client = new CloudDnsClient({ fetch, baseUrl: "https://example.test" });
-    const change = await client.getChange("demo", "global", "zone1", "42");
+    const client = createClient({ fetch, baseUrl: "https://example.test" });
+    const change = await client.changesGet!({
+      project: "demo",
+      location: "global",
+      managedZone: "zone1",
+      changeId: "42",
+    });
     expect(change.status).toBe("DONE");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
       "/dns/v2/projects/demo/locations/global/managedZones/zone1/changes/42"
@@ -108,15 +124,23 @@ describe("CloudDnsClient", () => {
 
   test("deleteManagedZone returns an empty payload for 200 with no body", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 200 }));
-    const client = new CloudDnsClient({ fetch });
-    await expect(client.deleteManagedZone("demo", "global", "zone1")).resolves.toBeUndefined();
+    const client = createClient({ fetch });
+    await expect(
+      client.managedZonesDelete!({ project: "demo", location: "global", managedZone: "zone1" })
+    ).resolves.toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
   });
 
   test("resource record set paths encode the FQDN segment safely", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: "www.example.com.", type: "A" }));
-    const client = new CloudDnsClient({ fetch });
-    await client.getResourceRecordSet("demo", "global", "zone1", "www.example.com.", "A");
+    const client = createClient({ fetch });
+    await client.resourceRecordSetsGet!({
+      project: "demo",
+      location: "global",
+      managedZone: "zone1",
+      name: "www.example.com.",
+      type: "A",
+    });
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
       "/dns/v2/projects/demo/locations/global/managedZones/zone1/rrsets/www.example.com./A"
     );
@@ -124,27 +148,33 @@ describe("CloudDnsClient", () => {
 
   test("IAM endpoints accept a deep resource name", async () => {
     const { fetch, calls } = mockFetch(() => json({ version: 3, bindings: [] }));
-    const client = new CloudDnsClient({ fetch });
-    const policy = await client.getIamPolicy(
-      "projects/demo/locations/global/managedZones/zone1",
-      { options: { requestedPolicyVersion: 3 } }
+    const client = createClient({ fetch });
+    const policy = await client.managedZonesGetIamPolicy!(
+      { resource: "projects/demo/locations/global/managedZones/zone1" },
+      { body: { options: { requestedPolicyVersion: 3 } } }
     );
     expect(policy.version).toBe(3);
     const url = new URL(calls[0]?.url ?? "");
-    expect(url.pathname).toBe(
-      "/dns/v2/projects/demo/locations/global/managedZones/zone1:getIamPolicy"
-    );
+    expect(url.pathname).toBe("/dns/v2/projects/demo/locations/global/managedZones/zone1:getIamPolicy");
     expect(calls[0]?.method).toBe("POST");
+  });
+
+  test("typed methods reject missing path parameters", () => {
+    const client = createClient({ fetch: mockFetch(() => json({})).fetch });
+    expect(() => client.managedZonesGet!({ project: "demo", location: "global" })).toThrow(
+      "Missing required path parameter: managedZone"
+    );
   });
 
   test("rejects path traversal in path parameters", async () => {
     const client = new CloudDnsClient({ fetch: mockFetch(() => json({})).fetch });
-    await expect(client.getManagedZone("demo", "global", "../../secret")).rejects.toThrow(
-      "Unsafe path parameter"
-    );
-    await expect(client.getManagedZone("demo", "global", "a%2fb")).rejects.toThrow(
-      "Unsafe path parameter"
-    );
+    const zone = "/dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}";
+    await expect(
+      client.call("GET", zone, { project: "demo", location: "global", managedZone: "../../secret" })
+    ).rejects.toThrow("Unsafe path parameter");
+    await expect(
+      client.call("GET", zone, { project: "demo", location: "global", managedZone: "a%2fb" })
+    ).rejects.toThrow("Unsafe path parameter");
     expect(() => client.buildUrl("/dns/v2/projects/{project}/locations/{location}", {})).toThrow(
       "Missing required path parameter"
     );
@@ -160,8 +190,8 @@ describe("CloudDnsClient", () => {
 
   test("applies bearer token header and api key query", async () => {
     const { fetch, calls } = mockFetch(() => json({ id: "demo" }));
-    const client = new CloudDnsClient({ fetch, token: "secret-token", apiKey: "abc123" });
-    await client.getProject("demo", "global");
+    const client = createClient({ fetch, token: "secret-token", apiKey: "abc123" });
+    await client.projectsGet!({ project: "demo", location: "global" });
     expect(calls[0]?.headers.get("Authorization")).toBe("Bearer secret-token");
     expect(new URL(calls[0]?.url ?? "").searchParams.get("key")).toBe("abc123");
   });
@@ -171,14 +201,21 @@ describe("CloudDnsClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ id: "demo" })
     );
     const client = new CloudDnsClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.getProject("demo", "global")).resolves.toEqual({ id: "demo" });
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).resolves.toEqual({ id: "demo" });
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 and then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new CloudDnsClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.getProject("demo", "global").catch((err: unknown) => err);
+    const error = await client
+      .call("GET", "/dns/v2/projects/{project}/locations/{location}", { project: "demo", location: "global" })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -190,14 +227,25 @@ describe("CloudDnsClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "missing" }, 404));
     const client = new CloudDnsClient({ fetch, maxRetries: 3 });
-    await expect(client.getManagedZone("demo", "global", "nope")).rejects.toThrow("HTTP 404");
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}", {
+        project: "demo",
+        location: "global",
+        managedZone: "nope",
+      })
+    ).rejects.toThrow("HTTP 404");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new CloudDnsClient({ fetch, maxRetries: 0 });
-    await expect(client.getProject("demo", "global")).rejects.toThrow("Malformed JSON response");
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects CRLF header injection", async () => {
@@ -206,9 +254,12 @@ describe("CloudDnsClient", () => {
       headers: { "X-Bad": "a\r\nInjected: 1" },
       maxRetries: 0,
     });
-    await expect(client.getProject("demo", "global")).rejects.toThrow(
-      "Invalid CRLF sequence in header value"
-    );
+    await expect(
+      client.call("GET", "/dns/v2/projects/{project}/locations/{location}", {
+        project: "demo",
+        location: "global",
+      })
+    ).rejects.toThrow("Invalid CRLF sequence in header value");
   });
 
   test("honours the caller abort signal", async () => {
@@ -219,9 +270,14 @@ describe("CloudDnsClient", () => {
         controller.abort();
       });
     const client = new CloudDnsClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.getProject("demo", "global", { signal: controller.signal })).rejects.toThrow(
-      "aborted"
-    );
+    await expect(
+      client.call(
+        "GET",
+        "/dns/v2/projects/{project}/locations/{location}",
+        { project: "demo", location: "global" },
+        { signal: controller.signal }
+      )
+    ).rejects.toThrow("aborted");
   });
 });
 
@@ -244,16 +300,16 @@ describe("MCP server", () => {
     expect(new Set(MCP_TOOLS.map((tool) => tool.name)).size).toBe(MCP_TOOLS.length);
   });
 
-  test("dns_managed_zones_list handler executes the SDK call", async () => {
+  test("dns_managedZones_list handler executes the SDK call", async () => {
     const { fetch, calls } = mockFetch(() => json({ managedZones: [{ name: "z1" }] }));
     const tools = createMcpTools(new CloudDnsClient({ fetch }));
-    const tool = tools.find((entry) => entry.name === "dns_managed_zones_list");
+    const tool = tools.find((entry) => entry.name === "dns_managedZones_list");
     if (!tool) {
-      throw new Error("dns_managed_zones_list tool missing");
+      throw new Error("dns_managedZones_list tool missing");
     }
     const result = await tool.handler({ project: "demo", location: "global" });
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe("{\"managedZones\":[{\"name\":\"z1\"}]}");
+    expect(result.content[0]?.text).toBe('{"managedZones":[{"name":"z1"}]}');
     expect(calls).toHaveLength(1);
   });
 
@@ -280,17 +336,17 @@ describe("MCP server", () => {
     expect(failure.content[0]?.text.startsWith("401:")).toBe(true);
   });
 
-  test("dns_managed_zones_create posts the validated body", async () => {
+  test("dns_managedZones_create posts the validated body", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: "zone1" }));
     const server = createMcpServer(new CloudDnsClient({ fetch }));
-    const result = await server.callTool("dns_managed_zones_create", {
+    const result = await server.callTool("dns_managedZones_create", {
       project: "demo",
       location: "global",
       body: { name: "zone1", dnsName: "example.com." },
     });
     expect(result.isError).toBeUndefined();
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ name: "zone1", dnsName: "example.com." });
-    const rejected = await server.callTool("dns_managed_zones_create", {
+    const rejected = await server.callTool("dns_managedZones_create", {
       project: "demo",
       location: "global",
       body: { visibility: "SIDEWAYS" },

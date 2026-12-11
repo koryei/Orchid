@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
   ApiError,
   CloudDnsClient,
-  type ClientOptions,
+  SDK_ENDPOINTS,
+  methodNameOf,
+  pathParamsOf,
   type JsonObject,
   type QueryMap,
   type QueryValue,
@@ -23,13 +25,13 @@ export interface McpToolResult {
 }
 
 /** A semantic MCP tool bound to one OpenAPI operation. */
-export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface McpTool {
   readonly name: string;
   readonly description: string;
   readonly method: string;
   readonly path: string;
   readonly operationId: string;
-  readonly inputSchema: Schema;
+  readonly inputSchema: z.ZodType<JsonObject>;
   readonly handler: (input: unknown) => Promise<McpToolResult>;
 }
 
@@ -38,7 +40,7 @@ export interface McpServer {
   readonly name: string;
   readonly version: string;
   readonly tools: readonly McpTool[];
-  listTools(): readonly { name: string; description: string; inputSchema: z.ZodTypeAny }[];
+  listTools(): readonly { name: string; description: string; inputSchema: z.ZodType<JsonObject> }[];
   callTool(name: string, input: unknown): Promise<McpToolResult>;
 }
 
@@ -56,16 +58,6 @@ function toQuery(value: unknown): QueryMap | undefined {
     }
   }
   return out;
-}
-
-function pathString(value: unknown): string {
-  if (typeof value === "string" && value.length > 0) {
-    return value;
-  }
-  if (typeof value === "number") {
-    return String(value);
-  }
-  throw new Error("Missing required path parameter");
 }
 
 function callOptions(input: JsonObject): RequestOptions {
@@ -98,7 +90,6 @@ const commonQuery = {
 const query = (extra: z.ZodRawShape = {}): z.ZodOptional<z.ZodObject<z.ZodRawShape>> =>
   z.object({ ...commonQuery, ...extra }).strict().optional();
 
-const clientOperationId = { clientOperationId: z.string().max(255).optional() };
 const pageQuery = {
   maxResults: z.number().int().nonnegative().optional(),
   pageToken: z.string().max(4096).optional(),
@@ -106,10 +97,6 @@ const pageQuery = {
 
 const projectParam = z.string().min(1).max(255).describe("Google Cloud project id or number");
 const locationParam = z.string().min(1).max(255).describe("Resource location, e.g. global");
-const zoneParam = z.string().min(1).max(255).describe("Managed zone name or id");
-const policyParam = z.string().min(1).max(255).describe("Policy name");
-const responsePolicyParam = z.string().min(1).max(255).describe("Response policy name");
-const responsePolicyRuleParam = z.string().min(1).max(255).describe("Response policy rule name");
 const resourceParam = z
   .string()
   .min(1)
@@ -197,890 +184,89 @@ const testIamPermissionsBody = z
   .object({ permissions: z.array(z.string().max(255)).max(512).optional() })
   .strict();
 
-interface ToolSpec {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly schema: z.ZodTypeAny;
-  readonly run: (client: CloudDnsClient, input: JsonObject) => Promise<unknown>;
+/** Path parameter schemas, generated per placeholder name. */
+function paramSchema(name: string): z.ZodString {
+  if (name === "name") {
+    return z.string().min(1).max(2048).describe("Fully qualified domain name");
+  }
+  if (name === "resource") {
+    return resourceParam;
+  }
+  return z.string().min(1).max(255).describe(`Path parameter ${name}`);
 }
 
-const P = "/dns/v2/projects/{project}/locations/{location}";
-const MZ = `${P}/managedZones`;
-const MZ1 = `${MZ}/{managedZone}`;
-const RP1 = `${P}/responsePolicies/{responsePolicy}`;
+/** Body schema for a mutating operation. */
+function bodySchema(operationId: string): z.ZodType<JsonObject> {
+  if (operationId.endsWith("getIamPolicy")) {
+    return getIamPolicyBody;
+  }
+  if (operationId.endsWith("setIamPolicy")) {
+    return iamPolicyBody;
+  }
+  if (operationId.endsWith("testIamPermissions")) {
+    return testIamPermissionsBody;
+  }
+  if (operationId.startsWith("dns.managedZones")) {
+    return managedZoneBody;
+  }
+  if (operationId.startsWith("dns.changes")) {
+    return changeBody;
+  }
+  if (operationId.startsWith("dns.resourceRecordSets")) {
+    return rrsetBody;
+  }
+  if (operationId.startsWith("dns.policies")) {
+    return policyBody;
+  }
+  if (operationId.startsWith("dns.responsePolicyRules")) {
+    return responsePolicyRuleBody;
+  }
+  return responsePolicyBody;
+}
 
-/** Every MCP tool specification, one per OpenAPI operation. */
-const TOOL_SPECS: readonly ToolSpec[] = [
-  {
-    name: "dns_projects_get",
-    description: "Fetches the representation of an existing Project.",
-    method: "GET",
-    path: P,
-    operationId: "dns.projects.get",
-    schema: z
-      .object({ project: projectParam, location: locationParam, query: query(clientOperationId) })
-      .strict(),
-    run: (client, input) =>
-      client.getProject(pathString(input.project), pathString(input.location), callOptions(input)),
-  },
-  {
-    name: "dns_managed_zones_list",
-    description: "Enumerates ManagedZones that have been created but not yet deleted.",
-    method: "GET",
-    path: MZ,
-    operationId: "dns.managedZones.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        query: query({ ...pageQuery, dnsName: z.string().max(255).optional() }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listManagedZones(pathString(input.project), pathString(input.location), callOptions(input)),
-  },
-  {
-    name: "dns_managed_zones_create",
-    description: "Creates a new ManagedZone.",
-    method: "POST",
-    path: MZ,
-    operationId: "dns.managedZones.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        query: query(clientOperationId),
-        body: managedZoneBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createManagedZone(
-        pathString(input.project),
-        pathString(input.location),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zones_delete",
-    description: "Deletes a previously created ManagedZone.",
-    method: "DELETE",
-    path: MZ1,
-    operationId: "dns.managedZones.delete",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.deleteManagedZone(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zones_get",
-    description: "Fetches the representation of an existing ManagedZone.",
-    method: "GET",
-    path: MZ1,
-    operationId: "dns.managedZones.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getManagedZone(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zones_patch",
-    description: "Applies a partial update to an existing ManagedZone.",
-    method: "PATCH",
-    path: MZ1,
-    operationId: "dns.managedZones.patch",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-        body: managedZoneBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.patchManagedZone(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zones_update",
-    description: "Updates an existing ManagedZone.",
-    method: "PUT",
-    path: MZ1,
-    operationId: "dns.managedZones.update",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-        body: managedZoneBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.updateManagedZone(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_changes_list",
-    description: "Enumerates Changes to a ResourceRecordSet collection.",
-    method: "GET",
-    path: `${MZ1}/changes`,
-    operationId: "dns.changes.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query({
-          ...pageQuery,
-          sortBy: z.enum(["CHANGE_SEQUENCE"]).optional(),
-          sortOrder: z.string().max(64).optional(),
-        }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listChanges(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_changes_create",
-    description: "Atomically updates the ResourceRecordSet collection.",
-    method: "POST",
-    path: `${MZ1}/changes`,
-    operationId: "dns.changes.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-        body: changeBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createChange(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_changes_get",
-    description: "Fetches the representation of an existing Change.",
-    method: "GET",
-    path: `${MZ1}/changes/{changeId}`,
-    operationId: "dns.changes.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        changeId: z.string().min(1).max(255).describe("Change identifier"),
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getChange(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.changeId),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_dns_keys_list",
-    description: "Enumerates DnsKeys of a ResourceRecordSet collection.",
-    method: "GET",
-    path: `${MZ1}/dnsKeys`,
-    operationId: "dns.dnsKeys.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query({ ...pageQuery, digestType: z.string().max(64).optional() }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listDnsKeys(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_dns_keys_get",
-    description: "Fetches the representation of an existing DnsKey.",
-    method: "GET",
-    path: `${MZ1}/dnsKeys/{dnsKeyId}`,
-    operationId: "dns.dnsKeys.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        dnsKeyId: z.string().min(1).max(255).describe("DNSSEC key identifier"),
-        query: query({ ...clientOperationId, digestType: z.string().max(64).optional() }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getDnsKey(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.dnsKeyId),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zone_operations_list",
-    description: "Enumerates Operations for the given ManagedZone.",
-    method: "GET",
-    path: `${MZ1}/operations`,
-    operationId: "dns.managedZoneOperations.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query({ ...pageQuery, sortBy: z.enum(["START_TIME", "ID"]).optional() }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listManagedZoneOperations(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zone_operations_get",
-    description: "Fetches the representation of an existing Operation.",
-    method: "GET",
-    path: `${MZ1}/operations/{operation}`,
-    operationId: "dns.managedZoneOperations.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        operation: z.string().min(1).max(255).describe("Operation id"),
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getManagedZoneOperation(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.operation),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_resource_record_sets_list",
-    description: "Enumerates ResourceRecordSets that you have created but not yet deleted.",
-    method: "GET",
-    path: `${MZ1}/rrsets`,
-    operationId: "dns.resourceRecordSets.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query({
-          ...pageQuery,
-          name: z.string().max(2048).optional(),
-          type: z.string().max(64).optional(),
-        }),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listResourceRecordSets(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_resource_record_sets_create",
-    description: "Creates a new ResourceRecordSet.",
-    method: "POST",
-    path: `${MZ1}/rrsets`,
-    operationId: "dns.resourceRecordSets.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        query: query(clientOperationId),
-        body: rrsetBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createResourceRecordSet(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_resource_record_sets_delete",
-    description: "Deletes a previously created ResourceRecordSet.",
-    method: "DELETE",
-    path: `${MZ1}/rrsets/{name}/{type}`,
-    operationId: "dns.resourceRecordSets.delete",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        name: z.string().min(1).max(2048).describe("Fully qualified domain name"),
-        type: z.string().min(1).max(64).describe("RRSet type, e.g. A"),
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.deleteResourceRecordSet(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.name),
-        pathString(input.type),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_resource_record_sets_get",
-    description: "Fetches the representation of an existing ResourceRecordSet.",
-    method: "GET",
-    path: `${MZ1}/rrsets/{name}/{type}`,
-    operationId: "dns.resourceRecordSets.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        name: z.string().min(1).max(2048).describe("Fully qualified domain name"),
-        type: z.string().min(1).max(64).describe("RRSet type, e.g. A"),
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getResourceRecordSet(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.name),
-        pathString(input.type),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_resource_record_sets_patch",
-    description: "Applies a partial update to an existing ResourceRecordSet.",
-    method: "PATCH",
-    path: `${MZ1}/rrsets/{name}/{type}`,
-    operationId: "dns.resourceRecordSets.patch",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        managedZone: zoneParam,
-        name: z.string().min(1).max(2048).describe("Fully qualified domain name"),
-        type: z.string().min(1).max(64).describe("RRSet type, e.g. A"),
-        query: query(clientOperationId),
-        body: rrsetBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.patchResourceRecordSet(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.managedZone),
-        pathString(input.name),
-        pathString(input.type),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_policies_list",
-    description: "Enumerates all Policies associated with a project.",
-    method: "GET",
-    path: `${P}/policies`,
-    operationId: "dns.policies.list",
-    schema: z.object({ project: projectParam, location: locationParam, query: query(pageQuery) }).strict(),
-    run: (client, input) =>
-      client.listPolicies(pathString(input.project), pathString(input.location), callOptions(input)),
-  },
-  {
-    name: "dns_policies_create",
-    description: "Creates a new Policy.",
-    method: "POST",
-    path: `${P}/policies`,
-    operationId: "dns.policies.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        query: query(clientOperationId),
-        body: policyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createPolicy(
-        pathString(input.project),
-        pathString(input.location),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_policies_delete",
-    description: "Deletes a previously created Policy. Fails if the policy is still referenced by a network.",
-    method: "DELETE",
-    path: `${P}/policies/{policy}`,
-    operationId: "dns.policies.delete",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        policy: policyParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.deletePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.policy),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_policies_get",
-    description: "Fetches the representation of an existing Policy.",
-    method: "GET",
-    path: `${P}/policies/{policy}`,
-    operationId: "dns.policies.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        policy: policyParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getPolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.policy),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_policies_patch",
-    description: "Applies a partial update to an existing Policy.",
-    method: "PATCH",
-    path: `${P}/policies/{policy}`,
-    operationId: "dns.policies.patch",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        policy: policyParam,
-        query: query(clientOperationId),
-        body: policyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.patchPolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.policy),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_policies_update",
-    description: "Updates an existing Policy.",
-    method: "PUT",
-    path: `${P}/policies/{policy}`,
-    operationId: "dns.policies.update",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        policy: policyParam,
-        query: query(clientOperationId),
-        body: policyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.updatePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.policy),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policies_list",
-    description: "Enumerates all Response Policies associated with a project.",
-    method: "GET",
-    path: `${P}/responsePolicies`,
-    operationId: "dns.responsePolicies.list",
-    schema: z.object({ project: projectParam, location: locationParam, query: query(pageQuery) }).strict(),
-    run: (client, input) =>
-      client.listResponsePolicies(pathString(input.project), pathString(input.location), callOptions(input)),
-  },
-  {
-    name: "dns_response_policies_create",
-    description: "Creates a new Response Policy.",
-    method: "POST",
-    path: `${P}/responsePolicies`,
-    operationId: "dns.responsePolicies.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        query: query(clientOperationId),
-        body: responsePolicyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createResponsePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policies_delete",
-    description: "Deletes a previously created Response Policy. Fails if the policy is non-empty.",
-    method: "DELETE",
-    path: RP1,
-    operationId: "dns.responsePolicies.delete",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.deleteResponsePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policies_get",
-    description: "Fetches the representation of an existing Response Policy.",
-    method: "GET",
-    path: RP1,
-    operationId: "dns.responsePolicies.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getResponsePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policies_patch",
-    description: "Applies a partial update to an existing Response Policy.",
-    method: "PATCH",
-    path: RP1,
-    operationId: "dns.responsePolicies.patch",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(clientOperationId),
-        body: responsePolicyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.patchResponsePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policies_update",
-    description: "Updates an existing Response Policy.",
-    method: "PUT",
-    path: RP1,
-    operationId: "dns.responsePolicies.update",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(clientOperationId),
-        body: responsePolicyBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.updateResponsePolicy(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_list",
-    description: "Enumerates all Response Policy Rules associated with a project.",
-    method: "GET",
-    path: `${RP1}/rules`,
-    operationId: "dns.responsePolicyRules.list",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(pageQuery),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.listResponsePolicyRules(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_create",
-    description: "Creates a new Response Policy Rule.",
-    method: "POST",
-    path: `${RP1}/rules`,
-    operationId: "dns.responsePolicyRules.create",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        query: query(clientOperationId),
-        body: responsePolicyRuleBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.createResponsePolicyRule(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_delete",
-    description: "Deletes a previously created Response Policy Rule.",
-    method: "DELETE",
-    path: `${RP1}/rules/{responsePolicyRule}`,
-    operationId: "dns.responsePolicyRules.delete",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        responsePolicyRule: responsePolicyRuleParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.deleteResponsePolicyRule(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        pathString(input.responsePolicyRule),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_get",
-    description: "Fetches the representation of an existing Response Policy Rule.",
-    method: "GET",
-    path: `${RP1}/rules/{responsePolicyRule}`,
-    operationId: "dns.responsePolicyRules.get",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        responsePolicyRule: responsePolicyRuleParam,
-        query: query(clientOperationId),
-      })
-      .strict(),
-    run: (client, input) =>
-      client.getResponsePolicyRule(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        pathString(input.responsePolicyRule),
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_patch",
-    description: "Applies a partial update to an existing Response Policy Rule.",
-    method: "PATCH",
-    path: `${RP1}/rules/{responsePolicyRule}`,
-    operationId: "dns.responsePolicyRules.patch",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        responsePolicyRule: responsePolicyRuleParam,
-        query: query(clientOperationId),
-        body: responsePolicyRuleBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.patchResponsePolicyRule(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        pathString(input.responsePolicyRule),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_response_policy_rules_update",
-    description: "Updates an existing Response Policy Rule.",
-    method: "PUT",
-    path: `${RP1}/rules/{responsePolicyRule}`,
-    operationId: "dns.responsePolicyRules.update",
-    schema: z
-      .object({
-        project: projectParam,
-        location: locationParam,
-        responsePolicy: responsePolicyParam,
-        responsePolicyRule: responsePolicyRuleParam,
-        query: query(clientOperationId),
-        body: responsePolicyRuleBody,
-      })
-      .strict(),
-    run: (client, input) =>
-      client.updateResponsePolicyRule(
-        pathString(input.project),
-        pathString(input.location),
-        pathString(input.responsePolicy),
-        pathString(input.responsePolicyRule),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-  {
-    name: "dns_managed_zones_get_iam_policy",
-    description: "Gets the access control policy for a resource.",
-    method: "POST",
-    path: "/dns/v2/{resource}:getIamPolicy",
-    operationId: "dns.managedZones.getIamPolicy",
-    schema: z.object({ resource: resourceParam, body: getIamPolicyBody }).strict(),
-    run: (client, input) =>
-      client.getIamPolicy(pathString(input.resource), isRecord(input.body) ? input.body : {}, callOptions(input)),
-  },
-  {
-    name: "dns_managed_zones_set_iam_policy",
-    description: "Sets the access control policy on the specified resource, replacing any existing policy.",
-    method: "POST",
-    path: "/dns/v2/{resource}:setIamPolicy",
-    operationId: "dns.managedZones.setIamPolicy",
-    schema: z.object({ resource: resourceParam, body: iamPolicyBody }).strict(),
-    run: (client, input) =>
-      client.setIamPolicy(pathString(input.resource), isRecord(input.body) ? input.body : {}, callOptions(input)),
-  },
-  {
-    name: "dns_managed_zones_test_iam_permissions",
-    description: "Returns permissions that a caller has on the specified resource.",
-    method: "POST",
-    path: "/dns/v2/{resource}:testIamPermissions",
-    operationId: "dns.managedZones.testIamPermissions",
-    schema: z.object({ resource: resourceParam, body: testIamPermissionsBody }).strict(),
-    run: (client, input) =>
-      client.testIamPermissions(
-        pathString(input.resource),
-        isRecord(input.body) ? input.body : {},
-        callOptions(input)
-      ),
-  },
-];
+/** Extra endpoint-specific query parameters. */
+function queryShape(operationId: string): z.ZodRawShape {
+  if (operationId.endsWith(".list")) {
+    return pageQuery;
+  }
+  if (operationId.startsWith("dns.dnsKeys")) {
+    return { digestType: z.string().max(64).optional() };
+  }
+  if (operationId === "dns.managedZoneOperations.list") {
+    return { ...pageQuery, sortBy: z.enum(["START_TIME", "ID"]).optional() };
+  }
+  if (operationId === "dns.changes.list") {
+    return { ...pageQuery, sortBy: z.enum(["CHANGE_SEQUENCE"]).optional() };
+  }
+  if (operationId === "dns.resourceRecordSets.list") {
+    return { ...pageQuery, name: z.string().max(2048).optional(), type: z.string().max(64).optional() };
+  }
+  return { clientOperationId: z.string().max(255).optional() };
+}
+
+/** Human description derived from the operation id. */
+function describeOperation(operationId: string): string {
+  const [service = "", action = ""] = operationId.split(".").slice(1);
+  return `dns.${service} ${action}: Google Cloud DNS ${operationId}`;
+}
+
+/** MCP tool name for an operation id (`dns.changes.get` → `dns_changes_get`). */
+export function mcpToolName(operationId: string): string {
+  return operationId.replace(/[^A-Za-z0-9]+/g, "_");
+}
+
+/** Input schema for one endpoint row, generated from its path placeholders. */
+function schemaFor(method: string, path: string, operationId: string): z.ZodType<JsonObject> {
+  const shape: z.ZodRawShape = {};
+  for (const name of pathParamsOf(path)) {
+    shape[name] = name === "project" ? projectParam : name === "location" ? locationParam : paramSchema(name);
+  }
+  shape.query = query(queryShape(operationId));
+  if (method !== "GET" && method !== "DELETE") {
+    shape.body = bodySchema(operationId).optional();
+  }
+  return z.object(shape).strict() as unknown as z.ZodType<JsonObject>;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = data === undefined ? "" : JSON.stringify(data);
@@ -1096,38 +282,49 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-function toTool(client: CloudDnsClient, spec: ToolSpec): McpTool {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    operationId: spec.operationId,
-    inputSchema: spec.schema,
-    handler: async (input: unknown): Promise<McpToolResult> => {
-      let safeInput: unknown;
-      try {
-        assertSafeInput(input);
-        safeInput = sanitizeJson(input);
-      } catch (error) {
-        return errorResult(error);
-      }
-      const parsed = spec.schema.safeParse(safeInput);
-      if (!parsed.success) {
-        return errorResult(new Error(parsed.error.message.slice(0, 500)));
-      }
-      try {
-        return textResult(await spec.run(client, parsed.data as JsonObject));
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
-  };
-}
-
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: CloudDnsClient): readonly McpTool[] {
-  return TOOL_SPECS.map((spec) => toTool(client, spec));
+  return SDK_ENDPOINTS.map(({ method, path, operationId }) => {
+    const schema = schemaFor(method, path, operationId);
+    const names = pathParamsOf(path);
+    return {
+      name: mcpToolName(operationId),
+      description: describeOperation(operationId),
+      method,
+      path,
+      operationId,
+      inputSchema: schema,
+      handler: async (input: unknown): Promise<McpToolResult> => {
+        let safeInput: unknown;
+        try {
+          assertSafeInput(input);
+          safeInput = sanitizeJson(input);
+        } catch (error) {
+          return errorResult(error);
+        }
+        const parsed = schema.safeParse(safeInput);
+        if (!parsed.success) {
+          return errorResult(new Error(parsed.error.message.slice(0, 500)));
+        }
+        const data = parsed.data;
+        const pathParams: Record<string, string | number> = {};
+        for (const name of names) {
+          const value = data[name];
+          if (typeof value !== "string" && typeof value !== "number") {
+            return errorResult(new Error(`Missing required path parameter: ${name}`));
+          }
+          pathParams[name] = value;
+        }
+        try {
+          const options = callOptions(data);
+          const call = client.call.bind(client);
+          return textResult(await call(method, path, pathParams, options));
+        } catch (error) {
+          return errorResult(error);
+        }
+      },
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -1159,4 +356,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new CloudDnsClient()
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new CloudDnsClient());
 
-export type { ClientOptions };
+export { methodNameOf };

@@ -1,9 +1,10 @@
 /**
- * Zero-dependency TypeScript SDK for the Google Cloud DNS API v2
- * (`apisguru-apis-googleapis.com-dns-v2-openapi`).
+ * Zero-dependency TypeScript SDK for the Google Cloud DNS API v2.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All untrusted input passes through the hardened helpers in `./security`.
+ * One generic request function drives every operation: each endpoint is a
+ * single compact row `"METHOD /path"` in {@link SDK_ENDPOINTS}, and the typed
+ * client methods are generated from those rows, so the whole surface stays
+ * table-driven, tree-shakeable and small.
  */
 import {
   assertSafeInput,
@@ -41,7 +42,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 /** Per-call options. */
 export interface RequestOptions {
-  /** Query-string parameters (Google common parameters plus endpoint filters). */
+  /** Query-string parameters. */
   query?: QueryMap;
   /** JSON request body for mutating operations. */
   body?: JsonObject;
@@ -166,64 +167,78 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://dns.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
-/** Root of every project-scoped path. */
+/** Project/location root shared by most operations. */
 const P = "/dns/v2/projects/{project}/locations/{location}";
-/** Managed zone collection. */
-const MZ = `${P}/managedZones`;
-/** One managed zone. */
-const MZ1 = `${MZ}/{managedZone}`;
-/** One response policy. */
-const RP1 = `${P}/responsePolicies/{responsePolicy}`;
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: P, operationId: "dns.projects.get" },
-  { method: "GET", path: MZ, operationId: "dns.managedZones.list" },
-  { method: "POST", path: MZ, operationId: "dns.managedZones.create" },
-  { method: "DELETE", path: MZ1, operationId: "dns.managedZones.delete" },
-  { method: "GET", path: MZ1, operationId: "dns.managedZones.get" },
-  { method: "PATCH", path: MZ1, operationId: "dns.managedZones.patch" },
-  { method: "PUT", path: MZ1, operationId: "dns.managedZones.update" },
-  { method: "GET", path: `${MZ1}/changes`, operationId: "dns.changes.list" },
-  { method: "POST", path: `${MZ1}/changes`, operationId: "dns.changes.create" },
-  { method: "GET", path: `${MZ1}/changes/{changeId}`, operationId: "dns.changes.get" },
-  { method: "GET", path: `${MZ1}/dnsKeys`, operationId: "dns.dnsKeys.list" },
-  { method: "GET", path: `${MZ1}/dnsKeys/{dnsKeyId}`, operationId: "dns.dnsKeys.get" },
-  { method: "GET", path: `${MZ1}/operations`, operationId: "dns.managedZoneOperations.list" },
-  { method: "GET", path: `${MZ1}/operations/{operation}`, operationId: "dns.managedZoneOperations.get" },
-  { method: "GET", path: `${MZ1}/rrsets`, operationId: "dns.resourceRecordSets.list" },
-  { method: "POST", path: `${MZ1}/rrsets`, operationId: "dns.resourceRecordSets.create" },
-  { method: "DELETE", path: `${MZ1}/rrsets/{name}/{type}`, operationId: "dns.resourceRecordSets.delete" },
-  { method: "GET", path: `${MZ1}/rrsets/{name}/{type}`, operationId: "dns.resourceRecordSets.get" },
-  { method: "PATCH", path: `${MZ1}/rrsets/{name}/{type}`, operationId: "dns.resourceRecordSets.patch" },
-  { method: "GET", path: `${P}/policies`, operationId: "dns.policies.list" },
-  { method: "POST", path: `${P}/policies`, operationId: "dns.policies.create" },
-  { method: "DELETE", path: `${P}/policies/{policy}`, operationId: "dns.policies.delete" },
-  { method: "GET", path: `${P}/policies/{policy}`, operationId: "dns.policies.get" },
-  { method: "PATCH", path: `${P}/policies/{policy}`, operationId: "dns.policies.patch" },
-  { method: "PUT", path: `${P}/policies/{policy}`, operationId: "dns.policies.update" },
-  { method: "GET", path: `${P}/responsePolicies`, operationId: "dns.responsePolicies.list" },
-  { method: "POST", path: `${P}/responsePolicies`, operationId: "dns.responsePolicies.create" },
-  { method: "DELETE", path: RP1, operationId: "dns.responsePolicies.delete" },
-  { method: "GET", path: RP1, operationId: "dns.responsePolicies.get" },
-  { method: "PATCH", path: RP1, operationId: "dns.responsePolicies.patch" },
-  { method: "PUT", path: RP1, operationId: "dns.responsePolicies.update" },
-  { method: "GET", path: `${RP1}/rules`, operationId: "dns.responsePolicyRules.list" },
-  { method: "POST", path: `${RP1}/rules`, operationId: "dns.responsePolicyRules.create" },
-  { method: "DELETE", path: `${RP1}/rules/{responsePolicyRule}`, operationId: "dns.responsePolicyRules.delete" },
-  { method: "GET", path: `${RP1}/rules/{responsePolicyRule}`, operationId: "dns.responsePolicyRules.get" },
-  { method: "PATCH", path: `${RP1}/rules/{responsePolicyRule}`, operationId: "dns.responsePolicyRules.patch" },
-  { method: "PUT", path: `${RP1}/rules/{responsePolicyRule}`, operationId: "dns.responsePolicyRules.update" },
-  { method: "POST", path: "/dns/v2/{resource}:getIamPolicy", operationId: "dns.managedZones.getIamPolicy" },
-  { method: "POST", path: "/dns/v2/{resource}:setIamPolicy", operationId: "dns.managedZones.setIamPolicy" },
-  {
-    method: "POST",
-    path: "/dns/v2/{resource}:testIamPermissions",
-    operationId: "dns.managedZones.testIamPermissions",
-  },
-];
+/**
+ * 100% of the operations defined in the OpenAPI document, one row each:
+ * `"METHOD /path operationId"`.
+ */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
+  [
+    `GET ${P} dns.projects.get`,
+    `GET ${P}/managedZones dns.managedZones.list`,
+    `POST ${P}/managedZones dns.managedZones.create`,
+    `DELETE ${P}/managedZones/{managedZone} dns.managedZones.delete`,
+    `GET ${P}/managedZones/{managedZone} dns.managedZones.get`,
+    `PATCH ${P}/managedZones/{managedZone} dns.managedZones.patch`,
+    `PUT ${P}/managedZones/{managedZone} dns.managedZones.update`,
+    `GET ${P}/managedZones/{managedZone}/changes dns.changes.list`,
+    `POST ${P}/managedZones/{managedZone}/changes dns.changes.create`,
+    `GET ${P}/managedZones/{managedZone}/changes/{changeId} dns.changes.get`,
+    `GET ${P}/managedZones/{managedZone}/dnsKeys dns.dnsKeys.list`,
+    `GET ${P}/managedZones/{managedZone}/dnsKeys/{dnsKeyId} dns.dnsKeys.get`,
+    `GET ${P}/managedZones/{managedZone}/operations dns.managedZoneOperations.list`,
+    `GET ${P}/managedZones/{managedZone}/operations/{operation} dns.managedZoneOperations.get`,
+    `GET ${P}/managedZones/{managedZone}/rrsets dns.resourceRecordSets.list`,
+    `POST ${P}/managedZones/{managedZone}/rrsets dns.resourceRecordSets.create`,
+    `DELETE ${P}/managedZones/{managedZone}/rrsets/{name}/{type} dns.resourceRecordSets.delete`,
+    `GET ${P}/managedZones/{managedZone}/rrsets/{name}/{type} dns.resourceRecordSets.get`,
+    `PATCH ${P}/managedZones/{managedZone}/rrsets/{name}/{type} dns.resourceRecordSets.patch`,
+    `GET ${P}/policies dns.policies.list`,
+    `POST ${P}/policies dns.policies.create`,
+    `DELETE ${P}/policies/{policy} dns.policies.delete`,
+    `GET ${P}/policies/{policy} dns.policies.get`,
+    `PATCH ${P}/policies/{policy} dns.policies.patch`,
+    `PUT ${P}/policies/{policy} dns.policies.update`,
+    `GET ${P}/responsePolicies dns.responsePolicies.list`,
+    `POST ${P}/responsePolicies dns.responsePolicies.create`,
+    `DELETE ${P}/responsePolicies/{responsePolicy} dns.responsePolicies.delete`,
+    `GET ${P}/responsePolicies/{responsePolicy} dns.responsePolicies.get`,
+    `PATCH ${P}/responsePolicies/{responsePolicy} dns.responsePolicies.patch`,
+    `PUT ${P}/responsePolicies/{responsePolicy} dns.responsePolicies.update`,
+    `GET ${P}/responsePolicies/{responsePolicy}/rules dns.responsePolicyRules.list`,
+    `POST ${P}/responsePolicies/{responsePolicy}/rules dns.responsePolicyRules.create`,
+    `DELETE ${P}/responsePolicies/{responsePolicy}/rules/{responsePolicyRule} dns.responsePolicyRules.delete`,
+    `GET ${P}/responsePolicies/{responsePolicy}/rules/{responsePolicyRule} dns.responsePolicyRules.get`,
+    `PATCH ${P}/responsePolicies/{responsePolicy}/rules/{responsePolicyRule} dns.responsePolicyRules.patch`,
+    `PUT ${P}/responsePolicies/{responsePolicy}/rules/{responsePolicyRule} dns.responsePolicyRules.update`,
+    `POST /dns/v2/{resource}:getIamPolicy dns.managedZones.getIamPolicy`,
+    `POST /dns/v2/{resource}:setIamPolicy dns.managedZones.setIamPolicy`,
+    `POST /dns/v2/{resource}:testIamPermissions dns.managedZones.testIamPermissions`,
+  ] as const
+).map((row) => {
+  const [method = "", path = "", operationId = ""] = row.split(" ");
+  return { method, path, operationId };
+});
+
+/** Method names of every `{placeholder}` in an endpoint path. */
+export function pathParamsOf(path: string): readonly string[] {
+  return Array.from(path.matchAll(/\{([^}]+)\}/g), (match) => match[1] ?? "");
+}
+
+/** `dns.managedZones.list` → `managedZonesList` (camelCase method name). */
+export function methodNameOf(operationId: string): string {
+  const tail = operationId.split(".").slice(1).join("_");
+  const words = tail.replace(/[^A-Za-z0-9]+/g, " ").split(" ").filter((word) => word.length > 0);
+  return words
+    .map((word, index) =>
+      index === 0 ? word.charAt(0).toLowerCase() + word.slice(1) : word.charAt(0).toUpperCase() + word.slice(1)
+    )
+    .join("");
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -245,13 +260,7 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/**
- * Typed client for the Google Cloud DNS API v2.
- *
- * @example
- * const client = new CloudDnsClient({ token: process.env.GOOGLE_TOKEN });
- * const zones = await client.listManagedZones("my-project", "global");
- */
+/** Typed client for the Google Cloud DNS API v2. */
 export class CloudDnsClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
@@ -259,8 +268,8 @@ export class CloudDnsClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly secrets: readonly (string | undefined)[];
   private readonly apiKey: string | undefined;
-  private readonly token: string | undefined;
 
   constructor(options: ClientOptions & AuthOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -270,16 +279,11 @@ export class CloudDnsClient {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.apiKey = options.apiKey;
-    this.token = options.token;
+    this.secrets = [options.apiKey, options.token];
     if (options.token) {
       headers["Authorization"] = `Bearer ${options.token}`;
     }
     this.headers = headers;
-  }
-
-  /** Every credential this client knows, for redaction of error text. */
-  private secrets(): readonly (string | undefined)[] {
-    return [this.apiKey, this.token];
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -314,23 +318,29 @@ export class CloudDnsClient {
     return url;
   }
 
-  /** Serialise a request body after rejecting pollution keys and deep nesting. */
-  private serializeBody(body: JsonObject): string {
-    assertSafeInput(body);
-    return JSON.stringify(sanitizeJson(body));
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 
-  private async call<T>(
+  /** The single generic request function behind every endpoint. */
+  async call<T = JsonObject>(
     method: string,
     path: string,
-    pathParams: PathParams,
-    options: RequestOptions
+    pathParams: PathParams = {},
+    options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, options.query);
-    const payload = options.body === undefined ? undefined : this.serializeBody(options.body);
-    let lastError: unknown = null;
+    let payload: string | undefined;
+    if (options.body !== undefined) {
+      assertSafeInput(options.body);
+      payload = JSON.stringify(sanitizeJson(options.body));
+    }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -346,15 +356,12 @@ export class CloudDnsClient {
           headers.set("Content-Type", "application/json");
           init.body = payload;
         }
-
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -363,523 +370,45 @@ export class CloudDnsClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
         const message = error instanceof Error ? error.message : "Request failed";
-        throw new Error(redactSecrets(message, this.secrets()));
+        throw new Error(redactSecrets(message, this.secrets));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message, this.secrets()));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}` */
-  getProject(project: string, location: string, options: RequestOptions = {}): Promise<Project> {
-    return this.call<Project>("GET", P, { project, location }, options);
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/managedZones` */
-  listManagedZones(project: string, location: string, options: RequestOptions = {}): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", MZ, { project, location }, options);
-  }
-
-  /** `POST /dns/v2/projects/{project}/locations/{location}/managedZones` */
-  createManagedZone(
-    project: string,
-    location: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<ManagedZone> {
-    return this.call<ManagedZone>("POST", MZ, { project, location }, { ...options, body });
-  }
-
-  /** `DELETE /dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}` */
-  deleteManagedZone(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call<void>("DELETE", MZ1, { project, location, managedZone }, options);
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}` */
-  getManagedZone(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<ManagedZone> {
-    return this.call<ManagedZone>("GET", MZ1, { project, location, managedZone }, options);
-  }
-
-  /** `PATCH /dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}` */
-  patchManagedZone(
-    project: string,
-    location: string,
-    managedZone: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.call<Operation>("PATCH", MZ1, { project, location, managedZone }, { ...options, body });
-  }
-
-  /** `PUT /dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}` */
-  updateManagedZone(
-    project: string,
-    location: string,
-    managedZone: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.call<Operation>("PUT", MZ1, { project, location, managedZone }, { ...options, body });
-  }
-
-  /** `GET .../managedZones/{managedZone}/changes` */
-  listChanges(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${MZ1}/changes`, { project, location, managedZone }, options);
-  }
-
-  /** `POST .../managedZones/{managedZone}/changes` */
-  createChange(
-    project: string,
-    location: string,
-    managedZone: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<Change> {
-    return this.call<Change>("POST", `${MZ1}/changes`, { project, location, managedZone }, { ...options, body });
-  }
-
-  /** `GET .../managedZones/{managedZone}/changes/{changeId}` */
-  getChange(
-    project: string,
-    location: string,
-    managedZone: string,
-    changeId: string,
-    options: RequestOptions = {}
-  ): Promise<Change> {
-    return this.call<Change>(
-      "GET",
-      `${MZ1}/changes/{changeId}`,
-      { project, location, managedZone, changeId },
-      options
-    );
-  }
-
-  /** `GET .../managedZones/{managedZone}/dnsKeys` */
-  listDnsKeys(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${MZ1}/dnsKeys`, { project, location, managedZone }, options);
-  }
-
-  /** `GET .../managedZones/{managedZone}/dnsKeys/{dnsKeyId}` */
-  getDnsKey(
-    project: string,
-    location: string,
-    managedZone: string,
-    dnsKeyId: string,
-    options: RequestOptions = {}
-  ): Promise<DnsKey> {
-    return this.call<DnsKey>(
-      "GET",
-      `${MZ1}/dnsKeys/{dnsKeyId}`,
-      { project, location, managedZone, dnsKeyId },
-      options
-    );
-  }
-
-  /** `GET .../managedZones/{managedZone}/operations` */
-  listManagedZoneOperations(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${MZ1}/operations`, { project, location, managedZone }, options);
-  }
-
-  /** `GET .../managedZones/{managedZone}/operations/{operation}` */
-  getManagedZoneOperation(
-    project: string,
-    location: string,
-    managedZone: string,
-    operation: string,
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.call<Operation>(
-      "GET",
-      `${MZ1}/operations/{operation}`,
-      { project, location, managedZone, operation },
-      options
-    );
-  }
-
-  /** `GET .../managedZones/{managedZone}/rrsets` */
-  listResourceRecordSets(
-    project: string,
-    location: string,
-    managedZone: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${MZ1}/rrsets`, { project, location, managedZone }, options);
-  }
-
-  /** `POST .../managedZones/{managedZone}/rrsets` */
-  createResourceRecordSet(
-    project: string,
-    location: string,
-    managedZone: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<ResourceRecordSet> {
-    return this.call<ResourceRecordSet>(
-      "POST",
-      `${MZ1}/rrsets`,
-      { project, location, managedZone },
-      { ...options, body }
-    );
-  }
-
-  /** `DELETE .../managedZones/{managedZone}/rrsets/{name}/{type}` */
-  deleteResourceRecordSet(
-    project: string,
-    location: string,
-    managedZone: string,
-    name: string,
-    type: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call<void>(
-      "DELETE",
-      `${MZ1}/rrsets/{name}/{type}`,
-      { project, location, managedZone, name, type },
-      options
-    );
-  }
-
-  /** `GET .../managedZones/{managedZone}/rrsets/{name}/{type}` */
-  getResourceRecordSet(
-    project: string,
-    location: string,
-    managedZone: string,
-    name: string,
-    type: string,
-    options: RequestOptions = {}
-  ): Promise<ResourceRecordSet> {
-    return this.call<ResourceRecordSet>(
-      "GET",
-      `${MZ1}/rrsets/{name}/{type}`,
-      { project, location, managedZone, name, type },
-      options
-    );
-  }
-
-  /** `PATCH .../managedZones/{managedZone}/rrsets/{name}/{type}` */
-  patchResourceRecordSet(
-    project: string,
-    location: string,
-    managedZone: string,
-    name: string,
-    type: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<ResourceRecordSet> {
-    return this.call<ResourceRecordSet>(
-      "PATCH",
-      `${MZ1}/rrsets/{name}/{type}`,
-      { project, location, managedZone, name, type },
-      { ...options, body }
-    );
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/policies` */
-  listPolicies(project: string, location: string, options: RequestOptions = {}): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${P}/policies`, { project, location }, options);
-  }
-
-  /** `POST /dns/v2/projects/{project}/locations/{location}/policies` */
-  createPolicy(
-    project: string,
-    location: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<Policy> {
-    return this.call<Policy>("POST", `${P}/policies`, { project, location }, { ...options, body });
-  }
-
-  /** `DELETE /dns/v2/projects/{project}/locations/{location}/policies/{policy}` */
-  deletePolicy(
-    project: string,
-    location: string,
-    policy: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call<void>("DELETE", `${P}/policies/{policy}`, { project, location, policy }, options);
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/policies/{policy}` */
-  getPolicy(
-    project: string,
-    location: string,
-    policy: string,
-    options: RequestOptions = {}
-  ): Promise<Policy> {
-    return this.call<Policy>("GET", `${P}/policies/{policy}`, { project, location, policy }, options);
-  }
-
-  /** `PATCH /dns/v2/projects/{project}/locations/{location}/policies/{policy}` */
-  patchPolicy(
-    project: string,
-    location: string,
-    policy: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PATCH",
-      `${P}/policies/{policy}`,
-      { project, location, policy },
-      { ...options, body }
-    );
-  }
-
-  /** `PUT /dns/v2/projects/{project}/locations/{location}/policies/{policy}` */
-  updatePolicy(
-    project: string,
-    location: string,
-    policy: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PUT",
-      `${P}/policies/{policy}`,
-      { project, location, policy },
-      { ...options, body }
-    );
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/responsePolicies` */
-  listResponsePolicies(
-    project: string,
-    location: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${P}/responsePolicies`, { project, location }, options);
-  }
-
-  /** `POST /dns/v2/projects/{project}/locations/{location}/responsePolicies` */
-  createResponsePolicy(
-    project: string,
-    location: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<ResponsePolicy> {
-    return this.call<ResponsePolicy>(
-      "POST",
-      `${P}/responsePolicies`,
-      { project, location },
-      { ...options, body }
-    );
-  }
-
-  /** `DELETE /dns/v2/projects/{project}/locations/{location}/responsePolicies/{responsePolicy}` */
-  deleteResponsePolicy(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call<void>("DELETE", RP1, { project, location, responsePolicy }, options);
-  }
-
-  /** `GET /dns/v2/projects/{project}/locations/{location}/responsePolicies/{responsePolicy}` */
-  getResponsePolicy(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    options: RequestOptions = {}
-  ): Promise<ResponsePolicy> {
-    return this.call<ResponsePolicy>("GET", RP1, { project, location, responsePolicy }, options);
-  }
-
-  /** `PATCH /dns/v2/projects/{project}/locations/{location}/responsePolicies/{responsePolicy}` */
-  patchResponsePolicy(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>("PATCH", RP1, { project, location, responsePolicy }, { ...options, body });
-  }
-
-  /** `PUT /dns/v2/projects/{project}/locations/{location}/responsePolicies/{responsePolicy}` */
-  updateResponsePolicy(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>("PUT", RP1, { project, location, responsePolicy }, { ...options, body });
-  }
-
-  /** `GET .../responsePolicies/{responsePolicy}/rules` */
-  listResponsePolicyRules(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    options: RequestOptions = {}
-  ): Promise<ListResponse> {
-    return this.call<ListResponse>("GET", `${RP1}/rules`, { project, location, responsePolicy }, options);
-  }
-
-  /** `POST .../responsePolicies/{responsePolicy}/rules` */
-  createResponsePolicyRule(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<ResponsePolicyRule> {
-    return this.call<ResponsePolicyRule>(
-      "POST",
-      `${RP1}/rules`,
-      { project, location, responsePolicy },
-      { ...options, body }
-    );
-  }
-
-  /** `DELETE .../responsePolicies/{responsePolicy}/rules/{responsePolicyRule}` */
-  deleteResponsePolicyRule(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    responsePolicyRule: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call<void>(
-      "DELETE",
-      `${RP1}/rules/{responsePolicyRule}`,
-      { project, location, responsePolicy, responsePolicyRule },
-      options
-    );
-  }
-
-  /** `GET .../responsePolicies/{responsePolicy}/rules/{responsePolicyRule}` */
-  getResponsePolicyRule(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    responsePolicyRule: string,
-    options: RequestOptions = {}
-  ): Promise<ResponsePolicyRule> {
-    return this.call<ResponsePolicyRule>(
-      "GET",
-      `${RP1}/rules/{responsePolicyRule}`,
-      { project, location, responsePolicy, responsePolicyRule },
-      options
-    );
-  }
-
-  /** `PATCH .../responsePolicies/{responsePolicy}/rules/{responsePolicyRule}` */
-  patchResponsePolicyRule(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    responsePolicyRule: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PATCH",
-      `${RP1}/rules/{responsePolicyRule}`,
-      { project, location, responsePolicy, responsePolicyRule },
-      { ...options, body }
-    );
-  }
-
-  /** `PUT .../responsePolicies/{responsePolicy}/rules/{responsePolicyRule}` */
-  updateResponsePolicyRule(
-    project: string,
-    location: string,
-    responsePolicy: string,
-    responsePolicyRule: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PUT",
-      `${RP1}/rules/{responsePolicyRule}`,
-      { project, location, responsePolicy, responsePolicyRule },
-      { ...options, body }
-    );
-  }
-
-  /** `POST /dns/v2/{resource}:getIamPolicy` */
-  getIamPolicy(resource: string, body: JsonObject, options: RequestOptions = {}): Promise<GoogleIamV1Policy> {
-    return this.call<GoogleIamV1Policy>(
-      "POST",
-      "/dns/v2/{resource}:getIamPolicy",
-      { resource },
-      { ...options, body }
-    );
-  }
-
-  /** `POST /dns/v2/{resource}:setIamPolicy` */
-  setIamPolicy(resource: string, body: JsonObject, options: RequestOptions = {}): Promise<GoogleIamV1Policy> {
-    return this.call<GoogleIamV1Policy>(
-      "POST",
-      "/dns/v2/{resource}:setIamPolicy",
-      { resource },
-      { ...options, body }
-    );
-  }
-
-  /** `POST /dns/v2/{resource}:testIamPermissions` */
-  testIamPermissions(
-    resource: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "POST",
-      "/dns/v2/{resource}:testIamPermissions",
-      { resource },
-      { ...options, body }
-    );
   }
 }
 
-/** Convenience factory mirroring `new CloudDnsClient(options)`. */
-export function createClient(options: ClientOptions & AuthOptions = {}): CloudDnsClient {
-  return new CloudDnsClient(options);
+/** Typed surface generated from {@link SDK_ENDPOINTS}. */
+export interface CloudDnsApi {
+  [method: string]: (
+    params: Record<string, string | number>,
+    options?: RequestOptions
+  ) => Promise<JsonObject>;
+}
+
+/** Attach one typed method per endpoint row to the client. */
+export function createClient(options: ClientOptions & AuthOptions = {}): CloudDnsClient & CloudDnsApi {
+  const client = new CloudDnsClient(options);
+  const api = client as CloudDnsClient & CloudDnsApi;
+  for (const { method, path, operationId } of SDK_ENDPOINTS) {
+    const names = pathParamsOf(path);
+    api[methodNameOf(operationId)] = (params, callOptions) => {
+      const pathParams: Record<string, string | number> = {};
+      for (const name of names) {
+        const value = params[name];
+        if (value === undefined) {
+          throw new Error(`Missing required path parameter: ${name}`);
+        }
+        pathParams[name] = value;
+      }
+      return client.call<JsonObject>(method, path, pathParams, callOptions);
+    };
+  }
+  return api;
 }
