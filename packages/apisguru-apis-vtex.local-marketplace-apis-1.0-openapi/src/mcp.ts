@@ -6,6 +6,12 @@ import {
   type MatchedOffer,
   type SalesChannelMapping,
 } from "./client";
+import {
+  MAX_PARAM_LENGTH,
+  assertSafeHostSegment,
+  assertSafeJson,
+  assertSafePathParam,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -41,45 +47,93 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-vtex.local-marketplace-apis-1.0-openapi";
 const SERVER_VERSION = "1.0";
+const MAX_ARRAY_ITEMS = 500;
+
+function isSafePathParam(value: string): boolean {
+  try {
+    assertSafePathParam("param", value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isSafeHostSegment(value: string): boolean {
+  try {
+    assertSafeHostSegment("segment", value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isBoundedJson(value: unknown): boolean {
+  try {
+    assertSafeJson(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A path parameter: bounded length, no traversal, no encoded slash. */
+const pathParam = (description: string): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine(isSafePathParam, "unsafe path parameter")
+    .describe(description) as unknown as z.ZodString;
+
+/** Free text query value, bounded so oversized payloads are refused. */
+const queryText = (): z.ZodOptional<z.ZodString> => z.string().max(MAX_PARAM_LENGTH).optional();
 
 const tenantFields = {
-  accountName: z.string().min(1).optional().describe("VTEX account name used in the URL"),
+  accountName: z
+    .string()
+    .min(1)
+    .max(253)
+    .refine(isSafeHostSegment, "unsafe account name")
+    .optional()
+    .describe("VTEX account name used in the URL"),
   environment: z
     .string()
     .min(1)
+    .max(253)
+    .refine(isSafeHostSegment, "unsafe environment")
     .optional()
     .describe("VTEX environment used in the URL, e.g. vtexcommercestable"),
 };
 
 const notificationSchema = z
   .object({
-    sellerId: z.string().min(1).describe("Marketplace-side seller identifier"),
-    skuId: z.string().min(1).describe("Marketplace-side SKU identifier"),
+    sellerId: pathParam("Marketplace-side seller identifier"),
+    skuId: pathParam("Marketplace-side SKU identifier"),
     ...tenantFields,
   })
   .strict();
 
 const offersListSchema = z
   .object({
-    sort: z.string().min(1).optional().describe("Sorting criteria, e.g. availability,desc"),
-    rows: z.number().int().positive().optional().describe("Number of offers per page (max 50)"),
+    sort: queryText().describe("Sorting criteria, e.g. availability,desc"),
+    rows: z.number().int().positive().max(50).optional().describe("Number of offers per page"),
     start: z.number().int().nonnegative().optional().describe("Pagination start row"),
-    fq: z.string().min(1).optional().describe("Filter query, e.g. skuId:172"),
+    fq: queryText().describe("Filter query, e.g. skuId:172"),
     ...tenantFields,
   })
   .strict();
 
 const productOffersSchema = z
   .object({
-    productId: z.string().min(1).describe("Seller product identifier"),
+    productId: pathParam("Seller product identifier"),
     ...tenantFields,
   })
   .strict();
 
 const skuOffersSchema = z
   .object({
-    productId: z.string().min(1).describe("Seller product identifier"),
-    skuId: z.string().min(1).describe("Seller SKU identifier"),
+    productId: pathParam("Seller product identifier"),
+    skuId: pathParam("Seller SKU identifier"),
     ...tenantFields,
   })
   .strict();
@@ -87,62 +141,67 @@ const skuOffersSchema = z
 const sellerLeadsListSchema = z
   .object({
     offset: z.number().int().nonnegative().optional().describe("Pagination offset"),
-    limit: z.number().int().positive().optional().describe("Pagination limit"),
-    isConnected: z.string().optional().describe("Filter by connection state"),
-    search: z.string().optional().describe("Filter by marketplace operator email"),
+    limit: z.number().int().positive().max(1000).optional().describe("Pagination limit"),
+    isConnected: queryText().describe("Filter by connection state"),
+    search: queryText().describe("Filter by marketplace operator email"),
     status: z.enum(["accepted", "connected", "invited"]).optional(),
-    orderBy: z.string().optional().describe("namesort or idsort, asc or desc"),
+    orderBy: queryText().describe("namesort or idsort, asc or desc"),
     ...tenantFields,
   })
   .strict();
 
 const addressSchema = z
   .object({
-    postalcode: z.string(),
-    complement: z.string(),
-    street: z.string(),
-    number: z.string(),
-    neighborhood: z.string(),
-    state: z.string(),
-    city: z.string(),
+    postalcode: z.string().max(MAX_PARAM_LENGTH),
+    complement: z.string().max(MAX_PARAM_LENGTH),
+    street: z.string().max(MAX_PARAM_LENGTH),
+    number: z.string().max(MAX_PARAM_LENGTH),
+    neighborhood: z.string().max(MAX_PARAM_LENGTH),
+    state: z.string().max(MAX_PARAM_LENGTH),
+    city: z.string().max(MAX_PARAM_LENGTH),
   })
   .strict();
 
 const accountableSchema = z
   .object({
-    name: z.string(),
-    email: z.string(),
-    phone: z.string(),
+    name: z.string().max(MAX_PARAM_LENGTH),
+    email: z.string().max(MAX_PARAM_LENGTH),
+    phone: z.string().max(MAX_PARAM_LENGTH),
   })
   .strict();
 
 const sellerLeadInputSchema = z
   .object({
-    sellerEmail: z.string().min(1).describe("Seller contact email"),
-    sellerName: z.string().min(1).describe("Seller store name"),
-    sellerAccountName: z.string().min(1).describe("Seller account name"),
-    salesChannel: z.string().min(1).describe("Sales channel associated to the seller"),
-    email: z.string().min(1).describe("Email of the seller admin"),
-    sellerType: z.number().int().describe("1 for regular, 2 for whitelabel"),
-    accountId: z.string().min(1).describe("Marketplace account ID"),
-    document: z.string().min(1).describe("Company legal document code"),
+    sellerEmail: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Seller contact email"),
+    sellerName: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Seller store name"),
+    sellerAccountName: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Seller account name"),
+    salesChannel: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Sales channel of the seller"),
+    email: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Email of the seller admin"),
+    sellerType: z.number().int().min(1).max(2).describe("1 for regular, 2 for whitelabel"),
+    accountId: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Marketplace account ID"),
+    document: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Company legal document code"),
     hasAcceptedLegalTerms: z.boolean(),
     address: addressSchema,
     accountable: accountableSchema,
-    affiliateId: z.string().optional().describe("Affiliate ID of the seller"),
+    affiliateId: z.string().max(MAX_PARAM_LENGTH).optional().describe("Affiliate ID"),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!isBoundedJson(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "unsafe JSON payload" });
+    }
+  });
 
 const sellerLeadIdSchema = z
   .object({
-    sellerLeadId: z.string().min(1).describe("ID of the seller lead"),
+    sellerLeadId: pathParam("ID of the seller lead"),
     ...tenantFields,
   })
   .strict();
 
 const acceptSellerLeadSchema = z
   .object({
-    sellerLeadId: z.string().min(1),
+    sellerLeadId: pathParam("ID of the seller lead"),
     body: sellerLeadInputSchema,
     ...tenantFields,
   })
@@ -150,7 +209,7 @@ const acceptSellerLeadSchema = z
 
 const createSellerFromLeadSchema = z
   .object({
-    sellerLeadId: z.string().min(1),
+    sellerLeadId: pathParam("ID of the seller lead"),
     isActive: z.boolean().optional().describe("Only false is supported"),
     ...tenantFields,
   })
@@ -158,7 +217,7 @@ const createSellerFromLeadSchema = z
 
 const resendSellerLeadSchema = z
   .object({
-    sellerLeadId: z.string().min(1),
+    sellerLeadId: pathParam("ID of the seller lead"),
     status: z.enum(["accepted", "connected", "invited"]),
     ...tenantFields,
   })
@@ -166,74 +225,84 @@ const resendSellerLeadSchema = z
 
 const sellersListSchema = z
   .object({
-    from: z.number().optional().describe("Pagination start"),
-    to: z.number().optional().describe("Pagination end"),
-    keyword: z.string().optional().describe("Search in sellerId or sellerName"),
-    integration: z.string().optional().describe("vtex-sellerportal, vtex-seller, vtex-franchise"),
-    group: z.string().optional().describe("Seller group filter"),
+    from: z.number().int().nonnegative().optional().describe("Pagination start"),
+    to: z.number().int().nonnegative().optional().describe("Pagination end"),
+    keyword: queryText().describe("Search in sellerId or sellerName"),
+    integration: queryText().describe("vtex-sellerportal, vtex-seller, vtex-franchise"),
+    group: queryText().describe("Seller group filter"),
     isActive: z.boolean().optional(),
     isBetterScope: z.boolean().optional(),
     isVtex: z.boolean().optional(),
-    sc: z.string().optional().describe("Sales channel (trade policy)"),
-    sellerType: z.number().int().optional().describe("1 regular, 2 whitelabel"),
-    sort: z.string().optional().describe("id:asc, name:desc, pendingoffers:asc"),
+    sc: queryText().describe("Sales channel (trade policy)"),
+    sellerType: z.number().int().min(1).max(2).optional().describe("1 regular, 2 whitelabel"),
+    sort: queryText().describe("id:asc, name:desc, pendingoffers:asc"),
     ...tenantFields,
   })
   .strict();
 
 const sellerInputSchema = z
   .object({
-    id: z.string().min(1).describe("Seller ID assigned by the marketplace"),
-    name: z.string().min(1).describe("Seller store name"),
+    id: pathParam("Seller ID assigned by the marketplace"),
+    name: z.string().min(1).max(MAX_PARAM_LENGTH).describe("Seller store name"),
   })
   .catchall(z.unknown())
-  .describe("Seller account configuration; extra VTEX fields are forwarded as-is");
+  .describe("Seller account configuration; extra VTEX fields are forwarded as-is")
+  .superRefine((value, ctx) => {
+    if (!isBoundedJson(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "unsafe seller payload" });
+    }
+  });
 
 const sellerSchema = z
   .object({
-    sellerId: z.string().min(1),
-    sc: z.string().optional().describe("Sales channel (trade policy) filter"),
+    sellerId: pathParam("Seller identifier"),
+    sc: queryText().describe("Sales channel (trade policy) filter"),
     ...tenantFields,
   })
   .strict();
 
 const sellerPatchSchema = z
   .object({
-    operation: z.string().min(1).describe("Always replace"),
-    path: z.string().min(1).describe("Field path, e.g. /name"),
-    value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    operation: z.enum(["replace", "add", "remove"]).describe("Patch operation"),
+    path: z
+      .string()
+      .min(1)
+      .max(MAX_PARAM_LENGTH)
+      .refine((value) => !value.includes(".."), "unsafe patch path")
+      .describe("Field path, e.g. /name"),
+    value: z.union([z.string().max(MAX_PARAM_LENGTH), z.number(), z.boolean(), z.null()]),
   })
   .strict();
 
 const updateSellerSchema = z
   .object({
-    sellerId: z.string().min(1),
-    body: z.array(sellerPatchSchema).min(1),
+    sellerId: pathParam("Seller identifier"),
+    body: z.array(sellerPatchSchema).min(1).max(MAX_ARRAY_ITEMS),
     ...tenantFields,
   })
   .strict();
 
 const commissionSchema = z
   .object({
-    categoryId: z.string().min(1),
-    categoryFullPath: z.string().nullable(),
-    productCommissionPercentage: z.number(),
-    freightCommissionPercentage: z.number(),
+    categoryId: pathParam("Category identifier"),
+    categoryFullPath: z.string().max(MAX_PARAM_LENGTH).nullable(),
+    productCommissionPercentage: z.number().min(0).max(100),
+    freightCommissionPercentage: z.number().min(0).max(100),
   })
   .strict();
 
 const sellerCommissionSchema = z
   .object({
-    sellerId: z.string().min(1),
-    categoryId: z.string().min(1),
+    sellerId: pathParam("Seller identifier"),
+    categoryId: pathParam("Category identifier"),
     ...tenantFields,
   })
   .strict();
 
 const upsertCommissionSchema = z
   .object({
-    sellerId: z.string().min(1),
-    categoryId: z.string().min(1),
+    sellerId: pathParam("Seller identifier"),
+    categoryId: pathParam("Category identifier"),
     body: commissionSchema,
     ...tenantFields,
   })
@@ -241,33 +310,59 @@ const upsertCommissionSchema = z
 
 const bulkCommissionsSchema = z
   .object({
-    sellerId: z.string().min(1),
-    body: z.array(commissionSchema).min(1),
+    sellerId: pathParam("Seller identifier"),
+    body: z.array(commissionSchema).min(1).max(MAX_ARRAY_ITEMS),
     ...tenantFields,
   })
   .strict();
 
 const sellerOnlySchema = z
   .object({
-    sellerId: z.string().min(1),
+    sellerId: pathParam("Seller identifier"),
     ...tenantFields,
   })
   .strict();
 
 const mappingEntrySchema = z
   .object({
-    marketplaceSalesChannel: z.number().int(),
-    sellerChannel: z.string().min(1),
+    marketplaceSalesChannel: z.number().int().nonnegative(),
+    sellerChannel: z.string().min(1).max(MAX_PARAM_LENGTH),
   })
   .strict();
 
 const upsertMappingSchema = z
   .object({
-    sellerId: z.string().min(1),
-    body: z.array(mappingEntrySchema).min(1),
+    sellerId: pathParam("Seller identifier"),
+    body: z.array(mappingEntrySchema).min(1).max(MAX_ARRAY_ITEMS),
     ...tenantFields,
   })
   .strict();
+
+/** Every hardened schema, keyed for the red-team regression suite. */
+export const MCP_SCHEMAS = {
+  notificationSchema,
+  offersListSchema,
+  productOffersSchema,
+  skuOffersSchema,
+  sellerLeadsListSchema,
+  sellerLeadInputSchema,
+  sellerLeadIdSchema,
+  acceptSellerLeadSchema,
+  createSellerFromLeadSchema,
+  resendSellerLeadSchema,
+  sellersListSchema,
+  sellerInputSchema,
+  sellerSchema,
+  sellerPatchSchema,
+  updateSellerSchema,
+  commissionSchema,
+  sellerCommissionSchema,
+  upsertCommissionSchema,
+  bulkCommissionsSchema,
+  sellerOnlySchema,
+  mappingEntrySchema,
+  upsertMappingSchema,
+} as const;
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
@@ -277,13 +372,17 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Turn any failure into a tool error.
+ *
+ * Only the message (already redacted by the client) is echoed back: the body
+ * of the failed response is dropped so a token can never leak through a log.
+ */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -424,9 +523,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "AcceptSellerLead",
       inputSchema: acceptSellerLeadSchema,
       handler: (input) =>
-        run(acceptSellerLeadSchema, input, (parsed) =>
-          client.acceptSellerLead(parsed, parsed.body)
-        ),
+        run(acceptSellerLeadSchema, input, (parsed) => client.acceptSellerLead(parsed, parsed.body)),
     },
     {
       name: "create_seller_from_lead",
@@ -437,9 +534,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CreateSellerFromSellerLead",
       inputSchema: createSellerFromLeadSchema,
       handler: (input) =>
-        run(createSellerFromLeadSchema, input, (parsed) =>
-          client.createSellerFromSellerLead(parsed)
-        ),
+        run(createSellerFromLeadSchema, input, (parsed) => client.createSellerFromSellerLead(parsed)),
     },
     {
       name: "resend_seller_lead_invite",
@@ -600,7 +695,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

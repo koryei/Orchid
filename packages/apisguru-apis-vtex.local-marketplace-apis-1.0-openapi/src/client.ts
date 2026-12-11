@@ -3,7 +3,24 @@
  * (`apisguru-apis-vtex.local-marketplace-apis-1.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every user supplied value crosses the guards in `./security`: path
+ * parameters cannot traverse, hosts cannot be overridden, header values
+ * cannot carry CRLF, bodies cannot pollute prototypes and secrets are never
+ * echoed back inside an error message.
  */
+import {
+  assertNoCredentials,
+  assertSafeHostSegment,
+  assertSafeJson,
+  assertSafePath,
+  assertSafePathParam,
+  parseBaseUrl,
+  redactSecrets,
+  safeMerge,
+  safeStringifyBody,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -14,89 +31,29 @@ export interface EndpointSpec {
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/notificator/{sellerId}/changenotification/{skuId}/inventory",
-    operationId: "InventoryNotification",
-  },
-  {
-    method: "POST",
-    path: "/notificator/{sellerId}/changenotification/{skuId}/price",
-    operationId: "PriceNotification",
-  },
+  { method: "POST", path: "/notificator/{sellerId}/changenotification/{skuId}/inventory", operationId: "InventoryNotification" },
+  { method: "POST", path: "/notificator/{sellerId}/changenotification/{skuId}/price", operationId: "PriceNotification" },
   { method: "GET", path: "/offer-manager/pvt/offers", operationId: "Getofferslist" },
   { method: "GET", path: "/offer-manager/pvt/product/{productId}", operationId: "GetProductoffers" },
-  {
-    method: "GET",
-    path: "/offer-manager/pvt/product/{productId}/sku/{skuId}",
-    operationId: "GetSKUoffers",
-  },
+  { method: "GET", path: "/offer-manager/pvt/product/{productId}/sku/{skuId}", operationId: "GetSKUoffers" },
   { method: "GET", path: "/seller-register/pvt/seller-leads", operationId: "ListSellerLeads" },
   { method: "POST", path: "/seller-register/pvt/seller-leads", operationId: "CreateSellerLead" },
-  {
-    method: "DELETE",
-    path: "/seller-register/pvt/seller-leads/{sellerLeadId}",
-    operationId: "RemoveSellerLead",
-  },
-  {
-    method: "GET",
-    path: "/seller-register/pvt/seller-leads/{sellerLeadId}",
-    operationId: "RetrieveSellerLead",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/seller-leads/{sellerLeadId}",
-    operationId: "AcceptSellerLead",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/seller-leads/{sellerLeadId}/seller",
-    operationId: "CreateSellerFromSellerLead",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/seller-leads/{sellerLeadId}/status",
-    operationId: "ResendSellerLeadRequest",
-  },
+  { method: "DELETE", path: "/seller-register/pvt/seller-leads/{sellerLeadId}", operationId: "RemoveSellerLead" },
+  { method: "GET", path: "/seller-register/pvt/seller-leads/{sellerLeadId}", operationId: "RetrieveSellerLead" },
+  { method: "PUT", path: "/seller-register/pvt/seller-leads/{sellerLeadId}", operationId: "AcceptSellerLead" },
+  { method: "PUT", path: "/seller-register/pvt/seller-leads/{sellerLeadId}/seller", operationId: "CreateSellerFromSellerLead" },
+  { method: "PUT", path: "/seller-register/pvt/seller-leads/{sellerLeadId}/status", operationId: "ResendSellerLeadRequest" },
   { method: "GET", path: "/seller-register/pvt/sellers", operationId: "GetListSellers" },
   { method: "POST", path: "/seller-register/pvt/sellers", operationId: "UpsertSellerRequest" },
   { method: "GET", path: "/seller-register/pvt/sellers/{sellerId}", operationId: "GetRetrieveSeller" },
   { method: "PATCH", path: "/seller-register/pvt/sellers/{sellerId}", operationId: "UpdateSeller" },
-  {
-    method: "GET",
-    path: "/seller-register/pvt/sellers/{sellerId}/commissions",
-    operationId: "ListSellerCommissions",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/sellers/{sellerId}/commissions/categories",
-    operationId: "BulkUpsertSellerCommissions",
-  },
-  {
-    method: "DELETE",
-    path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-    operationId: "RemoveSellerCommissions",
-  },
-  {
-    method: "GET",
-    path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-    operationId: "RetrieveSellerCommissions",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-    operationId: "UpsertSellerCommissions",
-  },
-  {
-    method: "GET",
-    path: "/seller-register/pvt/sellers/{sellerId}/sales-channel/mapping",
-    operationId: "RetrieveMapping",
-  },
-  {
-    method: "PUT",
-    path: "/seller-register/pvt/sellers/{sellerId}/sales-channel/mapping",
-    operationId: "UpsertMapping",
-  },
+  { method: "GET", path: "/seller-register/pvt/sellers/{sellerId}/commissions", operationId: "ListSellerCommissions" },
+  { method: "PUT", path: "/seller-register/pvt/sellers/{sellerId}/commissions/categories", operationId: "BulkUpsertSellerCommissions" },
+  { method: "DELETE", path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", operationId: "RemoveSellerCommissions" },
+  { method: "GET", path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", operationId: "RetrieveSellerCommissions" },
+  { method: "PUT", path: "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", operationId: "UpsertSellerCommissions" },
+  { method: "GET", path: "/seller-register/pvt/sellers/{sellerId}/sales-channel/mapping", operationId: "RetrieveMapping" },
+  { method: "PUT", path: "/seller-register/pvt/sellers/{sellerId}/sales-channel/mapping", operationId: "UpsertMapping" },
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -106,13 +63,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 export type QueryValue = string | number | boolean | null | undefined;
 
 /** Recursive JSON value used for undocumented response bodies. */
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 /** Per-call options shared by every SDK method. */
 export interface CallOptions {
@@ -369,6 +320,7 @@ export class ApiError extends Error {
 const DEFAULT_ACCOUNT = "apiexamples";
 const DEFAULT_ENVIRONMENT = "vtexcommercestable";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 interface CallSpec {
   pathParams?: Record<string, string | number>;
@@ -378,17 +330,14 @@ interface CallSpec {
   signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**
@@ -414,6 +363,7 @@ export class OrchidClient {
     this.accountName = options.accountName ?? DEFAULT_ACCOUNT;
     this.environment = options.environment ?? DEFAULT_ENVIRONMENT;
     this.baseUrl = options.baseUrl ?? `https://${this.accountName}.${this.environment}.com.br/api`;
+    assertNoCredentials(this.baseUrl);
     this.appKey = options.appKey;
     this.appToken = options.appToken;
     this.headers = options.headers ?? {};
@@ -429,42 +379,39 @@ export class OrchidClient {
     pathParams: Record<string, string | number> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
+    assertSafePath(pathTemplate);
     const filled = pathTemplate.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
-      const value = pathParams[name];
-      if (value === undefined) {
+      const raw = Object.prototype.hasOwnProperty.call(pathParams, name) ? pathParams[name] : undefined;
+      if (raw === undefined || raw === null) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      return encodeURIComponent(assertSafePathParam(name, raw));
     });
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = parseBaseUrl(base);
     const relative = filled.startsWith("/") ? filled : `/${filled}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin || url.hostname !== baseUrl.hostname) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+      if (value === undefined || value === null || value === "") continue;
+      url.searchParams.set(sanitizeHeaderName(key), sanitizeHeaderValue(String(value)));
     }
     return url;
   }
 
   /** `POST /notificator/{sellerId}/changenotification/{skuId}/inventory` */
   async notifyInventoryChange(params: NotificationParams, options: CallOptions = {}): Promise<void> {
-    await this.request<void>(
-      "POST",
-      "/notificator/{sellerId}/changenotification/{skuId}/inventory",
-      {
-        pathParams: { sellerId: params.sellerId, skuId: params.skuId },
-        query: this.tenant(params),
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+    await this.request<void>("POST", "/notificator/{sellerId}/changenotification/{skuId}/inventory", {
+      pathParams: { sellerId: params.sellerId, skuId: params.skuId },
+      query: this.tenant(params),
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `POST /notificator/{sellerId}/changenotification/{skuId}/price` */
@@ -478,18 +425,9 @@ export class OrchidClient {
   }
 
   /** `GET /offer-manager/pvt/offers` */
-  async listMatchedOffers(
-    params: OffersListParams = {},
-    options: CallOptions = {}
-  ): Promise<MatchedOffer[]> {
+  async listMatchedOffers(params: OffersListParams = {}, options: CallOptions = {}): Promise<MatchedOffer[]> {
     return this.request<MatchedOffer[]>("GET", "/offer-manager/pvt/offers", {
-      query: {
-        ...this.tenant(params),
-        sort: params.sort,
-        rows: params.rows,
-        start: params.start,
-        fq: params.fq,
-      },
+      query: { ...this.tenant(params), sort: params.sort, rows: params.rows, start: params.start, fq: params.fq },
       signal: options.signal,
       headers: options.headers,
     });
@@ -516,10 +454,7 @@ export class OrchidClient {
   }
 
   /** `GET /seller-register/pvt/seller-leads` */
-  async listSellerLeads(
-    params: SellerLeadsListParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonValue> {
+  async listSellerLeads(params: SellerLeadsListParams = {}, options: CallOptions = {}): Promise<JsonValue> {
     return this.request<JsonValue>("GET", "/seller-register/pvt/seller-leads", {
       query: {
         ...this.tenant(params),
@@ -556,10 +491,7 @@ export class OrchidClient {
   }
 
   /** `GET /seller-register/pvt/seller-leads/{sellerLeadId}` */
-  async retrieveSellerLead(
-    params: SellerLeadParams,
-    options: CallOptions = {}
-  ): Promise<JsonValue> {
+  async retrieveSellerLead(params: SellerLeadParams, options: CallOptions = {}): Promise<JsonValue> {
     return this.request<JsonValue>("GET", "/seller-register/pvt/seller-leads/{sellerLeadId}", {
       pathParams: { sellerLeadId: params.sellerLeadId },
       query: this.tenant(params),
@@ -602,17 +534,13 @@ export class OrchidClient {
     body: ResendSellerLeadInput,
     options: CallOptions = {}
   ): Promise<JsonValue> {
-    return this.request<JsonValue>(
-      "PUT",
-      "/seller-register/pvt/seller-leads/{sellerLeadId}/status",
-      {
-        pathParams: { sellerLeadId: params.sellerLeadId },
-        query: this.tenant(params),
-        body,
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+    return this.request<JsonValue>("PUT", "/seller-register/pvt/seller-leads/{sellerLeadId}/status", {
+      pathParams: { sellerLeadId: params.sellerLeadId },
+      query: this.tenant(params),
+      body,
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `GET /seller-register/pvt/sellers` */
@@ -673,10 +601,7 @@ export class OrchidClient {
   }
 
   /** `GET /seller-register/pvt/sellers/{sellerId}/commissions` */
-  async listSellerCommissions(
-    params: SellerParams,
-    options: CallOptions = {}
-  ): Promise<JsonValue> {
+  async listSellerCommissions(params: SellerParams, options: CallOptions = {}): Promise<JsonValue> {
     return this.request<JsonValue>("GET", "/seller-register/pvt/sellers/{sellerId}/commissions", {
       pathParams: { sellerId: params.sellerId },
       query: this.tenant(params),
@@ -691,51 +616,33 @@ export class OrchidClient {
     body: readonly CommissionInput[],
     options: CallOptions = {}
   ): Promise<JsonValue> {
-    return this.request<JsonValue>(
-      "PUT",
-      "/seller-register/pvt/sellers/{sellerId}/commissions/categories",
-      {
-        pathParams: { sellerId: params.sellerId },
-        query: this.tenant(params),
-        body,
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+    return this.request<JsonValue>("PUT", "/seller-register/pvt/sellers/{sellerId}/commissions/categories", {
+      pathParams: { sellerId: params.sellerId },
+      query: this.tenant(params),
+      body,
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `DELETE /seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}` */
-  async removeSellerCommission(
-    params: SellerCommissionParams,
-    options: CallOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>(
-      "DELETE",
-      "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-      {
-        pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
-        query: this.tenant(params),
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+  async removeSellerCommission(params: SellerCommissionParams, options: CallOptions = {}): Promise<JsonValue> {
+    return this.request<JsonValue>("DELETE", "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", {
+      pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
+      query: this.tenant(params),
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `GET /seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}` */
-  async getSellerCommission(
-    params: SellerCommissionParams,
-    options: CallOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>(
-      "GET",
-      "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-      {
-        pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
-        query: this.tenant(params),
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+  async getSellerCommission(params: SellerCommissionParams, options: CallOptions = {}): Promise<JsonValue> {
+    return this.request<JsonValue>("GET", "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", {
+      pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
+      query: this.tenant(params),
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `PUT /seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}` */
@@ -744,24 +651,17 @@ export class OrchidClient {
     body: CommissionInput,
     options: CallOptions = {}
   ): Promise<JsonValue> {
-    return this.request<JsonValue>(
-      "PUT",
-      "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}",
-      {
-        pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
-        query: this.tenant(params),
-        body,
-        signal: options.signal,
-        headers: options.headers,
-      }
-    );
+    return this.request<JsonValue>("PUT", "/seller-register/pvt/sellers/{sellerId}/commissions/{categoryId}", {
+      pathParams: { sellerId: params.sellerId, categoryId: params.categoryId },
+      query: this.tenant(params),
+      body,
+      signal: options.signal,
+      headers: options.headers,
+    });
   }
 
   /** `GET /seller-register/pvt/sellers/{sellerId}/sales-channel/mapping` */
-  async getSalesChannelMapping(
-    params: SellerParams,
-    options: CallOptions = {}
-  ): Promise<SalesChannelMapping[]> {
+  async getSalesChannelMapping(params: SellerParams, options: CallOptions = {}): Promise<SalesChannelMapping[]> {
     return this.request<SalesChannelMapping[]>(
       "GET",
       "/seller-register/pvt/sellers/{sellerId}/sales-channel/mapping",
@@ -800,7 +700,25 @@ export class OrchidClient {
     };
   }
 
+  /** Redact the configured credentials from anything that may reach a caller. */
+  private redact(message: string): string {
+    return redactSecrets(message, [this.appToken, this.appKey]);
+  }
+
+  /**
+   * Validate the tenant segments that end up both in the host and in the
+   * query string, so a caller can never point a request at another origin.
+   */
+  private checkTenant(query: Record<string, QueryValue> | undefined): void {
+    if (!query) return;
+    const account = query.accountName;
+    const environment = query.environment;
+    if (typeof account === "string") assertSafeHostSegment("accountName", account);
+    if (typeof environment === "string") assertSafeHostSegment("environment", environment);
+  }
+
   private async request<T>(method: string, pathTemplate: string, spec: CallSpec): Promise<T> {
+    this.checkTenant(spec.query);
     const url = this.buildUrl(pathTemplate, spec.pathParams, spec.query);
     let lastError: unknown = null;
 
@@ -812,10 +730,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(spec.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (!headers.has("Accept")) headers.set("Accept", "application/json");
         if (this.appKey) headers.set("X-VTEX-API-AppKey", sanitizeHeaderValue(this.appKey));
@@ -824,7 +742,7 @@ export class OrchidClient {
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (spec.body !== undefined) {
           if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(spec.body);
+          init.body = safeStringifyBody(spec.body);
         }
 
         const response = await this.fetchFn(url, init);
@@ -851,7 +769,7 @@ export class OrchidClient {
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for ${method} ${pathTemplate}`,
+          this.redact(`HTTP ${response.status} for ${method} ${pathTemplate}`),
           response.status,
           parsed
         );
@@ -880,7 +798,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
@@ -889,4 +807,15 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Harden request params: refuse polluted JSON and drop forbidden keys. */
+export function hardenParams(params: Record<string, unknown>): Record<string, unknown> {
+  assertSafeJson(params);
+  return safeMerge(params);
+}
+
+/** True when `value` is a plain record (used by callers validating MCP input). */
+export function isParamsObject(value: unknown): value is Record<string, unknown> {
+  return isRecord(value);
 }
