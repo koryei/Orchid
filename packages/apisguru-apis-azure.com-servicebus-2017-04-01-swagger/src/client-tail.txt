@@ -1,0 +1,13 @@
+Layout of the Service Bus SDK
+=============================
+
+src/endpoints.ts   one short row per OpenAPI operation: "METHOD path operationId"
+src/client.ts      splits the rows, exports SDK_ENDPOINTS, dispatches by operation id
+src/method-table.ts installs one forwarding method per row on the client prototype
+src/methods.ts     the typed signatures of those methods (type only, erased at build)
+src/types.ts       data types, parameter shapes and ApiError
+src/security.ts    path/header/query sanitising helpers
+src/mcp.ts         semantic MCP server, one Zod-validated tool per operation
+
+Adding an operation means adding a single row to src/endpoints.ts plus its
+signature in src/methods.ts; nothing else changes.
