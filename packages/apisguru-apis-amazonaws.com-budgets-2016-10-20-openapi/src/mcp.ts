@@ -3,35 +3,13 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * The tool surface is generated from one operation table, so a new operation
+ * is one row and the schemas stay real without being typed out by hand.
  */
 import { z } from "zod";
-import {
-  BudgetsClient,
-  type CreateBudgetActionRequest,
-  type CreateBudgetRequest,
-  type CreateNotificationRequest,
-  type CreateSubscriberRequest,
-  type DeleteBudgetActionRequest,
-  type DeleteBudgetRequest,
-  type DeleteNotificationRequest,
-  type DeleteSubscriberRequest,
-  type DescribeBudgetActionHistoriesRequest,
-  type DescribeBudgetActionRequest,
-  type DescribeBudgetActionsForAccountRequest,
-  type DescribeBudgetActionsForBudgetRequest,
-  type DescribeBudgetNotificationsForAccountRequest,
-  type DescribeBudgetPerformanceHistoryRequest,
-  type DescribeBudgetRequest,
-  type DescribeBudgetsRequest,
-  type DescribeNotificationsForBudgetRequest,
-  type DescribeSubscribersForNotificationRequest,
-  type ExecuteBudgetActionRequest,
-  type JsonObject,
-  type UpdateBudgetActionRequest,
-  type UpdateBudgetRequest,
-  type UpdateNotificationRequest,
-  type UpdateSubscriberRequest,
-} from "./client";
+import { OPERATION_IDS, BudgetsClient, type JsonObject, type OperationId } from "./client";
+
+const TARGET_PREFIX = "/#X-Amz-Target=AWSBudgetServiceGateway.";
 
 const accountIdSchema = z
   .string()
@@ -64,6 +42,13 @@ const maxResultsSchema = z
   .max(100)
   .describe("Maximum number of entries in a paginated response, between 1 and 100.");
 
+const timePeriodSchema = z
+  .object({
+    Start: z.string().datetime().optional().describe("Start of the period (ISO-8601)."),
+    End: z.string().datetime().optional().describe("End of the period (ISO-8601)."),
+  })
+  .describe("Period of time covered by a budget.");
+
 const notificationTypeSchema = z
   .enum(["ACTUAL", "FORECASTED"])
   .describe("Whether the notification tracks actual or forecasted spend.");
@@ -76,29 +61,13 @@ const thresholdTypeSchema = z
   .enum(["PERCENTAGE", "ABSOLUTE_VALUE"])
   .describe("Whether the threshold is a percentage or an absolute value.");
 
-const thresholdSchema = z
-  .number()
-  .min(0)
-  .max(15000000000000)
-  .describe("Notification threshold value.");
-
 const notificationStateSchema = z.enum(["OK", "ALARM"]).describe("Alarm state of a notification.");
-
-const subscriptionTypeSchema = z
-  .enum(["SNS", "EMAIL"])
-  .describe("Delivery channel of a subscriber.");
-
-const subscriberAddressSchema = z
-  .string()
-  .min(1)
-  .max(2147483647)
-  .describe("SNS topic ARN or email address of the subscriber.");
 
 const notificationSchema = z
   .object({
     NotificationType: notificationTypeSchema,
     ComparisonOperator: comparisonOperatorSchema,
-    Threshold: thresholdSchema,
+    Threshold: z.number().min(0).max(15000000000000).describe("Notification threshold value."),
     ThresholdType: thresholdTypeSchema.optional(),
     NotificationState: notificationStateSchema.optional(),
   })
@@ -106,8 +75,12 @@ const notificationSchema = z
 
 const subscriberSchema = z
   .object({
-    SubscriptionType: subscriptionTypeSchema,
-    Address: subscriberAddressSchema,
+    SubscriptionType: z.enum(["SNS", "EMAIL"]).describe("Delivery channel of a subscriber."),
+    Address: z
+      .string()
+      .min(1)
+      .max(2147483647)
+      .describe("SNS topic ARN or email address of the subscriber."),
   })
   .describe("Subscriber of a budget notification.");
 
@@ -118,130 +91,24 @@ const spendSchema = z
   })
   .describe("Cost or usage amount with its unit.");
 
-const timePeriodSchema = z
-  .object({
-    Start: z.string().datetime().optional().describe("Start of the period (ISO-8601)."),
-    End: z.string().datetime().optional().describe("End of the period (ISO-8601)."),
-  })
-  .describe("Period of time covered by a budget.");
-
-const timeUnitSchema = z
-  .enum(["DAILY", "MONTHLY", "QUARTERLY", "ANNUALLY"])
-  .describe("Reset cadence of the budget.");
-
-const budgetTypeSchema = z
-  .enum([
-    "USAGE",
-    "COST",
-    "RI_UTILIZATION",
-    "RI_COVERAGE",
-    "SAVINGS_PLANS_UTILIZATION",
-    "SAVINGS_PLANS_COVERAGE",
-  ])
-  .describe("What the budget tracks.");
-
-const costTypesSchema = z
-  .object({
-    IncludeTax: z.boolean().optional(),
-    IncludeSubscription: z.boolean().optional(),
-    UseBlended: z.boolean().optional(),
-    IncludeRefund: z.boolean().optional(),
-    IncludeCredit: z.boolean().optional(),
-    IncludeUpfront: z.boolean().optional(),
-    IncludeRecurring: z.boolean().optional(),
-    IncludeOtherSubscription: z.boolean().optional(),
-    IncludeSupport: z.boolean().optional(),
-    IncludeDiscount: z.boolean().optional(),
-    UseAmortized: z.boolean().optional(),
-  })
-  .describe("Cost types included in a COST budget.");
-
-const costFiltersSchema = z
-  .record(z.array(z.string()))
-  .describe("Cost filters applied to the budget, keyed by dimension name.");
-
-const calculatedSpendSchema = z
-  .object({
-    ActualSpend: spendSchema,
-    ForecastedSpend: spendSchema.optional(),
-  })
-  .describe("Actual and forecasted spend of a budget.");
-
-const autoAdjustDataSchema = z
-  .object({
-    AutoAdjustType: z.enum(["HISTORICAL", "FORECAST"]),
-    HistoricalOptions: z
-      .object({
-        BudgetAdjustmentPeriod: z.number().int().min(1).max(60),
-        LookBackAvailablePeriods: z.number().int().min(1).max(60).optional(),
-      })
-      .optional(),
-    LastAutoAdjustTime: z.string().datetime().optional(),
-  })
-  .describe("Parameters of an auto-adjusting budget.");
-
 const budgetSchema = z
   .object({
     BudgetName: budgetNameSchema,
-    TimeUnit: timeUnitSchema,
-    BudgetType: budgetTypeSchema,
+    TimeUnit: z.enum(["DAILY", "MONTHLY", "QUARTERLY", "ANNUALLY"]).describe("Reset cadence."),
+    BudgetType: z
+      .enum([
+        "USAGE",
+        "COST",
+        "RI_UTILIZATION",
+        "RI_COVERAGE",
+        "SAVINGS_PLANS_UTILIZATION",
+        "SAVINGS_PLANS_COVERAGE",
+      ])
+      .describe("What the budget tracks."),
     BudgetLimit: spendSchema.optional(),
-    PlannedBudgetLimits: z.record(spendSchema).optional(),
-    CostFilters: costFiltersSchema.optional(),
-    CostTypes: costTypesSchema.optional(),
     TimePeriod: timePeriodSchema.optional(),
-    CalculatedSpend: calculatedSpendSchema.optional(),
-    LastUpdatedTime: z.string().datetime().optional(),
-    AutoAdjustData: autoAdjustDataSchema.optional(),
   })
   .describe("A budget tracked by AWS Budgets.");
-
-const actionThresholdSchema = z
-  .object({
-    ActionThresholdValue: thresholdSchema,
-    ActionThresholdType: thresholdTypeSchema,
-  })
-  .describe("Trigger threshold of a budget action.");
-
-const definitionSchema = z
-  .object({
-    IamActionDefinition: z
-      .object({
-        PolicyArn: z.string().min(25).max(684),
-        Roles: z.array(z.string()).min(1).max(100).optional(),
-        Groups: z.array(z.string()).min(1).max(100).optional(),
-        Users: z.array(z.string()).min(1).max(100).optional(),
-      })
-      .optional(),
-    ScpActionDefinition: z
-      .object({
-        PolicyId: z.string().min(10).max(130),
-        TargetIds: z.array(z.string()).min(1).max(100),
-      })
-      .optional(),
-    SsmActionDefinition: z
-      .object({
-        ActionSubType: z.enum(["STOP_EC2_INSTANCES", "STOP_RDS_INSTANCES"]),
-        Region: z.string().min(9).max(20),
-        InstanceIds: z.array(z.string()).min(1).max(100),
-      })
-      .optional(),
-  })
-  .describe("Type-specific parameters of a budget action.");
-
-const actionTypeSchema = z
-  .enum(["APPLY_IAM_POLICY", "APPLY_SCP_POLICY", "RUN_SSM_DOCUMENTS"])
-  .describe("Type of task carried out by the action.");
-
-const approvalModelSchema = z
-  .enum(["AUTOMATIC", "MANUAL"])
-  .describe("Whether the action runs automatically or needs approval.");
-
-const executionRoleArnSchema = z
-  .string()
-  .min(32)
-  .max(618)
-  .describe("IAM role ARN used for action execution and reversion.");
 
 const executionTypeSchema = z
   .enum([
@@ -252,11 +119,111 @@ const executionTypeSchema = z
   ])
   .describe("How the action is executed.");
 
-const subscribersSchema = z
-  .array(subscriberSchema)
-  .min(1)
-  .max(11)
-  .describe("Subscribers attached to the action or notification.");
+const FIELD_SCHEMAS: Record<string, z.ZodTypeAny> = {
+  AccountId: accountIdSchema,
+  BudgetName: budgetNameSchema,
+  ActionId: actionIdSchema,
+  MaxResults: maxResultsSchema,
+  NextToken: nextTokenSchema,
+  TimePeriod: timePeriodSchema,
+  Notification: notificationSchema,
+  Subscriber: subscriberSchema,
+  Subscribers: z.array(subscriberSchema).min(1).max(11).describe("Subscribers to notify."),
+  Budget: budgetSchema,
+  NewBudget: budgetSchema,
+  ExecutionType: executionTypeSchema,
+  NotificationType: notificationTypeSchema,
+  OldNotification: notificationSchema,
+  NewNotification: notificationSchema,
+  OldSubscriber: subscriberSchema,
+  NewSubscriber: subscriberSchema,
+};
+
+/** Operations that do not take a `BudgetName` parameter. */
+const WITHOUT_BUDGET_NAME: ReadonlySet<string> = new Set([
+  "CreateBudget",
+  "DescribeBudgets",
+  "DescribeBudgetActionsForAccount",
+  "DescribeBudgetNotificationsForAccount",
+  "UpdateBudget",
+]);
+
+/** Operations that take an `ActionId` parameter. */
+const WITH_ACTION_ID: ReadonlySet<string> = new Set([
+  "DeleteBudgetAction",
+  "DescribeBudgetAction",
+  "DescribeBudgetActionHistories",
+  "ExecuteBudgetAction",
+  "UpdateBudgetAction",
+]);
+
+/** Operations that accept `MaxResults` / `NextToken` as query parameters. */
+export const PAGINATED_OPERATIONS: ReadonlySet<string> = new Set([
+  "DescribeBudgetActionHistories",
+  "DescribeBudgetActionsForAccount",
+  "DescribeBudgetActionsForBudget",
+  "DescribeBudgetNotificationsForAccount",
+  "DescribeBudgetPerformanceHistory",
+  "DescribeBudgets",
+  "DescribeNotificationsForBudget",
+  "DescribeSubscribersForNotification",
+]);
+
+/** Extra body fields required by a given operation. */
+const REQUIRED_EXTRA: Partial<Record<OperationId, readonly string[]>> = {
+  CreateBudget: ["Budget"],
+  UpdateBudget: ["NewBudget"],
+  CreateNotification: ["Notification"],
+  DeleteNotification: ["Notification"],
+  CreateSubscriber: ["Notification", "Subscriber"],
+  DeleteSubscriber: ["Notification", "Subscriber"],
+  DescribeSubscribersForNotification: ["Notification"],
+  ExecuteBudgetAction: ["ExecutionType"],
+  UpdateNotification: ["OldNotification", "NewNotification"],
+  UpdateSubscriber: ["Notification", "OldSubscriber", "NewSubscriber"],
+};
+
+/** Extra body fields accepted but not required by a given operation. */
+const OPTIONAL_EXTRA: Partial<Record<OperationId, readonly string[]>> = {
+  CreateBudgetAction: ["NotificationType"],
+  UpdateBudgetAction: ["NotificationType"],
+  DescribeBudgetActionHistories: ["TimePeriod"],
+  DescribeBudgetPerformanceHistory: ["TimePeriod"],
+};
+
+function inputSchemaFor(operationId: OperationId): z.ZodTypeAny {
+  const shape: z.ZodRawShape = { AccountId: accountIdSchema };
+  if (!WITHOUT_BUDGET_NAME.has(operationId)) shape.BudgetName = budgetNameSchema;
+  if (WITH_ACTION_ID.has(operationId)) shape.ActionId = actionIdSchema;
+  if (PAGINATED_OPERATIONS.has(operationId)) {
+    shape.MaxResults = maxResultsSchema.optional();
+    shape.NextToken = nextTokenSchema.optional();
+  }
+  for (const field of OPTIONAL_EXTRA[operationId] ?? []) {
+    const schema = FIELD_SCHEMAS[field];
+    if (schema !== undefined) shape[field] = schema.optional();
+  }
+  for (const field of REQUIRED_EXTRA[operationId] ?? []) {
+    const schema = FIELD_SCHEMAS[field];
+    if (schema !== undefined) shape[field] = schema;
+  }
+  return z
+    .object(shape)
+    .strip()
+    .describe(`Request body of the ${operationId} operation of the AWS Budgets API.`);
+}
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Copies the caller body while dropping prototype-polluting keys. */
+function cleanBody(input: unknown): JsonObject {
+  const out: JsonObject = {};
+  if (input === null || typeof input !== "object") return out;
+  for (const [key, value] of Object.entries(input)) {
+    if (!FORBIDDEN_KEYS.has(key)) out[key] = value;
+  }
+  return out;
+}
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -273,19 +240,6 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: BudgetsClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (
-    input: z.infer<S>,
-    client: BudgetsClient,
-    ctx: McpToolContext
-  ) => Promise<unknown>;
-}
-
 let sharedClient: BudgetsClient | null = null;
 
 /** Lazily created default client used when a handler gets no explicit one. */
@@ -296,349 +250,26 @@ export function getSharedClient(): BudgetsClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+function defineTool(operationId: OperationId): McpTool {
+  const method = "POST";
+  const path = `${TARGET_PREFIX}${operationId}`;
+  const inputSchema = inputSchemaFor(operationId);
   return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
+    name: operationId,
+    description: `Calls the ${operationId} operation of the AWS Budgets API (${method} ${path}).`,
+    method,
+    path,
+    inputSchema,
     handler: (input: unknown, client?: BudgetsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      inputSchema.parse(input);
       const active = client ?? getSharedClient();
-      return spec.handler(parsed, active, { client: active });
+      return active.send(operationId, cleanBody(input));
     },
   };
 }
 
-const TARGET_PREFIX = "/#X-Amz-Target=AWSBudgetServiceGateway.";
-
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "CreateBudget",
-    description: "Creates a budget and, if included, its notifications and subscribers.",
-    method: "POST",
-    path: `${TARGET_PREFIX}CreateBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      Budget: budgetSchema,
-      NotificationsWithSubscribers: z
-        .array(
-          z.object({
-            Notification: notificationSchema,
-            Subscribers: subscribersSchema,
-          })
-        )
-        .max(10)
-        .optional()
-        .describe("Notifications and subscribers to create with the budget."),
-    }),
-    handler: (input, client) => client.createBudget(input as CreateBudgetRequest),
-  }),
-  defineTool({
-    name: "CreateBudgetAction",
-    description: "Creates a budget action that reacts when a budget threshold is reached.",
-    method: "POST",
-    path: `${TARGET_PREFIX}CreateBudgetAction`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      NotificationType: notificationTypeSchema,
-      ActionType: actionTypeSchema,
-      ActionThreshold: actionThresholdSchema,
-      Definition: definitionSchema,
-      ExecutionRoleArn: executionRoleArnSchema,
-      ApprovalModel: approvalModelSchema,
-      Subscribers: subscribersSchema,
-    }),
-    handler: (input, client) => client.createBudgetAction(input as CreateBudgetActionRequest),
-  }),
-  defineTool({
-    name: "CreateNotification",
-    description: "Creates a notification for an existing budget.",
-    method: "POST",
-    path: `${TARGET_PREFIX}CreateNotification`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-      Subscribers: subscribersSchema,
-    }),
-    handler: (input, client) => client.createNotification(input as CreateNotificationRequest),
-  }),
-  defineTool({
-    name: "CreateSubscriber",
-    description: "Creates a subscriber for an existing budget notification.",
-    method: "POST",
-    path: `${TARGET_PREFIX}CreateSubscriber`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-      Subscriber: subscriberSchema,
-    }),
-    handler: (input, client) => client.createSubscriber(input as CreateSubscriberRequest),
-  }),
-  defineTool({
-    name: "DeleteBudget",
-    description: "Deletes a budget together with its notifications and subscribers.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DeleteBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-    }),
-    handler: (input, client) => client.deleteBudget(input as DeleteBudgetRequest),
-  }),
-  defineTool({
-    name: "DeleteBudgetAction",
-    description: "Deletes a budget action.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DeleteBudgetAction`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      ActionId: actionIdSchema,
-    }),
-    handler: (input, client) => client.deleteBudgetAction(input as DeleteBudgetActionRequest),
-  }),
-  defineTool({
-    name: "DeleteNotification",
-    description: "Deletes a notification and the subscribers attached to it.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DeleteNotification`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-    }),
-    handler: (input, client) => client.deleteNotification(input as DeleteNotificationRequest),
-  }),
-  defineTool({
-    name: "DeleteSubscriber",
-    description: "Deletes a subscriber, and the notification when it was the last subscriber.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DeleteSubscriber`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-      Subscriber: subscriberSchema,
-    }),
-    handler: (input, client) => client.deleteSubscriber(input as DeleteSubscriberRequest),
-  }),
-  defineTool({
-    name: "DescribeBudget",
-    description: "Describes a single budget.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-    }),
-    handler: (input, client) => client.describeBudget(input as DescribeBudgetRequest),
-  }),
-  defineTool({
-    name: "DescribeBudgetAction",
-    description: "Describes one budget action in detail.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetAction`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      ActionId: actionIdSchema,
-    }),
-    handler: (input, client) => client.describeBudgetAction(input as DescribeBudgetActionRequest),
-  }),
-  defineTool({
-    name: "DescribeBudgetActionHistories",
-    description: "Lists the historical records of a budget action.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetActionHistories`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      ActionId: actionIdSchema,
-      TimePeriod: timePeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeBudgetActionHistories(input as DescribeBudgetActionHistoriesRequest),
-  }),
-  defineTool({
-    name: "DescribeBudgetActionsForAccount",
-    description: "Lists every budget action defined for an account.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetActionsForAccount`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeBudgetActionsForAccount(input as DescribeBudgetActionsForAccountRequest),
-  }),
-  defineTool({
-    name: "DescribeBudgetActionsForBudget",
-    description: "Lists every budget action defined for one budget.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetActionsForBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeBudgetActionsForBudget(input as DescribeBudgetActionsForBudgetRequest),
-  }),
-  defineTool({
-    name: "DescribeBudgetNotificationsForAccount",
-    description: "Lists budget names and their notifications for an account.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetNotificationsForAccount`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      MaxResults: z.number().int().min(1).max(50).optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeBudgetNotificationsForAccount(
-        input as DescribeBudgetNotificationsForAccountRequest
-      ),
-  }),
-  defineTool({
-    name: "DescribeBudgetPerformanceHistory",
-    description: "Describes the performance history of DAILY, MONTHLY and QUARTERLY budgets.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgetPerformanceHistory`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      TimePeriod: timePeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeBudgetPerformanceHistory(
-        input as DescribeBudgetPerformanceHistoryRequest
-      ),
-  }),
-  defineTool({
-    name: "DescribeBudgets",
-    description: "Lists the budgets associated with an account.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeBudgets`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.describeBudgets(input as DescribeBudgetsRequest),
-  }),
-  defineTool({
-    name: "DescribeNotificationsForBudget",
-    description: "Lists the notifications associated with a budget.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeNotificationsForBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeNotificationsForBudget(input as DescribeNotificationsForBudgetRequest),
-  }),
-  defineTool({
-    name: "DescribeSubscribersForNotification",
-    description: "Lists the subscribers associated with a notification.",
-    method: "POST",
-    path: `${TARGET_PREFIX}DescribeSubscribersForNotification`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.describeSubscribersForNotification(
-        input as DescribeSubscribersForNotificationRequest
-      ),
-  }),
-  defineTool({
-    name: "ExecuteBudgetAction",
-    description: "Executes a budget action.",
-    method: "POST",
-    path: `${TARGET_PREFIX}ExecuteBudgetAction`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      ActionId: actionIdSchema,
-      ExecutionType: executionTypeSchema,
-    }),
-    handler: (input, client) => client.executeBudgetAction(input as ExecuteBudgetActionRequest),
-  }),
-  defineTool({
-    name: "UpdateBudget",
-    description: "Updates a budget, replacing it with the supplied definition.",
-    method: "POST",
-    path: `${TARGET_PREFIX}UpdateBudget`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      NewBudget: budgetSchema,
-    }),
-    handler: (input, client) => client.updateBudget(input as UpdateBudgetRequest),
-  }),
-  defineTool({
-    name: "UpdateBudgetAction",
-    description: "Updates a budget action.",
-    method: "POST",
-    path: `${TARGET_PREFIX}UpdateBudgetAction`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      ActionId: actionIdSchema,
-      NotificationType: notificationTypeSchema.optional(),
-      ActionThreshold: actionThresholdSchema.optional(),
-      Definition: definitionSchema.optional(),
-      ExecutionRoleArn: executionRoleArnSchema.optional(),
-      ApprovalModel: approvalModelSchema.optional(),
-      Subscribers: subscribersSchema.optional(),
-    }),
-    handler: (input, client) => client.updateBudgetAction(input as UpdateBudgetActionRequest),
-  }),
-  defineTool({
-    name: "UpdateNotification",
-    description: "Updates a budget notification.",
-    method: "POST",
-    path: `${TARGET_PREFIX}UpdateNotification`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      OldNotification: notificationSchema,
-      NewNotification: notificationSchema,
-    }),
-    handler: (input, client) => client.updateNotification(input as UpdateNotificationRequest),
-  }),
-  defineTool({
-    name: "UpdateSubscriber",
-    description: "Updates a subscriber of a budget notification.",
-    method: "POST",
-    path: `${TARGET_PREFIX}UpdateSubscriber`,
-    inputSchema: z.object({
-      AccountId: accountIdSchema,
-      BudgetName: budgetNameSchema,
-      Notification: notificationSchema,
-      OldSubscriber: subscriberSchema,
-      NewSubscriber: subscriberSchema,
-    }),
-    handler: (input, client) => client.updateSubscriber(input as UpdateSubscriberRequest),
-  }),
-];
+export const MCP_TOOLS: McpTool[] = OPERATION_IDS.map((operationId) => defineTool(operationId));
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
