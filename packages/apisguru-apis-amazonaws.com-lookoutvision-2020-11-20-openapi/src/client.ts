@@ -3,9 +3,10 @@ import {
   RETRYABLE_STATUS,
   TokenSource,
   asResponse,
+  decodeBody,
   encodePathParam,
-  parseBody,
   redactSecrets,
+  retryAfterMs,
   sanitizeHeaderName,
   sanitizeHeaderValue,
   sleep,
@@ -578,6 +579,7 @@ export interface DispatchOptions extends RequestOptions {
 
 const DEFAULT_REGION = "us-east-1";
 const CLIENT_TOKEN_HEADER = "X-Amzn-Client-Token";
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function defaultBaseUrl(region: string): string {
   return `https://lookoutvision.${region}.amazonaws.com`;
@@ -948,6 +950,13 @@ export class LookoutVisionClient {
     });
   }
 
+  /**
+   * Execute one request with retries, timeouts and single-flight auth refresh.
+   *
+   * The bearer credential is re-read on every attempt so a retry after a 401
+   * always carries the refreshed token, and the rejected token is handed to
+   * {@link TokenSource.invalidate} so concurrent 401s converge on one refresh.
+   */
   private async call(args: CallArgs): Promise<unknown> {
     const url = this.buildUrl(args.path, args.pathParams, args.query);
     const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
@@ -957,9 +966,23 @@ export class LookoutVisionClient {
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      args.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let onAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`Request timed out after ${this.timeoutMs}ms`));
+        }, this.timeoutMs);
+        onAbort = () => {
+          controller.abort();
+          reject(new Error("Request aborted"));
+        };
+        if (args.signal?.aborted === true) {
+          onAbort();
+          return;
+        }
+        args.signal?.addEventListener("abort", onAbort, { once: true });
+      });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
@@ -969,38 +992,43 @@ export class LookoutVisionClient {
         if (payload !== undefined && !headers.has("Content-Type")) {
           headers.set("Content-Type", "application/json");
         }
+        let bearer: string | null = null;
         if (this.tokens !== null && !headers.has("Authorization")) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${await this.tokens.get()}`));
+          bearer = await this.tokens.get();
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${bearer}`));
         }
 
-        const response = await this.fetchFn(url, {
-          method: args.method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const response = await Promise.race([
+          this.fetchFn(url, {
+            method: args.method,
+            headers,
+            body: payload,
+            signal: controller.signal,
+          }),
+          aborted,
+        ]);
+        const decoded = decodeBody(await response.text());
 
         if (response.ok) {
-          if (args.expectEmpty || parsed === undefined) {
+          if (args.expectEmpty || decoded.value === undefined) {
             return {};
           }
-          return parsed;
+          return decoded.value;
         }
         if (response.status === 401 && this.tokens !== null && !refreshed) {
           refreshed = true;
-          this.tokens.invalidate();
+          this.tokens.invalidate(bearer ?? undefined);
           continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
+        const detail = decoded.isJson ? "" : ` (non-JSON body: ${String(decoded.value).slice(0, 80)})`;
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${args.method} ${args.operationId}`),
+          redactSecrets(`HTTP ${response.status} for ${args.method} ${args.operationId}${detail}`),
           response.status,
-          parsed
+          decoded.value
         );
       } catch (error) {
         if (error instanceof ApiError) {
@@ -1013,8 +1041,12 @@ export class LookoutVisionClient {
         }
         throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
       } finally {
-        clearTimeout(timer);
-        args.signal?.removeEventListener("abort", forwardAbort);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+        if (onAbort !== undefined) {
+          args.signal?.removeEventListener("abort", onAbort);
+        }
       }
     }
 
@@ -1025,9 +1057,9 @@ export class LookoutVisionClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const headerDelay = retryAfterMs(response.headers.get("Retry-After"));
+    if (headerDelay > 0) {
+      return Math.min(headerDelay, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

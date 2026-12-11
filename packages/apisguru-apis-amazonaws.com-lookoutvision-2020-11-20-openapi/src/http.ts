@@ -99,30 +99,46 @@ export function redactSecrets(text: string): string {
  *
  * Concurrent callers share one in-flight refresh promise, so a burst of
  * requests can never race several OAuth refreshes (and never leaks a stale
- * token). {@link TokenSource.invalidate} forces the next caller to refresh.
+ * token). {@link TokenSource.invalidate} bumps an epoch so a refresh that was
+ * already in flight when the token was rejected can never repopulate the cache
+ * with the stale credential, while a refresh started *after* the rejection is
+ * still reused by every other rejected request.
  */
 export class TokenSource {
   private readonly provider: () => Promise<string>;
   private cached: string | null = null;
   private inFlight: Promise<string> | null = null;
+  private inFlightEpoch = -1;
+  private epoch = 0;
 
   constructor(provider: () => Promise<string>) {
     this.provider = provider;
+  }
+
+  /** Current cached credential, or `null` when a refresh is required. */
+  get current(): string | null {
+    return this.cached;
   }
 
   async get(): Promise<string> {
     if (this.cached !== null) {
       return this.cached;
     }
-    if (this.inFlight === null) {
+    if (this.inFlight === null || this.inFlightEpoch !== this.epoch) {
+      const epoch = this.epoch;
+      this.inFlightEpoch = epoch;
       this.inFlight = this.provider().then(
         (token) => {
-          this.cached = token;
-          this.inFlight = null;
+          if (epoch === this.epoch) {
+            this.cached = token;
+            this.inFlight = null;
+          }
           return token;
         },
         (error: unknown) => {
-          this.inFlight = null;
+          if (epoch === this.epoch) {
+            this.inFlight = null;
+          }
           throw error;
         }
       );
@@ -130,8 +146,23 @@ export class TokenSource {
     return this.inFlight;
   }
 
-  invalidate(): void {
+  /**
+   * Drop a rejected credential.
+   *
+   * When `stale` is the credential that was just rejected, the current refresh
+   * is kept so concurrent 401s converge on a single provider call; otherwise
+   * (no argument, or a different token) the refresh is discarded as well.
+   */
+  invalidate(stale?: string): void {
+    if (stale !== undefined && this.cached !== null && this.cached !== stale) {
+      return;
+    }
+    if (stale !== undefined && this.inFlight !== null && this.cached === null) {
+      return;
+    }
     this.cached = null;
+    this.inFlight = null;
+    this.epoch += 1;
   }
 }
 
@@ -142,16 +173,56 @@ export function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Parse a response body, falling back to the raw text when it is not JSON. */
-export function parseBody(text: string): unknown {
+/** Result of decoding a response body. */
+export interface DecodedBody {
+  /** True when the body was empty or parsed as JSON. */
+  readonly isJson: boolean;
+  /** Parsed JSON value, raw text for malformed JSON, `undefined` when empty. */
+  readonly value: unknown;
+}
+
+/** Decode a response body, flagging malformed JSON instead of hiding it. */
+export function decodeBody(text: string): DecodedBody {
   if (text.length === 0) {
-    return undefined;
+    return { isJson: true, value: undefined };
   }
   try {
-    return JSON.parse(text);
+    return { isJson: true, value: JSON.parse(text) };
   } catch {
-    return text;
+    return { isJson: false, value: text };
   }
+}
+
+/** Parse a response body, falling back to the raw text when it is not JSON. */
+export function parseBody(text: string): unknown {
+  return decodeBody(text).value;
+}
+
+/**
+ * Resolve a `Retry-After` header to a delay in milliseconds.
+ *
+ * The header is either delta-seconds or an HTTP date; both forms are honoured,
+ * negative deltas collapse to zero and a missing/garbage value returns 0 so the
+ * caller can fall back to its exponential backoff.
+ */
+export function retryAfterMs(header: string | null, now: number = Date.now()): number {
+  if (header === null) {
+    return 0;
+  }
+  const trimmed = header.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return 0;
+  }
+  const delta = at - now;
+  return delta > 0 ? delta : 0;
 }
 
 /** Narrow a decoded response body to the shape declared for an operation. */
