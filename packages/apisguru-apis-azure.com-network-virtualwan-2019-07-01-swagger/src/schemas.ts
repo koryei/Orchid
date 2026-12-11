@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PATH_PARAMS, subscriptionId } from "./schemas-head";
+import { jsonPayload, PATH_PARAMS, subscriptionId } from "./schemas-head";
 import type { Route } from "./routes";
 
 const subResource = z
@@ -327,15 +327,20 @@ export const placeholders = (path: string): string[] => [...path.matchAll(/\{([^
 /** Human readable description for a route row. */
 export const describe = (op: string, method: string, path: string): string => DESCRIPTIONS[op] ?? `${method} ${path}`;
 
-/** Build the strict Zod input schema for a route row. */
+/** Build the strict, hardened Zod input schema for a route row. */
 export function buildSchema(row: Route): z.ZodTypeAny {
   const [, , path, , hasBody, op] = row;
   const shape: Record<string, z.ZodTypeAny> = { subscriptionId };
   for (const name of placeholders(path).slice(1)) {
-    shape[name] = PATH_PARAMS[name] ?? z.string().min(1);
+    shape[name] = PATH_PARAMS[name] ?? z.string().min(1).max(512);
   }
   if (hasBody) {
-    shape.body = BODY_SCHEMAS[op] ?? z.object({}).passthrough();
+    shape.body = BODY_SCHEMAS[op] ?? z.object({}).strict();
   }
-  return z.object(shape).strict();
+  return z
+    .object(shape)
+    .strict()
+    .refine((value: unknown): boolean => jsonPayload.safeParse(value).success, {
+      message: "Payload too large, too deep or containing unsafe keys",
+    });
 }

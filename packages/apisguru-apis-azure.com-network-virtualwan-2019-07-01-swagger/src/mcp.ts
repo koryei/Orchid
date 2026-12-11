@@ -38,6 +38,15 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualwan-2019-07-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Bearer credentials and signed query parameters, anywhere in a message. */
+const SECRET_PATTERN = /(bearer\s+)[^\s"',;]+|((?:sig|token|access_token|code|secret|key)=)[^&\s"',;]+/gi;
+
+/** Strip credentials from any text that leaves the server. */
+const scrub = (text: string): string =>
+  text.replace(SECRET_PATTERN, (_match: string, bearer?: string, key?: string) =>
+    bearer ? `${bearer}[REDACTED]` : `${key ?? ""}[REDACTED]`
+  );
+
 /** `camelCase` method name -> `snake_case` MCP tool name. */
 const toolName = (name: string): string => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
@@ -47,7 +56,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = scrub(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -78,7 +88,7 @@ function buildTool(client: OrchidClient, row: Route): McpTool {
       if (hasBody) args.push(data.body);
       args.push({ subscriptionId: data.subscriptionId } as CallOptions);
       const call = (client as unknown as Record<string, Call | undefined>)[name];
-      if (!call) return errorResult(new Error(`Unknown SDK method: ${name}`));
+      if (typeof call !== "function") return errorResult(new Error(`Unknown SDK method: ${name}`));
       try {
         return textResult((await call.apply(client, args)) ?? { ok: true });
       } catch (error) {
@@ -106,7 +116,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = byName.get(name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${scrub(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

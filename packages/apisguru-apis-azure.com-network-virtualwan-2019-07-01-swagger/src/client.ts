@@ -5,9 +5,15 @@
  * Uses only Web Standards: `fetch`, `URL` and `AbortController`. Every
  * operation is described by one row of the table in `./routes`, so the whole
  * surface is dispatched through a single shared request function.
+ *
+ * Every externally supplied value is treated as hostile: path parameters must
+ * be one safe segment, header names/values are injection-checked, request
+ * bodies are walked for prototype-pollution keys and excessive nesting, and
+ * secrets are redacted from surfaced errors.
  */
 import { ROUTES } from "./routes";
 import { TokenSource, abortReason, abortableSleep, parseRetryAfter } from "./auth";
+import { MAX_PARAM, PATH_SEGMENT, guardJson, headerName, headerValue, redactError } from "./guard";
 import type {
   CallOptions,
   ClientOptions,
@@ -60,12 +66,28 @@ const API_VERSION = "2019-07-01";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const PLACEHOLDER = /\{([^}]+)\}/g;
 
-const safe = (value: string): string => {
-  if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
-  return value;
-};
+/**
+ * Normalise and vet an API root.
+ *
+ * Rejects non-HTTP protocols, embedded credentials and anything that is not a
+ * plain origin + path, so a crafted `baseUrl` can never point the SDK (and the
+ * bearer token it sends) at a foreign host.
+ */
+function baseOrigin(raw: string): string {
+  const trimmed = raw.replace(/\/$/, "");
+  if (trimmed.includes("@") || trimmed.includes("\\") || /[\s\u0000-\u001f]/.test(trimmed)) {
+    throw new Error("Invalid base URL");
+  }
+  const url = new URL(trimmed);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${url.protocol}`);
+  }
+  if (url.username || url.password) throw new Error("Invalid base URL");
+  return trimmed;
+}
 
-const parse = (text: string, ok: boolean): unknown => {
+/** Parse a response body, failing loudly on malformed JSON of a 2xx response. */
+function parse(text: string, ok: boolean): unknown {
   if (!text) return undefined;
   try {
     return JSON.parse(text);
@@ -73,7 +95,7 @@ const parse = (text: string, ok: boolean): unknown => {
     if (ok) throw new ApiError("Malformed JSON response", 200, text);
     return text;
   }
-};
+}
 
 /** Typed surface generated from the route table at runtime. */
 export interface OrchidClient {
@@ -201,7 +223,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.baseUrl = baseOrigin(options.baseUrl ?? BASE_URL);
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.subId = options.subscriptionId;
     this.token = options.token;
@@ -219,7 +241,13 @@ export class OrchidClient {
     return template.replace(PLACEHOLDER, (_match: string, name: string): string => {
       const value = params[name];
       if (value === undefined) throw new Error(`Missing path parameter "${name}"`);
-      if (!value || /[\\/\u0000-\u001f\u007f]/.test(value) || value.includes("..")) {
+      if (
+        value.length === 0 ||
+        value.length > MAX_PARAM ||
+        !PATH_SEGMENT.test(value) ||
+        /[%\\/\u0000-\u001f\u007f]/.test(value) ||
+        value.includes("..")
+      ) {
         throw new Error(`Invalid path parameter "${name}": ${JSON.stringify(value)}`);
       }
       return value;
@@ -228,7 +256,7 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
+    const base = baseOrigin(this.baseUrl);
     const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -260,6 +288,7 @@ export class OrchidClient {
     const path = OrchidClient.fillPath(template, params);
     const url = this.buildUrl(path, { "api-version": options.apiVersion ?? this.apiVersion });
     const signal = options.signal;
+    if (body !== undefined) guardJson(body);
 
     for (let attempt = 0; ; attempt += 1) {
       if (signal?.aborted) throw abortReason(signal);
@@ -271,17 +300,20 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort(abortReason(signal));
       signal?.addEventListener("abort", forwardAbort, { once: true });
       let retryDelay = 0;
+      let secret: string | undefined;
       try {
         const token = this.oauth ? await this.oauth.get() : this.token;
+        secret = token;
         if (signal?.aborted) throw abortReason(signal);
 
         const headers: Record<string, string> = { Accept: "application/json" };
-        for (const [key, value] of Object.entries(this.headers)) headers[key] = safe(value);
-        if (token) headers.Authorization = `Bearer ${safe(token)}`;
+        for (const [key, value] of Object.entries(this.headers)) headers[headerName(key)] = headerValue(value);
+        if (token) headers.Authorization = `Bearer ${headerValue(token)}`;
         let payload: string | undefined;
         if (body !== undefined) {
           headers["Content-Type"] = "application/json";
           payload = JSON.stringify(body);
+          if (payload === undefined) throw new Error("Request body is not serialisable");
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -295,7 +327,7 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) throw error;
         if (signal?.aborted) throw abortReason(signal);
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries) throw redactError(error, secret);
         retryDelay = this.baseDelayMs * 2 ** attempt;
       } finally {
         clearTimeout(timer);
@@ -311,11 +343,16 @@ type Dispatch = (this: OrchidClient, ...args: unknown[]) => Promise<unknown>;
 const proto = OrchidClient.prototype as unknown as Record<string, Dispatch>;
 
 for (const [name, method, template, count, hasBody] of ROUTES) {
-  proto[name] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
-    const options = (args[count + hasBody] ?? {}) as CallOptions;
-    const vals = args.slice(0, count) as string[];
-    return this.send(method, template, options, vals, hasBody ? args[count] : undefined);
-  };
+  Object.defineProperty(proto, name, {
+    value: function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+      const options = (args[count + hasBody] ?? {}) as CallOptions;
+      const vals = args.slice(0, count) as string[];
+      return this.send(method, template, options, vals, hasBody ? args[count] : undefined);
+    },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
