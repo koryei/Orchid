@@ -4,6 +4,7 @@ export {
   SDK_ENDPOINTS,
   createClient,
   type AuthorizationListResult,
+  type AuthorizationParams,
   type AuthorizationPropertiesFormat,
   type AuthorizationUseStatus,
   type CircuitConnectionStatus,
