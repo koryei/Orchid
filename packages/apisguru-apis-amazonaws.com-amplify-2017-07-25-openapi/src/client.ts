@@ -2,13 +2,8 @@
  * Zero-dependency TypeScript SDK for the AWS Amplify API (2017-07-25).
  *
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation is a plain REST call against
- * `https://amplify.{region}.amazonaws.com`, signed with AWS Signature V4
- * (the `Authorization` header is supplied by the caller).
- *
- * Untrusted input is hardened at the edges: path parameters are checked for
- * traversal, headers for CRLF injection, bodies for prototype pollution and
- * oversize, and error messages for credential leakage.
+ * AbortController. Every operation is one row of a compact route table, so the
+ * whole surface is dispatched by a single generic request function.
  */
 import {
   assertSafeHeader,
@@ -19,37 +14,17 @@ import {
   scrubSecrets,
   TokenRefresher,
 } from "./security";
+import type * as T from "./types";
+import type {
+  AmplifyClientConfig,
+  EndpointSpec,
+  JsonObject,
+  QueryParams,
+  RequestOptions,
+  SdkEndpoint,
+} from "./types";
 
-/** Loose JSON object shape used for free-form payloads. */
-export interface JsonObject {
-  [key: string]: unknown;
-}
-
-/** Shape of one entry of {@link SDK_ENDPOINTS}. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** Options accepted by every SDK method. */
-export interface RequestOptions {
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
-
-/** Configuration for {@link AmplifyClient}. */
-export interface AmplifyClientConfig {
-  baseUrl?: string;
-  region?: string;
-  headers?: Record<string, string>;
-  fetch?: typeof globalThis.fetch;
-  timeoutMs?: number;
-  maxRetries?: number;
-  signal?: AbortSignal;
-  /** Exchanges a credential for a fresh token; shared single-flight. */
-  tokenExchange?: () => Promise<string>;
-}
+export * from "./types";
 
 /** Error thrown for every non-2xx response. */
 export class AmplifyApiError extends Error {
@@ -69,350 +44,12 @@ export const DEFAULT_REGION = "us-east-1";
 /** Base URL for the default region. */
 export const DEFAULT_BASE_URL = `https://amplify.${DEFAULT_REGION}.amazonaws.com`;
 
-/** Hosting platform of an Amplify app. */
-export type Platform = "WEB" | "WEB_DYNAMIC" | "WEB_COMPUTE";
-
-/** Deployment stage of a branch. */
-export type Stage =
-  | "PRODUCTION"
-  | "BETA"
-  | "DEVELOPMENT"
-  | "EXPERIMENTAL"
-  | "PULL_REQUEST";
-
-/** Type of a branch job. */
-export type JobType = "RELEASE" | "RETRY" | "MANUAL" | "WEB_HOOK";
-
-/** Lifecycle status of a branch job. */
-export type JobStatus =
-  | "PENDING"
-  | "PROVISIONING"
-  | "RUNNING"
-  | "FAILED"
-  | "SUCCEED"
-  | "CANCELLING"
-  | "CANCELLED";
-
-/** Lifecycle status of a domain association. */
-export type DomainStatus =
-  | "PENDING_VERIFICATION"
-  | "IN_PROGRESS"
-  | "AVAILABLE"
-  | "PENDING_DEPLOYMENT"
-  | "FAILED"
-  | "CREATING"
-  | "REQUESTING_CERTIFICATE"
-  | "UPDATING";
-
-/** Map of environment variable name to value. */
-export type EnvironmentVariables = Record<string, string>;
-
-/** Map of tag key to tag value. */
-export type TagMap = Record<string, string>;
-
-/** A rewrite or redirect rule. */
-export type CustomRule = {
-  source: string;
-  target: string;
-  status?: string;
-  condition?: string;
-};
-
-/** Automated branch creation configuration. */
-export type AutoBranchCreationConfig = {
-  stage?: Stage;
-  framework?: string;
-  enableAutoBuild?: boolean;
-  environmentVariables?: EnvironmentVariables;
-  basicAuthCredentials?: string;
-  enableBasicAuth?: boolean;
-  enablePerformanceMode?: boolean;
-  buildSpec?: string;
-  enablePullRequestPreview?: boolean;
-  pullRequestEnvironmentName?: string;
-};
-
-/** Subdomain prefix bound to a branch. */
-export type SubDomainSetting = { prefix: string; branchName: string };
-
-/** An Amplify app. */
-export type App = {
-  appId?: string;
-  appArn?: string;
-  name?: string;
-  tags?: TagMap;
-  description?: string;
-  repository?: string;
-  platform?: Platform;
-  createTime?: string;
-  updateTime?: string;
-  iamServiceRoleArn?: string;
-  environmentVariables?: EnvironmentVariables;
-  defaultDomain?: string;
-  enableBranchAutoBuild?: boolean;
-  enableBranchAutoDeletion?: boolean;
-  enableBasicAuth?: boolean;
-  basicAuthCredentials?: string;
-  customRules?: CustomRule[];
-  productionBranch?: JsonObject;
-  buildSpec?: string;
-  customHeaders?: string;
-  enableAutoBranchCreation?: boolean;
-  autoBranchCreationPatterns?: string[];
-  autoBranchCreationConfig?: AutoBranchCreationConfig;
-  repositoryCloneMethod?: "SSH" | "TOKEN" | "SIGV4";
-};
-
-/** A backend environment of an Amplify app. */
-export type BackendEnvironment = {
-  backendEnvironmentArn?: string;
-  environmentName?: string;
-  stackName?: string;
-  deploymentArtifacts?: string;
-  createTime?: string;
-  updateTime?: string;
-};
-
-/** A branch of an Amplify app. */
-export type Branch = {
-  branchArn?: string;
-  branchName?: string;
-  description?: string;
-  tags?: TagMap;
-  stage?: Stage;
-  displayName?: string;
-  enableNotification?: boolean;
-  createTime?: string;
-  updateTime?: string;
-  environmentVariables?: EnvironmentVariables;
-  enableAutoBuild?: boolean;
-  customDomains?: string[];
-  framework?: string;
-  activeJobId?: string;
-  totalNumberOfJobs?: string;
-  enableBasicAuth?: boolean;
-  enablePerformanceMode?: boolean;
-  thumbnailUrl?: string;
-  basicAuthCredentials?: string;
-  buildSpec?: string;
-  ttl?: string;
-  associatedResources?: string[];
-  enablePullRequestPreview?: boolean;
-  pullRequestEnvironmentName?: string;
-  destinationBranch?: string;
-  sourceBranch?: string;
-  backendEnvironmentArn?: string;
-};
-
-/** A custom domain associated with an Amplify app. */
-export type DomainAssociation = {
-  domainAssociationArn?: string;
-  domainName?: string;
-  enableAutoSubDomain?: boolean;
-  autoSubDomainCreationPatterns?: string[];
-  autoSubDomainIAMRole?: string;
-  domainStatus?: DomainStatus;
-  statusReason?: string;
-  certificateVerificationDNSRecord?: string;
-  subDomains?: Array<{ subDomainSetting?: SubDomainSetting; verified?: boolean; dnsRecord?: string }>;
-};
-
-/** A webhook that connects repository events to an Amplify app. */
-export type Webhook = {
-  webhookArn?: string;
-  webhookId?: string;
-  webhookUrl?: string;
-  branchName?: string;
-  description?: string;
-  createTime?: string;
-  updateTime?: string;
-};
-
-/** Summary of a branch job. */
-export type JobSummary = {
-  jobArn?: string;
-  jobId?: string;
-  commitId?: string;
-  commitMessage?: string;
-  commitTime?: string;
-  startTime?: string;
-  status?: JobStatus;
-  endTime?: string;
-  jobType?: JobType;
-};
-
-/** A branch job with its execution steps. */
-export type Job = { summary?: JobSummary; steps?: JsonObject[] };
-
-/** An artifact produced by a job. */
-export type Artifact = { artifactFileName?: string; artifactId?: string };
-
-/** Query parameters shared by the paginated list operations. */
-export type PageQuery = { nextToken?: string; maxResults?: number };
-
-export type CreateAppRequest = {
-  name: string;
-  description?: string;
-  repository?: string;
-  platform?: Platform;
-  iamServiceRoleArn?: string;
-  oauthToken?: string;
-  accessToken?: string;
-  environmentVariables?: EnvironmentVariables;
-  enableBranchAutoBuild?: boolean;
-  enableBranchAutoDeletion?: boolean;
-  enableBasicAuth?: boolean;
-  basicAuthCredentials?: string;
-  customRules?: CustomRule[];
-  tags?: TagMap;
-  buildSpec?: string;
-  customHeaders?: string;
-  enableAutoBranchCreation?: boolean;
-  autoBranchCreationPatterns?: string[];
-  autoBranchCreationConfig?: AutoBranchCreationConfig;
-};
-
-export type CreateBackendEnvironmentRequest = {
-  environmentName: string;
-  stackName?: string;
-  deploymentArtifacts?: string;
-};
-
-export type CreateBranchRequest = {
-  branchName: string;
-  description?: string;
-  stage?: Stage;
-  framework?: string;
-  enableNotification?: boolean;
-  enableAutoBuild?: boolean;
-  environmentVariables?: EnvironmentVariables;
-  basicAuthCredentials?: string;
-  enableBasicAuth?: boolean;
-  enablePerformanceMode?: boolean;
-  tags?: TagMap;
-  buildSpec?: string;
-  ttl?: string;
-  displayName?: string;
-  enablePullRequestPreview?: boolean;
-  pullRequestEnvironmentName?: string;
-  backendEnvironmentArn?: string;
-};
-
-export type CreateDeploymentRequest = { fileMap?: Record<string, string> };
-
-export type CreateDomainAssociationRequest = {
-  domainName: string;
-  subDomainSettings: SubDomainSetting[];
-  enableAutoSubDomain?: boolean;
-  autoSubDomainCreationPatterns?: string[];
-  autoSubDomainIAMRole?: string;
-};
-
-export type CreateWebhookRequest = { branchName: string; description?: string };
-
-export type UpdateAppRequest = {
-  name?: string;
-  description?: string;
-  platform?: Platform;
-  iamServiceRoleArn?: string;
-  environmentVariables?: EnvironmentVariables;
-  enableBranchAutoBuild?: boolean;
-  enableBranchAutoDeletion?: boolean;
-  enableBasicAuth?: boolean;
-  basicAuthCredentials?: string;
-  customRules?: CustomRule[];
-  buildSpec?: string;
-  customHeaders?: string;
-  enableAutoBranchCreation?: boolean;
-  autoBranchCreationPatterns?: string[];
-  autoBranchCreationConfig?: AutoBranchCreationConfig;
-  repository?: string;
-  oauthToken?: string;
-  accessToken?: string;
-};
-
-export type UpdateBranchRequest = {
-  description?: string;
-  framework?: string;
-  stage?: Stage;
-  enableNotification?: boolean;
-  enableAutoBuild?: boolean;
-  environmentVariables?: EnvironmentVariables;
-  basicAuthCredentials?: string;
-  enableBasicAuth?: boolean;
-  enablePerformanceMode?: boolean;
-  buildSpec?: string;
-  ttl?: string;
-  displayName?: string;
-  enablePullRequestPreview?: boolean;
-  pullRequestEnvironmentName?: string;
-  backendEnvironmentArn?: string;
-};
-
-export type UpdateDomainAssociationRequest = {
-  enableAutoSubDomain?: boolean;
-  subDomainSettings?: SubDomainSetting[];
-  autoSubDomainCreationPatterns?: string[];
-  autoSubDomainIAMRole?: string;
-};
-
-export type UpdateWebhookRequest = { branchName?: string; description?: string };
-
-export type GenerateAccessLogsRequest = {
-  domainName: string;
-  startTime?: string;
-  endTime?: string;
-};
-
-export type StartJobRequest = {
-  jobType: JobType;
-  jobId?: string;
-  jobReason?: string;
-  commitId?: string;
-  commitMessage?: string;
-  commitTime?: string;
-};
-
-export type StartDeploymentRequest = { jobId?: string; sourceUrl?: string };
-
-export type TagResourceRequest = { tags: TagMap };
-
-export type AppResult = { app?: App };
-export type AppsResult = { apps?: App[]; nextToken?: string };
-export type BackendEnvironmentResult = { backendEnvironment?: BackendEnvironment };
-export type BackendEnvironmentsResult = {
-  backendEnvironments?: BackendEnvironment[];
-  nextToken?: string;
-};
-export type BranchResult = { branch?: Branch };
-export type BranchesResult = { branches?: Branch[]; nextToken?: string };
-export type DomainAssociationResult = { domainAssociation?: DomainAssociation };
-export type DomainAssociationsResult = {
-  domainAssociations?: DomainAssociation[];
-  nextToken?: string;
-};
-export type WebhookResult = { webhook?: Webhook };
-export type WebhooksResult = { webhooks?: Webhook[]; nextToken?: string };
-export type JobResult = { job?: Job };
-export type JobSummaryResult = { jobSummary?: JobSummary };
-export type JobSummariesResult = { jobSummaries?: JobSummary[]; nextToken?: string };
-export type ArtifactUrlResult = { artifactId?: string; artifactUrl?: string };
-export type ArtifactsResult = { artifacts?: Artifact[]; nextToken?: string };
-export type DeploymentResult = {
-  jobId?: string;
-  fileUploadUrls?: Record<string, string>;
-  zipUploadUrl?: string;
-};
-export type AccessLogsResult = { logUrl?: string };
-export type TagsResult = { tags?: TagMap };
-export type EmptyResult = JsonObject;
-
 /**
  * Compact route table: one tuple per operation, in the order
  * `[method, operationId, path]`. {@link SDK_ENDPOINTS} expands it into the
  * public manifest shape.
  */
-const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
+export const ROUTES: ReadonlyArray<SdkEndpoint> = [
   ["POST", "CreateApp", "/apps"],
   ["GET", "ListApps", "/apps"],
   ["POST", "CreateBackendEnvironment", "/apps/{appId}/backendenvironments"],
@@ -456,11 +93,6 @@ const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
 export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = ROUTES.map(
   ([method, operationId, path]): EndpointSpec => ({ method, path, operationId })
 );
-
-export type SdkEndpoint = (typeof ROUTES)[number];
-
-/** Query parameters accepted by {@link appendQuery}. */
-export type QueryParams = Record<string, string | number | readonly string[] | undefined>;
 
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
@@ -585,7 +217,7 @@ function assertHeaderMap(headers: Record<string, string> | undefined): Array<[st
  * Client for the AWS Amplify API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place so every endpoint stays a single row of {@link ROUTES}.
  */
 export class AmplifyClient {
   private readonly baseUrl: string;
@@ -649,12 +281,12 @@ export class AmplifyClient {
     });
   }
 
-  private async request<T>(
+  private async request<U>(
     method: string,
     path: string,
     body: JsonObject | undefined,
     options?: RequestOptions
-  ): Promise<T> {
+  ): Promise<U> {
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const extraHeaders = assertHeaderMap(options?.headers);
     const secrets = collectSecrets([
@@ -674,7 +306,7 @@ export class AmplifyClient {
         const text = await response.text();
         const parsed = parseBody(text);
         if (response.ok) {
-          return parsed as T;
+          return parsed as U;
         }
         if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
@@ -704,276 +336,237 @@ export class AmplifyClient {
     throw lastError;
   }
 
-  private async call<T>(
+  /**
+   * Runs one operation: fills path parameters, appends query parameters and
+   * sends the optional JSON body through the shared retrying transport.
+   */
+  async call<U = unknown>(
     method: string,
     template: string,
-    params: Record<string, string>,
+    params: Record<string, string> = {},
     options?: RequestOptions,
     body?: JsonObject,
     query?: QueryParams
-  ): Promise<T> {
-    return this.request<T>(method, appendQuery(fillPath(template, params), query), body, options);
+  ): Promise<U> {
+    return this.request<U>(method, appendQuery(fillPath(template, params), query), body, options);
   }
+}
 
-  /** Creates a new Amplify app. */
-  createApp(body: CreateAppRequest, options?: RequestOptions): Promise<AppResult> {
-    return this.call<AppResult>("POST", "/apps", {}, options, body);
-  }
-
-  /** Returns a list of the existing Amplify apps. */
-  listApps(query: PageQuery = {}, options?: RequestOptions): Promise<AppsResult> {
-    return this.call<AppsResult>("GET", "/apps", {}, options, undefined, query);
-  }
-
-  /** Creates a new backend environment for an Amplify app. */
+/**
+ * Typed surface of the generated endpoint methods. Declared as an interface so
+ * it merges into {@link AmplifyClient} without emitting any runtime code: the
+ * implementation is installed once from {@link ROUTES}.
+ */
+export interface ApiMethods {
+  createApp(body: T.CreateAppRequest, options?: RequestOptions): Promise<T.AppResult>;
+  listApps(query?: T.PageQuery, options?: RequestOptions): Promise<T.AppsResult>;
   createBackendEnvironment(
     appId: string,
-    body: CreateBackendEnvironmentRequest,
+    body: T.CreateBackendEnvironmentRequest,
     options?: RequestOptions
-  ): Promise<BackendEnvironmentResult> {
-    return this.call<BackendEnvironmentResult>("POST", "/apps/{appId}/backendenvironments", { appId }, options, body);
-  }
-
-  /** Lists the backend environments for an Amplify app. */
+  ): Promise<T.BackendEnvironmentResult>;
   listBackendEnvironments(
     appId: string,
-    query: PageQuery & { environmentName?: string } = {},
+    query?: T.PageQuery & { environmentName?: string },
     options?: RequestOptions
-  ): Promise<BackendEnvironmentsResult> {
-    return this.call<BackendEnvironmentsResult>("GET", "/apps/{appId}/backendenvironments", { appId }, options, undefined, query);
-  }
-
-  /** Creates a new branch for an Amplify app. */
-  createBranch(appId: string, body: CreateBranchRequest, options?: RequestOptions): Promise<BranchResult> {
-    return this.call<BranchResult>("POST", "/apps/{appId}/branches", { appId }, options, body);
-  }
-
-  /** Lists the branches of an Amplify app. */
-  listBranches(appId: string, query: PageQuery = {}, options?: RequestOptions): Promise<BranchesResult> {
-    return this.call<BranchesResult>("GET", "/apps/{appId}/branches", { appId }, options, undefined, query);
-  }
-
-  /** Creates a deployment for a manually deployed Amplify app. */
+  ): Promise<T.BackendEnvironmentsResult>;
+  createBranch(
+    appId: string,
+    body: T.CreateBranchRequest,
+    options?: RequestOptions
+  ): Promise<T.BranchResult>;
+  listBranches(
+    appId: string,
+    query?: T.PageQuery,
+    options?: RequestOptions
+  ): Promise<T.BranchesResult>;
   createDeployment(
     appId: string,
     branchName: string,
-    body: CreateDeploymentRequest = {},
+    body?: T.CreateDeploymentRequest,
     options?: RequestOptions
-  ): Promise<DeploymentResult> {
-    return this.call<DeploymentResult>("POST", "/apps/{appId}/branches/{branchName}/deployments", { appId, branchName }, options, body);
-  }
-
-  /** Creates a new domain association for an Amplify app. */
+  ): Promise<T.DeploymentResult>;
   createDomainAssociation(
     appId: string,
-    body: CreateDomainAssociationRequest,
+    body: T.CreateDomainAssociationRequest,
     options?: RequestOptions
-  ): Promise<DomainAssociationResult> {
-    return this.call<DomainAssociationResult>("POST", "/apps/{appId}/domains", { appId }, options, body);
-  }
-
-  /** Returns the domain associations for an Amplify app. */
+  ): Promise<T.DomainAssociationResult>;
   listDomainAssociations(
     appId: string,
-    query: PageQuery = {},
+    query?: T.PageQuery,
     options?: RequestOptions
-  ): Promise<DomainAssociationsResult> {
-    return this.call<DomainAssociationsResult>("GET", "/apps/{appId}/domains", { appId }, options, undefined, query);
-  }
-
-  /** Creates a new webhook on an Amplify app. */
-  createWebhook(appId: string, body: CreateWebhookRequest, options?: RequestOptions): Promise<WebhookResult> {
-    return this.call<WebhookResult>("POST", "/apps/{appId}/webhooks", { appId }, options, body);
-  }
-
-  /** Returns a list of webhooks for an Amplify app. */
-  listWebhooks(appId: string, query: PageQuery = {}, options?: RequestOptions): Promise<WebhooksResult> {
-    return this.call<WebhooksResult>("GET", "/apps/{appId}/webhooks", { appId }, options, undefined, query);
-  }
-
-  /** Deletes an existing Amplify app specified by an app ID. */
-  deleteApp(appId: string, options?: RequestOptions): Promise<AppResult> {
-    return this.call<AppResult>("DELETE", "/apps/{appId}", { appId }, options);
-  }
-
-  /** Returns an existing Amplify app by app ID. */
-  getApp(appId: string, options?: RequestOptions): Promise<AppResult> {
-    return this.call<AppResult>("GET", "/apps/{appId}", { appId }, options);
-  }
-
-  /** Updates an existing Amplify app. */
-  updateApp(appId: string, body: UpdateAppRequest, options?: RequestOptions): Promise<AppResult> {
-    return this.call<AppResult>("POST", "/apps/{appId}", { appId }, options, body);
-  }
-
-  /** Deletes a backend environment for an Amplify app. */
+  ): Promise<T.DomainAssociationsResult>;
+  createWebhook(
+    appId: string,
+    body: T.CreateWebhookRequest,
+    options?: RequestOptions
+  ): Promise<T.WebhookResult>;
+  listWebhooks(
+    appId: string,
+    query?: T.PageQuery,
+    options?: RequestOptions
+  ): Promise<T.WebhooksResult>;
+  deleteApp(appId: string, options?: RequestOptions): Promise<T.AppResult>;
+  getApp(appId: string, options?: RequestOptions): Promise<T.AppResult>;
+  updateApp(
+    appId: string,
+    body: T.UpdateAppRequest,
+    options?: RequestOptions
+  ): Promise<T.AppResult>;
   deleteBackendEnvironment(
     appId: string,
     environmentName: string,
     options?: RequestOptions
-  ): Promise<BackendEnvironmentResult> {
-    return this.call<BackendEnvironmentResult>("DELETE", "/apps/{appId}/backendenvironments/{environmentName}", { appId, environmentName }, options);
-  }
-
-  /** Returns a backend environment for an Amplify app. */
+  ): Promise<T.BackendEnvironmentResult>;
   getBackendEnvironment(
     appId: string,
     environmentName: string,
     options?: RequestOptions
-  ): Promise<BackendEnvironmentResult> {
-    return this.call<BackendEnvironmentResult>("GET", "/apps/{appId}/backendenvironments/{environmentName}", { appId, environmentName }, options);
-  }
-
-  /** Deletes a branch for an Amplify app. */
-  deleteBranch(appId: string, branchName: string, options?: RequestOptions): Promise<BranchResult> {
-    return this.call<BranchResult>("DELETE", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options);
-  }
-
-  /** Returns a branch for an Amplify app. */
-  getBranch(appId: string, branchName: string, options?: RequestOptions): Promise<BranchResult> {
-    return this.call<BranchResult>("GET", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options);
-  }
-
-  /** Updates a branch for an Amplify app. */
+  ): Promise<T.BackendEnvironmentResult>;
+  deleteBranch(
+    appId: string,
+    branchName: string,
+    options?: RequestOptions
+  ): Promise<T.BranchResult>;
+  getBranch(appId: string, branchName: string, options?: RequestOptions): Promise<T.BranchResult>;
   updateBranch(
     appId: string,
     branchName: string,
-    body: UpdateBranchRequest,
+    body: T.UpdateBranchRequest,
     options?: RequestOptions
-  ): Promise<BranchResult> {
-    return this.call<BranchResult>("POST", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options, body);
-  }
-
-  /** Deletes a domain association for an Amplify app. */
+  ): Promise<T.BranchResult>;
   deleteDomainAssociation(
     appId: string,
     domainName: string,
     options?: RequestOptions
-  ): Promise<DomainAssociationResult> {
-    return this.call<DomainAssociationResult>("DELETE", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options);
-  }
-
-  /** Returns the domain information for an Amplify app. */
+  ): Promise<T.DomainAssociationResult>;
   getDomainAssociation(
     appId: string,
     domainName: string,
     options?: RequestOptions
-  ): Promise<DomainAssociationResult> {
-    return this.call<DomainAssociationResult>("GET", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options);
-  }
-
-  /** Updates a domain association for an Amplify app. */
+  ): Promise<T.DomainAssociationResult>;
   updateDomainAssociation(
     appId: string,
     domainName: string,
-    body: UpdateDomainAssociationRequest,
+    body: T.UpdateDomainAssociationRequest,
     options?: RequestOptions
-  ): Promise<DomainAssociationResult> {
-    return this.call<DomainAssociationResult>("POST", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options, body);
-  }
-
-  /** Deletes a job for a branch of an Amplify app. */
-  deleteJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobSummaryResult> {
-    return this.call<JobSummaryResult>("DELETE", "/apps/{appId}/branches/{branchName}/jobs/{jobId}", { appId, branchName, jobId }, options);
-  }
-
-  /** Returns a job for a branch of an Amplify app. */
-  getJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobResult> {
-    return this.call<JobResult>("GET", "/apps/{appId}/branches/{branchName}/jobs/{jobId}", { appId, branchName, jobId }, options);
-  }
-
-  /** Deletes a webhook. */
-  deleteWebhook(webhookId: string, options?: RequestOptions): Promise<WebhookResult> {
-    return this.call<WebhookResult>("DELETE", "/webhooks/{webhookId}", { webhookId }, options);
-  }
-
-  /** Returns the webhook information for a specified webhook ID. */
-  getWebhook(webhookId: string, options?: RequestOptions): Promise<WebhookResult> {
-    return this.call<WebhookResult>("GET", "/webhooks/{webhookId}", { webhookId }, options);
-  }
-
-  /** Updates a webhook. */
-  updateWebhook(webhookId: string, body: UpdateWebhookRequest, options?: RequestOptions): Promise<WebhookResult> {
-    return this.call<WebhookResult>("POST", "/webhooks/{webhookId}", { webhookId }, options, body);
-  }
-
-  /** Returns the website access logs for a specific time range using a presigned URL. */
+  ): Promise<T.DomainAssociationResult>;
+  deleteJob(
+    appId: string,
+    branchName: string,
+    jobId: string,
+    options?: RequestOptions
+  ): Promise<T.JobSummaryResult>;
+  getJob(
+    appId: string,
+    branchName: string,
+    jobId: string,
+    options?: RequestOptions
+  ): Promise<T.JobResult>;
+  deleteWebhook(webhookId: string, options?: RequestOptions): Promise<T.WebhookResult>;
+  getWebhook(webhookId: string, options?: RequestOptions): Promise<T.WebhookResult>;
+  updateWebhook(
+    webhookId: string,
+    body: T.UpdateWebhookRequest,
+    options?: RequestOptions
+  ): Promise<T.WebhookResult>;
   generateAccessLogs(
     appId: string,
-    body: GenerateAccessLogsRequest,
+    body: T.GenerateAccessLogsRequest,
     options?: RequestOptions
-  ): Promise<AccessLogsResult> {
-    return this.call<AccessLogsResult>("POST", "/apps/{appId}/accesslogs", { appId }, options, body);
-  }
-
-  /** Returns the artifact info that corresponds to an artifact id. */
-  getArtifactUrl(artifactId: string, options?: RequestOptions): Promise<ArtifactUrlResult> {
-    return this.call<ArtifactUrlResult>("GET", "/artifacts/{artifactId}", { artifactId }, options);
-  }
-
-  /** Returns a list of artifacts for a specified app, branch, and job. */
+  ): Promise<T.AccessLogsResult>;
+  getArtifactUrl(artifactId: string, options?: RequestOptions): Promise<T.ArtifactUrlResult>;
   listArtifacts(
     appId: string,
     branchName: string,
     jobId: string,
-    query: PageQuery = {},
+    query?: T.PageQuery,
     options?: RequestOptions
-  ): Promise<ArtifactsResult> {
-    return this.call<ArtifactsResult>("GET", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts", { appId, branchName, jobId }, options, undefined, query);
-  }
-
-  /** Lists the jobs for a branch of an Amplify app. */
+  ): Promise<T.ArtifactsResult>;
   listJobs(
     appId: string,
     branchName: string,
-    query: PageQuery = {},
+    query?: T.PageQuery,
     options?: RequestOptions
-  ): Promise<JobSummariesResult> {
-    return this.call<JobSummariesResult>("GET", "/apps/{appId}/branches/{branchName}/jobs", { appId, branchName }, options, undefined, query);
-  }
-
-  /** Starts a new job for a branch of an Amplify app. */
+  ): Promise<T.JobSummariesResult>;
   startJob(
     appId: string,
     branchName: string,
-    body: StartJobRequest,
+    body: T.StartJobRequest,
     options?: RequestOptions
-  ): Promise<JobSummaryResult> {
-    return this.call<JobSummaryResult>("POST", "/apps/{appId}/branches/{branchName}/jobs", { appId, branchName }, options, body);
-  }
-
-  /** Returns a list of tags for a specified Amazon Resource Name (ARN). */
-  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<TagsResult> {
-    return this.call<TagsResult>("GET", "/tags/{resourceArn}", { resourceArn }, options);
-  }
-
-  /** Tags the resource with a tag key and value. */
-  tagResource(resourceArn: string, body: TagResourceRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.call<EmptyResult>("POST", "/tags/{resourceArn}", { resourceArn }, options, body);
-  }
-
-  /** Starts a deployment for a manually deployed app. */
+  ): Promise<T.JobSummaryResult>;
+  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<T.TagsResult>;
+  tagResource(
+    resourceArn: string,
+    body: T.TagResourceRequest,
+    options?: RequestOptions
+  ): Promise<T.EmptyResult>;
   startDeployment(
     appId: string,
     branchName: string,
-    body: StartDeploymentRequest = {},
+    body?: T.StartDeploymentRequest,
     options?: RequestOptions
-  ): Promise<JobSummaryResult> {
-    return this.call<JobSummaryResult>("POST", "/apps/{appId}/branches/{branchName}/deployments/start", { appId, branchName }, options, body);
-  }
+  ): Promise<T.JobSummaryResult>;
+  stopJob(
+    appId: string,
+    branchName: string,
+    jobId: string,
+    options?: RequestOptions
+  ): Promise<T.JobSummaryResult>;
+  untagResource(
+    resourceArn: string,
+    tagKeys: readonly string[],
+    options?: RequestOptions
+  ): Promise<T.EmptyResult>;
+}
 
-  /** Stops a job that is in progress for a branch of an Amplify app. */
-  stopJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobSummaryResult> {
-    return this.call<JobSummaryResult>("DELETE", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop", { appId, branchName, jobId }, options);
-  }
+function pathKeys(template: string): string[] {
+  return Array.from(template.matchAll(/\{([A-Za-z0-9_]+)\}/g), (match) => match[1] ?? "");
+}
 
-  /** Untags a resource with a specified Amazon Resource Name (ARN). */
-  untagResource(resourceArn: string, tagKeys: readonly string[], options?: RequestOptions): Promise<EmptyResult> {
-    return this.call<EmptyResult>("DELETE", "/tags/{resourceArn}#tagKeys", { resourceArn }, options, undefined, { tagKeys });
-  }
+for (const [method, operationId, template] of ROUTES) {
+  const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+  const keys = pathKeys(template);
+  const kind =
+    method === "POST"
+      ? "b"
+      : template.includes("#")
+        ? "t"
+        : operationId.startsWith("List") && !operationId.includes("Tags")
+          ? "q"
+          : "n";
+  Object.defineProperty(AmplifyClient.prototype, name, {
+    value: function (this: AmplifyClient, ...args: unknown[]): Promise<unknown> {
+      const params: Record<string, string> = {};
+      keys.forEach((key, index) => {
+        const value = args[index];
+        if (value !== undefined) {
+          params[key] = String(value);
+        }
+      });
+      const rest = args.slice(keys.length);
+      const extra = rest[0];
+      const query =
+        kind === "q"
+          ? (extra as QueryParams | undefined)
+          : kind === "t"
+            ? { tagKeys: extra as string[] }
+            : undefined;
+      const body = kind === "b" ? ((extra ?? {}) as JsonObject) : undefined;
+      const options = rest[kind === "n" ? 0 : 1] as RequestOptions | undefined;
+      return this.call(method, template, params, options, body, query);
+    },
+  });
 }
 
 /** Creates a client with the given configuration. */
 export function createClient(config: AmplifyClientConfig = {}): AmplifyClient {
   return new AmplifyClient(config);
 }
+
+/**
+ * Merges the typed endpoint methods into {@link AmplifyClient}: the interface
+ * carries the signatures, the prototype loop above installs the one shared
+ * implementation, so nothing is duplicated per endpoint.
+ */
+export interface AmplifyClient extends ApiMethods {}

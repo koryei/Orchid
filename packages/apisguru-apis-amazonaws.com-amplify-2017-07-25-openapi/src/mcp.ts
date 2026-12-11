@@ -1,8 +1,9 @@
 /**
  * Semantic MCP server for the AWS Amplify API (2017-07-25).
  *
- * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
- * schema and an executable handler wired to the zero-dependency SDK client.
+ * Every OpenAPI operation is one row of a compact tool table. Each row is
+ * expanded into an MCP tool with a strict Zod input schema (path, query and
+ * body fields) and a generic handler that dispatches through the SDK client.
  *
  * Untrusted tool input is bounded before it reaches a schema: nesting depth,
  * node count, string length and prototype-polluting keys are all refused, and
@@ -11,24 +12,7 @@
  */
 import { z } from "zod";
 import { assertBoundedInput } from "./security";
-import {
-  AmplifyClient,
-  type CreateAppRequest,
-  type CreateBackendEnvironmentRequest,
-  type CreateBranchRequest,
-  type CreateDeploymentRequest,
-  type CreateDomainAssociationRequest,
-  type CreateWebhookRequest,
-  type GenerateAccessLogsRequest,
-  type JsonObject,
-  type StartDeploymentRequest,
-  type StartJobRequest,
-  type TagResourceRequest,
-  type UpdateAppRequest,
-  type UpdateBranchRequest,
-  type UpdateDomainAssociationRequest,
-  type UpdateWebhookRequest,
-} from "./client";
+import { AmplifyClient, type JsonObject, type QueryParams } from "./client";
 
 const appIdSchema = z
   .string()
@@ -88,6 +72,12 @@ const maxResultsSchema = z
   .min(0)
   .max(100)
   .describe("Maximum number of records to list in a single response.");
+
+const tagKeysSchema = z
+  .array(z.string().min(1).max(128))
+  .min(1)
+  .max(50)
+  .describe("Tag keys to remove; values are ignored.");
 
 const platformSchema = z
   .enum(["WEB", "WEB_DYNAMIC", "WEB_COMPUTE"])
@@ -158,7 +148,77 @@ const autoSubDomainRoleSchema = z
   .max(1000)
   .describe("IAM service role ARN used to create subdomains automatically.");
 
-const pageSchema = { nextToken: nextTokenSchema.optional(), maxResults: maxResultsSchema.optional() };
+/** Schemas of the path parameters used by the route table. */
+const PATH_FIELDS: Record<string, z.ZodTypeAny> = {
+  appId: appIdSchema,
+  branchName: branchNameSchema,
+  jobId: jobIdSchema,
+  environmentName: environmentNameSchema,
+  domainName: domainNameSchema,
+  webhookId: webhookIdSchema,
+  artifactId: artifactIdSchema,
+  resourceArn: resourceArnSchema,
+};
+
+/** Schemas of the query parameters used by the route table. */
+const QUERY_FIELDS: Record<string, z.ZodTypeAny> = {
+  nextToken: nextTokenSchema,
+  maxResults: maxResultsSchema,
+  environmentName: environmentNameSchema,
+  tagKeys: tagKeysSchema,
+};
+
+/** Schemas of the request body fields, shared by every operation. */
+const BODY_FIELDS: Record<string, z.ZodTypeAny> = {
+  name: z.string().min(1).max(255).describe("Name for the Amplify app."),
+  description: z.string().max(1000).optional(),
+  repository: z.string().max(1000).optional(),
+  platform: platformSchema.optional(),
+  iamServiceRoleArn: z.string().max(1000).optional(),
+  oauthToken: z.string().min(1).max(255).optional(),
+  accessToken: z.string().min(1).max(255).optional(),
+  environmentVariables: environmentVariablesSchema.optional(),
+  enableBranchAutoBuild: z.boolean().optional(),
+  enableBranchAutoDeletion: z.boolean().optional(),
+  enableBasicAuth: z.boolean().optional(),
+  basicAuthCredentials: z.string().max(2000).optional(),
+  customRules: customRulesSchema.optional(),
+  tags: tagMapSchema.optional(),
+  buildSpec: z.string().min(1).max(25000).optional(),
+  customHeaders: z.string().max(25000).optional(),
+  enableAutoBranchCreation: z.boolean().optional(),
+  autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).max(100).optional(),
+  autoBranchCreationConfig: autoBranchCreationConfigSchema.optional(),
+  environmentName: z.string().min(1).max(255).optional(),
+  stackName: z.string().min(1).max(255).optional(),
+  deploymentArtifacts: z.string().min(1).max(1000).optional(),
+  branchName: branchNameSchema.optional(),
+  stage: stageSchema.optional(),
+  framework: z.string().max(255).optional(),
+  enableNotification: z.boolean().optional(),
+  enableAutoBuild: z.boolean().optional(),
+  enablePerformanceMode: z.boolean().optional(),
+  ttl: z.string().max(32).optional(),
+  displayName: z.string().max(255).optional(),
+  enablePullRequestPreview: z.boolean().optional(),
+  pullRequestEnvironmentName: z.string().max(20).optional(),
+  backendEnvironmentArn: z.string().max(1000).optional(),
+  fileMap: z.record(z.string().max(32)).optional().describe("Map of file name to MD5 hash."),
+  domainName: domainNameSchema.optional(),
+  subDomainSettings: subDomainSettingsSchema.optional(),
+  enableAutoSubDomain: z.boolean().optional(),
+  autoSubDomainCreationPatterns: autoSubDomainPatternsSchema.optional(),
+  autoSubDomainIAMRole: autoSubDomainRoleSchema.optional(),
+  startTime: z.string().datetime().optional().describe("Inclusive start of the log range."),
+  endTime: z.string().datetime().optional().describe("Inclusive end of the log range."),
+  jobType: jobTypeSchema.optional(),
+  jobId: jobIdSchema.optional(),
+  jobReason: z.string().max(255).optional(),
+  commitId: z.string().max(255).optional(),
+  commitMessage: z.string().max(10000).optional(),
+  commitTime: z.string().datetime().optional(),
+  sourceUrl: z.string().max(3000).optional(),
+};
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -175,14 +235,50 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: AmplifyClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: AmplifyClient, ctx: McpToolContext) => Promise<unknown>;
-}
+/**
+ * One row of the tool table: `operationId|METHOD path|query keys|body fields`.
+ *
+ * A body field suffixed with `!` is required; query keys are comma separated.
+ */
+const TOOL_ROWS: ReadonlyArray<string> = [
+  "CreateApp|POST /apps||name! description repository platform iamServiceRoleArn oauthToken accessToken environmentVariables enableBranchAutoBuild enableBranchAutoDeletion enableBasicAuth basicAuthCredentials customRules tags buildSpec customHeaders enableAutoBranchCreation autoBranchCreationPatterns autoBranchCreationConfig",
+  "ListApps|GET /apps|nextToken,maxResults|",
+  "CreateBackendEnvironment|POST /apps/{appId}/backendenvironments||environmentName! stackName deploymentArtifacts",
+  "ListBackendEnvironments|GET /apps/{appId}/backendenvironments|nextToken,maxResults,environmentName|",
+  "CreateBranch|POST /apps/{appId}/branches||branchName! description stage framework enableNotification enableAutoBuild environmentVariables basicAuthCredentials enableBasicAuth enablePerformanceMode tags buildSpec ttl displayName enablePullRequestPreview pullRequestEnvironmentName backendEnvironmentArn",
+  "ListBranches|GET /apps/{appId}/branches|nextToken,maxResults|",
+  "CreateDeployment|POST /apps/{appId}/branches/{branchName}/deployments||fileMap",
+  "CreateDomainAssociation|POST /apps/{appId}/domains||domainName! subDomainSettings! enableAutoSubDomain autoSubDomainCreationPatterns autoSubDomainIAMRole",
+  "ListDomainAssociations|GET /apps/{appId}/domains|nextToken,maxResults|",
+  "CreateWebhook|POST /apps/{appId}/webhooks||branchName! description",
+  "ListWebhooks|GET /apps/{appId}/webhooks|nextToken,maxResults|",
+  "DeleteApp|DELETE /apps/{appId}||",
+  "GetApp|GET /apps/{appId}||",
+  "UpdateApp|POST /apps/{appId}||name description platform iamServiceRoleArn environmentVariables enableBranchAutoBuild enableBranchAutoDeletion enableBasicAuth basicAuthCredentials customRules buildSpec customHeaders enableAutoBranchCreation autoBranchCreationPatterns autoBranchCreationConfig repository oauthToken accessToken",
+  "DeleteBackendEnvironment|DELETE /apps/{appId}/backendenvironments/{environmentName}||",
+  "GetBackendEnvironment|GET /apps/{appId}/backendenvironments/{environmentName}||",
+  "DeleteBranch|DELETE /apps/{appId}/branches/{branchName}||",
+  "GetBranch|GET /apps/{appId}/branches/{branchName}||",
+  "UpdateBranch|POST /apps/{appId}/branches/{branchName}||description framework stage enableNotification enableAutoBuild environmentVariables basicAuthCredentials enableBasicAuth enablePerformanceMode buildSpec ttl displayName enablePullRequestPreview pullRequestEnvironmentName backendEnvironmentArn",
+  "DeleteDomainAssociation|DELETE /apps/{appId}/domains/{domainName}||",
+  "GetDomainAssociation|GET /apps/{appId}/domains/{domainName}||",
+  "UpdateDomainAssociation|POST /apps/{appId}/domains/{domainName}||enableAutoSubDomain subDomainSettings autoSubDomainCreationPatterns autoSubDomainIAMRole",
+  "DeleteJob|DELETE /apps/{appId}/branches/{branchName}/jobs/{jobId}||",
+  "GetJob|GET /apps/{appId}/branches/{branchName}/jobs/{jobId}||",
+  "DeleteWebhook|DELETE /webhooks/{webhookId}||",
+  "GetWebhook|GET /webhooks/{webhookId}||",
+  "UpdateWebhook|POST /webhooks/{webhookId}||branchName description",
+  "GenerateAccessLogs|POST /apps/{appId}/accesslogs||domainName! startTime endTime",
+  "GetArtifactUrl|GET /artifacts/{artifactId}||",
+  "ListArtifacts|GET /apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts|nextToken,maxResults|",
+  "ListJobs|GET /apps/{appId}/branches/{branchName}/jobs|nextToken,maxResults|",
+  "StartJob|POST /apps/{appId}/branches/{branchName}/jobs||jobType! jobId jobReason commitId commitMessage commitTime",
+  "ListTagsForResource|GET /tags/{resourceArn}||",
+  "TagResource|POST /tags/{resourceArn}||tags!",
+  "StartDeployment|POST /apps/{appId}/branches/{branchName}/deployments/start||jobId sourceUrl",
+  "StopJob|DELETE /apps/{appId}/branches/{branchName}/jobs/{jobId}/stop||",
+  "UntagResource|DELETE /tags/{resourceArn}#tagKeys|tagKeys|",
+];
 
 let sharedClient: AmplifyClient | null = null;
 
@@ -192,11 +288,6 @@ export function getSharedClient(): AmplifyClient {
     sharedClient = new AmplifyClient();
   }
   return sharedClient;
-}
-
-/** Mutable view of a tool, used to install the hardened schema in place. */
-interface HardenedToolView {
-  inputSchema: z.ZodTypeAny;
 }
 
 /**
@@ -227,543 +318,111 @@ function boundedSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
   });
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
-  const tool: McpTool = {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: boundedSchema(spec.inputSchema),
-    handler: (input: unknown, client?: AmplifyClient): Promise<unknown> => {
-      const parsed = tool.inputSchema.parse(input) as z.infer<S>;
-      const active = client ?? getSharedClient();
-      return spec.handler(parsed, active, { client: active });
-    },
+function pathKeysOf(path: string): string[] {
+  return Array.from(path.matchAll(/\{([A-Za-z0-9_]+)\}/g), (match) => match[1] ?? "");
+}
+
+interface ToolRow {
+  readonly name: string;
+  readonly method: string;
+  readonly path: string;
+  readonly pathKeys: readonly string[];
+  readonly queryKeys: readonly string[];
+  readonly bodyKeys: ReadonlyArray<{ key: string; required: boolean }>;
+}
+
+function parseRow(row: string): ToolRow {
+  const [name = "", route = "", query = "", body = ""] = row.split("|");
+  const space = route.indexOf(" ");
+  const method = route.slice(0, space);
+  const path = route.slice(space + 1);
+  return {
+    name,
+    method,
+    path,
+    pathKeys: pathKeysOf(path),
+    queryKeys: query.length === 0 ? [] : query.split(","),
+    bodyKeys: body
+      .split(" ")
+      .filter((field) => field.length > 0)
+      .map((field) =>
+        field.endsWith("!")
+          ? { key: field.slice(0, -1), required: true }
+          : { key: field, required: false }
+      ),
   };
-  return tool;
+}
+
+function schemaFor(row: ToolRow): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const key of row.pathKeys) {
+    shape[key] = PATH_FIELDS[key] ?? z.string().min(1);
+  }
+  for (const key of row.queryKeys) {
+    shape[key] = (QUERY_FIELDS[key] ?? z.string()).optional();
+  }
+  for (const { key, required } of row.bodyKeys) {
+    const field = BODY_FIELDS[key] ?? z.string();
+    shape[key] = required ? field : field.optional();
+  }
+  return z.object(shape);
+}
+
+async function runRow(
+  row: ToolRow,
+  input: unknown,
+  client: AmplifyClient | undefined
+): Promise<unknown> {
+  const tool = findTool(row.name);
+  const parsed = (tool === undefined ? input : tool.inputSchema.parse(input)) as Record<
+    string,
+    unknown
+  >;
+  const active = client ?? getSharedClient();
+  const params: Record<string, string> = {};
+  for (const key of row.pathKeys) {
+    params[key] = String(parsed[key]);
+  }
+  const query: QueryParams = {};
+  for (const key of row.queryKeys) {
+    const value = parsed[key];
+    if (value !== undefined) {
+      query[key] = value as QueryParams[string];
+    }
+  }
+  const body: JsonObject = {};
+  if (row.method === "POST") {
+    for (const [key, value] of Object.entries(parsed)) {
+      if (value === undefined || row.pathKeys.includes(key) || row.queryKeys.includes(key)) {
+        continue;
+      }
+      body[key] = value;
+    }
+  }
+  return active.call(
+    row.method,
+    row.path,
+    params,
+    undefined,
+    row.method === "POST" ? body : undefined,
+    query
+  );
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "CreateApp",
-    description: "Creates a new Amplify app.",
-    method: "POST",
-    path: "/apps",
-    inputSchema: z.object({
-      name: z.string().min(1).max(255).describe("Name for the Amplify app."),
-      description: z.string().max(1000).optional(),
-      repository: z.string().max(1000).optional(),
-      platform: platformSchema.optional(),
-      iamServiceRoleArn: z.string().max(1000).optional(),
-      oauthToken: z.string().min(1).max(255).optional(),
-      accessToken: z.string().min(1).max(255).optional(),
-      environmentVariables: environmentVariablesSchema.optional(),
-      enableBranchAutoBuild: z.boolean().optional(),
-      enableBranchAutoDeletion: z.boolean().optional(),
-      enableBasicAuth: z.boolean().optional(),
-      basicAuthCredentials: z.string().max(2000).optional(),
-      customRules: customRulesSchema.optional(),
-      tags: tagMapSchema.optional(),
-      buildSpec: z.string().min(1).max(25000).optional(),
-      customHeaders: z.string().max(25000).optional(),
-      enableAutoBranchCreation: z.boolean().optional(),
-      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).max(100).optional(),
-      autoBranchCreationConfig: autoBranchCreationConfigSchema.optional(),
-    }),
-    handler: (input, client) => client.createApp(input as CreateAppRequest),
-  }),
-  defineTool({
-    name: "ListApps",
-    description: "Returns a list of the existing Amplify apps.",
-    method: "GET",
-    path: "/apps",
-    inputSchema: z.object(pageSchema),
-    handler: (input, client) => client.listApps(input),
-  }),
-  defineTool({
-    name: "CreateBackendEnvironment",
-    description: "Creates a new backend environment for an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/backendenvironments",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      environmentName: environmentNameSchema,
-      stackName: z.string().min(1).max(255).optional(),
-      deploymentArtifacts: z.string().min(1).max(1000).optional(),
-    }),
-    handler: (input, client) =>
-      client.createBackendEnvironment(input.appId, input as CreateBackendEnvironmentRequest),
-  }),
-  defineTool({
-    name: "ListBackendEnvironments",
-    description: "Lists the backend environments for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/backendenvironments",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      environmentName: environmentNameSchema.optional(),
-      ...pageSchema,
-    }),
-    handler: (input, client) =>
-      client.listBackendEnvironments(input.appId, {
-        environmentName: input.environmentName,
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "CreateBranch",
-    description: "Creates a new branch for an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/branches",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      description: z.string().max(1000).optional(),
-      stage: stageSchema.optional(),
-      framework: z.string().max(255).optional(),
-      enableNotification: z.boolean().optional(),
-      enableAutoBuild: z.boolean().optional(),
-      environmentVariables: environmentVariablesSchema.optional(),
-      basicAuthCredentials: z.string().max(2000).optional(),
-      enableBasicAuth: z.boolean().optional(),
-      enablePerformanceMode: z.boolean().optional(),
-      tags: tagMapSchema.optional(),
-      buildSpec: z.string().min(1).max(25000).optional(),
-      ttl: z.string().max(32).optional(),
-      displayName: z.string().max(255).optional(),
-      enablePullRequestPreview: z.boolean().optional(),
-      pullRequestEnvironmentName: z.string().max(20).optional(),
-      backendEnvironmentArn: z.string().max(1000).optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, ...body } = input;
-      return client.createBranch(appId, body as CreateBranchRequest);
-    },
-  }),
-  defineTool({
-    name: "ListBranches",
-    description: "Lists the branches of an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/branches",
-    inputSchema: z.object({ appId: appIdSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listBranches(input.appId, {
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "CreateDeployment",
-    description: "Creates a deployment for a manually deployed Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}/deployments",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      fileMap: z
-        .record(z.string().max(32))
-        .optional()
-        .describe("Map of file name to file content MD5 hash."),
-    }),
-    handler: (input, client) => {
-      const body: CreateDeploymentRequest = { fileMap: input.fileMap };
-      return client.createDeployment(input.appId, input.branchName, body);
-    },
-  }),
-  defineTool({
-    name: "CreateDomainAssociation",
-    description: "Creates a new domain association for an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/domains",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      domainName: domainNameSchema,
-      subDomainSettings: subDomainSettingsSchema,
-      enableAutoSubDomain: z.boolean().optional(),
-      autoSubDomainCreationPatterns: autoSubDomainPatternsSchema.optional(),
-      autoSubDomainIAMRole: autoSubDomainRoleSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, ...body } = input;
-      return client.createDomainAssociation(appId, body as CreateDomainAssociationRequest);
-    },
-  }),
-  defineTool({
-    name: "ListDomainAssociations",
-    description: "Returns the domain associations for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/domains",
-    inputSchema: z.object({ appId: appIdSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listDomainAssociations(input.appId, {
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "CreateWebhook",
-    description: "Creates a new webhook on an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/webhooks",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      description: z.string().max(1000).optional(),
-    }),
-    handler: (input, client) => {
-      const body: CreateWebhookRequest = {
-        branchName: input.branchName,
-        description: input.description,
-      };
-      return client.createWebhook(input.appId, body);
-    },
-  }),
-  defineTool({
-    name: "ListWebhooks",
-    description: "Returns a list of webhooks for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/webhooks",
-    inputSchema: z.object({ appId: appIdSchema, ...pageSchema }),
-    handler: (input, client) =>
-      client.listWebhooks(input.appId, {
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "DeleteApp",
-    description: "Deletes an existing Amplify app specified by an app ID.",
-    method: "DELETE",
-    path: "/apps/{appId}",
-    inputSchema: z.object({ appId: appIdSchema }),
-    handler: (input, client) => client.deleteApp(input.appId),
-  }),
-  defineTool({
-    name: "GetApp",
-    description: "Returns an existing Amplify app by app ID.",
-    method: "GET",
-    path: "/apps/{appId}",
-    inputSchema: z.object({ appId: appIdSchema }),
-    handler: (input, client) => client.getApp(input.appId),
-  }),
-  defineTool({
-    name: "UpdateApp",
-    description: "Updates an existing Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      name: z.string().min(1).max(255).optional(),
-      description: z.string().max(1000).optional(),
-      platform: platformSchema.optional(),
-      iamServiceRoleArn: z.string().max(1000).optional(),
-      environmentVariables: environmentVariablesSchema.optional(),
-      enableBranchAutoBuild: z.boolean().optional(),
-      enableBranchAutoDeletion: z.boolean().optional(),
-      enableBasicAuth: z.boolean().optional(),
-      basicAuthCredentials: z.string().max(2000).optional(),
-      customRules: customRulesSchema.optional(),
-      buildSpec: z.string().min(1).max(25000).optional(),
-      customHeaders: z.string().max(25000).optional(),
-      enableAutoBranchCreation: z.boolean().optional(),
-      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).max(100).optional(),
-      autoBranchCreationConfig: autoBranchCreationConfigSchema.optional(),
-      repository: z.string().max(1000).optional(),
-      oauthToken: z.string().max(1000).optional(),
-      accessToken: z.string().min(1).max(255).optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, ...body } = input;
-      return client.updateApp(appId, body as UpdateAppRequest);
-    },
-  }),
-  defineTool({
-    name: "DeleteBackendEnvironment",
-    description: "Deletes a backend environment for an Amplify app.",
-    method: "DELETE",
-    path: "/apps/{appId}/backendenvironments/{environmentName}",
-    inputSchema: z.object({ appId: appIdSchema, environmentName: environmentNameSchema }),
-    handler: (input, client) => client.deleteBackendEnvironment(input.appId, input.environmentName),
-  }),
-  defineTool({
-    name: "GetBackendEnvironment",
-    description: "Returns a backend environment for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/backendenvironments/{environmentName}",
-    inputSchema: z.object({ appId: appIdSchema, environmentName: environmentNameSchema }),
-    handler: (input, client) => client.getBackendEnvironment(input.appId, input.environmentName),
-  }),
-  defineTool({
-    name: "DeleteBranch",
-    description: "Deletes a branch for an Amplify app.",
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}",
-    inputSchema: z.object({ appId: appIdSchema, branchName: branchNameSchema }),
-    handler: (input, client) => client.deleteBranch(input.appId, input.branchName),
-  }),
-  defineTool({
-    name: "GetBranch",
-    description: "Returns a branch for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}",
-    inputSchema: z.object({ appId: appIdSchema, branchName: branchNameSchema }),
-    handler: (input, client) => client.getBranch(input.appId, input.branchName),
-  }),
-  defineTool({
-    name: "UpdateBranch",
-    description: "Updates a branch for an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      description: z.string().max(1000).optional(),
-      framework: z.string().max(255).optional(),
-      stage: stageSchema.optional(),
-      enableNotification: z.boolean().optional(),
-      enableAutoBuild: z.boolean().optional(),
-      environmentVariables: environmentVariablesSchema.optional(),
-      basicAuthCredentials: z.string().max(2000).optional(),
-      enableBasicAuth: z.boolean().optional(),
-      enablePerformanceMode: z.boolean().optional(),
-      buildSpec: z.string().min(1).max(25000).optional(),
-      ttl: z.string().max(32).optional(),
-      displayName: z.string().max(255).optional(),
-      enablePullRequestPreview: z.boolean().optional(),
-      pullRequestEnvironmentName: z.string().max(20).optional(),
-      backendEnvironmentArn: z.string().max(1000).optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, branchName, ...body } = input;
-      return client.updateBranch(appId, branchName, body as UpdateBranchRequest);
-    },
-  }),
-  defineTool({
-    name: "DeleteDomainAssociation",
-    description: "Deletes a domain association for an Amplify app.",
-    method: "DELETE",
-    path: "/apps/{appId}/domains/{domainName}",
-    inputSchema: z.object({ appId: appIdSchema, domainName: domainNameSchema }),
-    handler: (input, client) => client.deleteDomainAssociation(input.appId, input.domainName),
-  }),
-  defineTool({
-    name: "GetDomainAssociation",
-    description: "Returns the domain information for an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/domains/{domainName}",
-    inputSchema: z.object({ appId: appIdSchema, domainName: domainNameSchema }),
-    handler: (input, client) => client.getDomainAssociation(input.appId, input.domainName),
-  }),
-  defineTool({
-    name: "UpdateDomainAssociation",
-    description: "Updates a domain association for an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/domains/{domainName}",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      domainName: domainNameSchema,
-      enableAutoSubDomain: z.boolean().optional(),
-      subDomainSettings: subDomainSettingsSchema.optional(),
-      autoSubDomainCreationPatterns: autoSubDomainPatternsSchema.optional(),
-      autoSubDomainIAMRole: autoSubDomainRoleSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, domainName, ...body } = input;
-      return client.updateDomainAssociation(appId, domainName, body as UpdateDomainAssociationRequest);
-    },
-  }),
-  defineTool({
-    name: "DeleteJob",
-    description: "Deletes a job for a branch of an Amplify app.",
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-    inputSchema: z.object({ appId: appIdSchema, branchName: branchNameSchema, jobId: jobIdSchema }),
-    handler: (input, client) => client.deleteJob(input.appId, input.branchName, input.jobId),
-  }),
-  defineTool({
-    name: "GetJob",
-    description: "Returns a job for a branch of an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-    inputSchema: z.object({ appId: appIdSchema, branchName: branchNameSchema, jobId: jobIdSchema }),
-    handler: (input, client) => client.getJob(input.appId, input.branchName, input.jobId),
-  }),
-  defineTool({
-    name: "DeleteWebhook",
-    description: "Deletes a webhook.",
-    method: "DELETE",
-    path: "/webhooks/{webhookId}",
-    inputSchema: z.object({ webhookId: webhookIdSchema }),
-    handler: (input, client) => client.deleteWebhook(input.webhookId),
-  }),
-  defineTool({
-    name: "GetWebhook",
-    description: "Returns the webhook information that corresponds to a specified webhook ID.",
-    method: "GET",
-    path: "/webhooks/{webhookId}",
-    inputSchema: z.object({ webhookId: webhookIdSchema }),
-    handler: (input, client) => client.getWebhook(input.webhookId),
-  }),
-  defineTool({
-    name: "UpdateWebhook",
-    description: "Updates a webhook.",
-    method: "POST",
-    path: "/webhooks/{webhookId}",
-    inputSchema: z.object({
-      webhookId: webhookIdSchema,
-      branchName: branchNameSchema.optional(),
-      description: z.string().max(1000).optional(),
-    }),
-    handler: (input, client) => {
-      const body: UpdateWebhookRequest = {
-        branchName: input.branchName,
-        description: input.description,
-      };
-      return client.updateWebhook(input.webhookId, body);
-    },
-  }),
-  defineTool({
-    name: "GenerateAccessLogs",
-    description: "Returns the website access logs for a specific time range using a presigned URL.",
-    method: "POST",
-    path: "/apps/{appId}/accesslogs",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      domainName: domainNameSchema,
-      startTime: z.string().datetime().optional().describe("Inclusive start of the log range."),
-      endTime: z.string().datetime().optional().describe("Inclusive end of the log range."),
-    }),
-    handler: (input, client) => {
-      const body: GenerateAccessLogsRequest = {
-        domainName: input.domainName,
-        startTime: input.startTime,
-        endTime: input.endTime,
-      };
-      return client.generateAccessLogs(input.appId, body);
-    },
-  }),
-  defineTool({
-    name: "GetArtifactUrl",
-    description: "Returns the artifact info that corresponds to an artifact id.",
-    method: "GET",
-    path: "/artifacts/{artifactId}",
-    inputSchema: z.object({ artifactId: artifactIdSchema }),
-    handler: (input, client) => client.getArtifactUrl(input.artifactId),
-  }),
-  defineTool({
-    name: "ListArtifacts",
-    description: "Returns a list of artifacts for a specified app, branch, and job.",
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      jobId: jobIdSchema,
-      ...pageSchema,
-    }),
-    handler: (input, client) =>
-      client.listArtifacts(input.appId, input.branchName, input.jobId, {
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "ListJobs",
-    description: "Lists the jobs for a branch of an Amplify app.",
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}/jobs",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      ...pageSchema,
-    }),
-    handler: (input, client) =>
-      client.listJobs(input.appId, input.branchName, {
-        nextToken: input.nextToken,
-        maxResults: input.maxResults,
-      }),
-  }),
-  defineTool({
-    name: "StartJob",
-    description: "Starts a new job for a branch of an Amplify app.",
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}/jobs",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      jobType: jobTypeSchema,
-      jobId: jobIdSchema.optional(),
-      jobReason: z.string().max(255).optional(),
-      commitId: z.string().max(255).optional(),
-      commitMessage: z.string().max(10000).optional(),
-      commitTime: z.string().datetime().optional(),
-    }),
-    handler: (input, client) => {
-      const { appId, branchName, ...body } = input;
-      return client.startJob(appId, branchName, body as StartJobRequest);
-    },
-  }),
-  defineTool({
-    name: "ListTagsForResource",
-    description: "Returns a list of tags for a specified Amazon Resource Name (ARN).",
-    method: "GET",
-    path: "/tags/{resourceArn}",
-    inputSchema: z.object({ resourceArn: resourceArnSchema }),
-    handler: (input, client) => client.listTagsForResource(input.resourceArn),
-  }),
-  defineTool({
-    name: "TagResource",
-    description: "Tags the resource with a tag key and value.",
-    method: "POST",
-    path: "/tags/{resourceArn}",
-    inputSchema: z.object({ resourceArn: resourceArnSchema, tags: tagMapSchema }),
-    handler: (input, client) => {
-      const body: TagResourceRequest = { tags: input.tags };
-      return client.tagResource(input.resourceArn, body);
-    },
-  }),
-  defineTool({
-    name: "StartDeployment",
-    description: "Starts a deployment for a manually deployed app.",
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}/deployments/start",
-    inputSchema: z.object({
-      appId: appIdSchema,
-      branchName: branchNameSchema,
-      jobId: jobIdSchema.optional(),
-      sourceUrl: z.string().max(3000).optional(),
-    }),
-    handler: (input, client) => {
-      const body: StartDeploymentRequest = { jobId: input.jobId, sourceUrl: input.sourceUrl };
-      return client.startDeployment(input.appId, input.branchName, body);
-    },
-  }),
-  defineTool({
-    name: "StopJob",
-    description: "Stops a job that is in progress for a branch of an Amplify app.",
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop",
-    inputSchema: z.object({ appId: appIdSchema, branchName: branchNameSchema, jobId: jobIdSchema }),
-    handler: (input, client) => client.stopJob(input.appId, input.branchName, input.jobId),
-  }),
-  defineTool({
-    name: "UntagResource",
-    description: "Untags a resource with a specified Amazon Resource Name (ARN).",
-    method: "DELETE",
-    path: "/tags/{resourceArn}#tagKeys",
-    inputSchema: z.object({
-      resourceArn: resourceArnSchema,
-      tagKeys: z
-        .array(z.string().min(1).max(128))
-        .min(1)
-        .max(50)
-        .describe("Tag keys to remove; values are ignored."),
-    }),
-    handler: (input, client) => client.untagResource(input.resourceArn, input.tagKeys),
-  }),
-];
+export const MCP_TOOLS: McpTool[] = TOOL_ROWS.map((raw) => {
+  const row = parseRow(raw);
+  const tool: McpTool = {
+    name: row.name,
+    description: `${row.name}: ${row.method} ${row.path} on the AWS Amplify API.`,
+    method: row.method,
+    path: row.path,
+    inputSchema: boundedSchema(schemaFor(row)),
+    handler: (input: unknown, client?: AmplifyClient): Promise<unknown> =>
+      runRow(row, input, client),
+  };
+  return tool;
+});
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
@@ -814,7 +473,8 @@ export function isDomainName(value: string): boolean {
       return false;
     }
     for (const char of label) {
-      const isAlnum = (char >= "a" && char <= "z") || (char >= "A" && char <= "Z") || (char >= "0" && char <= "9");
+      const isAlnum =
+        (char >= "a" && char <= "z") || (char >= "A" && char <= "Z") || (char >= "0" && char <= "9");
       if (!isAlnum && char !== "-") {
         return false;
       }
