@@ -379,19 +379,98 @@ const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2021-12-01-preview";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
+/** Deepest object/array nesting accepted in a request body (prototype-pollution/DoS guard). */
+export const MAX_BODY_DEPTH = 32;
+
+/** Longest JSON request body accepted, in characters (oversized-payload guard). */
+export const MAX_BODY_CHARS = 1_048_576;
+
+/** Keys that would rewrite an object prototype if copied through. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Header characters that could split a message or smuggle a second header. */
+const HEADER_UNSAFE = /[\r\n\0]/;
+
 function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (HEADER_UNSAFE.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function segment(value: PathValue): string {
+/**
+ * Reject path parameters that try to escape their segment.
+ *
+ * Catches raw traversal (`../`), encoded traversal (`%2e%2e`, `%2f`, `%5c`),
+ * encoded or raw slashes, NUL bytes and anything a dot-segment normaliser
+ * would collapse.
+ */
+export function assertSafeSegment(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    throw new Error("Malformed percent-encoding in path parameter");
   }
-  return encodeURIComponent(raw);
+  const lower = decoded.toLowerCase();
+  if (
+    raw.includes("..") ||
+    raw.includes("/") ||
+    raw.includes("\\") ||
+    decoded.includes("..") ||
+    decoded.includes("/") ||
+    decoded.includes("\\") ||
+    lower.includes("%2e") ||
+    lower.includes("%2f") ||
+    lower.includes("%5c") ||
+    /[\u0000-\u001f\u007f]/.test(decoded)
+  ) {
+    throw new Error("Unsafe path parameter");
+  }
+  return encodeURIComponent(decoded);
+}
+
+/** Convert an untrusted value into a plain JSON-safe structure. */
+export function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body nesting too deep");
+  }
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error("Non-finite number in request body");
+    }
+    return value;
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry: unknown) => sanitizeJson(entry, depth + 1));
+  }
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
+      out[key] = sanitizeJson(entry, depth + 1);
+    }
+    return out;
+  }
+  throw new Error(`Unsupported value in request body: ${typeof value}`);
+}
+
+/** Serialise a request body, refusing oversized or cyclic payloads. */
+export function serializeBody(body: unknown): string {
+  const payload = JSON.stringify(sanitizeJson(body));
+  if (payload.length > MAX_BODY_CHARS) {
+    throw new Error("Request body too large");
+  }
+  return payload;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -445,6 +524,14 @@ function paging(params: PagingParams): Record<string, QueryValue> {
 /** Whether an abort signal has already been aborted. */
 function aborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
+}
+
+/** Remove anything that looks like a credential from an error message. */
+export function redact(message: string): string {
+  return message
+    .replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[redacted]")
+    .replace(/\beyJ[0-9A-Za-z._-]{10,}/g, "[redacted]")
+    .replace(/((?:token|secret|key|password)\s*[=:]\s*)("?)[^\s"',;]+\2/gi, "$1$2[redacted]$2");
 }
 
 /**
@@ -505,15 +592,21 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return segment(value);
+      return assertSafeSegment(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host || url.protocol !== base.protocol) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (!url.pathname.startsWith(`${basePath}/${relative.split("/")[1] ?? ""}`)) {
+      throw new Error("URL path escaped the service root (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -746,10 +839,13 @@ export class OrchidClient {
     if (aborted(options.signal)) {
       throw new Error("The operation was aborted");
     }
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serializeBody(body);
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.h)) {
-      headers.set(key, clean(value));
+      if (HEADER_UNSAFE.test(key) || key.includes(":")) {
+        throw new Error("Invalid header name");
+      }
+      headers.set(clean(key), clean(value));
     }
     headers.set("Accept", "application/json");
     if (options.ifMatch !== undefined) {
@@ -801,7 +897,10 @@ export class OrchidClient {
           await this.wait(Math.min(this.d * 2 ** attempt, this.m));
           continue;
         }
-        throw error;
+        if (error instanceof Error) {
+          throw new Error(redact(error.message));
+        }
+        throw new Error("Request failed");
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
