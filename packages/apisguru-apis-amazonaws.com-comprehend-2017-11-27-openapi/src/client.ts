@@ -6,6 +6,11 @@
  * that resolves the OpenAPI path template, query parameters and JSON body
  * documented in
  * `specs/valid/apisguru-apis-amazonaws.com-comprehend-2017-11-27-openapi.json`.
+ *
+ * The transport is hardened against hostile input: origin overrides, path
+ * traversal, prototype pollution, CRLF header injection, oversized or deeply
+ * nested payloads, unbounded `Retry-After` backoff and credential leakage in
+ * error messages.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -54,7 +59,7 @@ export class ComprehendApiError extends Error {
     super(message);
     this.name = "ComprehendApiError";
     this.status = status;
-    this.body = body;
+    this.body = sanitizeErrorBody(body);
   }
 }
 
@@ -63,7 +68,21 @@ export const DEFAULT_BASE_URL = `https://comprehend.${DEFAULT_REGION}.amazonaws.
 export const SERVICE_NAME = "comprehend";
 export const SERVICE_TARGET_PREFIX = "Comprehend_20171127";
 
+/** Maximum nesting depth accepted in request payloads and responses. */
+export const MAX_SAFE_DEPTH = 64;
+
+/** Maximum response body size, in bytes, that the transport will read. */
+export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+/** Upper bound applied to any single retry delay, in milliseconds. */
+export const MAX_BACKOFF_MS = 2_000;
+
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+const SECRET_KEY_PATTERN =
+  /(?:authorization|credential|token|secret|password|passwd|api[-_]?key|access[-_]?key|signature|session)/i;
+
+const REDACTED = "[REDACTED]";
 
 /** Free-form string returned by the service. */
 export type TextString = string;
@@ -718,6 +737,29 @@ export interface ListDatasetsRequest {
   MaxResults?: MaxResultsInteger;
 }
 
+const UNSAFE_PATH_CHARS = /[\u0000-\u001f\u007f-\u009f\\]/;
+
+const hasTraversal = (value: string): boolean => {
+  let decoded = value;
+  for (let round = 0; round < 3; round += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) {
+        break;
+      }
+      decoded = next;
+    } catch {
+      break;
+    }
+  }
+  return (
+    /(^|[/\\])\.\.?([/\\]|$)/.test(decoded) ||
+    /[.][.](?:[/\\]|[?#]|$)/.test(decoded) ||
+    /%2e/i.test(decoded) ||
+    /%2f|%5c/i.test(value)
+  );
+};
+
 /**
  * Splits an OpenAPI path template such as `/finding/{id}#analyzerArn` into the
  * HTTP path and the query keys named by the fragment.
@@ -746,8 +788,8 @@ export function encodePathParam(value: string | number | boolean): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (UNSAFE_PATH_CHARS.test(raw) || hasTraversal(raw)) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
@@ -771,19 +813,31 @@ export function fillPath(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * userinfo, backslash-smuggled or traversal paths that would escape the base
+ * origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (
+    relative.startsWith("//") ||
+    relative.includes("\\") ||
+    UNSAFE_PATH_CHARS.test(relative) ||
+    hasTraversal(relative.split(/[?#]/)[0] ?? "")
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
@@ -792,7 +846,8 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 /**
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
- * values are appended once per element.
+ * values are appended once per element. Keys are always written literally so
+ * that `__proto__` and `constructor` stay inert data.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
@@ -816,6 +871,108 @@ export function appendQuery(path: string, params: QueryParams): string {
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
   return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
+}
+
+/**
+ * Measures the nesting depth of a parsed JSON value, stopping as soon as
+ * `limit` is exceeded so hostile deep payloads stay linear.
+ */
+export function jsonDepth(value: unknown, limit = MAX_SAFE_DEPTH): number {
+  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 1 }];
+  let max = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    if (entry.depth > max) {
+      max = entry.depth;
+    }
+    if (max > limit) {
+      return max;
+    }
+    const node = entry.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    for (const child of Object.values(node)) {
+      stack.push({ node: child, depth: entry.depth + 1 });
+    }
+  }
+  return max;
+}
+
+/**
+ * Returns a prototype-free copy of `value`, dropping `__proto__`,
+ * `constructor` and `prototype` keys at every level.
+ */
+export function sanitizeJson<T>(value: T, limit = MAX_SAFE_DEPTH): T {
+  const copy = (node: unknown, depth: number): unknown => {
+    if (depth > limit) {
+      throw new Error("Payload nesting is too deep");
+    }
+    if (Array.isArray(node)) {
+      return node.map((entry) => copy(entry, depth + 1));
+    }
+    if (node === null || typeof node !== "object") {
+      return node;
+    }
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, entry] of Object.entries(node)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      out[key] = copy(entry, depth + 1);
+    }
+    return out;
+  };
+  return copy(value, 1) as T;
+}
+
+/** Redacts credential-looking keys from an error body before it is exposed. */
+export function sanitizeErrorBody(body: unknown, limit = MAX_SAFE_DEPTH): unknown {
+  const walk = (node: unknown, depth: number): unknown => {
+    if (depth > limit) {
+      return "[TRUNCATED]";
+    }
+    if (Array.isArray(node)) {
+      return node.map((entry) => walk(entry, depth + 1));
+    }
+    if (node === null || typeof node !== "object") {
+      return node;
+    }
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, entry] of Object.entries(node)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      out[key] = SECRET_KEY_PATTERN.test(key) ? REDACTED : walk(entry, depth + 1);
+    }
+    return out;
+  };
+  return walk(body, 1);
+}
+
+/** Masks a secret so only a short prefix survives in diagnostics. */
+export function redactSecret(secret: string): string {
+  if (secret.length === 0) {
+    return REDACTED;
+  }
+  return `${secret.slice(0, 2)}${REDACTED}`;
+}
+
+/**
+ * Validates a caller-supplied header name and value.
+ *
+ * @throws Error for CRLF, control characters, or non-token header names.
+ */
+export function assertSafeHeader(name: string, value: string): void {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Header "${name}" contains a forbidden control character`);
+  }
 }
 
 function toHex(buffer: ArrayBuffer): string {
@@ -1037,9 +1194,13 @@ function parseBody(text: string): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
+    const parsed: unknown = JSON.parse(text);
+    if (jsonDepth(parsed) > MAX_SAFE_DEPTH) {
+      return "[TRUNCATED]";
+    }
+    return parsed;
   } catch {
-    return text;
+    return text.slice(0, 2000);
   }
 }
 
@@ -1052,9 +1213,9 @@ function sleep(ms: number): Promise<void> {
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+    return Math.min(seconds * 1000, MAX_BACKOFF_MS);
   }
-  return baseDelayMs * (attempt + 1);
+  return Math.min(baseDelayMs * (attempt + 1), MAX_BACKOFF_MS);
 }
 
 const pageQuery = (input: PagedRequest): QueryParams => ({
@@ -1066,8 +1227,8 @@ const pageQuery = (input: PagedRequest): QueryParams => ({
  * Client for the Amazon Comprehend API.
  *
  * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff, SigV4 signing) live in one place so each endpoint method stays a
- * thin, typed wrapper.
+ * capped backoff, bounded response reads, header validation, SigV4 signing)
+ * live in one place so each endpoint method stays a thin, typed wrapper.
  */
 export class ComprehendClient {
   private readonly baseUrl: string;
@@ -1081,15 +1242,23 @@ export class ComprehendClient {
 
   constructor(config: ComprehendClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
+    if (!/^[a-z0-9-]{1,32}$/.test(region)) {
+      throw new Error("Invalid AWS region");
+    }
     this.region = region;
     this.baseUrl = (config.baseUrl ?? `https://comprehend.${region}.amazonaws.com`).replace(
       /\/+$/,
       ""
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    const headers: Record<string, string> = { Accept: "application/json" };
+    for (const [key, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(key, value);
+      headers[key] = value;
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetries = Math.max(0, Math.min(config.maxRetries ?? 2, 10));
     this.signal = config.signal;
     this.credentials = config.credentials;
   }
@@ -1099,9 +1268,40 @@ export class ComprehendClient {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
+  private async readBounded(response: Response): Promise<string> {
+    if (response.body === null) {
+      return "";
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) {
+        break;
+      }
+      total += next.value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new Error("Response body exceeds the maximum allowed size");
+      }
+      chunks.push(next.value);
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+  }
+
   private async request<T>(operationId: string, body: JsonBody, options: CallOptions = {}): Promise<T> {
     const url = this.buildUrl(target(operationId), options.query);
-    const payload = JSON.stringify(body);
+    const payload = JSON.stringify(sanitizeJson(body));
+    if (jsonDepth(JSON.parse(payload)) > MAX_SAFE_DEPTH) {
+      throw new Error("Payload nesting is too deep");
+    }
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1115,6 +1315,7 @@ export class ComprehendClient {
         headers.set("Content-Type", "application/json");
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
         for (const [key, value] of Object.entries(options.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         if (this.credentials !== undefined) {
@@ -1136,7 +1337,7 @@ export class ComprehendClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const parsed = parseBody(await this.readBounded(response));
         if (response.ok) {
           return parsed as T;
         }
@@ -1152,6 +1353,9 @@ export class ComprehendClient {
       } catch (error) {
         lastError = error;
         if (error instanceof ComprehendApiError) {
+          throw error;
+        }
+        if (error instanceof Error && error.message.startsWith("Header ")) {
           throw error;
         }
         if (attempt < this.maxRetries) {

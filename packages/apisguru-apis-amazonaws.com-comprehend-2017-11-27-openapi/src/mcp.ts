@@ -4,10 +4,17 @@
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
  * client.
+ *
+ * Hostile input is neutralised at the MCP boundary: payloads are stripped of
+ * `__proto__`/`constructor`/`prototype` keys, rejected when nested beyond
+ * {@link MAX_PAYLOAD_DEPTH}, and validated without echoing attacker-controlled
+ * values back into the error message.
  */
 import { z } from "zod";
 import {
   ComprehendClient,
+  jsonDepth,
+  sanitizeJson,
   type BatchResponse,
   type DescribeJobResponse,
   type JsonObject,
@@ -15,6 +22,12 @@ import {
   type StartJobResponse,
   type StopJobResponse,
 } from "./client";
+
+/** Maximum nesting depth accepted for any MCP tool input. */
+export const MAX_PAYLOAD_DEPTH = 32;
+
+/** Maximum number of validation issues reported for one rejected call. */
+const MAX_REPORTED_ISSUES = 5;
 
 const languageCodes = [
   "en",
@@ -61,6 +74,7 @@ const jobIdSchema = z
 const nextTokenSchema = z
   .string()
   .min(1)
+  .max(1024)
   .describe("Opaque pagination token returned by a previous truncated response.");
 
 const maxResultsSchema = z
@@ -76,16 +90,23 @@ const arnSchema = z
   .max(256)
   .describe("Amazon Resource Name of the Comprehend resource.");
 
+const kmsKeyIdSchema = z.string().max(2048).describe("KMS key identifier.");
+
 const jobStatusSchema = z
   .enum(["SUBMITTED", "IN_PROGRESS", "COMPLETED", "FAILED", "STOP_REQUESTED", "STOPPED"])
   .describe("Status used to filter the listed jobs.");
+
+const timestampSchema = z
+  .string()
+  .max(64)
+  .describe("ISO-8601 timestamp bound for a job filter.");
 
 const jobFilterSchema = z
   .object({
     JobName: z.string().min(1).max(256).optional().describe("Only jobs with this name."),
     JobStatus: jobStatusSchema.optional(),
-    SubmitTimeBefore: z.string().optional().describe("Only jobs submitted before this ISO-8601 time."),
-    SubmitTimeAfter: z.string().optional().describe("Only jobs submitted after this ISO-8601 time."),
+    SubmitTimeBefore: timestampSchema.optional(),
+    SubmitTimeAfter: timestampSchema.optional(),
   })
   .describe("Filter applied to the listed jobs; only one criterion is honoured per call.");
 
@@ -110,6 +131,31 @@ const s3UriSchema = z
   .max(1024)
   .describe("Amazon S3 URI, for example s3://bucket/prefix.");
 
+const tagSchema = z.object({
+  Key: z.string().min(1).max(128),
+  Value: z.string().max(256).optional(),
+});
+
+const tagsSchema = z.array(tagSchema).max(50).describe("Tags to associate with the resource.");
+
+/**
+ * A free-form JSON object whose nesting depth and size are bounded, so a
+ * hostile payload cannot exhaust the stack or the heap during validation.
+ */
+function boundedJson(label: string): z.ZodType<JsonObject> {
+  return z
+    .record(z.unknown())
+    .superRefine((value, ctx) => {
+      if (jsonDepth(value, MAX_PAYLOAD_DEPTH) > MAX_PAYLOAD_DEPTH) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `${label} is nested too deeply`,
+        });
+      }
+    })
+    .describe(label);
+}
+
 const startFields = {
   InputDataConfig: z
     .object({
@@ -118,7 +164,7 @@ const startFields = {
     })
     .describe("Location and format of the input documents."),
   OutputDataConfig: z
-    .object({ S3Uri: s3UriSchema, KmsKeyId: z.string().optional() })
+    .object({ S3Uri: s3UriSchema, KmsKeyId: kmsKeyIdSchema.optional() })
     .describe("Location where the results are written."),
   DataAccessRoleArn: z
     .string()
@@ -133,11 +179,8 @@ const startFields = {
     .regex(/^[a-zA-Z0-9-]+$/)
     .optional()
     .describe("Idempotency token for the request."),
-  VolumeKmsKeyId: z.string().max(2048).optional().describe("KMS key encrypting the job volume."),
-  Tags: z
-    .array(z.object({ Key: z.string().min(1).max(128), Value: z.string().max(256).optional() }))
-    .optional()
-    .describe("Tags to associate with the created resource."),
+  VolumeKmsKeyId: kmsKeyIdSchema.optional().describe("KMS key encrypting the job volume."),
+  Tags: tagsSchema.optional(),
 };
 
 const startLanguageSchema = z.object({ ...startFields, LanguageCode: languageCodeSchema });
@@ -148,7 +191,7 @@ const startPiiSchema = z.object({
   Mode: z.enum(["ONLY_REDACTION", "ONLY_OFFSETS"]).describe("Offset output or redacted output."),
   RedactionConfig: z
     .object({
-      PiiEntityTypes: z.array(z.string()).optional(),
+      PiiEntityTypes: z.array(z.string().max(64)).max(50).optional(),
       MaskMode: z.enum(["MASK", "REPLACE_WITH_PII_ENTITY_TYPE"]).optional(),
       MaskCharacter: z.string().length(1).optional(),
     })
@@ -158,7 +201,11 @@ const startPiiSchema = z.object({
 const startEventsSchema = z.object({
   ...startFields,
   LanguageCode: languageCodeSchema,
-  TargetEventTypes: z.array(z.string().min(1).max(40)).min(1).describe("Event types to detect."),
+  TargetEventTypes: z
+    .array(z.string().min(1).max(40))
+    .min(1)
+    .max(100)
+    .describe("Event types to detect."),
 });
 
 const documentsReaderConfigSchema = z
@@ -198,6 +245,36 @@ export function getSharedClient(): ComprehendClient {
   return sharedClient;
 }
 
+/**
+ * Summarises a validation failure using issue paths and codes only, so
+ * attacker-supplied values (which may contain credentials) never reach logs.
+ */
+export function describeIssues(toolName: string, error: z.ZodError): string {
+  const parts = error.issues.slice(0, MAX_REPORTED_ISSUES).map((issue) => {
+    const path = issue.path.length > 0 ? issue.path.join(".") : "<root>";
+    return `${path} (${issue.code})`;
+  });
+  return `Invalid input for ${toolName}: ${parts.join(", ")}`;
+}
+
+/**
+ * Strips prototype-polluting keys, bounds the nesting depth and validates the
+ * payload without echoing it back.
+ *
+ * @throws Error when the payload is too deep or fails schema validation.
+ */
+export function parseToolInput<S extends z.ZodTypeAny>(toolName: string, schema: S, input: unknown): z.infer<S> {
+  const cleaned = sanitizeJson(input, MAX_PAYLOAD_DEPTH);
+  if (jsonDepth(cleaned, MAX_PAYLOAD_DEPTH) > MAX_PAYLOAD_DEPTH) {
+    throw new Error(`Invalid input for ${toolName}: payload is nested too deeply`);
+  }
+  const parsed = schema.safeParse(cleaned);
+  if (!parsed.success) {
+    throw new Error(describeIssues(toolName, parsed.error));
+  }
+  return parsed.data as z.infer<S>;
+}
+
 function tool<S extends z.ZodTypeAny, R>(spec: ToolSpec<S, R>): McpTool {
   return {
     name: spec.name,
@@ -206,7 +283,13 @@ function tool<S extends z.ZodTypeAny, R>(spec: ToolSpec<S, R>): McpTool {
     path: `${TARGET}.${spec.name}`,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: ComprehendClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      let parsed: z.infer<S>;
+      try {
+        parsed = parseToolInput(spec.name, spec.inputSchema, input);
+      } catch (error) {
+        const reason = error instanceof Error ? error : new Error("Invalid input");
+        return Promise.reject(reason);
+      }
       return spec.handler(parsed, client ?? getSharedClient());
     },
   };
@@ -256,7 +339,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       EndpointArn: arnSchema,
       Text: textSchema.optional(),
-      Bytes: z.string().min(1).optional().describe("Base64 encoded document bytes."),
+      Bytes: z.string().min(1).max(2_000_000).optional().describe("Base64 encoded document bytes."),
       DocumentReaderConfig: documentsReaderConfigSchema,
     }),
     handler: (input, client): Promise<JsonObject> => client.classifyDocument(input),
@@ -275,9 +358,9 @@ export const MCP_TOOLS: McpTool[] = [
       DatasetName: z.string().min(1).max(63),
       DatasetType: z.enum(["TRAIN", "TEST"]).optional(),
       Description: z.string().max(2048).optional(),
-      InputDataConfig: z.object({}).passthrough().describe("Dataset input data configuration."),
+      InputDataConfig: boundedJson("Dataset input data configuration."),
       ClientRequestToken: z.string().min(1).max(64).optional(),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
+      Tags: tagsSchema.optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.createDataset(input),
   }),
@@ -288,14 +371,14 @@ export const MCP_TOOLS: McpTool[] = [
       DocumentClassifierName: z.string().min(1).max(63),
       VersionName: z.string().max(63).optional(),
       DataAccessRoleArn: z.string().min(20).max(2048),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
-      InputDataConfig: z.object({}).passthrough().describe("Training data configuration."),
-      OutputDataConfig: z.object({}).passthrough().optional(),
+      Tags: tagsSchema.optional(),
+      InputDataConfig: boundedJson("Training data configuration."),
+      OutputDataConfig: boundedJson("Training output configuration.").optional(),
       ClientRequestToken: z.string().min(1).max(64).optional(),
       LanguageCode: languageCodeSchema,
-      VolumeKmsKeyId: z.string().max(2048).optional(),
+      VolumeKmsKeyId: kmsKeyIdSchema.optional(),
       Mode: z.enum(["MULTI_CLASS", "MULTI_LABEL"]).optional(),
-      ModelKmsKeyId: z.string().max(2048).optional(),
+      ModelKmsKeyId: kmsKeyIdSchema.optional(),
       ModelPolicy: z.string().min(1).max(20000).optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.createDocumentClassifier(input),
@@ -306,9 +389,9 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       EndpointName: z.string().min(1).max(40),
       ModelArn: arnSchema.optional(),
-      DesiredInferenceUnits: z.number().int().min(1),
+      DesiredInferenceUnits: z.number().int().min(1).max(10_000),
       ClientRequestToken: z.string().min(1).max(64).optional(),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
+      Tags: tagsSchema.optional(),
       DataAccessRoleArn: z.string().min(20).max(2048).optional(),
       FlywheelArn: arnSchema.optional(),
     }),
@@ -321,12 +404,12 @@ export const MCP_TOOLS: McpTool[] = [
       RecognizerName: z.string().min(1).max(63),
       VersionName: z.string().max(63).optional(),
       DataAccessRoleArn: z.string().min(20).max(2048),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
-      InputDataConfig: z.object({}).passthrough().describe("Training data configuration."),
+      Tags: tagsSchema.optional(),
+      InputDataConfig: boundedJson("Training data configuration."),
       ClientRequestToken: z.string().min(1).max(64).optional(),
       LanguageCode: languageCodeSchema,
-      VolumeKmsKeyId: z.string().max(2048).optional(),
-      ModelKmsKeyId: z.string().max(2048).optional(),
+      VolumeKmsKeyId: kmsKeyIdSchema.optional(),
+      ModelKmsKeyId: kmsKeyIdSchema.optional(),
       ModelPolicy: z.string().min(1).max(20000).optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.createEntityRecognizer(input),
@@ -338,12 +421,12 @@ export const MCP_TOOLS: McpTool[] = [
       FlywheelName: z.string().min(1).max(63),
       ActiveModelArn: arnSchema.optional(),
       DataAccessRoleArn: z.string().min(20).max(2048),
-      TaskConfig: z.object({}).passthrough().optional(),
+      TaskConfig: boundedJson("Flywheel task configuration.").optional(),
       ModelType: z.enum(["DOCUMENT_CLASSIFIER", "ENTITY_RECOGNIZER"]).optional(),
       DataLakeS3Uri: s3UriSchema,
-      DataSecurityConfig: z.object({}).passthrough().optional(),
+      DataSecurityConfig: boundedJson("Flywheel data security configuration.").optional(),
       ClientRequestToken: z.string().min(1).max(64).optional(),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
+      Tags: tagsSchema.optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.createFlywheel(input),
   }),
@@ -499,7 +582,7 @@ export const MCP_TOOLS: McpTool[] = [
       Text: textSchema.optional(),
       LanguageCode: languageCodeSchema.optional(),
       EndpointArn: arnSchema.optional(),
-      Bytes: z.string().min(1).optional(),
+      Bytes: z.string().min(1).max(2_000_000).optional(),
       DocumentReaderConfig: documentsReaderConfigSchema,
     }),
     handler: (input, client) => client.detectEntities(input),
@@ -541,9 +624,9 @@ export const MCP_TOOLS: McpTool[] = [
       SourceModelArn: arnSchema,
       ModelName: z.string().min(1).max(63).optional(),
       VersionName: z.string().max(63).optional(),
-      ModelKmsKeyId: z.string().max(2048).optional(),
+      ModelKmsKeyId: kmsKeyIdSchema.optional(),
       DataAccessRoleArn: z.string().min(20).max(2048).optional(),
-      Tags: z.array(z.object({ Key: z.string(), Value: z.string().optional() })).optional(),
+      Tags: tagsSchema.optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.importModel(input),
   }),
@@ -552,7 +635,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Lists the datasets configured in this Region.",
     inputSchema: z.object({
       FlywheelArn: arnSchema.optional(),
-      Filter: z.object({}).passthrough().optional(),
+      Filter: boundedJson("Dataset filter.").optional(),
       NextToken: nextTokenSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
     }),
@@ -618,7 +701,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Lists the iteration history of a flywheel.",
     inputSchema: z.object({
       FlywheelArn: arnSchema,
-      Filter: z.object({}).passthrough().optional(),
+      Filter: boundedJson("Iteration filter.").optional(),
       NextToken: nextTokenSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
     }),
@@ -818,9 +901,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Associates tags with a Comprehend resource.",
     inputSchema: z.object({
       ResourceArn: arnSchema,
-      Tags: z
-        .array(z.object({ Key: z.string().min(1).max(128), Value: z.string().max(256).optional() }))
-        .min(1),
+      Tags: z.array(tagSchema).min(1).max(50),
     }),
     handler: (input, client): Promise<JsonObject> => client.tagResource(input),
   }),
@@ -829,7 +910,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Removes tags from a Comprehend resource.",
     inputSchema: z.object({
       ResourceArn: arnSchema,
-      TagKeys: z.array(z.string().min(1).max(128)).min(1),
+      TagKeys: z.array(z.string().min(1).max(128)).min(1).max(50),
     }),
     handler: (input, client): Promise<JsonObject> => client.untagResource(input),
   }),
@@ -839,7 +920,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       EndpointArn: arnSchema,
       DesiredModelArn: arnSchema.optional(),
-      DesiredInferenceUnits: z.number().int().min(1).optional(),
+      DesiredInferenceUnits: z.number().int().min(1).max(10_000).optional(),
       DesiredDataAccessRoleArn: z.string().min(20).max(2048).optional(),
       FlywheelArn: arnSchema.optional(),
     }),
@@ -852,7 +933,7 @@ export const MCP_TOOLS: McpTool[] = [
       FlywheelArn: arnSchema,
       ActiveModelArn: arnSchema.optional(),
       DataAccessRoleArn: z.string().min(20).max(2048).optional(),
-      DataSecurityConfig: z.object({}).passthrough().optional(),
+      DataSecurityConfig: boundedJson("Flywheel data security configuration.").optional(),
     }),
     handler: (input, client): Promise<JsonObject> => client.updateFlywheel(input),
   }),
@@ -871,7 +952,7 @@ export async function callTool(
 ): Promise<unknown> {
   const entry = findTool(name);
   if (entry === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error("Unknown MCP tool");
   }
   return entry.handler(input, client);
 }

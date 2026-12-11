@@ -445,7 +445,7 @@ describe("MCP_TOOLS", () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new ComprehendClient({ fetch });
 
-    await expect(callTool("DetectSentiment", {}, client)).rejects.toThrow();
+    await expect(callTool("DetectSentiment", {}, client)).rejects.toThrow(/Invalid input/);
     expect(calls).toHaveLength(0);
   });
 

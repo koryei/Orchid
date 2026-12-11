@@ -3,14 +3,22 @@ export {
   ComprehendClient,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  MAX_BACKOFF_MS,
+  MAX_RESPONSE_BYTES,
+  MAX_SAFE_DEPTH,
   SDK_ENDPOINTS,
   SERVICE_NAME,
   SERVICE_TARGET_PREFIX,
   appendQuery,
+  assertSafeHeader,
   createClient,
   encodePathParam,
   fillPath,
+  jsonDepth,
+  redactSecret,
   resolveSameOrigin,
+  sanitizeErrorBody,
+  sanitizeJson,
   signRequest,
   splitTemplate,
 } from "./client";
@@ -121,6 +129,15 @@ export type {
   WarningsListItem,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MAX_PAYLOAD_DEPTH,
+  MCP_TOOLS,
+  callTool,
+  describeIssues,
+  findTool,
+  getSharedClient,
+  listTools,
+  parseToolInput,
+} from "./mcp";
 
 export type { McpTool } from "./mcp";
