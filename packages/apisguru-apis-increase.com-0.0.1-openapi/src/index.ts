@@ -28,11 +28,6 @@ export {
   type WireTransfer,
 } from "./client.js";
 
-export {
-  MCP_TOOLS,
-  callTool,
-  createToolContext,
-  listTools,
-  type McpTool,
-  type McpToolContext,
-} from "./mcp.js";
+export { MCP_TOOLS, callTool, createToolContext, listTools, type McpTool, type McpToolContext } from "./mcp.js";
+
+export { ROWS, TABLE, decode, operationId, paramKeys, type Row } from "./endpoints/index.js";
