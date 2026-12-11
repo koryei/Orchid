@@ -13,72 +13,42 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const CLUSTER_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters/{resourceName}";
+const OPS_PATH = "/providers/Microsoft.ContainerService/operations";
+const SUB_PATH = "/subscriptions/{subscriptionId}";
+const GROUP_PATH = `${SUB_PATH}/resourceGroups/{resourceGroupName}`;
+const CLUSTERS_SEGMENT = "/providers/Microsoft.ContainerService/managedClusters";
+const CLUSTER_PATH = `${GROUP_PATH}${CLUSTERS_SEGMENT}/{resourceName}`;
+const POOL_PATH = `${CLUSTER_PATH}/agentPools/{agentPoolName}`;
+
+type EndpointRow = readonly [method: string, path: string, operationId: string];
+
+const ENDPOINT_ROWS: readonly EndpointRow[] = [
+  ["GET", OPS_PATH, "Operations_List"],
+  ["GET", `${SUB_PATH}${CLUSTERS_SEGMENT}`, "ManagedClusters_List"],
+  ["GET", `${GROUP_PATH}${CLUSTERS_SEGMENT}`, "ManagedClusters_ListByResourceGroup"],
+  ["DELETE", CLUSTER_PATH, "ManagedClusters_Delete"],
+  ["GET", CLUSTER_PATH, "ManagedClusters_Get"],
+  ["PATCH", CLUSTER_PATH, "ManagedClusters_UpdateTags"],
+  ["PUT", CLUSTER_PATH, "ManagedClusters_CreateOrUpdate"],
+  ["POST", `${CLUSTER_PATH}/accessProfiles/{roleName}/listCredential`, "ManagedClusters_GetAccessProfile"],
+  ["GET", `${CLUSTER_PATH}/agentPools`, "AgentPools_List"],
+  ["DELETE", POOL_PATH, "AgentPools_Delete"],
+  ["GET", POOL_PATH, "AgentPools_Get"],
+  ["PUT", POOL_PATH, "AgentPools_CreateOrUpdate"],
+  ["GET", `${POOL_PATH}/upgradeProfiles/default`, "AgentPools_GetUpgradeProfile"],
+  ["GET", `${CLUSTER_PATH}/availableAgentPoolVersions`, "AgentPools_GetAvailableAgentPoolVersions"],
+  ["POST", `${CLUSTER_PATH}/listClusterAdminCredential`, "ManagedClusters_ListClusterAdminCredentials"],
+  ["POST", `${CLUSTER_PATH}/listClusterUserCredential`, "ManagedClusters_ListClusterUserCredentials"],
+  ["POST", `${CLUSTER_PATH}/resetAADProfile`, "ManagedClusters_ResetAADProfile"],
+  ["POST", `${CLUSTER_PATH}/resetServicePrincipalProfile`, "ManagedClusters_ResetServicePrincipalProfile"],
+  ["POST", `${CLUSTER_PATH}/rotateClusterCertificates`, "ManagedClusters_RotateClusterCertificates"],
+  ["GET", `${CLUSTER_PATH}/upgradeProfiles/default`, "ManagedClusters_GetUpgradeProfile"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.ContainerService/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerService/managedClusters",
-    operationId: "ManagedClusters_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters",
-    operationId: "ManagedClusters_ListByResourceGroup",
-  },
-  { method: "DELETE", path: CLUSTER_PATH, operationId: "ManagedClusters_Delete" },
-  { method: "GET", path: CLUSTER_PATH, operationId: "ManagedClusters_Get" },
-  { method: "PATCH", path: CLUSTER_PATH, operationId: "ManagedClusters_UpdateTags" },
-  { method: "PUT", path: CLUSTER_PATH, operationId: "ManagedClusters_CreateOrUpdate" },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/accessProfiles/{roleName}/listCredential`,
-    operationId: "ManagedClusters_GetAccessProfile",
-  },
-  { method: "GET", path: `${CLUSTER_PATH}/agentPools`, operationId: "AgentPools_List" },
-  { method: "DELETE", path: `${CLUSTER_PATH}/agentPools/{agentPoolName}`, operationId: "AgentPools_Delete" },
-  { method: "GET", path: `${CLUSTER_PATH}/agentPools/{agentPoolName}`, operationId: "AgentPools_Get" },
-  { method: "PUT", path: `${CLUSTER_PATH}/agentPools/{agentPoolName}`, operationId: "AgentPools_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${CLUSTER_PATH}/agentPools/{agentPoolName}/upgradeProfiles/default`,
-    operationId: "AgentPools_GetUpgradeProfile",
-  },
-  {
-    method: "GET",
-    path: `${CLUSTER_PATH}/availableAgentPoolVersions`,
-    operationId: "AgentPools_GetAvailableAgentPoolVersions",
-  },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/listClusterAdminCredential`,
-    operationId: "ManagedClusters_ListClusterAdminCredentials",
-  },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/listClusterUserCredential`,
-    operationId: "ManagedClusters_ListClusterUserCredentials",
-  },
-  { method: "POST", path: `${CLUSTER_PATH}/resetAADProfile`, operationId: "ManagedClusters_ResetAADProfile" },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/resetServicePrincipalProfile`,
-    operationId: "ManagedClusters_ResetServicePrincipalProfile",
-  },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/rotateClusterCertificates`,
-    operationId: "ManagedClusters_RotateClusterCertificates",
-  },
-  {
-    method: "GET",
-    path: `${CLUSTER_PATH}/upgradeProfiles/default`,
-    operationId: "ManagedClusters_GetUpgradeProfile",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -424,10 +394,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-/** Options accepted by subscription-scoped operations. */
-export interface SubscriptionParams {
-  subscriptionId: string;
+/** Fields shared by every operation. */
+export interface BaseParams {
   apiVersion?: string;
+}
+
+/** Options accepted by subscription-scoped operations. */
+export interface SubscriptionParams extends BaseParams {
+  subscriptionId: string;
 }
 
 /** Options accepted by resource-group-scoped operations. */
@@ -476,9 +450,7 @@ export interface ResetServicePrincipalParams extends ClusterParams {
 }
 
 /** Options accepted by operations that only need an api-version. */
-export interface OperationsListParams {
-  apiVersion?: string;
-}
+export type OperationsListParams = BaseParams;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -493,22 +465,26 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-08-01";
+const RETRYABLE = [429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
+/** Fill `{placeholder}` segments of an OpenAPI path template with encoded values. */
+function fill(template: string, values: object): string {
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    const value = (values as Record<string, string | undefined>)[key];
+    if (!value) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return encodeURIComponent(value);
+  });
+}
+
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -540,37 +516,36 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly ver: string;
+  private readonly tok: string | undefined;
+  private readonly hdr: Readonly<Record<string, string>>;
+  private readonly tmo: number;
+  private readonly ret: number;
+  private readonly dly: number;
+  private readonly f: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.ver = options.apiVersion ?? API_VERSION;
+    this.tok = options.accessToken;
+    this.hdr = options.headers ?? {};
+    this.tmo = options.timeoutMs ?? 15_000;
+    this.ret = options.maxRetries ?? 2;
+    this.dly = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -579,362 +554,204 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.ContainerService/operations` — list provider operations. */
-  async operationsList(
-    params: OperationsListParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.ContainerService/operations",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  operationsList(params: OperationsListParams = {}, options?: RequestOptions): Promise<OperationListResult> {
+    return this.request("GET", OPS_PATH, params, options);
   }
 
-  /**
-   * `GET /subscriptions/{subscriptionId}/providers/Microsoft.ContainerService/managedClusters`
-   * — list managed clusters in the subscription.
-   */
-  async managedClustersList(
+  /** List managed clusters in the subscription. */
+  managedClustersList(
     params: SubscriptionParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ManagedClusterListResult> {
-    return this.request<ManagedClusterListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerService/managedClusters`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", `${SUB_PATH}${CLUSTERS_SEGMENT}`, params, options);
   }
 
-  /**
-   * `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters`
-   * — list managed clusters in the resource group.
-   */
-  async managedClustersListByResourceGroup(
+  /** List managed clusters in the resource group. */
+  managedClustersListByResourceGroup(
     params: ResourceGroupParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ManagedClusterListResult> {
-    return this.request<ManagedClusterListResult>(
-      "GET",
-      `${this.groupPath(params)}/managedClusters`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", `${GROUP_PATH}${CLUSTERS_SEGMENT}`, params, options);
   }
 
-  /** Managed cluster path with `GET` — get one managed cluster. */
-  async managedClustersGet(params: ClusterParams, options: RequestOptions = {}): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "GET",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** Get one managed cluster. */
+  managedClustersGet(params: ClusterParams, options?: RequestOptions): Promise<ManagedCluster> {
+    return this.request("GET", CLUSTER_PATH, params, options);
   }
 
-  /** Managed cluster path with `PUT` — create or update a managed cluster. */
-  async managedClustersCreateOrUpdate(
+  /** Create or update a managed cluster. */
+  managedClustersCreateOrUpdate(
     params: CreateClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "PUT",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.request("PUT", CLUSTER_PATH, params, options, params.body);
   }
 
-  /** Managed cluster path with `PATCH` — update the tags of a managed cluster. */
-  async managedClustersUpdateTags(
-    params: UpdateTagsParams,
-    options: RequestOptions = {}
-  ): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "PATCH",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  /** Update the tags of a managed cluster. */
+  managedClustersUpdateTags(params: UpdateTagsParams, options?: RequestOptions): Promise<ManagedCluster> {
+    return this.request("PATCH", CLUSTER_PATH, params, options, params.body);
   }
 
-  /** Managed cluster path with `DELETE` — delete a managed cluster. */
-  async managedClustersDelete(params: ClusterParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** Delete a managed cluster. */
+  managedClustersDelete(params: ClusterParams, options?: RequestOptions): Promise<void> {
+    return this.request("DELETE", CLUSTER_PATH, params, options);
   }
 
-  /** `POST` on the `accessProfiles/{roleName}/listCredential` sub-path of a managed cluster. */
-  async managedClustersGetAccessProfile(
+  /** Read the credentials of an access profile role. */
+  managedClustersGetAccessProfile(
     params: AccessProfileParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ManagedClusterAccessProfile> {
-    return this.request<ManagedClusterAccessProfile>(
+    return this.request(
       "POST",
-      `${this.clusterPath(params)}/accessProfiles/${encodeSegment(params.roleName, "roleName")}/listCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
+      `${CLUSTER_PATH}/accessProfiles/{roleName}/listCredential`,
+      params,
       options
     );
   }
 
-  /** `GET` on the `agentPools` sub-path of a managed cluster — list agent pools. */
-  async agentPoolsList(params: ClusterParams, options: RequestOptions = {}): Promise<AgentPoolListResult> {
-    return this.request<AgentPoolListResult>(
-      "GET",
-      `${this.clusterPath(params)}/agentPools`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** List the agent pools of a managed cluster. */
+  agentPoolsList(params: ClusterParams, options?: RequestOptions): Promise<AgentPoolListResult> {
+    return this.request("GET", `${CLUSTER_PATH}/agentPools`, params, options);
   }
 
-  /** Agent pool path with `GET` — get one agent pool. */
-  async agentPoolsGet(params: AgentPoolParams, options: RequestOptions = {}): Promise<AgentPool> {
-    return this.request<AgentPool>(
-      "GET",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** Get one agent pool. */
+  agentPoolsGet(params: AgentPoolParams, options?: RequestOptions): Promise<AgentPool> {
+    return this.request("GET", POOL_PATH, params, options);
   }
 
-  /** Agent pool path with `PUT` — create or update an agent pool. */
-  async agentPoolsCreateOrUpdate(
-    params: CreateAgentPoolParams,
-    options: RequestOptions = {}
-  ): Promise<AgentPool> {
-    return this.request<AgentPool>(
-      "PUT",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  /** Create or update an agent pool. */
+  agentPoolsCreateOrUpdate(params: CreateAgentPoolParams, options?: RequestOptions): Promise<AgentPool> {
+    return this.request("PUT", POOL_PATH, params, options, params.body);
   }
 
-  /** Agent pool path with `DELETE` — delete an agent pool. */
-  async agentPoolsDelete(params: AgentPoolParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** Delete an agent pool. */
+  agentPoolsDelete(params: AgentPoolParams, options?: RequestOptions): Promise<void> {
+    return this.request("DELETE", POOL_PATH, params, options);
   }
 
-  /** `GET` on the `upgradeProfiles/default` sub-path of an agent pool. */
-  async agentPoolsGetUpgradeProfile(
+  /** Get the upgrade profile of an agent pool. */
+  agentPoolsGetUpgradeProfile(
     params: AgentPoolParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AgentPoolUpgradeProfile> {
-    return this.request<AgentPoolUpgradeProfile>(
-      "GET",
-      `${this.agentPoolPath(params)}/upgradeProfiles/default`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", `${POOL_PATH}/upgradeProfiles/default`, params, options);
   }
 
-  /** `GET` on the `availableAgentPoolVersions` sub-path of a managed cluster. */
-  async agentPoolsGetAvailableAgentPoolVersions(
+  /** List the versions available to an agent pool. */
+  agentPoolsGetAvailableAgentPoolVersions(
     params: ClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AgentPoolAvailableVersions> {
-    return this.request<AgentPoolAvailableVersions>(
-      "GET",
-      `${this.clusterPath(params)}/availableAgentPoolVersions`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", `${CLUSTER_PATH}/availableAgentPoolVersions`, params, options);
   }
 
-  /** `POST` on the `listClusterAdminCredential` sub-path of a managed cluster. */
-  async managedClustersListClusterAdminCredentials(
+  /** List the cluster admin credentials. */
+  managedClustersListClusterAdminCredentials(
     params: ClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<CredentialResults> {
-    return this.request<CredentialResults>(
-      "POST",
-      `${this.clusterPath(params)}/listClusterAdminCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", `${CLUSTER_PATH}/listClusterAdminCredential`, params, options);
   }
 
-  /** `POST` on the `listClusterUserCredential` sub-path of a managed cluster. */
-  async managedClustersListClusterUserCredentials(
+  /** List the cluster user credentials. */
+  managedClustersListClusterUserCredentials(
     params: ClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<CredentialResults> {
-    return this.request<CredentialResults>(
-      "POST",
-      `${this.clusterPath(params)}/listClusterUserCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", `${CLUSTER_PATH}/listClusterUserCredential`, params, options);
   }
 
-  /** `POST` on the `resetAADProfile` sub-path of a managed cluster. */
-  async managedClustersResetAADProfile(
+  /** Reset the AAD profile of a managed cluster. */
+  managedClustersResetAADProfile(
     params: ResetAADProfileParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.clusterPath(params)}/resetAADProfile`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.request("POST", `${CLUSTER_PATH}/resetAADProfile`, params, options, params.body);
   }
 
-  /** `POST` on the `resetServicePrincipalProfile` sub-path of a managed cluster. */
-  async managedClustersResetServicePrincipalProfile(
+  /** Reset the service principal profile of a managed cluster. */
+  managedClustersResetServicePrincipalProfile(
     params: ResetServicePrincipalParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    await this.request<unknown>(
+    return this.request(
       "POST",
-      `${this.clusterPath(params)}/resetServicePrincipalProfile`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
+      `${CLUSTER_PATH}/resetServicePrincipalProfile`,
+      params,
+      options,
+      params.body
     );
   }
 
-  /** `POST` on the `rotateClusterCertificates` sub-path of a managed cluster. */
-  async managedClustersRotateClusterCertificates(
+  /** Rotate the certificates of a managed cluster. */
+  managedClustersRotateClusterCertificates(
     params: ClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.clusterPath(params)}/rotateClusterCertificates`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", `${CLUSTER_PATH}/rotateClusterCertificates`, params, options);
   }
 
-  /** `GET` on the `upgradeProfiles/default` sub-path of a managed cluster. */
-  async managedClustersGetUpgradeProfile(
+  /** Get the upgrade profile of a managed cluster. */
+  managedClustersGetUpgradeProfile(
     params: ClusterParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ManagedClusterUpgradeProfile> {
-    return this.request<ManagedClusterUpgradeProfile>(
-      "GET",
-      `${this.clusterPath(params)}/upgradeProfiles/default`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ContainerService"
-    );
-  }
-
-  private clusterPath(params: ClusterParams): string {
-    return `${this.groupPath(params)}/managedClusters/${encodeSegment(params.resourceName, "resourceName")}`;
-  }
-
-  private agentPoolPath(params: AgentPoolParams): string {
-    return `${this.clusterPath(params)}/agentPools/${encodeSegment(params.agentPoolName, "agentPoolName")}`;
+    return this.request("GET", `${CLUSTER_PATH}/upgradeProfiles/default`, params, options);
   }
 
   private async request<T>(
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    template: string,
+    params: BaseParams,
+    options?: RequestOptions,
+    body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    const path = fill(template, params);
+    const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.ver });
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.tmo);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      options?.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.hdr)) {
+          headers.set(key, header(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.tok !== undefined) {
+          headers.set("Authorization", `Bearer ${header(this.tok)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.f(url, init);
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
+        const error = new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        if (!RETRYABLE.includes(response.status) || attempt >= this.ret) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.dly * (attempt + 1));
+      } catch (caught) {
+        if (caught instanceof ApiError) {
+          throw caught;
         }
-        throw error;
+        if (attempt >= this.ret) {
+          throw caught;
+        }
+        await sleep(this.dly * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options?.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
