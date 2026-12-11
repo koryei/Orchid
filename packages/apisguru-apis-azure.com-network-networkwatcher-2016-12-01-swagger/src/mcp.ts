@@ -54,13 +54,59 @@ const SERVER_VERSION = "0.0.1";
 const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}";
 const CAPTURES = `${WATCHERS}/packetCaptures/{packetCaptureName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group.");
-const networkWatcherNameSchema = z.string().min(1).describe("The name of the network watcher resource.");
-const packetCaptureNameSchema = z.string().min(1).describe("The name of the packet capture session.");
+/** Longest text value any MCP schema accepts (oversized payload guard). */
+const MAX_TEXT = 1_024;
+/** Longest array any MCP schema accepts (oversized payload guard). */
+const MAX_ITEMS = 64;
+/** Deepest input the dispatcher accepts before Zod ever sees it (deep-nesting guard). */
+const MAX_INPUT_DEPTH = 16;
+/** Largest input node count the dispatcher accepts (oversized payload guard). */
+const MAX_INPUT_NODES = 4_096;
+
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** A path/query segment must stay inside its URL position, even when percent-encoded. */
+export function isSafeSegment(value: string): boolean {
+  if (value === "." || value === "..") {
+    return false;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    return false;
+  }
+  if (/[\\/]/.test(value)) {
+    return false;
+  }
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return false;
+  }
+  if (decoded === "." || decoded === "..") {
+    return false;
+  }
+  return !/[\\/\u0000-\u001f\u007f]/.test(decoded);
+}
+
+function segmentSchema(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_TEXT)
+    .refine(isSafeSegment, { message: `Unsafe path segment for ${label}` });
+}
+
+const textSchema = z.string().max(MAX_TEXT);
+const countSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+const subscriptionIdSchema = segmentSchema("subscriptionId").describe(
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription."
+);
+const resourceGroupNameSchema = segmentSchema("resourceGroupName").describe("The name of the resource group.");
+const networkWatcherNameSchema = segmentSchema("networkWatcherName").describe(
+  "The name of the network watcher resource."
+);
+const packetCaptureNameSchema = segmentSchema("packetCaptureName").describe("The name of the packet capture session.");
 
 const watcherScopeSchema = z
   .object({
@@ -87,14 +133,21 @@ const resourceGroupScopeSchema = z
 
 const provisioningStateSchema = z.enum(["Succeeded", "Updating", "Deleting", "Failed"]);
 
+const tagsSchema = z
+  .record(textSchema)
+  .refine((tags) => Object.keys(tags).length <= MAX_ITEMS, { message: "Too many tags" })
+  .refine((tags) => Object.keys(tags).every((key) => !UNSAFE_KEYS.has(key)), {
+    message: "Unsafe tag key",
+  });
+
 const networkWatcherSchema: z.ZodType<NetworkWatcher> = z
   .object({
-    id: z.string().optional().describe("Resource ID."),
-    location: z.string().optional().describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
-    tags: z.record(z.string()).optional().describe("Resource tags."),
-    type: z.string().optional().describe("Resource type."),
-    etag: z.string().optional().describe("A unique read-only string that changes whenever the resource is updated."),
+    id: textSchema.optional().describe("Resource ID."),
+    location: textSchema.optional().describe("Resource location."),
+    name: textSchema.optional().describe("Resource name."),
+    tags: tagsSchema.optional().describe("Resource tags."),
+    type: textSchema.optional().describe("Resource type."),
+    etag: textSchema.optional().describe("A unique read-only string that changes whenever the resource is updated."),
     properties: z
       .object({ provisioningState: provisioningStateSchema.optional() })
       .strict()
@@ -107,14 +160,14 @@ const networkWatcherBodySchema = z.object({ body: networkWatcherSchema }).strict
 
 const retentionPolicySchema = z
   .object({
-    days: z.number().int().optional().describe("Number of days to retain flow log records."),
+    days: countSchema.optional().describe("Number of days to retain flow log records."),
     enabled: z.boolean().optional().describe("Flag to enable/disable retention."),
   })
   .strict();
 
 const flowLogPropertiesSchema = z
   .object({
-    storageId: z.string().min(1).describe("ID of the storage account used to store the flow log."),
+    storageId: textSchema.min(1).describe("ID of the storage account used to store the flow log."),
     enabled: z.boolean().describe("Flag to enable/disable flow logging."),
     retentionPolicy: retentionPolicySchema.optional(),
   })
@@ -122,7 +175,7 @@ const flowLogPropertiesSchema = z
 
 const flowLogInformationSchema: z.ZodType<FlowLogInformation> = z
   .object({
-    targetResourceId: z.string().min(1).describe("The ID of the resource to configure for flow logging."),
+    targetResourceId: textSchema.min(1).describe("The ID of the resource to configure for flow logging."),
     properties: flowLogPropertiesSchema,
   })
   .strict();
@@ -130,21 +183,24 @@ const flowLogInformationSchema: z.ZodType<FlowLogInformation> = z
 const flowLogInformationBodySchema = z.object({ body: flowLogInformationSchema }).strict();
 
 const flowLogStatusParametersSchema = z
-  .object({ body: z.object({ targetResourceId: z.string().min(1) }).strict() })
+  .object({ body: z.object({ targetResourceId: textSchema.min(1) }).strict() })
   .strict();
+
+const ipAddressSchema = z.string().min(1).max(64);
+const portSchema = z.string().min(1).max(16);
 
 const verificationIpFlowSchema = z
   .object({
     body: z
       .object({
-        targetResourceId: z.string().min(1),
+        targetResourceId: textSchema.min(1),
         direction: z.enum(["Inbound", "Outbound"]),
         protocol: z.enum(["TCP", "UDP"]),
-        localPort: z.string().min(1),
-        remotePort: z.string().min(1),
-        localIPAddress: z.string().min(1),
-        remoteIPAddress: z.string().min(1),
-        targetNicResourceId: z.string().optional(),
+        localPort: portSchema,
+        remotePort: portSchema,
+        localIPAddress: ipAddressSchema,
+        remoteIPAddress: ipAddressSchema,
+        targetNicResourceId: textSchema.optional(),
       })
       .strict(),
   })
@@ -154,10 +210,10 @@ const nextHopSchema = z
   .object({
     body: z
       .object({
-        targetResourceId: z.string().min(1),
-        sourceIPAddress: z.string().min(1),
-        destinationIPAddress: z.string().min(1),
-        targetNicResourceId: z.string().optional(),
+        targetResourceId: textSchema.min(1),
+        sourceIPAddress: ipAddressSchema,
+        destinationIPAddress: ipAddressSchema,
+        targetNicResourceId: textSchema.optional(),
       })
       .strict(),
   })
@@ -165,19 +221,19 @@ const nextHopSchema = z
 
 const packetCaptureFilterSchema = z
   .object({
-    localIPAddress: z.string().optional(),
-    localPort: z.string().optional(),
+    localIPAddress: ipAddressSchema.optional(),
+    localPort: portSchema.optional(),
     protocol: z.enum(["TCP", "UDP", "Any"]).optional(),
-    remoteIPAddress: z.string().optional(),
-    remotePort: z.string().optional(),
+    remoteIPAddress: ipAddressSchema.optional(),
+    remotePort: portSchema.optional(),
   })
   .strict();
 
 const packetCaptureStorageLocationSchema = z
   .object({
-    filePath: z.string().optional(),
-    storageId: z.string().optional(),
-    storagePath: z.string().optional(),
+    filePath: textSchema.optional(),
+    storageId: textSchema.optional(),
+    storagePath: textSchema.optional(),
   })
   .strict();
 
@@ -185,12 +241,12 @@ const packetCaptureSchema: z.ZodType<PacketCapture> = z
   .object({
     properties: z
       .object({
-        target: z.string().min(1).describe("The ID of the targeted resource."),
+        target: textSchema.min(1).describe("The ID of the targeted resource."),
         storageLocation: packetCaptureStorageLocationSchema,
-        bytesToCapturePerPacket: z.number().int().optional(),
-        filters: z.array(packetCaptureFilterSchema).optional(),
-        timeLimitInSeconds: z.number().int().optional(),
-        totalBytesPerSession: z.number().int().optional(),
+        bytesToCapturePerPacket: countSchema.optional(),
+        filters: z.array(packetCaptureFilterSchema).max(MAX_ITEMS).optional(),
+        timeLimitInSeconds: countSchema.optional(),
+        totalBytesPerSession: countSchema.optional(),
       })
       .strict(),
   })
@@ -199,37 +255,71 @@ const packetCaptureSchema: z.ZodType<PacketCapture> = z
 const packetCaptureBodySchema = z.object({ body: packetCaptureSchema }).strict();
 
 const securityGroupViewSchema = z
-  .object({ body: z.object({ targetResourceId: z.string().min(1) }).strict() })
+  .object({ body: z.object({ targetResourceId: textSchema.min(1) }).strict() })
   .strict();
 
 const topologySchema = z
-  .object({ body: z.object({ targetResourceGroupName: z.string().min(1) }).strict() })
+  .object({ body: z.object({ targetResourceGroupName: textSchema.min(1) }).strict() })
   .strict();
 
 const troubleshootingSchema = z
   .object({
     body: z
       .object({
-        targetResourceId: z.string().min(1),
-        properties: z
-          .object({ storageId: z.string().min(1), storagePath: z.string().min(1) })
-          .strict(),
+        targetResourceId: textSchema.min(1),
+        properties: z.object({ storageId: textSchema.min(1), storagePath: textSchema.min(1) }).strict(),
       })
       .strict(),
   })
   .strict();
 
 const queryTroubleshootingSchema = z
-  .object({ body: z.object({ targetResourceId: z.string().min(1) }).strict() })
+  .object({ body: z.object({ targetResourceId: textSchema.min(1) }).strict() })
   .strict();
+
+/**
+ * Reject deeply nested or oversized input and refuse prototype-polluting keys
+ * before any Zod schema inspects it.
+ */
+export function sanitizeInput(input: unknown): unknown {
+  const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input payload too large");
+    }
+    if (current.depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input payload nested too deeply");
+    }
+    if (Array.isArray(current.node)) {
+      for (const entry of current.node) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    } else if (typeof current.node === "object" && current.node !== null) {
+      for (const [key, entry] of Object.entries(current.node)) {
+        if (UNSAFE_KEYS.has(key)) {
+          throw new Error(`Unsafe input key: ${key}`);
+        }
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    }
+  }
+  return input;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, token?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = token !== undefined && token.length > 0 ? raw.split(token).join("[REDACTED]") : raw;
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -240,21 +330,31 @@ function errorResult(error: unknown): McpToolResult {
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: z.infer<Schema>) => Promise<Out>,
+  token?: string
 ): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
+  let candidate: unknown;
+  try {
+    candidate = sanitizeInput(input);
+  } catch (error) {
+    return errorResult(error, token);
+  }
+  const parsed = schema.safeParse(candidate);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    return errorResult(
+      new Error(parsed.error.issues.map((issue) => issue.message).join("; ")),
+      token
+    );
   }
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, token);
   }
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[] {
+export function createMcpTools(client: NetworkWatcherClient, token?: string): readonly McpTool[] {
   return [
     {
       name: "network_watchers_list_all",
@@ -268,7 +368,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
           subscriptionOnlySchema,
           input,
           async (parsed): Promise<NetworkWatcherListResult> =>
-            client.listAllNetworkWatchers(parsed.subscriptionId)
+            client.listAllNetworkWatchers(parsed.subscriptionId),
+          token
         ),
     },
     {
@@ -283,7 +384,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
           resourceGroupScopeSchema,
           input,
           async (parsed): Promise<NetworkWatcherListResult> =>
-            client.listNetworkWatchers(parsed.subscriptionId, parsed.resourceGroupName)
+            client.listNetworkWatchers(parsed.subscriptionId, parsed.resourceGroupName),
+          token
         ),
     },
     {
@@ -294,14 +396,19 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       operationId: "NetworkWatchers_Delete",
       inputSchema: watcherScopeSchema,
       handler: (input) =>
-        run(watcherScopeSchema, input, async (parsed): Promise<null> => {
-          await client.deleteNetworkWatcher(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName
-          );
-          return null;
-        }),
+        run(
+          watcherScopeSchema,
+          input,
+          async (parsed): Promise<null> => {
+            await client.deleteNetworkWatcher(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName
+            );
+            return null;
+          },
+          token
+        ),
     },
     {
       name: "network_watchers_get",
@@ -315,7 +422,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
           watcherScopeSchema,
           input,
           async (parsed): Promise<NetworkWatcher> =>
-            client.getNetworkWatcher(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName)
+            client.getNetworkWatcher(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName),
+          token
         ),
     },
     {
@@ -327,13 +435,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(networkWatcherBodySchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(networkWatcherBodySchema);
-        return run(schema, input, async (parsed): Promise<NetworkWatcher> =>
-          client.createOrUpdateNetworkWatcher(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<NetworkWatcher> =>
+            client.createOrUpdateNetworkWatcher(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -346,13 +458,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(flowLogInformationBodySchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(flowLogInformationBodySchema);
-        return run(schema, input, async (parsed): Promise<FlowLogInformation> =>
-          client.setFlowLogConfiguration(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<FlowLogInformation> =>
+            client.setFlowLogConfiguration(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -365,13 +481,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(verificationIpFlowSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(verificationIpFlowSchema);
-        return run(schema, input, async (parsed): Promise<VerificationIPFlowResult> =>
-          client.verifyIpFlow(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<VerificationIPFlowResult> =>
+            client.verifyIpFlow(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -384,8 +504,12 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(nextHopSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(nextHopSchema);
-        return run(schema, input, async (parsed): Promise<NextHopResult> =>
-          client.getNextHop(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName, parsed.body)
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<NextHopResult> =>
+            client.getNextHop(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName, parsed.body),
+          token
         );
       },
     },
@@ -401,7 +525,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
           watcherScopeSchema,
           input,
           async (parsed): Promise<PacketCaptureListResult> =>
-            client.listPacketCaptures(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName)
+            client.listPacketCaptures(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName),
+          token
         ),
     },
     {
@@ -412,15 +537,20 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       operationId: "PacketCaptures_Delete",
       inputSchema: captureScopeSchema,
       handler: (input) =>
-        run(captureScopeSchema, input, async (parsed): Promise<null> => {
-          await client.deletePacketCapture(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.packetCaptureName
-          );
-          return null;
-        }),
+        run(
+          captureScopeSchema,
+          input,
+          async (parsed): Promise<null> => {
+            await client.deletePacketCapture(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.packetCaptureName
+            );
+            return null;
+          },
+          token
+        ),
     },
     {
       name: "packet_captures_get",
@@ -439,7 +569,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
               parsed.resourceGroupName,
               parsed.networkWatcherName,
               parsed.packetCaptureName
-            )
+            ),
+          token
         ),
     },
     {
@@ -451,14 +582,18 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: captureScopeSchema.merge(packetCaptureBodySchema),
       handler: (input) => {
         const schema = captureScopeSchema.merge(packetCaptureBodySchema);
-        return run(schema, input, async (parsed): Promise<PacketCaptureResult> =>
-          client.createPacketCapture(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.packetCaptureName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<PacketCaptureResult> =>
+            client.createPacketCapture(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.packetCaptureName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -479,7 +614,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
               parsed.resourceGroupName,
               parsed.networkWatcherName,
               parsed.packetCaptureName
-            )
+            ),
+          token
         ),
     },
     {
@@ -490,15 +626,20 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       operationId: "PacketCaptures_Stop",
       inputSchema: captureScopeSchema,
       handler: (input) =>
-        run(captureScopeSchema, input, async (parsed): Promise<null> => {
-          await client.stopPacketCapture(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.packetCaptureName
-          );
-          return null;
-        }),
+        run(
+          captureScopeSchema,
+          input,
+          async (parsed): Promise<null> => {
+            await client.stopPacketCapture(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.packetCaptureName
+            );
+            return null;
+          },
+          token
+        ),
     },
     {
       name: "network_watchers_get_flow_log_status",
@@ -509,13 +650,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(flowLogStatusParametersSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(flowLogStatusParametersSchema);
-        return run(schema, input, async (parsed): Promise<FlowLogInformation> =>
-          client.getFlowLogStatus(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<FlowLogInformation> =>
+            client.getFlowLogStatus(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -528,13 +673,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(queryTroubleshootingSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(queryTroubleshootingSchema);
-        return run(schema, input, async (parsed): Promise<TroubleshootingResult> =>
-          client.getTroubleshootingResult(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<TroubleshootingResult> =>
+            client.getTroubleshootingResult(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -547,13 +696,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(securityGroupViewSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(securityGroupViewSchema);
-        return run(schema, input, async (parsed): Promise<SecurityGroupViewResult> =>
-          client.getVmSecurityRules(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<SecurityGroupViewResult> =>
+            client.getVmSecurityRules(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -566,8 +719,12 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(topologySchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(topologySchema);
-        return run(schema, input, async (parsed): Promise<Topology> =>
-          client.getTopology(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName, parsed.body)
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<Topology> =>
+            client.getTopology(parsed.subscriptionId, parsed.resourceGroupName, parsed.networkWatcherName, parsed.body),
+          token
         );
       },
     },
@@ -580,13 +737,17 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
       inputSchema: watcherScopeSchema.merge(troubleshootingSchema),
       handler: (input) => {
         const schema = watcherScopeSchema.merge(troubleshootingSchema);
-        return run(schema, input, async (parsed): Promise<TroubleshootingResult> =>
-          client.getTroubleshooting(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.networkWatcherName,
-            parsed.body
-          )
+        return run(
+          schema,
+          input,
+          async (parsed): Promise<TroubleshootingResult> =>
+            client.getTroubleshooting(
+              parsed.subscriptionId,
+              parsed.resourceGroupName,
+              parsed.networkWatcherName,
+              parsed.body
+            ),
+          token
         );
       },
     },
@@ -594,8 +755,8 @@ export function createMcpTools(client: NetworkWatcherClient): readonly McpTool[]
 }
 
 /** Build a semantic MCP server over an SDK client. */
-export function createMcpServer(client: NetworkWatcherClient): McpServer {
-  const tools = createMcpTools(client);
+export function createMcpServer(client: NetworkWatcherClient, token?: string): McpServer {
+  const tools = createMcpTools(client, token);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -609,7 +770,7 @@ export function createMcpServer(client: NetworkWatcherClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

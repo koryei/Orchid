@@ -392,6 +392,12 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-12-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+/** Cap on the depth of nested JSON accepted from the wire (deep-nesting DoS guard). */
+const MAX_DEPTH = 32;
+/** Cap on the number of nodes accepted from a single JSON document (oversized payload guard). */
+const MAX_NODES = 20_000;
+/** Cap on header values so a hostile header cannot bloat the request. */
+const MAX_HEADER_LENGTH = 8_192;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -407,11 +413,50 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Keys that would rewrite an object prototype when merged into one. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Deep-copy a value into null-prototype containers, dropping `__proto__`,
+ * `constructor` and `prototype` keys so JSON input can never pollute a prototype.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry));
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, entry] of Object.entries(value)) {
+    if (!UNSAFE_KEYS.has(key)) {
+      out[key] = sanitizeJson(entry);
+    }
+  }
+  return out;
+}
+
+/** Reject CR/LF (and NUL) in a header value; header values can never smuggle a second line. */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
   return value;
+}
+
+/** Reject header names that are not RFC 7230 tokens. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -420,15 +465,28 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
+/** Reject a single path segment that could escape its position in the URL. */
+function checkSegment(key: string, value: string): string {
   if (value === "." || value === "..") {
     throw new Error("Path traversal segment rejected");
   }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
+  if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
   }
-  return encoded;
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    throw new Error(`Malformed path parameter: ${key}`);
+  }
+  if (decoded === "." || decoded === ".." || /[\\/]/.test(decoded) || /[\u0000-\u001f]/.test(decoded)) {
+    throw new Error(`Path traversal segment rejected: ${key}`);
+  }
+  return value;
+}
+
+function encodeSegment(key: string, value: string): string {
+  return encodeURIComponent(checkSegment(key, value));
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -438,18 +496,50 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
   });
 }
 
+/** Bound the depth and size of parsed JSON so a hostile payload cannot exhaust the stack. */
+function assertBounded(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error("Response payload too large");
+    }
+    if (current.depth > MAX_DEPTH) {
+      throw new Error("Response payload nested too deeply");
+    }
+    const node = current.node;
+    if (Array.isArray(node)) {
+      for (const entry of node) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    } else if (isPlainObject(node)) {
+      for (const entry of Object.values(node)) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    }
+  }
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  assertBounded(parsed);
+  return sanitizeJson(parsed);
 }
 
 /**
@@ -462,12 +552,13 @@ function parseBody(text: string, ok: boolean): unknown {
 export class NetworkWatcherClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
   private readonly extraHeaders: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -480,20 +571,59 @@ export class NetworkWatcherClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Replace the bearer token (e.g. after an OAuth refresh). */
+  setToken(token: string | undefined): void {
+    this.token = token;
+  }
+
+  /** Drop the bearer token from memory. */
+  clearToken(): void {
+    this.token = undefined;
+  }
+
+  /**
+   * Single-flight token refresh: concurrent callers share one in-flight refresh
+   * so a token exchange can never race with itself.
+   */
+  refreshToken(provider: () => Promise<string>): Promise<string> {
+    if (this.refreshInFlight === null) {
+      const pending = provider()
+        .then((token) => {
+          this.token = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+      this.refreshInFlight = pending;
+    }
+    return this.refreshInFlight;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.hostname !== baseUrl.hostname || url.port !== baseUrl.port) {
+      throw new Error("URL host override blocked (SSRF)");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (!/^[A-Za-z0-9_.-]+$/.test(key)) {
+        throw new Error("Invalid query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -743,6 +873,15 @@ export class NetworkWatcherClient {
     return this.send<TroubleshootingResult>("POST", path, { body, signal: options.signal });
   }
 
+  /** Redact the bearer token from any text that may reach a caller or a log. */
+  private redact(text: string): string {
+    const token = this.token;
+    if (token === undefined || token.length === 0) {
+      return text;
+    }
+    return text.split(token).join("[REDACTED]");
+  }
+
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const result = await this.sendRaw(method, path, options);
     return result.data as T;
@@ -750,7 +889,7 @@ export class NetworkWatcherClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -761,14 +900,15 @@ export class NetworkWatcherClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const token = this.token;
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -787,7 +927,7 @@ export class NetworkWatcherClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -797,7 +937,8 @@ export class NetworkWatcherClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? this.redact(error.message) : "Request failed";
+        throw new Error(this.redact(`Request failed: ${method} ${path}: ${message}`));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -805,9 +946,9 @@ export class NetworkWatcherClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
