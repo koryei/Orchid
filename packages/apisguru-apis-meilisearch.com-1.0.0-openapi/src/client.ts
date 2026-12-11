@@ -1,12 +1,4 @@
-/**
- * Zero-dependency TypeScript SDK for the Meilisearch v1.1 API
- * (`apisguru-apis-meilisearch.com-1.0.0-openapi`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every inbound path, query, header and JSON payload is validated against
- * SSRF, path traversal, prototype pollution, CRLF injection, denial of
- * service and credential-leak vectors before it reaches the network.
- */
+/** Zero-dependency SDK for the Meilisearch v1.1 API, table driven. */
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -15,31 +7,35 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const I = "/indexes";
+const B = `${I}/books`;
+const S = `${B}/settings`;
+
 /** Every path template of the OpenAPI document, shared with the MCP server. */
 export const API_PATHS = {
   dumps: "/dumps",
   health: "/health",
-  indexes: "/indexes",
-  index: "/indexes/books",
-  documents: "/indexes/books/documents",
-  documentDelete: "/indexes/books/documents/1",
-  document: "/indexes/books/documents/2",
-  documentsDeleteBatch: "/indexes/books/documents/delete-batch",
-  search: "/indexes/books/search",
-  settings: "/indexes/books/settings",
-  settingsDisplayed: "/indexes/books/settings/displayed-attributes",
-  settingsDistinct: "/indexes/books/settings/distinct-attribute",
-  settingsFaceting: "/indexes/books/settings/faceting",
-  settingsFilterable: "/indexes/books/settings/filterable-attributes",
-  settingsPagination: "/indexes/books/settings/pagination",
-  settingsRanking: "/indexes/books/settings/ranking-rules",
-  settingsSearchable: "/indexes/books/settings/searchable-attributes",
-  settingsSortable: "/indexes/books/settings/sortable-attributes",
-  settingsStopWords: "/indexes/books/settings/stop-words",
-  settingsSynonyms: "/indexes/books/settings/synonyms",
-  settingsTypo: "/indexes/books/settings/typo-tolerance",
-  indexStats: "/indexes/books/stats",
-  swapIndexes: "/indexes/swap-indexes",
+  indexes: I,
+  index: B,
+  documents: `${B}/documents`,
+  documentDelete: `${B}/documents/1`,
+  document: `${B}/documents/2`,
+  documentsDeleteBatch: `${B}/documents/delete-batch`,
+  search: `${B}/search`,
+  settings: S,
+  settingsDisplayed: `${S}/displayed-attributes`,
+  settingsDistinct: `${S}/distinct-attribute`,
+  settingsFaceting: `${S}/faceting`,
+  settingsFilterable: `${S}/filterable-attributes`,
+  settingsPagination: `${S}/pagination`,
+  settingsRanking: `${S}/ranking-rules`,
+  settingsSearchable: `${S}/searchable-attributes`,
+  settingsSortable: `${S}/sortable-attributes`,
+  settingsStopWords: `${S}/stop-words`,
+  settingsSynonyms: `${S}/synonyms`,
+  settingsTypo: `${S}/typo-tolerance`,
+  indexStats: `${B}/stats`,
+  swapIndexes: `${I}/swap-indexes`,
   keys: "/keys",
   keyGet: "/keys/L8l05tFb188aab693735bbaf1f898b9902fb39f865160d39dddba2b47b940115a0430705",
   keyDelete: "/keys/kN2aK9EO8a7b627e425717d9196c8081552ca004e513545ed178f8a56981dbd3080d4a5b",
@@ -52,31 +48,8 @@ export const API_PATHS = {
   version: "/version",
 } as const;
 
-/** Path lookup used to expand the compact route table below. */
-const PATH_OF: Record<string, string> = API_PATHS;
-
-/**
- * Compact route table: `pathKey METHOD...` groups separated by `;`.
- * Expanding it keeps a single copy of every path string in the bundle.
- */
-const OPS =
-  "dumps POST;health GET;indexes GET POST;index DELETE GET PATCH;documents DELETE GET POST PUT;" +
-  "documentDelete DELETE;document GET;documentsDeleteBatch POST;search GET POST;" +
-  "settings DELETE GET PATCH;settingsDisplayed DELETE GET PUT;settingsDistinct DELETE GET PUT;" +
-  "settingsFaceting DELETE GET PATCH;settingsFilterable DELETE GET PUT;" +
-  "settingsPagination DELETE GET PATCH;settingsRanking DELETE GET PUT;" +
-  "settingsSearchable DELETE GET PUT;settingsSortable DELETE GET PUT;" +
-  "settingsStopWords DELETE GET PUT;settingsSynonyms DELETE GET PUT;" +
-  "settingsTypo DELETE GET PATCH;indexStats GET;swapIndexes POST;keys GET POST;" +
-  "keyGet GET;keyDelete DELETE;keyUpdate PATCH;multiSearch POST;stats GET;" +
-  "tasks DELETE GET;task GET;tasksCancel POST;version GET";
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.split(";").flatMap((group) => {
-  const [key = "", ...methods] = group.split(" ");
-  const path = PATH_OF[key] ?? "";
-  return methods.map((method) => ({ method, path, operationId: `${method.toLowerCase()}${key}` }));
-});
+/** Keys of {@link API_PATHS}. */
+export type PathKey = keyof typeof API_PATHS;
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -84,7 +57,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
-/** A query-string bag; any plain object of scalars is accepted. */
+/** A query-string bag. */
 export type Query = Record<string, unknown>;
 
 /** Any JSON document returned by or sent to the API. */
@@ -92,21 +65,14 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Optional bearer token sent as `Authorization`. */
   apiKey?: string;
   /** Async credential source; concurrent requests share one in-flight refresh. */
   tokenProvider?: () => Promise<string>;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -122,24 +88,17 @@ export interface RequestInput extends RequestOptions {
   contentType?: string;
 }
 
-/** Pagination query parameters (`offset`, `limit`). */
-export type PaginationParams = {
-  offset?: QueryValue;
-  limit?: QueryValue;
-};
+/** Options bag of a table-driven operation call. */
+export type OperationArgs = RequestOptions & Record<string, unknown>;
+
+/** Pagination query parameters. */
+export type PaginationParams = { offset?: QueryValue; limit?: QueryValue };
 
 /** Document listing parameters. */
-export type DocumentListParams = {
-  limit?: QueryValue;
-  offset?: QueryValue;
-  fields?: QueryValue;
-};
+export type DocumentListParams = { limit?: QueryValue; offset?: QueryValue; fields?: QueryValue };
 
 /** CSV ingestion parameters for document writes. */
-export type DocumentWriteParams = RequestOptions & {
-  primaryKey?: QueryValue;
-  csvDelimiter?: QueryValue;
-};
+export type DocumentWriteParams = RequestOptions & { primaryKey?: QueryValue; csvDelimiter?: QueryValue };
 
 /** Full-text search parameters of `GET /indexes/books/search`. */
 export type SearchParams = RequestOptions & {
@@ -200,17 +159,20 @@ export class UnsafeInputError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "http://localhost:7700/";
-const RETRYABLE = new Set([429, 502, 503, 504]);
-const LIMITS = { depth: 32, keys: 2_000, items: 10_000, bytes: 1_048_576 };
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const BASE = "http://localhost:7700/";
+const RETRYABLE = [429, 502, 503, 504];
+const DEPTH = 32;
+const KEYS = 2_000;
+const ITEMS = 10_000;
+const BYTES = 1_048_576;
+const UNSAFE = ["__proto__", "constructor", "prototype"];
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const encoder = new TextEncoder();
 
 /** True when a JSON key could rewrite an object prototype. */
 export function isUnsafeKey(key: string): boolean {
-  return UNSAFE_KEYS.has(key);
+  return UNSAFE.includes(key);
 }
 
 function sanitizeHeader(name: string, value: string): [string, string] {
@@ -233,7 +195,7 @@ function redactSecrets(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (!UNSAFE_KEYS.has(key)) {
+      if (!isUnsafeKey(key)) {
         out[key] = redactSecrets(item);
       }
     }
@@ -243,11 +205,11 @@ function redactSecrets(value: unknown): unknown {
 }
 
 function assertSafePayload(value: unknown, depth = 0): void {
-  if (depth > LIMITS.depth) {
+  if (depth > DEPTH) {
     throw new UnsafeInputError("Payload nesting exceeds the maximum depth");
   }
   if (Array.isArray(value)) {
-    if (value.length > LIMITS.items) {
+    if (value.length > ITEMS) {
       throw new UnsafeInputError("Payload array exceeds the maximum length");
     }
     for (const item of value) {
@@ -257,11 +219,11 @@ function assertSafePayload(value: unknown, depth = 0): void {
   }
   if (value !== null && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>);
-    if (entries.length > LIMITS.keys) {
+    if (entries.length > KEYS) {
       throw new UnsafeInputError("Payload object exceeds the maximum key count");
     }
     for (const [key, item] of entries) {
-      if (UNSAFE_KEYS.has(key)) {
+      if (isUnsafeKey(key)) {
         throw new UnsafeInputError(`Prototype pollution blocked for key: ${key}`);
       }
       assertSafePayload(item, depth + 1);
@@ -324,7 +286,7 @@ function parseBody(text: string, ok: boolean): unknown {
 function queryPairs(query: Query | undefined): [string, string][] {
   const out: [string, string][] = [];
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (UNSAFE_KEYS.has(key)) {
+    if (isUnsafeKey(key)) {
       throw new UnsafeInputError(`Prototype pollution blocked for key: ${key}`);
     }
     if (value !== undefined && value !== null && value !== "") {
@@ -334,15 +296,174 @@ function queryPairs(query: Query | undefined): [string, string][] {
   return out;
 }
 
+/**
+ * One row per OpenAPI operation: `pathKey METHOD operationId [mode]`.
+ * Mode `q` takes a query bag, `b` a JSON body, `bq` both, `t` a text body
+ * and `o` an octet-stream body.
+ */
+const OPS =
+  "dumps POST createADump;health GET health;indexes GET getIndexes q;indexes POST createIndexWithPrimaryKey b;" +
+  "index DELETE deleteAnIndex;index GET showIndex;index PATCH updateIndex b;" +
+  "documents DELETE deleteAllDocuments;documents GET getDocuments q;documents POST addOrReplaceDocuments bq;" +
+  "documents PUT addOrUpdateDocuments bq;documentDelete DELETE deleteOneDocument t;document GET getOneDocument q;" +
+  "documentsDeleteBatch POST deleteDocuments b;search GET searchInIndex q;search POST searchInIndex1 b;" +
+  "settings DELETE resetAllSettings;settings GET getAllSettings;settings PATCH updateSettings b;" +
+  "settingsDisplayed DELETE resetDisplayedAttributes;settingsDisplayed GET getDisplayedAttributes;" +
+  "settingsDisplayed PUT updateDisplayedAttributes b;" +
+  "settingsDistinct DELETE resetDistinctAttribute;settingsDistinct GET getDistinctAttribute;" +
+  "settingsDistinct PUT updateDistinctAttribute o;" +
+  "settingsFaceting DELETE resetFaceting;settingsFaceting GET getFaceting;settingsFaceting PATCH updateFaceting b;" +
+  "settingsFilterable DELETE resetFilterableAttributes;settingsFilterable GET getFilterableAttributes;" +
+  "settingsFilterable PUT updateFilterableAttributes b;" +
+  "settingsPagination DELETE resetPagination;settingsPagination GET getPagination;" +
+  "settingsPagination PATCH updatePagination b;" +
+  "settingsRanking DELETE resetRankingRules;settingsRanking GET getRankingRules;" +
+  "settingsRanking PUT updateRankingRules b;" +
+  "settingsSearchable DELETE resetSearchableAttributes;settingsSearchable GET getSearchableAttributes;" +
+  "settingsSearchable PUT updateSearchableAttributes b;" +
+  "settingsSortable DELETE resetSortableAttributes;settingsSortable GET getSortableAttributes;" +
+  "settingsSortable PUT updateSortableAttributes b;" +
+  "settingsStopWords DELETE resetStopWords;settingsStopWords GET getStopWords;settingsStopWords PUT updateStopWords b;" +
+  "settingsSynonyms DELETE resetSynonyms t;settingsSynonyms GET getSynonyms;settingsSynonyms PUT updateSynonyms b;" +
+  "settingsTypo DELETE resetTypoTolerance;settingsTypo GET getTypoTolerance;settingsTypo PATCH updateTypoTolerance b;" +
+  "indexStats GET statsOfAnIndex;swapIndexes POST swapIndexes b;keys GET getKeys q;keys POST createAKey b;" +
+  "keyGet GET getOneKey;keyDelete DELETE deleteAKey;keyUpdate PATCH updateAKey b;" +
+  "multiSearch POST searchOneOrMoreIndexes b;stats GET globalStats;" +
+  "tasks DELETE deleteTasks q;tasks GET getAllTasks q;task GET getOneTask;tasksCancel POST cancelTasks q;" +
+  "version GET version";
+
+/** Parsed rows: `[pathKey, method, operationId, mode]`. */
+const ROWS: readonly (readonly string[])[] = OPS.split(";").map((row) => row.split(" "));
+
+/** Resolves a path key of the table to its OpenAPI path template. */
+function pathOf(key: string): string {
+  return (API_PATHS as Record<string, string>)[key] ?? "";
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([key = "", method = "", operationId = ""]) => ({
+  method,
+  path: pathOf(key),
+  operationId,
+}));
+
+/** Typed signature of one operation method: payload then options. */
+export type OperationMethod = (a?: unknown, b?: OperationArgs) => Promise<JsonValue>;
+
+/** Every operation id of the API. */
+export type OperationId =
+  | "createADump"
+  | "health"
+  | "getIndexes"
+  | "createIndexWithPrimaryKey"
+  | "deleteAnIndex"
+  | "showIndex"
+  | "updateIndex"
+  | "deleteAllDocuments"
+  | "getDocuments"
+  | "addOrReplaceDocuments"
+  | "addOrUpdateDocuments"
+  | "deleteOneDocument"
+  | "getOneDocument"
+  | "deleteDocuments"
+  | "searchInIndex"
+  | "searchInIndex1"
+  | "resetAllSettings"
+  | "getAllSettings"
+  | "updateSettings"
+  | "resetDisplayedAttributes"
+  | "getDisplayedAttributes"
+  | "updateDisplayedAttributes"
+  | "resetDistinctAttribute"
+  | "getDistinctAttribute"
+  | "updateDistinctAttribute"
+  | "resetFaceting"
+  | "getFaceting"
+  | "updateFaceting"
+  | "resetFilterableAttributes"
+  | "getFilterableAttributes"
+  | "updateFilterableAttributes"
+  | "resetPagination"
+  | "getPagination"
+  | "updatePagination"
+  | "resetRankingRules"
+  | "getRankingRules"
+  | "updateRankingRules"
+  | "resetSearchableAttributes"
+  | "getSearchableAttributes"
+  | "updateSearchableAttributes"
+  | "resetSortableAttributes"
+  | "getSortableAttributes"
+  | "updateSortableAttributes"
+  | "resetStopWords"
+  | "getStopWords"
+  | "updateStopWords"
+  | "resetSynonyms"
+  | "getSynonyms"
+  | "updateSynonyms"
+  | "resetTypoTolerance"
+  | "getTypoTolerance"
+  | "updateTypoTolerance"
+  | "statsOfAnIndex"
+  | "swapIndexes"
+  | "getKeys"
+  | "createAKey"
+  | "getOneKey"
+  | "deleteAKey"
+  | "updateAKey"
+  | "searchOneOrMoreIndexes"
+  | "globalStats"
+  | "deleteTasks"
+  | "getAllTasks"
+  | "getOneTask"
+  | "cancelTasks"
+  | "version";
+
+/** Every operation method installed on the client at construction. */
+export type OrchidOperations = { [K in OperationId]: OperationMethod };
+
+/** The client carries every operation of the table as a typed method. */
+export interface OrchidClient extends OrchidOperations {}
+
+/** SDK client with every OpenAPI operation as a typed method. */
+export type Sdk = OrchidClient;
+
 /** Typed client for the Meilisearch v1.1 API. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly opts: ClientOptions;
-  private inflightToken: Promise<string> | null = null;
+  private inflight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.opts = options;
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE;
+    const self = this as unknown as Record<string, OperationMethod>;
+    for (const [key = "", method = "", operationId = "", mode = ""] of ROWS) {
+      self[operationId] = (a, b) => this.operate(method, key, mode, a, b);
+    }
+  }
+
+  /** Run one operation of the table by path key and argument mode. */
+  operate(method: string, key: string, mode: string, a?: unknown, b?: OperationArgs): Promise<JsonValue> {
+    const q = mode.includes("q");
+    const bag = (q ? b ?? a : a) as OperationArgs | undefined;
+    const input: RequestInput = { signal: bag?.signal };
+    if (q) {
+      const { signal: _signal, body: _body, contentType: _contentType, text: _text, ...query } = bag ?? {};
+      input.query = query;
+    }
+    if (mode.includes("b") || mode === "t" || mode === "o") {
+      const payload = q && b !== undefined ? a : bag?.body ?? bag;
+      if (payload !== undefined) {
+        input.body = payload as JsonValue;
+        if (mode === "t") {
+          input.contentType = "text/plain";
+        } else if (mode === "o") {
+          input.contentType = "application/octet-stream";
+        }
+      }
+    }
+    return this.request(method, pathOf(key), input);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -362,9 +483,6 @@ export class OrchidClient {
     }
     const prefix = base.href.endsWith("/") ? base.href.slice(0, -1) : base.href;
     const url = new URL(`${prefix}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new UnsafeInputError(`Unsupported protocol: ${url.protocol}`);
-    }
     if (url.origin !== base.origin || url.host !== base.host) {
       throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
     }
@@ -374,27 +492,24 @@ export class OrchidClient {
     return url;
   }
 
-  /**
-   * Resolve the bearer credential. Concurrent callers share a single
-   * in-flight refresh so a rotated token is fetched exactly once.
-   */
+  /** Resolve the bearer credential; concurrent callers share one refresh. */
   private async resolveToken(): Promise<string | undefined> {
     const provider = this.opts.tokenProvider;
     if (provider === undefined) {
       return this.opts.apiKey;
     }
-    if (this.inflightToken === null) {
+    if (this.inflight === null) {
       const pending = provider();
-      this.inflightToken = pending;
+      this.inflight = pending;
       try {
         return await pending;
       } finally {
-        if (this.inflightToken === pending) {
-          this.inflightToken = null;
+        if (this.inflight === pending) {
+          this.inflight = null;
         }
       }
     }
-    return this.inflightToken;
+    return this.inflight;
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -408,17 +523,17 @@ export class OrchidClient {
   /** Execute any operation of the API by method and path. */
   async request<T = JsonValue>(method: string, path: string, input: RequestInput = {}): Promise<T> {
     const url = this.buildUrl(path, input.query);
-    if (input.body !== undefined) {
-      assertSafePayload(input.body);
+    const body = input.body;
+    if (body !== undefined) {
+      assertSafePayload(body);
     }
     const retries = this.opts.maxRetries ?? 2;
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= retries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? 15_000);
-      const forwardAbort = (): void => controller.abort();
-      input.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      input.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.opts.headers ?? {})) {
@@ -430,12 +545,12 @@ export class OrchidClient {
         }
         headers.set("Accept", "application/json");
 
-        let body: string | undefined;
-        if (input.body !== undefined) {
+        let payload: string | undefined;
+        if (body !== undefined) {
           const contentType = input.contentType ?? "application/json";
           headers.set(...sanitizeHeader("Content-Type", contentType));
-          body = contentType === "application/json" ? JSON.stringify(input.body) : String(input.body);
-          if (encoder.encode(body).length > LIMITS.bytes) {
+          payload = contentType === "application/json" ? JSON.stringify(body) : String(body);
+          if (encoder.encode(payload).length > BYTES) {
             throw new UnsafeInputError("Request body exceeds the maximum size");
           }
         }
@@ -443,7 +558,7 @@ export class OrchidClient {
         const response = await (this.opts.fetch ?? globalThis.fetch)(url, {
           method,
           headers,
-          body,
+          body: payload,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text(), response.ok);
@@ -451,310 +566,28 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.has(response.status) && attempt < retries) {
+        if (RETRYABLE.includes(response.status) && attempt < retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, redactSecrets(parsed));
+        throw new ApiError(`HTTP ${response.status}`, response.status, redactSecrets(parsed));
       } catch (error) {
         if (error instanceof ApiError || error instanceof UnsafeInputError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < retries) {
-          await sleep((this.opts.baseDelayMs ?? 50) * (attempt + 1));
-          continue;
+        if (attempt >= retries) {
+          throw error;
         }
-        throw error;
+        await sleep((this.opts.baseDelayMs ?? 50) * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        input.signal?.removeEventListener("abort", forwardAbort);
+        input.signal?.removeEventListener("abort", forward);
       }
     }
-
-    throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${path}`);
-  }
-
-  /** `POST /dumps` — create a dump. */
-  createADump(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.dumps, o);
-  }
-  /** `GET /health` — health check. */
-  health(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.health, o);
-  }
-  /** `GET /indexes` — list indexes. */
-  getIndexes(q: PaginationParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.indexes, { query: q, signal: o.signal });
-  }
-  /** `POST /indexes` — create an index with an optional primary key. */
-  createIndexWithPrimaryKey(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.indexes, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books` — delete an index. */
-  deleteAnIndex(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.index, o);
-  }
-  /** `GET /indexes/books` — show an index. */
-  showIndex(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.index, o);
-  }
-  /** `PATCH /indexes/books` — update an index primary key. */
-  updateIndex(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.index, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/documents` — delete all documents. */
-  deleteAllDocuments(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.documents, o);
-  }
-  /** `GET /indexes/books/documents` — list documents. */
-  getDocuments(q: DocumentListParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.documents, { query: q, signal: o.signal });
-  }
-  /** `POST /indexes/books/documents` — add or replace documents. */
-  addOrReplaceDocuments(body: JsonValue, p: DocumentWriteParams = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.documents, {
-      query: { primaryKey: p.primaryKey, csvDelimiter: p.csvDelimiter },
-      body,
-      signal: p.signal,
-    });
-  }
-  /** `PUT /indexes/books/documents` — add or update documents. */
-  addOrUpdateDocuments(body: JsonValue, p: DocumentWriteParams = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.documents, {
-      query: { primaryKey: p.primaryKey, csvDelimiter: p.csvDelimiter },
-      body,
-      signal: p.signal,
-    });
-  }
-  /** `DELETE /indexes/books/documents/1` — delete one document. */
-  deleteOneDocument(body?: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.documentDelete, { body, contentType: "text/plain", signal: o.signal });
-  }
-  /** `GET /indexes/books/documents/2` — get one document. */
-  getOneDocument(q: { fields?: QueryValue } = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.document, { query: q, signal: o.signal });
-  }
-  /** `POST /indexes/books/documents/delete-batch` — delete a batch of documents. */
-  deleteDocuments(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.documentsDeleteBatch, { body, signal: o.signal });
-  }
-  /** `GET /indexes/books/search` — search in an index. */
-  searchInIndex(p: SearchParams = {}): Promise<JsonValue> {
-    const { signal, ...query } = p;
-    return this.request("GET", API_PATHS.search, { query, signal });
-  }
-  /** `POST /indexes/books/search` — search in an index with a JSON body. */
-  searchInIndex1(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.search, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings` — reset all settings. */
-  resetAllSettings(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settings, o);
-  }
-  /** `GET /indexes/books/settings` — get all settings. */
-  getAllSettings(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settings, o);
-  }
-  /** `PATCH /indexes/books/settings` — update settings. */
-  updateSettings(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.settings, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/displayed-attributes` — reset displayed attributes. */
-  resetDisplayedAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsDisplayed, o);
-  }
-  /** `GET /indexes/books/settings/displayed-attributes` — get displayed attributes. */
-  getDisplayedAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsDisplayed, o);
-  }
-  /** `PUT /indexes/books/settings/displayed-attributes` — update displayed attributes. */
-  updateDisplayedAttributes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsDisplayed, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/distinct-attribute` — reset distinct attribute. */
-  resetDistinctAttribute(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsDistinct, o);
-  }
-  /** `GET /indexes/books/settings/distinct-attribute` — get distinct attribute. */
-  getDistinctAttribute(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsDistinct, o);
-  }
-  /** `PUT /indexes/books/settings/distinct-attribute` — update distinct attribute. */
-  updateDistinctAttribute(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsDistinct, {
-      body,
-      contentType: "application/octet-stream",
-      signal: o.signal,
-    });
-  }
-  /** `DELETE /indexes/books/settings/faceting` — reset faceting. */
-  resetFaceting(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsFaceting, o);
-  }
-  /** `GET /indexes/books/settings/faceting` — get faceting. */
-  getFaceting(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsFaceting, o);
-  }
-  /** `PATCH /indexes/books/settings/faceting` — update faceting. */
-  updateFaceting(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.settingsFaceting, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/filterable-attributes` — reset filterable attributes. */
-  resetFilterableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsFilterable, o);
-  }
-  /** `GET /indexes/books/settings/filterable-attributes` — get filterable attributes. */
-  getFilterableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsFilterable, o);
-  }
-  /** `PUT /indexes/books/settings/filterable-attributes` — update filterable attributes. */
-  updateFilterableAttributes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsFilterable, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/pagination` — reset pagination. */
-  resetPagination(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsPagination, o);
-  }
-  /** `GET /indexes/books/settings/pagination` — get pagination. */
-  getPagination(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsPagination, o);
-  }
-  /** `PATCH /indexes/books/settings/pagination` — update pagination. */
-  updatePagination(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.settingsPagination, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/ranking-rules` — reset ranking rules. */
-  resetRankingRules(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsRanking, o);
-  }
-  /** `GET /indexes/books/settings/ranking-rules` — get ranking rules. */
-  getRankingRules(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsRanking, o);
-  }
-  /** `PUT /indexes/books/settings/ranking-rules` — update ranking rules. */
-  updateRankingRules(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsRanking, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/searchable-attributes` — reset searchable attributes. */
-  resetSearchableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsSearchable, o);
-  }
-  /** `GET /indexes/books/settings/searchable-attributes` — get searchable attributes. */
-  getSearchableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsSearchable, o);
-  }
-  /** `PUT /indexes/books/settings/searchable-attributes` — update searchable attributes. */
-  updateSearchableAttributes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsSearchable, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/sortable-attributes` — reset sortable attributes. */
-  resetSortableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsSortable, o);
-  }
-  /** `GET /indexes/books/settings/sortable-attributes` — get sortable attributes. */
-  getSortableAttributes(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsSortable, o);
-  }
-  /** `PUT /indexes/books/settings/sortable-attributes` — update sortable attributes. */
-  updateSortableAttributes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsSortable, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/stop-words` — reset stop-words. */
-  resetStopWords(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsStopWords, o);
-  }
-  /** `GET /indexes/books/settings/stop-words` — get stop-words. */
-  getStopWords(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsStopWords, o);
-  }
-  /** `PUT /indexes/books/settings/stop-words` — update stop-words. */
-  updateStopWords(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsStopWords, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/synonyms` — reset synonyms. */
-  resetSynonyms(body?: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsSynonyms, { body, contentType: "text/plain", signal: o.signal });
-  }
-  /** `GET /indexes/books/settings/synonyms` — get synonyms. */
-  getSynonyms(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsSynonyms, o);
-  }
-  /** `PUT /indexes/books/settings/synonyms` — update synonyms. */
-  updateSynonyms(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PUT", API_PATHS.settingsSynonyms, { body, signal: o.signal });
-  }
-  /** `DELETE /indexes/books/settings/typo-tolerance` — reset typo tolerance. */
-  resetTypoTolerance(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.settingsTypo, o);
-  }
-  /** `GET /indexes/books/settings/typo-tolerance` — get typo tolerance. */
-  getTypoTolerance(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.settingsTypo, o);
-  }
-  /** `PATCH /indexes/books/settings/typo-tolerance` — update typo tolerance. */
-  updateTypoTolerance(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.settingsTypo, { body, signal: o.signal });
-  }
-  /** `GET /indexes/books/stats` — stats of an index. */
-  statsOfAnIndex(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.indexStats, o);
-  }
-  /** `POST /indexes/swap-indexes` — swap indexes. */
-  swapIndexes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.swapIndexes, { body, signal: o.signal });
-  }
-  /** `GET /keys` — list keys. */
-  getKeys(q: PaginationParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.keys, { query: q, signal: o.signal });
-  }
-  /** `POST /keys` — create a key. */
-  createAKey(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.keys, { body, signal: o.signal });
-  }
-  /** `GET /keys/{key}` — get one key. */
-  getOneKey(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.keyGet, o);
-  }
-  /** `DELETE /keys/{key}` — delete a key. */
-  deleteAKey(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.keyDelete, o);
-  }
-  /** `PATCH /keys/{key}` — update a key. */
-  updateAKey(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("PATCH", API_PATHS.keyUpdate, { body, signal: o.signal });
-  }
-  /** `POST /multi-search` — search one or more indexes. */
-  searchOneOrMoreIndexes(body: JsonValue, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.multiSearch, { body, signal: o.signal });
-  }
-  /** `GET /stats` — global stats. */
-  globalStats(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.stats, o);
-  }
-  /** `DELETE /tasks` — delete tasks. */
-  deleteTasks(q: TaskParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("DELETE", API_PATHS.tasks, { query: q, signal: o.signal });
-  }
-  /** `GET /tasks` — list tasks. */
-  getAllTasks(q: TaskParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.tasks, { query: q, signal: o.signal });
-  }
-  /** `GET /tasks/0` — get one task. */
-  getOneTask(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.task, o);
-  }
-  /** `POST /tasks/cancel` — cancel tasks. */
-  cancelTasks(q: TaskParams = {}, o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("POST", API_PATHS.tasksCancel, { query: q, signal: o.signal });
-  }
-  /** `GET /version` — server version. */
-  version(o: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", API_PATHS.version, o);
   }
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
-export function createClient(options: ClientOptions = {}): OrchidClient {
+export function createClient(options: ClientOptions = {}): Sdk {
   return new OrchidClient(options);
 }

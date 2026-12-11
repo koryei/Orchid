@@ -88,7 +88,11 @@ describe("OrchidClient", () => {
     const { fetch, calls } = mockFetch(() => json({ taskUid: 1 }));
     const client = new OrchidClient({ fetch });
     const documents = [{ id: 1, title: "Pride and Prejudice" }];
-    const result = await client.addOrReplaceDocuments(documents, { primaryKey: "id", csvDelimiter: ";" });
+    const result = await client.addOrReplaceDocuments({
+      body: documents,
+      primaryKey: "id",
+      csvDelimiter: ";",
+    });
     expect(result).toEqual({ taskUid: 1 });
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
