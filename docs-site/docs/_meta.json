@@ -1,0 +1,23 @@
+{
+  "order": [
+    "index",
+    "getting-started",
+    "mcp-launcher",
+    "for-ai-agents",
+    "agents",
+    "factory-receipt",
+    "catalog"
+  ],
+  "labels": {
+    "index": "Overview",
+    "getting-started": "Get started",
+    "mcp-launcher": "MCP launcher",
+    "for-ai-agents": "For AI agents",
+    "factory-receipt": "Factory receipt",
+    "catalog": "Catalog",
+    "agents": "Agent guide (AGENTS.md)"
+  },
+  "hidden": [
+    "packages"
+  ]
+}

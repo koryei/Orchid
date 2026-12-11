@@ -1,0 +1,5 @@
+{
+  "preset": "graphite",
+  "accent": { "light": "#7a1fa2", "dark": "#d7a6ff" },
+  "font": "geist"
+}
