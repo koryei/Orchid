@@ -2,9 +2,9 @@
  * Zero-dependency TypeScript SDK for AWS IoT Things Graph (2018-09-06).
  *
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
- * is a POST to the service root with an `X-Amz-Target` header naming the
- * operation and a JSON body.
+ * AbortController. Every operation is a POST to the service root carrying an
+ * `X-Amz-Target` selector and a JSON body, so the 35 operations share one
+ * generic request function and one compact operation table.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -561,8 +561,15 @@ export interface UploadEntityDefinitionsOutput extends JsonObject {
   uploadId: UploadId;
 }
 
-/** Every operation of the OpenAPI document, in specification order. */
-export const OPERATION_IDS = [
+/**
+ * Every operation, one compact row per endpoint: `operationId[:paging]`.
+ *
+ * `paging` marks operations that carry `maxResults` / `nextToken` as query
+ * parameters. The table is the single source of truth for
+ * {@link OPERATION_IDS}, {@link SDK_ENDPOINTS}, the client methods and the MCP
+ * tools, so an operation is added exactly once.
+ */
+const OPERATIONS: readonly string[] = [
   "AssociateEntityToThing",
   "CreateFlowTemplate",
   "CreateSystemInstance",
@@ -578,30 +585,47 @@ export const OPERATION_IDS = [
   "DissociateEntityFromThing",
   "GetEntities",
   "GetFlowTemplate",
-  "GetFlowTemplateRevisions",
+  "GetFlowTemplateRevisions:p",
   "GetNamespaceDeletionStatus",
   "GetSystemInstance",
   "GetSystemTemplate",
-  "GetSystemTemplateRevisions",
+  "GetSystemTemplateRevisions:p",
   "GetUploadStatus",
-  "ListFlowExecutionMessages",
-  "ListTagsForResource",
-  "SearchEntities",
-  "SearchFlowExecutions",
-  "SearchFlowTemplates",
-  "SearchSystemInstances",
-  "SearchSystemTemplates",
-  "SearchThings",
+  "ListFlowExecutionMessages:p",
+  "ListTagsForResource:p",
+  "SearchEntities:p",
+  "SearchFlowExecutions:p",
+  "SearchFlowTemplates:p",
+  "SearchSystemInstances:p",
+  "SearchSystemTemplates:p",
+  "SearchThings:p",
   "TagResource",
   "UndeploySystemInstance",
   "UntagResource",
   "UpdateFlowTemplate",
   "UpdateSystemTemplate",
   "UploadEntityDefinitions",
-] as const;
+];
 
 /** Identifier of one operation. */
-export type OperationId = (typeof OPERATION_IDS)[number];
+export type OperationId = string;
+
+/** One decoded row of {@link OPERATIONS}. */
+export interface Operation {
+  readonly operationId: OperationId;
+  readonly paging: boolean;
+}
+
+/** Decodes `operationId[:paging]` rows. */
+export function operations(): Operation[] {
+  return OPERATIONS.map((row) => {
+    const [operationId = "", flags = ""] = row.split(":");
+    return { operationId, paging: flags.includes("p") };
+  });
+}
+
+/** Every operation of the OpenAPI document, in specification order. */
+export const OPERATION_IDS: readonly OperationId[] = operations().map((op) => op.operationId);
 
 /** Path of one operation, including its `X-Amz-Target` selector. */
 export function operationPath(operationId: OperationId): string {
@@ -745,11 +769,19 @@ export function backoffMs(
 }
 
 /**
+ * One typed SDK method: the operation it calls plus the request and response
+ * shapes it accepts and resolves.
+ */
+export interface OperationMethod<In extends JsonObject, Out> {
+  (body?: In, options?: RequestOptions): Promise<Out>;
+}
+
+/**
  * Client for AWS IoT Things Graph.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff, one-shot
- * credential refresh) live in one place so each endpoint method stays a thin,
- * typed wrapper.
+ * credential refresh) live in {@link ThingsGraphClient.request}; every method
+ * is generated from {@link OPERATIONS} so no endpoint is hand-written.
  */
 export class ThingsGraphClient {
   private readonly baseUrl: string;
@@ -790,9 +822,14 @@ export class ThingsGraphClient {
     return operationPath(operationId);
   }
 
-  private async invoke<T>(
+  /**
+   * Performs one operation: builds the target path, applies the query
+   * parameters, then runs the retry/timeout/refresh loop around a single
+   * fetch call.
+   */
+  async request<T>(
     operationId: OperationId,
-    body: JsonObject | undefined,
+    body?: JsonObject,
     options?: RequestOptions,
     query?: Record<string, string | number | undefined>
   ): Promise<T> {
@@ -878,310 +915,97 @@ export class ThingsGraphClient {
     }
     throw lastError;
   }
+}
 
-  /** Associates a device with a concrete thing in the user's registry. */
-  associateEntityToThing(
-    body: AssociateEntityToThingInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateEntityToThing", body, options);
-  }
+/** The typed method of every operation, generated from {@link OPERATIONS}. */
+export interface ThingsGraphOperations {
+  associateEntityToThing: OperationMethod<AssociateEntityToThingInput, EmptyResult>;
+  createFlowTemplate: OperationMethod<CreateFlowTemplateInput, CreateFlowTemplateOutput>;
+  createSystemInstance: OperationMethod<CreateSystemInstanceInput, CreateSystemInstanceOutput>;
+  createSystemTemplate: OperationMethod<CreateSystemTemplateInput, CreateSystemTemplateOutput>;
+  deleteFlowTemplate: OperationMethod<DeleteFlowTemplateInput, EmptyResult>;
+  deleteNamespace: OperationMethod<DeleteNamespaceInput, DeleteNamespaceOutput>;
+  deleteSystemInstance: OperationMethod<DeleteSystemInstanceInput, EmptyResult>;
+  deleteSystemTemplate: OperationMethod<DeleteSystemTemplateInput, EmptyResult>;
+  deploySystemInstance: OperationMethod<DeploySystemInstanceInput, DeploySystemInstanceOutput>;
+  deprecateFlowTemplate: OperationMethod<DeprecateFlowTemplateInput, EmptyResult>;
+  deprecateSystemTemplate: OperationMethod<DeprecateSystemTemplateInput, EmptyResult>;
+  describeNamespace: OperationMethod<DescribeNamespaceInput, DescribeNamespaceOutput>;
+  dissociateEntityFromThing: OperationMethod<DissociateEntityFromThingInput, EmptyResult>;
+  getEntities: OperationMethod<GetEntitiesInput, GetEntitiesOutput>;
+  getFlowTemplate: OperationMethod<GetFlowTemplateInput, GetFlowTemplateOutput>;
+  getFlowTemplateRevisions: OperationMethod<
+    GetFlowTemplateRevisionsInput,
+    GetFlowTemplateRevisionsOutput
+  >;
+  getNamespaceDeletionStatus: OperationMethod<
+    GetNamespaceDeletionStatusInput,
+    GetNamespaceDeletionStatusOutput
+  >;
+  getSystemInstance: OperationMethod<GetSystemInstanceInput, GetSystemInstanceOutput>;
+  getSystemTemplate: OperationMethod<GetSystemTemplateInput, GetSystemTemplateOutput>;
+  getSystemTemplateRevisions: OperationMethod<
+    GetSystemTemplateRevisionsInput,
+    GetSystemTemplateRevisionsOutput
+  >;
+  getUploadStatus: OperationMethod<GetUploadStatusInput, GetUploadStatusOutput>;
+  listFlowExecutionMessages: OperationMethod<
+    ListFlowExecutionMessagesInput,
+    ListFlowExecutionMessagesOutput
+  >;
+  listTagsForResource: OperationMethod<ListTagsForResourceInput, ListTagsForResourceOutput>;
+  searchEntities: OperationMethod<SearchEntitiesInput, SearchEntitiesOutput>;
+  searchFlowExecutions: OperationMethod<SearchFlowExecutionsInput, SearchFlowExecutionsOutput>;
+  searchFlowTemplates: OperationMethod<SearchFlowTemplatesInput, SearchFlowTemplatesOutput>;
+  searchSystemInstances: OperationMethod<
+    SearchSystemInstancesInput,
+    SearchSystemInstancesOutput
+  >;
+  searchSystemTemplates: OperationMethod<
+    SearchSystemTemplatesInput,
+    SearchSystemTemplatesOutput
+  >;
+  searchThings: OperationMethod<SearchThingsInput, SearchThingsOutput>;
+  tagResource: OperationMethod<TagResourceInput, EmptyResult>;
+  undeploySystemInstance: OperationMethod<
+    UndeploySystemInstanceInput,
+    UndeploySystemInstanceOutput
+  >;
+  untagResource: OperationMethod<UntagResourceInput, EmptyResult>;
+  updateFlowTemplate: OperationMethod<UpdateFlowTemplateInput, UpdateFlowTemplateOutput>;
+  updateSystemTemplate: OperationMethod<UpdateSystemTemplateInput, UpdateSystemTemplateOutput>;
+  uploadEntityDefinitions: OperationMethod<
+    UploadEntityDefinitionsInput,
+    UploadEntityDefinitionsOutput
+  >;
+}
 
-  /** Creates a workflow template in the user's namespace. */
-  createFlowTemplate(
-    body: CreateFlowTemplateInput,
-    options?: RequestOptions
-  ): Promise<CreateFlowTemplateOutput> {
-    return this.invoke<CreateFlowTemplateOutput>("CreateFlowTemplate", body, options);
-  }
+/** Lower-camel-case form of an operation identifier. */
+export function methodName(operationId: OperationId): string {
+  return operationId.charAt(0).toLowerCase() + operationId.slice(1);
+}
 
-  /** Creates a system instance and prepares its deployment resources. */
-  createSystemInstance(
-    body: CreateSystemInstanceInput,
-    options?: RequestOptions
-  ): Promise<CreateSystemInstanceOutput> {
-    return this.invoke<CreateSystemInstanceOutput>("CreateSystemInstance", body, options);
-  }
+export interface ThingsGraphClient extends ThingsGraphOperations {}
 
-  /** Creates a system validated against the user's namespace. */
-  createSystemTemplate(
-    body: CreateSystemTemplateInput,
-    options?: RequestOptions
-  ): Promise<CreateSystemTemplateOutput> {
-    return this.invoke<CreateSystemTemplateOutput>("CreateSystemTemplate", body, options);
-  }
-
-  /** Deletes a workflow. */
-  deleteFlowTemplate(
-    body: DeleteFlowTemplateInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteFlowTemplate", body, options);
-  }
-
-  /** Deletes the specified namespace and all of its entities. */
-  deleteNamespace(
-    body: DeleteNamespaceInput = {},
-    options?: RequestOptions
-  ): Promise<DeleteNamespaceOutput> {
-    return this.invoke<DeleteNamespaceOutput>("DeleteNamespace", body, options);
-  }
-
-  /** Deletes a system instance that is not deployed. */
-  deleteSystemInstance(
-    body: DeleteSystemInstanceInput = {},
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteSystemInstance", body, options);
-  }
-
-  /** Deletes a system. */
-  deleteSystemTemplate(
-    body: DeleteSystemTemplateInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteSystemTemplate", body, options);
-  }
-
-  /** Deploys a system instance to its target. */
-  deploySystemInstance(
-    body: DeploySystemInstanceInput = {},
-    options?: RequestOptions
-  ): Promise<DeploySystemInstanceOutput> {
-    return this.invoke<DeploySystemInstanceOutput>("DeploySystemInstance", body, options);
-  }
-
-  /** Deprecates a workflow, marking it for deletion. */
-  deprecateFlowTemplate(
-    body: DeprecateFlowTemplateInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeprecateFlowTemplate", body, options);
-  }
-
-  /** Deprecates a system. */
-  deprecateSystemTemplate(
-    body: DeprecateSystemTemplateInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeprecateSystemTemplate", body, options);
-  }
-
-  /** Describes the latest version of the user's namespace. */
-  describeNamespace(
-    body: DescribeNamespaceInput = {},
-    options?: RequestOptions
-  ): Promise<DescribeNamespaceOutput> {
-    return this.invoke<DescribeNamespaceOutput>("DescribeNamespace", body, options);
-  }
-
-  /** Dissociates a device entity from a concrete thing. */
-  dissociateEntityFromThing(
-    body: DissociateEntityFromThingInput,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DissociateEntityFromThing", body, options);
-  }
-
-  /** Gets definitions of the specified entities. */
-  getEntities(body: GetEntitiesInput, options?: RequestOptions): Promise<GetEntitiesOutput> {
-    return this.invoke<GetEntitiesOutput>("GetEntities", body, options);
-  }
-
-  /** Gets the latest definition and summary of a workflow. */
-  getFlowTemplate(
-    body: GetFlowTemplateInput,
-    options?: RequestOptions
-  ): Promise<GetFlowTemplateOutput> {
-    return this.invoke<GetFlowTemplateOutput>("GetFlowTemplate", body, options);
-  }
-
-  /** Gets revisions of the specified workflow. */
-  getFlowTemplateRevisions(
-    body: GetFlowTemplateRevisionsInput,
-    options?: RequestOptions
-  ): Promise<GetFlowTemplateRevisionsOutput> {
-    return this.invoke<GetFlowTemplateRevisionsOutput>("GetFlowTemplateRevisions", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Gets the status of a namespace deletion task. */
-  getNamespaceDeletionStatus(
-    body: GetNamespaceDeletionStatusInput = {},
-    options?: RequestOptions
-  ): Promise<GetNamespaceDeletionStatusOutput> {
-    return this.invoke<GetNamespaceDeletionStatusOutput>(
-      "GetNamespaceDeletionStatus",
-      body,
-      options
-    );
-  }
-
-  /** Gets a system instance. */
-  getSystemInstance(
-    body: GetSystemInstanceInput,
-    options?: RequestOptions
-  ): Promise<GetSystemInstanceOutput> {
-    return this.invoke<GetSystemInstanceOutput>("GetSystemInstance", body, options);
-  }
-
-  /** Gets a system. */
-  getSystemTemplate(
-    body: GetSystemTemplateInput,
-    options?: RequestOptions
-  ): Promise<GetSystemTemplateOutput> {
-    return this.invoke<GetSystemTemplateOutput>("GetSystemTemplate", body, options);
-  }
-
-  /** Gets revisions made to the specified system template. */
-  getSystemTemplateRevisions(
-    body: GetSystemTemplateRevisionsInput,
-    options?: RequestOptions
-  ): Promise<GetSystemTemplateRevisionsOutput> {
-    return this.invoke<GetSystemTemplateRevisionsOutput>(
-      "GetSystemTemplateRevisions",
-      body,
-      options,
-      { maxResults: body.maxResults, nextToken: body.nextToken }
-    );
-  }
-
-  /** Gets the status of the specified upload. */
-  getUploadStatus(
-    body: GetUploadStatusInput,
-    options?: RequestOptions
-  ): Promise<GetUploadStatusOutput> {
-    return this.invoke<GetUploadStatusOutput>("GetUploadStatus", body, options);
-  }
-
-  /** Lists events of a flow execution. */
-  listFlowExecutionMessages(
-    body: ListFlowExecutionMessagesInput,
-    options?: RequestOptions
-  ): Promise<ListFlowExecutionMessagesOutput> {
-    return this.invoke<ListFlowExecutionMessagesOutput>("ListFlowExecutionMessages", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Lists all tags on a Things Graph resource. */
-  listTagsForResource(
-    body: ListTagsForResourceInput,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceOutput> {
-    return this.invoke<ListTagsForResourceOutput>("ListTagsForResource", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for entities of the specified types. */
-  searchEntities(
-    body: SearchEntitiesInput,
-    options?: RequestOptions
-  ): Promise<SearchEntitiesOutput> {
-    return this.invoke<SearchEntitiesOutput>("SearchEntities", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for workflow execution instances. */
-  searchFlowExecutions(
-    body: SearchFlowExecutionsInput,
-    options?: RequestOptions
-  ): Promise<SearchFlowExecutionsOutput> {
-    return this.invoke<SearchFlowExecutionsOutput>("SearchFlowExecutions", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for summary information about workflows. */
-  searchFlowTemplates(
-    body: SearchFlowTemplatesInput = {},
-    options?: RequestOptions
-  ): Promise<SearchFlowTemplatesOutput> {
-    return this.invoke<SearchFlowTemplatesOutput>("SearchFlowTemplates", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for system instances in the user's account. */
-  searchSystemInstances(
-    body: SearchSystemInstancesInput = {},
-    options?: RequestOptions
-  ): Promise<SearchSystemInstancesOutput> {
-    return this.invoke<SearchSystemInstancesOutput>("SearchSystemInstances", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for systems in the user's account. */
-  searchSystemTemplates(
-    body: SearchSystemTemplatesInput = {},
-    options?: RequestOptions
-  ): Promise<SearchSystemTemplatesOutput> {
-    return this.invoke<SearchSystemTemplatesOutput>("SearchSystemTemplates", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Searches for things associated with the specified entity. */
-  searchThings(body: SearchThingsInput, options?: RequestOptions): Promise<SearchThingsOutput> {
-    return this.invoke<SearchThingsOutput>("SearchThings", body, options, {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
-  }
-
-  /** Creates a tag for the specified resource. */
-  tagResource(body: TagResourceInput, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("TagResource", body, options);
-  }
-
-  /** Removes a system instance from its target. */
-  undeploySystemInstance(
-    body: UndeploySystemInstanceInput = {},
-    options?: RequestOptions
-  ): Promise<UndeploySystemInstanceOutput> {
-    return this.invoke<UndeploySystemInstanceOutput>("UndeploySystemInstance", body, options);
-  }
-
-  /** Removes a tag from the specified resource. */
-  untagResource(body: UntagResourceInput, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UntagResource", body, options);
-  }
-
-  /** Updates the specified workflow. */
-  updateFlowTemplate(
-    body: UpdateFlowTemplateInput,
-    options?: RequestOptions
-  ): Promise<UpdateFlowTemplateOutput> {
-    return this.invoke<UpdateFlowTemplateOutput>("UpdateFlowTemplate", body, options);
-  }
-
-  /** Updates the specified system. */
-  updateSystemTemplate(
-    body: UpdateSystemTemplateInput,
-    options?: RequestOptions
-  ): Promise<UpdateSystemTemplateOutput> {
-    return this.invoke<UpdateSystemTemplateOutput>("UpdateSystemTemplate", body, options);
-  }
-
-  /** Uploads entity definitions to the user's namespace. */
-  uploadEntityDefinitions(
-    body: UploadEntityDefinitionsInput = {},
-    options?: RequestOptions
-  ): Promise<UploadEntityDefinitionsOutput> {
-    return this.invoke<UploadEntityDefinitionsOutput>("UploadEntityDefinitions", body, options);
-  }
+for (const { operationId, paging } of operations()) {
+  (ThingsGraphClient.prototype as unknown as Record<string, unknown>)[methodName(operationId)] =
+    function dispatch(
+      this: ThingsGraphClient,
+      body: JsonObject = {},
+      options?: RequestOptions
+    ): Promise<unknown> {
+      return paging
+        ? this.request(
+            operationId,
+            body,
+            options,
+            {
+              maxResults: body.maxResults as number | undefined,
+              nextToken: body.nextToken as string | undefined,
+            }
+          )
+        : this.request(operationId, body, options);
+    };
 }
 
 /** Creates a client with the given configuration. */
