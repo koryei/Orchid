@@ -48,3 +48,19 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { HardenedOrchidClient, TokenRefreshGuard, createHardenedMcpServer, safeJsonBody } from "./hardened";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_PAYLOAD_LENGTH,
+  UNSAFE_KEYS,
+  assertPayloadSize,
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafeKey,
+  redactSecrets,
+  safePathSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";

@@ -6,6 +6,17 @@
  * `AbortController`. No runtime npm dependencies.
  */
 
+import {
+  assertPayloadSize,
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafeKey,
+  redactSecrets,
+  safePathSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -341,22 +352,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.presalytics.io/story";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-/** Reject header values containing CRLF sequences (header injection). */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/** Encode a single path segment, rejecting traversal sequences. */
-function pathSegment(value: string): string {
-  if (value.includes("/") || value.includes("\\") || value === ".." || value === ".") {
-    throw new Error(`Invalid path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -378,6 +374,11 @@ interface RequestSpec {
 /**
  * Typed client for the Presalytics Story API.
  *
+ * Untrusted input is validated before use: base URLs cannot be overridden to
+ * another origin, path parameters cannot traverse, JSON bodies cannot pollute
+ * prototypes or nest without bound, headers cannot be split, and the bearer
+ * token is redacted from every surfaced error.
+ *
  * @example
  * const client = new OrchidClient({ token: process.env.STORY_TOKEN });
  * const stories = await client.getStories();
@@ -392,7 +393,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -403,13 +404,16 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, string> = {}, query: Record<string, QueryValue> = {}): URL {
+    if (/\.\.|%2e|%2f|%5c|[\r\n\u0000]/i.test(path)) {
+      throw new Error("Invalid endpoint path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return pathSegment(value);
+      return safePathSegment(value);
     });
     const suffix = resolved === "/" ? "" : resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base}${suffix}`);
@@ -420,11 +424,29 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (CONTROL_CHARACTERS.test(text)) {
+          throw new Error("Invalid query value");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
+  }
+
+  /** Redact the bearer token from a message before it leaves the client. */
+  private redact(message: string): string {
+    return redactSecrets(message, [this.token]);
+  }
+
+  /** Serialize a JSON body after rejecting unsafe keys and unbounded depth. */
+  private serializeBody(body: unknown): string {
+    assertSafeJson(body);
+    const serialized = JSON.stringify(body);
+    assertPayloadSize(serialized);
+    return serialized;
   }
 
   // ---------------------------------------------------------------- Story ---
@@ -738,7 +760,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
@@ -753,7 +775,7 @@ export class OrchidClient {
             body = spec.body;
             headers.set("Content-Type", spec.contentType ?? "text/plain");
           } else {
-            body = JSON.stringify(spec.body);
+            body = this.serializeBody(spec.body);
             headers.set("Content-Type", spec.contentType ?? "application/json");
           }
         }
@@ -769,7 +791,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, payload);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, payload);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -779,6 +801,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -787,7 +812,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
