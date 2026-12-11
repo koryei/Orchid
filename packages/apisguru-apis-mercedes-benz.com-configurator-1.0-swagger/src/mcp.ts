@@ -6,6 +6,7 @@ import {
   type ComponentType,
   type ProductGroupName,
 } from "./client";
+import { assertBoundedInput, scrubSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,18 +43,29 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-mercedes-benz.com-configurator-1.0-swagger";
 const SERVER_VERSION = "1.0";
 
+/** Longest identifier accepted for any path or query parameter. */
+const MAX_ID_LENGTH = 128;
+
+/** Longest free-form string accepted by a tool input. */
+const MAX_TEXT_LENGTH = 1024;
+
+const idSchema = z.string().min(1).max(MAX_ID_LENGTH);
+
 const marketIdSchema = z
   .string()
+  .max(MAX_ID_LENGTH)
   .regex(/^[a-z]{2}_[A-Z]{2}$/, "marketId must look like de_DE or en_GB")
   .describe("ISO 3166 market id, e.g. de_DE or en_GB");
 
 const fieldsSchema = z
-  .array(z.string().min(1))
+  .array(z.string().min(1).max(MAX_ID_LENGTH))
+  .max(64)
   .optional()
   .describe("Fields that should be included in the result; all fields are returned when omitted");
 
 const productGroupsSchema = z
   .array(z.enum(["PKW", "VAN", "SMART"]))
+  .max(8)
   .optional()
   .describe("Product groups to filter by: PKW, VAN or SMART");
 
@@ -70,6 +82,7 @@ const componentTypesSchema = z
       "SPECIAL_EQUIPMENT",
     ])
   )
+  .max(16)
   .optional()
   .describe("Component types to filter the selectables by");
 
@@ -80,14 +93,14 @@ const marketFields = {
 
 const modelFields = {
   marketId: marketIdSchema,
-  modelId: z.string().min(1).describe("Model id, e.g. 176042_002"),
+  modelId: idSchema.describe("Model id, e.g. 176042_002"),
   fields: fieldsSchema,
 };
 
 const configurationFields = {
   marketId: marketIdSchema,
-  modelId: z.string().min(1).describe("Model id, e.g. 176042_002"),
-  configurationId: z.string().min(1).describe("Configuration id, e.g. E-AB5-D09_L-040_P-501"),
+  modelId: idSchema.describe("Model id, e.g. 176042_002"),
+  configurationId: idSchema.describe("Configuration id, e.g. E-AB5-D09_L-040_P-501"),
 };
 
 const marketSchema = z.object({ ...marketFields }).strict();
@@ -96,8 +109,8 @@ const configurationSchema = z.object({ ...configurationFields }).strict();
 
 const marketsSchema = z
   .object({
-    language: z.string().min(2).optional().describe("ISO language code, e.g. de or en"),
-    country: z.string().min(2).optional().describe("ISO country code, e.g. DE or CH"),
+    language: z.string().min(2).max(16).optional().describe("ISO language code, e.g. de or en"),
+    country: z.string().min(2).max(16).optional().describe("ISO country code, e.g. DE or CH"),
     fields: fieldsSchema,
   })
   .strict();
@@ -105,8 +118,8 @@ const marketsSchema = z
 const bodiesSchema = z
   .object({
     ...marketFields,
-    classId: z.string().min(1).optional().describe("Class id, e.g. 176"),
-    bodyId: z.string().min(1).optional().describe("Body id, e.g. 1"),
+    classId: idSchema.optional().describe("Class id, e.g. 176"),
+    bodyId: idSchema.optional().describe("Body id, e.g. 1"),
     productGroups: productGroupsSchema,
   })
   .strict();
@@ -114,8 +127,8 @@ const bodiesSchema = z
 const classesSchema = z
   .object({
     ...marketFields,
-    classId: z.string().min(1).optional().describe("Class id, e.g. 176"),
-    bodyId: z.string().min(1).optional().describe("Body id, e.g. 1"),
+    classId: idSchema.optional().describe("Class id, e.g. 176"),
+    bodyId: idSchema.optional().describe("Body id, e.g. 1"),
     productGroups: productGroupsSchema,
   })
   .strict();
@@ -123,31 +136,33 @@ const classesSchema = z
 const modelsSchema = z
   .object({
     ...marketFields,
-    classId: z.string().min(1).optional().describe("Class id, e.g. 176"),
-    bodyId: z.string().min(1).optional().describe("Body id, e.g. 1"),
+    classId: idSchema.optional().describe("Class id, e.g. 176"),
+    bodyId: idSchema.optional().describe("Body id, e.g. 1"),
     baumuster4prefix: z
       .string()
       .regex(/^[0-9]{4}$/, "baumuster4prefix must be four digits")
       .optional()
       .describe("First four digits of a baumuster, e.g. 1760"),
-    baumuster: z.string().min(1).optional().describe("Full baumuster, e.g. 176042"),
-    nationalSalesType: z.string().min(1).optional().describe("National sales type, e.g. 0001"),
+    baumuster: idSchema.optional().describe("Full baumuster, e.g. 176042"),
+    nationalSalesType: idSchema.optional().describe("National sales type, e.g. 0001"),
     productGroups: productGroupsSchema,
   })
   .strict();
 
-const bodySchema = z.object({ ...marketFields, bodyId: z.string().min(1).describe("Body id, e.g. 1") }).strict();
+const bodySchema = z.object({ ...marketFields, bodyId: idSchema.describe("Body id, e.g. 1") }).strict();
 
-const classSchema = z
-  .object({ ...marketFields, classId: z.string().min(1).describe("Class id, e.g. 176") })
-  .strict();
+const classSchema = z.object({ ...marketFields, classId: idSchema.describe("Class id, e.g. 176") }).strict();
 
 const detailedConfigurationSchema = z.object({ ...configurationFields, fields: fieldsSchema }).strict();
 
 const alternativesSchema = z
   .object({
     ...configurationFields,
-    componentList: z.string().min(1).describe("Component changes, e.g. +I-950_L-890,-I-953_L-696"),
+    componentList: z
+      .string()
+      .min(1)
+      .max(MAX_TEXT_LENGTH)
+      .describe("Component changes, e.g. +I-950_L-890,-I-953_L-696"),
     fields: fieldsSchema,
   })
   .strict();
@@ -166,6 +181,7 @@ const vehicleImageSchema = z
     perspectives: z
       .string()
       .min(1)
+      .max(MAX_TEXT_LENGTH)
       .optional()
       .describe("Comma separated perspectives, e.g. EXT000,EXT010,INT1"),
     roofOpen: z.boolean().optional().describe("Request images with the roof open (cabrios only)"),
@@ -176,24 +192,30 @@ const vehicleImageSchema = z
 const onlineCodePostSchema = z
   .object({
     marketId: marketIdSchema,
-    modelId: z.string().min(1).describe("Model id, e.g. 222980_000"),
-    configurationId: z.string().min(1).describe("Configuration id to store"),
+    modelId: idSchema.describe("Model id, e.g. 222980_000"),
+    configurationId: idSchema.describe("Configuration id to store"),
   })
   .strict();
 
 const onlineCodeGetSchema = z
   .object({
     ...marketFields,
-    onlineCode: z.string().min(1).describe("Online code of a stored configuration, e.g. MQKCIHRI"),
+    onlineCode: idSchema.describe("Online code of a stored configuration, e.g. MQKCIHRI"),
   })
   .strict();
 
 const componentCodeSchema = z
   .object({
     ...configurationFields,
-    componentCode: z.string().min(1).describe("Component group code, e.g. 245"),
+    componentCode: idSchema.describe("Component group code, e.g. 245"),
   })
   .strict();
+
+const SECRET_PATTERN = /(bearer\s+[A-Za-z0-9._~+/=-]+|api[-_]?key[=:\s]+[A-Za-z0-9._~+/=-]+)/gi;
+
+function redact(message: string): string {
+  return scrubSecrets(message.replace(SECRET_PATTERN, "[REDACTED]"), []);
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -201,7 +223,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -214,6 +237,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertBoundedInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));

@@ -4,6 +4,14 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertSafeHeader,
+  assertSafeKey,
+  assertSafeRequestPath,
+  encodePathParam,
+  sanitizeJsonValue,
+  scrubSecrets,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -578,13 +586,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = `https://api.mercedes-benz.com${BASE_PATH}`;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -608,10 +609,10 @@ function parseBody(text: string, ok: boolean): unknown {
 function fillPath(path: string, params: Record<string, string | undefined>): string {
   return path.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
     const value = params[key];
-    if (value === undefined || value === "") {
+    if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodePathParam(key, value);
   });
 }
 
@@ -643,11 +644,15 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    assertSafeRequestPath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in the base URL are not allowed");
     }
     const origin = new URL(base).origin;
     if (url.origin !== origin) {
@@ -948,6 +953,7 @@ export class OrchidClient {
   private fieldsQuery(params: object): Record<string, QueryValue> {
     const query: Record<string, QueryValue> = {};
     for (const [key, value] of Object.entries(params)) {
+      assertSafeKey(key);
       if (value === undefined || value === null) {
         continue;
       }
@@ -969,11 +975,29 @@ export class OrchidClient {
 
   private applyQuery(url: URL, query: Record<string, QueryValue>): void {
     for (const [key, value] of Object.entries(query)) {
+      assertSafeKey(key);
       if (value === undefined || value === null || value === "") {
         continue;
       }
       url.searchParams.set(key, Array.isArray(value) ? value.join(",") : String(value));
     }
+  }
+
+  private secrets(): readonly string[] {
+    const secrets: string[] = [];
+    if (this.apiKey !== undefined && this.apiKey !== "") {
+      secrets.push(this.apiKey);
+    }
+    for (const [name, value] of Object.entries(this.headers)) {
+      if (/authorization|api[-_]?key|token|secret|cookie/i.test(name) && value.length > 0) {
+        secrets.push(value);
+      }
+    }
+    return secrets;
+  }
+
+  private protectedMessage(message: string): string {
+    return scrubSecrets(message, this.secrets());
   }
 
   private async request<T>(
@@ -994,13 +1018,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          assertSafeHeader(key, value);
+          headers.set(key, value);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(sanitizeJsonValue(body));
         }
 
         const response = await this.fetchFn(url, init);
@@ -1014,7 +1039,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.protectedMessage(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1024,7 +1053,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(this.protectedMessage(`${method} ${path} failed: ${message}`));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1032,9 +1062,9 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.protectedMessage(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.protectedMessage(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
