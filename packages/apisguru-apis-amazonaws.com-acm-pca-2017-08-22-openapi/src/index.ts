@@ -117,3 +117,8 @@ export type {
   Validity,
   ValidityPeriodType,
 } from "./client";
+
+export { SingleFlightTokenProvider } from "./auth";
+export type { TokenProviderOptions, TokenSource } from "./auth";
+export { DEFAULT_RETRY_POLICY, isRetryableStatus, retryDelayMs } from "./client";
+export type { RetryPolicy } from "./client";
