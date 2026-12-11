@@ -5,6 +5,15 @@ import {
   type ClientOptions,
   type JsonObject,
 } from "./client";
+import {
+  MAX_PARAM_LENGTH,
+  isDangerousKey,
+  isSafePathParam,
+  isSafePayload,
+  redactBearer,
+  redactSecrets,
+  safeStringify,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -189,29 +198,33 @@ function buildSchema(spec: ToolSpec): z.ZodType<ParsedInput> {
     shape[name] = z
       .string()
       .min(1)
-      .max(2048)
-      .refine((value) => !/[\r\n]/.test(value), { message: `${name} must not contain CR or LF` })
+      .max(MAX_PARAM_LENGTH)
+      .refine(isSafePathParam, { message: `${name} must be a safe path segment` })
       .describe(`Path parameter \`${name}\` of ${spec.method} ${spec.path}`);
   }
   for (const name of spec.queryParams) {
     shape[name] = z
-      .union([z.string(), z.number()])
+      .union([z.string().max(MAX_PARAM_LENGTH), z.number().finite()])
       .optional()
       .describe(`Optional query parameter \`${name}\` of ${spec.method} ${spec.path}`);
   }
   if (spec.hasBody) {
-    shape["body"] = z.record(z.unknown()).describe(`JSON request body for ${spec.method} ${spec.path}`);
+    shape["body"] = z
+      .record(z.unknown())
+      .refine(isSafePayload, { message: "body must be a bounded JSON object" })
+      .describe(`JSON request body for ${spec.method} ${spec.path}`);
   }
   return z.object(shape).strict() as unknown as z.ZodType<ParsedInput>;
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
+  const text = typeof data === "string" ? data : safeStringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactBearer(redactSecrets(raw, secrets));
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -220,6 +233,9 @@ function errorResult(error: unknown): McpToolResult {
 }
 
 function resolveCall(client: ResourceManagementClient, name: string): ClientCall {
+  if (isDangerousKey(name)) {
+    throw new Error("Unknown client method");
+  }
   const table = client as unknown as Record<string, ClientCall | undefined>;
   const fn = table[name];
   if (typeof fn !== "function") {
@@ -261,7 +277,10 @@ function makeTool(client: ResourceManagementClient, spec: ToolSpec): McpTool {
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(parsed.error);
+        const issues = parsed.error.issues
+          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+          .join("; ");
+        return errorResult(new Error(`Invalid input for ${spec.name}: ${issues}`));
       }
       try {
         const call = resolveCall(client, spec.clientMethod);

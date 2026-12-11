@@ -3,7 +3,18 @@
  * (`Microsoft.Resources` 2019-05-01).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value goes through the guards of `./security`.
  */
+import {
+  MAX_PARAM_LENGTH,
+  assertSafePayload,
+  parseBaseUrl,
+  redactError,
+  safeStringify,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -132,28 +143,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-05-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("\r") || raw.includes("\n") || raw.includes("\\") || raw.includes("..")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return raw
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -195,11 +184,25 @@ export class ResourceManagementClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.headers = { ...(options.headers ?? {}) };
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Secrets that must never appear in an error message or log line. */
+  private secrets(): string[] {
+    const list: string[] = [];
+    if (this.accessToken !== undefined) {
+      list.push(this.accessToken);
+    }
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (key.toLowerCase() === "authorization") {
+        list.push(value.replace(/^Bearer\s+/i, ""));
+      }
+    }
+    return list;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -208,12 +211,11 @@ export class ResourceManagementClient {
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = parseBaseUrl(this.baseUrl);
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = Object.prototype.hasOwnProperty.call(pathParams, key)
+        ? pathParams[key]
+        : undefined;
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -222,15 +224,22 @@ export class ResourceManagementClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = (resolved.startsWith("/") ? resolved : `/${resolved}`).replace(/^\/{2,}/, "/");
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.protocol !== base.protocol) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (!url.searchParams.has("api-version")) {
       url.searchParams.set("api-version", this.apiVersion);
     }
     for (const [key, value] of Object.entries(query)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (text.length > MAX_PARAM_LENGTH) {
+          throw new Error("Query parameter too long");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -555,6 +564,7 @@ export class ResourceManagementClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    const secrets = this.secrets();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -565,7 +575,7 @@ export class ResourceManagementClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
@@ -573,8 +583,9 @@ export class ResourceManagementClient {
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
+          assertSafePayload(body);
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = safeStringify(body);
         }
 
         const response = await this.fetchFn(url, init);
@@ -598,7 +609,7 @@ export class ResourceManagementClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, secrets);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -606,7 +617,7 @@ export class ResourceManagementClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError, secrets);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
