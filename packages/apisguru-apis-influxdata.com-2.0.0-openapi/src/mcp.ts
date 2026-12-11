@@ -89,14 +89,11 @@ const queryValueSchema = z.union([
 const headersSchema = z
   .record(z.string())
   .optional()
-  .describe("Extra HTTP headers, e.g. {\"Accept\": \"application/vnd.flux\"}");
+  .describe('Extra HTTP headers, e.g. {"Accept": "application/vnd.flux"}');
 
 function resourceSummary(path: string): string {
   const segment = path.split("/").filter((part) => part.length > 0)[0] ?? "";
-  const key = Object.keys(RESOURCE_SUMMARIES).find(
-    (candidate) => candidate.length > 0 && candidate.toLowerCase() === segment.toLowerCase()
-  );
-  return key ? (RESOURCE_SUMMARIES[key] as string) : "Call an InfluxDB v2 API operation.";
+  return RESOURCE_SUMMARIES[segment] ?? "Call an InfluxDB v2 API operation.";
 }
 
 function pathParamNames(path: string): string[] {
@@ -117,20 +114,17 @@ function toolName(operationId: string): string {
     .toLowerCase();
 }
 
+/** Build a strict input schema from the path parameters of one endpoint. */
 function buildSchema(endpoint: EndpointSpec): z.ZodTypeAny {
   const names = pathParamNames(endpoint.path);
-  const pathShape: Record<string, z.ZodString> = {};
-  for (const name of names) {
-    pathShape[name] = z.string().min(1).describe(`Path parameter ${name}`);
-  }
-  const pathParams =
-    names.length > 0
-      ? z.object(pathShape).strict().describe(`Required path parameters for ${endpoint.path}`)
-      : z.object({}).strict().optional().describe("This operation has no path parameters");
-
+  const message = `Requires path parameters: ${names.join(", ")}`;
+  const pathParams = z
+    .record(z.string().min(1))
+    .describe(`Path parameters for ${endpoint.path}: ${names.join(", ")}`)
+    .refine((value) => names.every((name) => value[name] !== undefined), { message });
   return z
     .object({
-      pathParams,
+      pathParams: names.length > 0 ? pathParams : z.record(z.string()).optional(),
       query: z.record(queryValueSchema).optional().describe("Query string parameters"),
       body: z.unknown().optional().describe("JSON request body"),
       rawBody: z.string().optional().describe("Raw request body (line protocol, Flux, CSV)"),
@@ -187,7 +181,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           headers: value.headers,
         };
         try {
-          const response = await client.request(endpoint.method as HttpMethod, endpoint.path, options);
+          const response = await client.request(
+            endpoint.method as HttpMethod,
+            endpoint.path,
+            options
+          );
           return textResult(response);
         } catch (error) {
           return errorResult(error);
