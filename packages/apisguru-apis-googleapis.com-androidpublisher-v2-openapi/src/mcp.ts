@@ -548,10 +548,8 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const prefix = status >= 400 ? `${status}: ` : "";
+  return { content: [{ type: "text", text: `${prefix}${message}` }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(

@@ -58,3 +58,10 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  TokenSource,
+  type RefreshFn,
+  type TokenResult,
+  type TokenSourceOptions,
+} from "./auth";
