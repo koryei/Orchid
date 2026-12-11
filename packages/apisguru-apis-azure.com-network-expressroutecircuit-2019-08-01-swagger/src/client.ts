@@ -43,7 +43,11 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "PATCH", path: P_CIRCUIT, operationId: "ExpressRouteCircuits_UpdateTags" },
   { method: "PUT", path: P_CIRCUIT, operationId: "ExpressRouteCircuits_CreateOrUpdate" },
   { method: "GET", path: P_AUTHORIZATIONS, operationId: "ExpressRouteCircuitAuthorizations_List" },
-  { method: "DELETE", path: P_AUTHORIZATION, operationId: "ExpressRouteCircuitAuthorizations_Delete" },
+  {
+    method: "DELETE",
+    path: P_AUTHORIZATION,
+    operationId: "ExpressRouteCircuitAuthorizations_Delete",
+  },
   { method: "GET", path: P_AUTHORIZATION, operationId: "ExpressRouteCircuitAuthorizations_Get" },
   {
     method: "PUT",
@@ -58,7 +62,11 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: P_CONNECTIONS, operationId: "ExpressRouteCircuitConnections_List" },
   { method: "DELETE", path: P_CONNECTION, operationId: "ExpressRouteCircuitConnections_Delete" },
   { method: "GET", path: P_CONNECTION, operationId: "ExpressRouteCircuitConnections_Get" },
-  { method: "PUT", path: P_CONNECTION, operationId: "ExpressRouteCircuitConnections_CreateOrUpdate" },
+  {
+    method: "PUT",
+    path: P_CONNECTION,
+    operationId: "ExpressRouteCircuitConnections_CreateOrUpdate",
+  },
   {
     method: "GET",
     path: P_PEER_CONNECTIONS,
@@ -397,6 +405,7 @@ const FORBIDDEN_KEYS = new Set<string>(["__proto__", "prototype", "constructor"]
 const DANGEROUS_PATH_SEGMENTS = new Set<string>([".", ".."]);
 const MAX_ERROR_BODY_CHARS = 4096;
 const MAX_POLLUTION_DEPTH = 64;
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Reject CR/LF and NUL in a header name or value. */
 export function sanitizeHeaderValue(value: string): string {
@@ -477,6 +486,13 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function isAbortError(error: unknown): boolean {
+  if (error instanceof Error) {
+    return error.name === "AbortError" || /abort/i.test(error.message);
+  }
+  return false;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -550,7 +566,7 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits` */
+  /** Subscriptions-scoped circuit listing. */
   async expressRouteCircuitsListAll(
     params: SubscriptionCall
   ): Promise<ListResult<ExpressRouteCircuit>> {
@@ -563,7 +579,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders` */
+  /** Available ExpressRoute service providers. */
   async expressRouteServiceProvidersList(
     params: SubscriptionCall
   ): Promise<ListResult<ExpressRouteServiceProvider>> {
@@ -576,7 +592,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits` */
+  /** Resource-group scoped circuit listing. */
   async expressRouteCircuitsList(
     params: ResourceGroupCall
   ): Promise<ListResult<ExpressRouteCircuit>> {
@@ -589,7 +605,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}` */
+  /** Delete one express route circuit. */
   async expressRouteCircuitsDelete(params: CircuitCall): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -600,7 +616,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}` */
+  /** Read one express route circuit. */
   async expressRouteCircuitsGet(params: CircuitCall): Promise<ExpressRouteCircuit> {
     return this.request<ExpressRouteCircuit>(
       "GET",
@@ -611,7 +627,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}` */
+  /** Patch the tags of an express route circuit. */
   async expressRouteCircuitsUpdateTags(
     params: CircuitCall,
     body: TagsObject
@@ -625,7 +641,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}` */
+  /** Create or replace an express route circuit. */
   async expressRouteCircuitsCreateOrUpdate(
     params: CircuitCall,
     body: ExpressRouteCircuit
@@ -639,7 +655,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations` */
+  /** List circuit authorizations. */
   async expressRouteCircuitAuthorizationsList(
     params: CircuitCall
   ): Promise<ListResult<ExpressRouteCircuitAuthorization>> {
@@ -652,7 +668,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
+  /** Delete one circuit authorization. */
   async expressRouteCircuitAuthorizationsDelete(params: AuthorizationCall): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -663,7 +679,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
+  /** Read one circuit authorization. */
   async expressRouteCircuitAuthorizationsGet(
     params: AuthorizationCall
   ): Promise<ExpressRouteCircuitAuthorization> {
@@ -676,7 +692,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
+  /** Create or replace one circuit authorization. */
   async expressRouteCircuitAuthorizationsCreateOrUpdate(
     params: AuthorizationCall,
     body: ExpressRouteCircuitAuthorization
@@ -690,7 +706,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings` */
+  /** List circuit peerings. */
   async expressRouteCircuitPeeringsList(
     params: CircuitCall
   ): Promise<ListResult<ExpressRouteCircuitPeering>> {
@@ -703,7 +719,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
+  /** Delete one circuit peering. */
   async expressRouteCircuitPeeringsDelete(params: PeeringCall): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -714,7 +730,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
+  /** Read one circuit peering. */
   async expressRouteCircuitPeeringsGet(params: PeeringCall): Promise<ExpressRouteCircuitPeering> {
     return this.request<ExpressRouteCircuitPeering>(
       "GET",
@@ -725,7 +741,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
+  /** Create or replace one circuit peering. */
   async expressRouteCircuitPeeringsCreateOrUpdate(
     params: PeeringCall,
     body: ExpressRouteCircuitPeering
@@ -739,7 +755,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/arpTables/{devicePath}` */
+  /** Read the advertised ARP table of a peering. */
   async expressRouteCircuitsListArpTable(
     params: DeviceCall
   ): Promise<ExpressRouteArpTableListResult> {
@@ -752,7 +768,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/connections` */
+  /** List global reach connections of a peering. */
   async expressRouteCircuitConnectionsList(
     params: PeeringCall
   ): Promise<ListResult<ExpressRouteCircuitConnection>> {
@@ -765,7 +781,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/connections/{connectionName}` */
+  /** Delete one circuit connection. */
   async expressRouteCircuitConnectionsDelete(params: ConnectionCall): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -776,7 +792,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/connections/{connectionName}` */
+  /** Read one circuit connection. */
   async expressRouteCircuitConnectionsGet(
     params: ConnectionCall
   ): Promise<ExpressRouteCircuitConnection> {
@@ -789,7 +805,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/connections/{connectionName}` */
+  /** Create or replace one circuit connection. */
   async expressRouteCircuitConnectionsCreateOrUpdate(
     params: ConnectionCall,
     body: ExpressRouteCircuitConnection
@@ -803,7 +819,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/peerConnections` */
+  /** List peer connections of a peering. */
   async peerExpressRouteCircuitConnectionsList(
     params: PeeringCall
   ): Promise<ListResult<PeerExpressRouteCircuitConnection>> {
@@ -816,7 +832,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/peerConnections/{connectionName}` */
+  /** Read one peer connection. */
   async peerExpressRouteCircuitConnectionsGet(
     params: ConnectionCall
   ): Promise<PeerExpressRouteCircuitConnection> {
@@ -829,7 +845,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTables/{devicePath}` */
+  /** Read the advertised routes table of a peering. */
   async expressRouteCircuitsListRoutesTable(
     params: DeviceCall
   ): Promise<ExpressRouteRoutesTableListResult> {
@@ -842,7 +858,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTablesSummary/{devicePath}` */
+  /** Read the advertised routes table summary of a peering. */
   async expressRouteCircuitsListRoutesTableSummary(
     params: DeviceCall
   ): Promise<ExpressRouteRoutesTableSummaryListResult> {
@@ -855,7 +871,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/stats` */
+  /** Read peering statistics. */
   async expressRouteCircuitsGetPeeringStats(
     params: PeeringCall
   ): Promise<ExpressRouteCircuitStats> {
@@ -868,7 +884,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/stats` */
+  /** Read circuit statistics. */
   async expressRouteCircuitsGetStats(params: CircuitCall): Promise<ExpressRouteCircuitStats> {
     return this.request<ExpressRouteCircuitStats>(
       "GET",
@@ -901,6 +917,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -931,16 +950,15 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
+        if (isAbortError(error) && signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -961,7 +979,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
