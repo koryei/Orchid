@@ -62,6 +62,62 @@ const HUB_PATH = `${NAMESPACE_PATH}/notificationHubs/{notificationHubName}`;
 const NAMESPACE_RULE_PATH = `${NAMESPACE_PATH}/AuthorizationRules/{authorizationRuleName}`;
 const HUB_RULE_PATH = `${HUB_PATH}/AuthorizationRules/{authorizationRuleName}`;
 
+/** Largest accepted MCP input string, in characters. */
+const MAX_STRING_LENGTH = 4_096;
+/** Largest accepted MCP input payload, in visited nodes. */
+const MAX_INPUT_NODES = 20_000;
+/** Largest accepted MCP input nesting depth. */
+const MAX_INPUT_DEPTH = 12;
+/** Largest number of tags accepted on a resource. */
+const MAX_TAG_COUNT = 32;
+/** Largest number of authorization rules accepted on a hub. */
+const MAX_RULE_COUNT = 8;
+
+/**
+ * Reject oversized or deeply nested payloads before Zod ever walks them.
+ *
+ * The walk is iterative (no recursion), capped by node count and depth, so a
+ * hostile `{"a":{"a":{"a":...}}}` document or a cyclic object graph is rejected
+ * in linear time instead of exhausting the stack.
+ */
+function assertBoundedInput(input: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    const { value, depth } = current;
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input rejected: payload has too many nodes");
+    }
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input rejected: payload nesting is too deep");
+    }
+    if (typeof value === "string" && value.length > MAX_STRING_LENGTH) {
+      throw new Error("Input rejected: string value is too long");
+    }
+    if (value !== null && typeof value === "object") {
+      for (const key of Object.keys(value as Record<string, unknown>)) {
+        stack.push({ value: (value as Record<string, unknown>)[key], depth: depth + 1 });
+      }
+    }
+  }
+}
+
+/** Strip bearer tokens and shared access keys from error text. */
+function redactSecrets(text: string): string {
+  return text
+    .replace(/bearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
+    .replace(/sharedaccesskey=[^;\s]+/gi, "SharedAccessKey=[redacted]")
+    .replace(
+      /("(?:primaryKey|secondaryKey|primaryConnectionString|secondaryConnectionString|clientSecret|secretKey|certificateKey|policyKey)"\s*:\s*")[^"]*"/gi,
+      "$1[redacted]"
+    );
+}
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -72,6 +128,8 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-[a-z0-9]+)?$/i)
   .optional()
   .describe("Client API version override (defaults to 2016-03-01)");
 
@@ -100,51 +158,64 @@ const authorizationRuleNameSchema = z
   .string()
   .min(1)
   .max(256)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
   .describe("Authorization rule name");
 
-const locationSchema = z.string().min(1).max(64).describe("Resource location");
+const locationSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9 -]+$/)
+  .describe("Resource location");
 
 const skuSchema = z
   .object({
     name: z.enum(["Free", "Basic", "Standard"]).describe("Name of the notification hub sku"),
-    capacity: z.number().int().optional().describe("The capacity of the resource"),
-    family: z.string().optional().describe("The Sku Family"),
-    size: z.string().optional().describe("The Sku size"),
-    tier: z.string().optional().describe("The tier of particular sku"),
+    capacity: z.number().int().min(0).max(1_000).optional().describe("The capacity of the resource"),
+    family: z.string().max(64).optional().describe("The Sku Family"),
+    size: z.string().max(64).optional().describe("The Sku size"),
+    tier: z.string().max(64).optional().describe("The tier of particular sku"),
   })
   .strict();
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= MAX_TAG_COUNT, {
+    message: `At most ${MAX_TAG_COUNT} tags are accepted`,
+  })
+  .optional()
+  .describe("Resource tags");
 
 const rightsSchema = z
   .array(z.enum(["Manage", "Send", "Listen"]))
+  .max(3)
   .describe("The rights associated with the rule");
 
 const namespacePropertiesSchema = z
   .object({
-    createdAt: z.string().optional().describe("The time the namespace was created"),
+    createdAt: z.string().max(64).optional().describe("The time the namespace was created"),
     critical: z.boolean().optional().describe("Whether or not the namespace is set as Critical"),
     enabled: z.boolean().optional().describe("Whether or not the namespace is currently enabled"),
-    name: z.string().optional().describe("The name of the namespace"),
+    name: z.string().max(50).optional().describe("The name of the namespace"),
     namespaceType: z.enum(["Messaging", "NotificationHub"]).optional().describe("The namespace type"),
-    provisioningState: z.string().optional().describe("Provisioning state of the Namespace"),
-    region: z.string().optional().describe("Specifies the targeted region"),
-    scaleUnit: z.string().optional().describe("ScaleUnit where the namespace gets created"),
-    serviceBusEndpoint: z.string().optional().describe("Endpoint used to perform NotificationHub operations"),
-    status: z.string().optional().describe("Status of the namespace"),
-    subscriptionId: z.string().optional().describe("The Id of the Azure subscription"),
+    provisioningState: z.string().max(64).optional().describe("Provisioning state of the Namespace"),
+    region: z.string().max(64).optional().describe("Specifies the targeted region"),
+    scaleUnit: z.string().max(64).optional().describe("ScaleUnit where the namespace gets created"),
+    serviceBusEndpoint: z.string().max(512).optional().describe("Endpoint used to perform NotificationHub operations"),
+    status: z.string().max(64).optional().describe("Status of the namespace"),
+    subscriptionId: z.string().max(256).optional().describe("The Id of the Azure subscription"),
   })
   .strict();
 
 const checkAvailabilitySchema = z
   .object({
-    id: z.string().optional().describe("Resource Id"),
+    id: z.string().max(512).optional().describe("Resource Id"),
     isAvailiable: z.boolean().optional().describe("True if the name is available"),
     location: locationSchema,
-    name: z.string().min(1).describe("Resource name"),
+    name: z.string().min(1).max(260).describe("Resource name"),
     sku: skuSchema.optional(),
     tags: tagsSchema,
-    type: z.string().optional().describe("Resource type"),
+    type: z.string().max(256).optional().describe("Resource type"),
   })
   .strict();
 
@@ -163,6 +234,7 @@ const policyKeySchema = z
   .object({
     policyKey: z
       .string()
+      .max(64)
       .optional()
       .describe("Name of the key that has to be regenerated. The value can be Primary Key/Secondary Key."),
   })
@@ -172,9 +244,9 @@ const admCredentialSchema = z
   .object({
     properties: z
       .object({
-        authTokenUrl: z.string().optional().describe("The URL of the authorization token"),
-        clientId: z.string().optional().describe("The client identifier"),
-        clientSecret: z.string().optional().describe("The credential secret access key"),
+        authTokenUrl: z.string().max(512).optional().describe("The URL of the authorization token"),
+        clientId: z.string().max(256).optional().describe("The client identifier"),
+        clientSecret: z.string().max(512).optional().describe("The credential secret access key"),
       })
       .strict()
       .optional(),
@@ -185,10 +257,10 @@ const apnsCredentialSchema = z
   .object({
     properties: z
       .object({
-        apnsCertificate: z.string().optional().describe("The APNS certificate"),
-        certificateKey: z.string().optional().describe("The certificate key"),
-        endpoint: z.string().optional().describe("The endpoint of this credential"),
-        thumbprint: z.string().optional().describe("The APNS certificate Thumbprint"),
+        apnsCertificate: z.string().max(4_096).optional().describe("The APNS certificate"),
+        certificateKey: z.string().max(4_096).optional().describe("The certificate key"),
+        endpoint: z.string().max(512).optional().describe("The endpoint of this credential"),
+        thumbprint: z.string().max(128).optional().describe("The APNS certificate Thumbprint"),
       })
       .strict()
       .optional(),
@@ -199,9 +271,9 @@ const baiduCredentialSchema = z
   .object({
     properties: z
       .object({
-        baiduApiKey: z.string().optional().describe("Baidu Api Key"),
-        baiduEndPoint: z.string().optional().describe("Baidu Endpoint"),
-        baiduSecretKey: z.string().optional().describe("Baidu Secret Key"),
+        baiduApiKey: z.string().max(256).optional().describe("Baidu Api Key"),
+        baiduEndPoint: z.string().max(512).optional().describe("Baidu Endpoint"),
+        baiduSecretKey: z.string().max(512).optional().describe("Baidu Secret Key"),
       })
       .strict()
       .optional(),
@@ -212,8 +284,8 @@ const gcmCredentialSchema = z
   .object({
     properties: z
       .object({
-        gcmEndpoint: z.string().optional().describe("The GCM endpoint"),
-        googleApiKey: z.string().optional().describe("The Google API key"),
+        gcmEndpoint: z.string().max(512).optional().describe("The GCM endpoint"),
+        googleApiKey: z.string().max(512).optional().describe("The Google API key"),
       })
       .strict()
       .optional(),
@@ -224,9 +296,9 @@ const mpnsCredentialSchema = z
   .object({
     properties: z
       .object({
-        certificateKey: z.string().optional().describe("The certificate key for this credential"),
-        mpnsCertificate: z.string().optional().describe("The MPNS certificate"),
-        thumbprint: z.string().optional().describe("The MPNS certificate Thumbprint"),
+        certificateKey: z.string().max(4_096).optional().describe("The certificate key for this credential"),
+        mpnsCertificate: z.string().max(4_096).optional().describe("The MPNS certificate"),
+        thumbprint: z.string().max(128).optional().describe("The MPNS certificate Thumbprint"),
       })
       .strict()
       .optional(),
@@ -237,9 +309,9 @@ const wnsCredentialSchema = z
   .object({
     properties: z
       .object({
-        packageSid: z.string().optional().describe("The package ID for this credential"),
-        secretKey: z.string().optional().describe("The secret key"),
-        windowsLiveEndpoint: z.string().optional().describe("The Windows Live endpoint"),
+        packageSid: z.string().max(256).optional().describe("The package ID for this credential"),
+        secretKey: z.string().max(512).optional().describe("The secret key"),
+        windowsLiveEndpoint: z.string().max(512).optional().describe("The Windows Live endpoint"),
       })
       .strict()
       .optional(),
@@ -250,12 +322,12 @@ const notificationHubPropertiesSchema = z
   .object({
     admCredential: admCredentialSchema.optional(),
     apnsCredential: apnsCredentialSchema.optional(),
-    authorizationRules: z.array(authorizationRulePropertiesSchema).optional(),
+    authorizationRules: z.array(authorizationRulePropertiesSchema).max(MAX_RULE_COUNT).optional(),
     baiduCredential: baiduCredentialSchema.optional(),
     gcmCredential: gcmCredentialSchema.optional(),
     mpnsCredential: mpnsCredentialSchema.optional(),
-    name: z.string().optional().describe("The NotificationHub name"),
-    registrationTtl: z.string().optional().describe("The RegistrationTtl of the created NotificationHub"),
+    name: z.string().max(260).optional().describe("The NotificationHub name"),
+    registrationTtl: z.string().max(64).optional().describe("The RegistrationTtl of the created NotificationHub"),
     wnsCredential: wnsCredentialSchema.optional(),
   })
   .strict();
@@ -435,7 +507,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -450,6 +522,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
