@@ -2,10 +2,11 @@
  * Zero-dependency TypeScript SDK for the Amazon Kinesis Video Streams control
  * plane API (2017-09-30).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation maps 1:1 to the OpenAPI document at
- * `specs/valid/apisguru-apis-amazonaws.com-kinesisvideo-2017-09-30-openapi.json`.
+ * Every operation is one row in the compact route table from `./routes`. The
+ * typed methods are declared on the merged `KinesisVideoClient` interface and
+ * installed at runtime from that table, so each route string ships once.
  */
+import { ROUTES } from "./routes";
 import { appendQuery, expandPath, resolveSameOrigin } from "./url";
 import {
   SecurityError,
@@ -60,9 +61,6 @@ export class KinesisVideoApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://kinesisvideo.${DEFAULT_REGION}.amazonaws.com`;
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const SENSITIVE_HEADER = /authorization|token|key|secret|credential|signature/i;
 
 /** A key/value pair attached to a signaling channel or stream. */
 export interface Tag {
@@ -391,93 +389,79 @@ export interface StartEdgeConfigurationUpdateResponse extends JsonObject {
 
 export interface EmptyResponse extends JsonObject {}
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/createSignalingChannel", operationId: "CreateSignalingChannel" },
-  { method: "POST", path: "/createStream", operationId: "CreateStream" },
-  { method: "POST", path: "/deleteEdgeConfiguration", operationId: "DeleteEdgeConfiguration" },
-  { method: "POST", path: "/deleteSignalingChannel", operationId: "DeleteSignalingChannel" },
-  { method: "POST", path: "/deleteStream", operationId: "DeleteStream" },
-  { method: "POST", path: "/describeEdgeConfiguration", operationId: "DescribeEdgeConfiguration" },
-  {
-    method: "POST",
-    path: "/describeImageGenerationConfiguration",
-    operationId: "DescribeImageGenerationConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/describeMappedResourceConfiguration",
-    operationId: "DescribeMappedResourceConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/describeMediaStorageConfiguration",
-    operationId: "DescribeMediaStorageConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/describeNotificationConfiguration",
-    operationId: "DescribeNotificationConfiguration",
-  },
-  { method: "POST", path: "/describeSignalingChannel", operationId: "DescribeSignalingChannel" },
-  { method: "POST", path: "/describeStream", operationId: "DescribeStream" },
-  { method: "POST", path: "/getDataEndpoint", operationId: "GetDataEndpoint" },
-  {
-    method: "POST",
-    path: "/getSignalingChannelEndpoint",
-    operationId: "GetSignalingChannelEndpoint",
-  },
-  {
-    method: "POST",
-    path: "/listEdgeAgentConfigurations",
-    operationId: "ListEdgeAgentConfigurations",
-  },
-  { method: "POST", path: "/listSignalingChannels", operationId: "ListSignalingChannels" },
-  { method: "POST", path: "/listStreams", operationId: "ListStreams" },
-  { method: "POST", path: "/ListTagsForResource", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/listTagsForStream", operationId: "ListTagsForStream" },
-  {
-    method: "POST",
-    path: "/startEdgeConfigurationUpdate",
-    operationId: "StartEdgeConfigurationUpdate",
-  },
-  { method: "POST", path: "/TagResource", operationId: "TagResource" },
-  { method: "POST", path: "/tagStream", operationId: "TagStream" },
-  { method: "POST", path: "/UntagResource", operationId: "UntagResource" },
-  { method: "POST", path: "/untagStream", operationId: "UntagStream" },
-  { method: "POST", path: "/updateDataRetention", operationId: "UpdateDataRetention" },
-  {
-    method: "POST",
-    path: "/updateImageGenerationConfiguration",
-    operationId: "UpdateImageGenerationConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/updateMediaStorageConfiguration",
-    operationId: "UpdateMediaStorageConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/updateNotificationConfiguration",
-    operationId: "UpdateNotificationConfiguration",
-  },
-  { method: "POST", path: "/updateSignalingChannel", operationId: "UpdateSignalingChannel" },
-  { method: "POST", path: "/updateStream", operationId: "UpdateStream" },
-] as const;
-
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-/** Copies the defined keys of `source` into a fresh JSON request body. */
-function pick<T extends object>(source: T, keys: readonly (keyof T & string)[]): JsonObject {
-  const out: JsonObject = {};
-  for (const key of keys) {
-    const value = source[key];
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  return out;
+/** Request/response pair for every generated SDK method. */
+interface Operations {
+  createSignalingChannel: [CreateSignalingChannelRequest, CreateSignalingChannelResponse];
+  createStream: [CreateStreamRequest, CreateStreamResponse];
+  deleteEdgeConfiguration: [StreamTargetRequest, EmptyResponse];
+  deleteSignalingChannel: [DeleteSignalingChannelRequest, EmptyResponse];
+  deleteStream: [DeleteStreamRequest, EmptyResponse];
+  describeEdgeConfiguration: [StreamTargetRequest, DescribeEdgeConfigurationResponse];
+  describeImageGenerationConfiguration: [
+    StreamTargetRequest,
+    DescribeImageGenerationConfigurationResponse,
+  ];
+  describeMappedResourceConfiguration: [
+    MappedResourceConfigurationRequest,
+    DescribeMappedResourceConfigurationResponse,
+  ];
+  describeMediaStorageConfiguration: [
+    ChannelTargetRequest,
+    DescribeMediaStorageConfigurationResponse,
+  ];
+  describeNotificationConfiguration: [
+    StreamTargetRequest,
+    DescribeNotificationConfigurationResponse,
+  ];
+  describeSignalingChannel: [ChannelTargetRequest, DescribeSignalingChannelResponse];
+  describeStream: [StreamTargetRequest, DescribeStreamResponse];
+  getDataEndpoint: [GetDataEndpointRequest, GetDataEndpointResponse];
+  getSignalingChannelEndpoint: [
+    GetSignalingChannelEndpointRequest,
+    GetSignalingChannelEndpointResponse,
+  ];
+  listEdgeAgentConfigurations: [
+    ListEdgeAgentConfigurationsRequest,
+    ListEdgeAgentConfigurationsResponse,
+  ];
+  listSignalingChannels: [ListSignalingChannelsRequest, ListSignalingChannelsResponse];
+  listStreams: [ListStreamsRequest, ListStreamsResponse];
+  listTagsForResource: [ListTagsForResourceRequest, ListTagsResponse];
+  listTagsForStream: [ListTagsForStreamRequest, ListTagsResponse];
+  startEdgeConfigurationUpdate: [
+    StartEdgeConfigurationUpdateRequest,
+    StartEdgeConfigurationUpdateResponse,
+  ];
+  tagResource: [TagResourceRequest, EmptyResponse];
+  tagStream: [TagStreamRequest, EmptyResponse];
+  untagResource: [UntagResourceRequest, EmptyResponse];
+  untagStream: [UntagStreamRequest, EmptyResponse];
+  updateDataRetention: [UpdateDataRetentionRequest, EmptyResponse];
+  updateImageGenerationConfiguration: [UpdateImageGenerationConfigurationRequest, EmptyResponse];
+  updateMediaStorageConfiguration: [UpdateMediaStorageConfigurationRequest, EmptyResponse];
+  updateNotificationConfiguration: [UpdateNotificationConfigurationRequest, EmptyResponse];
+  updateSignalingChannel: [UpdateSignalingChannelRequest, EmptyResponse];
+  updateStream: [UpdateStreamRequest, EmptyResponse];
 }
+
+/** Typed signatures installed at runtime from {@link ROUTES}. */
+export type EndpointMethods = {
+  [K in keyof Operations]: (
+    input: Operations[K][0],
+    options?: RequestOptions
+  ) => Promise<Operations[K][1]>;
+};
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((row) => {
+  const path = row.split("|")[0] ?? "";
+  const bare = path.slice(1);
+  return {
+    method: "POST",
+    path,
+    operationId: bare.charAt(0).toUpperCase() + bare.slice(1),
+  };
+});
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -504,6 +488,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const SENSITIVE_HEADER = /authorization|token|key|secret|credential|signature/i;
+
 /** Collects the header values that must never appear in a log or error. */
 function secretValues(headers: Record<string, string>): string[] {
   const secrets: string[] = [];
@@ -519,7 +506,7 @@ function secretValues(headers: Record<string, string>): string[] {
  * Client for the Amazon Kinesis Video Streams control plane API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place; every endpoint method is a generated thin wrapper around it.
  */
 export class KinesisVideoClient {
   private readonly baseUrl: string;
@@ -553,9 +540,9 @@ export class KinesisVideoClient {
     return [...secretValues(this.defaultHeaders), ...secretValues(extra ?? {})];
   }
 
-  private async request<T>(
+  /** Sends one request with retry, timeout and secret redaction. */
+  async request<T>(
     operationId: string,
-    method: string,
     path: string,
     body: JsonObject | undefined,
     options?: RequestOptions
@@ -584,7 +571,7 @@ export class KinesisVideoClient {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: "POST",
           headers,
           body: payload,
           signal: controller.signal,
@@ -621,439 +608,55 @@ export class KinesisVideoClient {
     }
     throw lastError;
   }
+}
 
-  /**
-   * Serialises the whitelisted keys of `input` and sends one POST request.
-   *
-   * Centralising this keeps every endpoint method a one-line descriptor and
-   * guarantees the same validation, redaction and retry behaviour everywhere.
-   */
-  private post<T>(
-    operationId: string,
-    path: string,
-    input: object,
-    keys: readonly string[],
+/** Adds every generated endpoint method to the client interface. */
+export interface KinesisVideoClient extends EndpointMethods {}
+
+function isQueryValue(value: unknown): value is string | number | boolean {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+function installRoute(row: string): void {
+  const parts = row.split("|");
+  const path = parts[0] ?? "";
+  const bodyKeys = parts[1] ? parts[1].split(",") : [];
+  const queryKeys = parts[2] ? parts[2].split(",") : [];
+  const bare = path.slice(1);
+  const operationId = bare.charAt(0).toUpperCase() + bare.slice(1);
+  const name = bare.charAt(0).toLowerCase() + bare.slice(1);
+
+  const impl = function (
+    this: KinesisVideoClient,
+    input: JsonObject = {},
     options?: RequestOptions
-  ): Promise<T> {
-    const record = input as Record<string, unknown>;
+  ): Promise<unknown> {
     const body: JsonObject = {};
-    for (const key of keys) {
-      const value = record[key];
+    for (const key of bodyKeys) {
+      const value = input[key];
       if (value !== undefined) {
         body[key] = value;
       }
     }
-    return this.request<T>(operationId, "POST", path, body, options);
-  }
+    let pathname = path;
+    if (queryKeys.length > 0) {
+      const query: Record<string, string | number | boolean | undefined> = {};
+      for (const key of queryKeys) {
+        const value = input[key];
+        if (isQueryValue(value)) {
+          query[key] = value;
+        }
+      }
+      pathname = appendQuery(path, query);
+    }
+    return this.request(operationId, pathname, body, options);
+  };
 
-  /** Creates a signaling channel. */
-  createSignalingChannel(
-    input: CreateSignalingChannelRequest,
-    options?: RequestOptions
-  ): Promise<CreateSignalingChannelResponse> {
-    return this.post(
-      "CreateSignalingChannel",
-      "/createSignalingChannel",
-      input,
-      ["ChannelName", "ChannelType", "SingleMasterConfiguration", "Tags"],
-      options
-    );
-  }
+  (KinesisVideoClient.prototype as unknown as Record<string, unknown>)[name] = impl;
+}
 
-  /** Creates a new Kinesis video stream. */
-  createStream(
-    input: CreateStreamRequest,
-    options?: RequestOptions
-  ): Promise<CreateStreamResponse> {
-    return this.post(
-      "CreateStream",
-      "/createStream",
-      input,
-      ["StreamName", "DeviceName", "MediaType", "KmsKeyId", "DataRetentionInHours", "Tags"],
-      options
-    );
-  }
-
-  /** Deletes a stream's edge configuration and the corresponding edge media. */
-  deleteEdgeConfiguration(
-    input: StreamTargetRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "DeleteEdgeConfiguration",
-      "/deleteEdgeConfiguration",
-      input,
-      ["StreamName", "StreamARN"],
-      options
-    );
-  }
-
-  /** Deletes a signaling channel. */
-  deleteSignalingChannel(
-    input: DeleteSignalingChannelRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "DeleteSignalingChannel",
-      "/deleteSignalingChannel",
-      input,
-      ["ChannelARN", "CurrentVersion"],
-      options
-    );
-  }
-
-  /** Deletes a Kinesis video stream and the data contained in it. */
-  deleteStream(input: DeleteStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post(
-      "DeleteStream",
-      "/deleteStream",
-      input,
-      ["StreamARN", "CurrentVersion"],
-      options
-    );
-  }
-
-  /** Describes a stream's edge configuration and the health of its edge agent. */
-  describeEdgeConfiguration(
-    input: StreamTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeEdgeConfigurationResponse> {
-    return this.post(
-      "DescribeEdgeConfiguration",
-      "/describeEdgeConfiguration",
-      input,
-      ["StreamName", "StreamARN"],
-      options
-    );
-  }
-
-  /** Gets the image generation configuration for a stream. */
-  describeImageGenerationConfiguration(
-    input: StreamTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeImageGenerationConfigurationResponse> {
-    return this.post(
-      "DescribeImageGenerationConfiguration",
-      "/describeImageGenerationConfiguration",
-      input,
-      ["StreamName", "StreamARN"],
-      options
-    );
-  }
-
-  /** Returns the mapped resource configuration for a stream. */
-  describeMappedResourceConfiguration(
-    input: MappedResourceConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<DescribeMappedResourceConfigurationResponse> {
-    const path = appendQuery("/describeMappedResourceConfiguration", {
-      MaxResults: input.MaxResults,
-      NextToken: input.NextToken,
-    });
-    return this.post(
-      "DescribeMappedResourceConfiguration",
-      path,
-      input,
-      ["StreamName", "StreamARN", "MaxResults", "NextToken"],
-      options
-    );
-  }
-
-  /** Returns the media storage configuration for a channel. */
-  describeMediaStorageConfiguration(
-    input: ChannelTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeMediaStorageConfigurationResponse> {
-    return this.post(
-      "DescribeMediaStorageConfiguration",
-      "/describeMediaStorageConfiguration",
-      input,
-      ["ChannelName", "ChannelARN"],
-      options
-    );
-  }
-
-  /** Gets the notification configuration for a stream. */
-  describeNotificationConfiguration(
-    input: StreamTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeNotificationConfigurationResponse> {
-    return this.post(
-      "DescribeNotificationConfiguration",
-      "/describeNotificationConfiguration",
-      input,
-      ["StreamName", "StreamARN"],
-      options
-    );
-  }
-
-  /** Returns the most current information about a signaling channel. */
-  describeSignalingChannel(
-    input: ChannelTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeSignalingChannelResponse> {
-    return this.post(
-      "DescribeSignalingChannel",
-      "/describeSignalingChannel",
-      input,
-      ["ChannelName", "ChannelARN"],
-      options
-    );
-  }
-
-  /** Returns the most current information about a stream. */
-  describeStream(
-    input: StreamTargetRequest,
-    options?: RequestOptions
-  ): Promise<DescribeStreamResponse> {
-    return this.post(
-      "DescribeStream",
-      "/describeStream",
-      input,
-      ["StreamName", "StreamARN"],
-      options
-    );
-  }
-
-  /** Gets a data endpoint for reading from or writing to a stream. */
-  getDataEndpoint(
-    input: GetDataEndpointRequest,
-    options?: RequestOptions
-  ): Promise<GetDataEndpointResponse> {
-    return this.post(
-      "GetDataEndpoint",
-      "/getDataEndpoint",
-      input,
-      ["StreamName", "StreamARN", "APIName"],
-      options
-    );
-  }
-
-  /** Provides an endpoint for a signaling channel to send and receive messages. */
-  getSignalingChannelEndpoint(
-    input: GetSignalingChannelEndpointRequest,
-    options?: RequestOptions
-  ): Promise<GetSignalingChannelEndpointResponse> {
-    return this.post(
-      "GetSignalingChannelEndpoint",
-      "/getSignalingChannelEndpoint",
-      input,
-      ["ChannelARN", "SingleMasterChannelEndpointConfiguration"],
-      options
-    );
-  }
-
-  /** Returns edge configurations associated with the specified edge agent. */
-  listEdgeAgentConfigurations(
-    input: ListEdgeAgentConfigurationsRequest,
-    options?: RequestOptions
-  ): Promise<ListEdgeAgentConfigurationsResponse> {
-    const path = appendQuery("/listEdgeAgentConfigurations", {
-      MaxResults: input.MaxResults,
-      NextToken: input.NextToken,
-    });
-    return this.post(
-      "ListEdgeAgentConfigurations",
-      path,
-      input,
-      ["HubDeviceArn", "MaxResults", "NextToken"],
-      options
-    );
-  }
-
-  /** Returns an array of ChannelInfo objects. */
-  listSignalingChannels(
-    input: ListSignalingChannelsRequest,
-    options?: RequestOptions
-  ): Promise<ListSignalingChannelsResponse> {
-    const path = appendQuery("/listSignalingChannels", {
-      MaxResults: input.MaxResults,
-      NextToken: input.NextToken,
-    });
-    return this.post(
-      "ListSignalingChannels",
-      path,
-      input,
-      ["MaxResults", "NextToken", "ChannelNameCondition"],
-      options
-    );
-  }
-
-  /** Returns an array of StreamInfo objects. */
-  listStreams(input: ListStreamsRequest, options?: RequestOptions): Promise<ListStreamsResponse> {
-    const path = appendQuery("/listStreams", {
-      MaxResults: input.MaxResults,
-      NextToken: input.NextToken,
-    });
-    return this.post(
-      "ListStreams",
-      path,
-      input,
-      ["MaxResults", "NextToken", "StreamNameCondition"],
-      options
-    );
-  }
-
-  /** Returns the tags associated with a signaling channel. */
-  listTagsForResource(
-    input: ListTagsForResourceRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsResponse> {
-    return this.post(
-      "ListTagsForResource",
-      "/ListTagsForResource",
-      input,
-      ["ResourceARN", "NextToken"],
-      options
-    );
-  }
-
-  /** Returns the tags associated with a stream. */
-  listTagsForStream(
-    input: ListTagsForStreamRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsResponse> {
-    return this.post(
-      "ListTagsForStream",
-      "/listTagsForStream",
-      input,
-      ["NextToken", "StreamARN", "StreamName"],
-      options
-    );
-  }
-
-  /** Updates a stream's edge configuration. */
-  startEdgeConfigurationUpdate(
-    input: StartEdgeConfigurationUpdateRequest,
-    options?: RequestOptions
-  ): Promise<StartEdgeConfigurationUpdateResponse> {
-    return this.post(
-      "StartEdgeConfigurationUpdate",
-      "/startEdgeConfigurationUpdate",
-      input,
-      ["StreamName", "StreamARN", "EdgeConfig"],
-      options
-    );
-  }
-
-  /** Adds one or more tags to a signaling channel. */
-  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post("TagResource", "/TagResource", input, ["ResourceARN", "Tags"], options);
-  }
-
-  /** Adds one or more tags to a stream. */
-  tagStream(input: TagStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post(
-      "TagStream",
-      "/tagStream",
-      input,
-      ["StreamARN", "StreamName", "Tags"],
-      options
-    );
-  }
-
-  /** Removes one or more tags from a signaling channel. */
-  untagResource(input: UntagResourceRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post(
-      "UntagResource",
-      "/UntagResource",
-      input,
-      ["ResourceARN", "TagKeyList"],
-      options
-    );
-  }
-
-  /** Removes one or more tags from a stream. */
-  untagStream(input: UntagStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post(
-      "UntagStream",
-      "/untagStream",
-      input,
-      ["StreamARN", "StreamName", "TagKeyList"],
-      options
-    );
-  }
-
-  /** Increases or decreases a stream's data retention period. */
-  updateDataRetention(
-    input: UpdateDataRetentionRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateDataRetention",
-      "/updateDataRetention",
-      input,
-      ["StreamName", "StreamARN", "CurrentVersion", "Operation", "DataRetentionChangeInHours"],
-      options
-    );
-  }
-
-  /** Updates the image generation configuration of a stream. */
-  updateImageGenerationConfiguration(
-    input: UpdateImageGenerationConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateImageGenerationConfiguration",
-      "/updateImageGenerationConfiguration",
-      input,
-      ["StreamName", "StreamARN", "ImageGenerationConfiguration"],
-      options
-    );
-  }
-
-  /** Associates a signaling channel with a stream to store media. */
-  updateMediaStorageConfiguration(
-    input: UpdateMediaStorageConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateMediaStorageConfiguration",
-      "/updateMediaStorageConfiguration",
-      input,
-      ["ChannelARN", "MediaStorageConfiguration"],
-      options
-    );
-  }
-
-  /** Updates the notification configuration of a stream. */
-  updateNotificationConfiguration(
-    input: UpdateNotificationConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateNotificationConfiguration",
-      "/updateNotificationConfiguration",
-      input,
-      ["StreamName", "StreamARN", "NotificationConfiguration"],
-      options
-    );
-  }
-
-  /** Updates an existing signaling channel. */
-  updateSignalingChannel(
-    input: UpdateSignalingChannelRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateSignalingChannel",
-      "/updateSignalingChannel",
-      input,
-      ["ChannelARN", "CurrentVersion", "SingleMasterConfiguration"],
-      options
-    );
-  }
-
-  /** Updates stream metadata such as device name and media type. */
-  updateStream(input: UpdateStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.post(
-      "UpdateStream",
-      "/updateStream",
-      input,
-      ["StreamName", "StreamARN", "CurrentVersion", "DeviceName", "MediaType"],
-      options
-    );
-  }
+for (const row of ROUTES) {
+  installRoute(row);
 }
 
 /** Creates a client with the given configuration. */
@@ -1071,3 +674,6 @@ export {
   sanitizeHeaders,
   singleFlight,
 } from "./guard";
+
+/** One entry of {@link SDK_ENDPOINTS}. */
+export type SdkEndpoint = EndpointSpec;
