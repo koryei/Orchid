@@ -1,9 +1,6 @@
 /**
- * Zero-dependency TypeScript SDK for the iCUE Growth Services API
- * (`apisguru-apis-i-cue.solutions-v1-openapi`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData` and
- * `AbortController`.
+ * Zero-dependency TypeScript SDK for the iCUE Growth Services API.
+ * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData`, `AbortController`.
  */
 import type {
   AiPlanningLevelRequest,
@@ -47,97 +44,80 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the 64 operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/administration/entity", operationId: "get_administration_entity" },
-  { method: "POST", path: "/administration/entity", operationId: "post_administration_entity" },
-  { method: "PUT", path: "/administration/entity", operationId: "put_administration_entity" },
-  { method: "DELETE", path: "/administration/entity/{id}", operationId: "delete_administration_entity_id" },
-  { method: "POST", path: "/administration/file-to-json", operationId: "post_administration_file_to_json" },
-  { method: "GET", path: "/administration/model", operationId: "get_administration_model" },
-  { method: "POST", path: "/administration/model", operationId: "post_administration_model" },
-  { method: "GET", path: "/administration/model/{entityId}", operationId: "get_administration_model_entityId" },
-  { method: "POST", path: "/administration/model/{entityId}", operationId: "post_administration_model_entityId" },
-  { method: "POST", path: "/administration/planning-level/lock", operationId: "post_administration_planning_level_lock" },
-  {
-    method: "DELETE",
-    path: "/administration/planning-level/{entityId}/{id}",
-    operationId: "delete_administration_planning_level_entityId_id",
-  },
-  { method: "POST", path: "/administration/token", operationId: "post_administration_token" },
-  { method: "POST", path: "/administration/user", operationId: "post_administration_user" },
-  { method: "PUT", path: "/administration/user", operationId: "put_administration_user" },
-  { method: "PUT", path: "/administration/user/lock", operationId: "put_administration_user_lock" },
-  { method: "GET", path: "/administration/user/{entityId}", operationId: "get_administration_user_entityId" },
-  { method: "DELETE", path: "/administration/user/{entityId}/{id}", operationId: "delete_administration_user_entityId_id" },
-  { method: "POST", path: "/forecast", operationId: "post_forecast" },
-  { method: "POST", path: "/forecast/AI", operationId: "post_forecast_AI" },
-  { method: "POST", path: "/forecast/AI/history-and-forecast", operationId: "post_forecast_AI_history_and_forecast" },
-  { method: "POST", path: "/forecast/file-to-forecast", operationId: "post_forecast_file_to_forecast" },
-  { method: "POST", path: "/forecast/forecast-bottom-up", operationId: "post_forecast_forecast_bottom_up" },
-  { method: "POST", path: "/forecast/forecast-top-down", operationId: "post_forecast_forecast_top_down" },
-  { method: "POST", path: "/forecast/full-detail", operationId: "post_forecast_full_detail" },
-  { method: "POST", path: "/forecast/history-and-forecast", operationId: "post_forecast_history_and_forecast" },
-  { method: "POST", path: "/forecast/optimal-parameter", operationId: "post_forecast_optimal_parameter" },
-  { method: "POST", path: "/forecast/rerun", operationId: "post_forecast_rerun" },
-  { method: "GET", path: "/forecast/result/{jobId}", operationId: "get_forecast_result_jobId" },
-  { method: "GET", path: "/forecast/status/{jobId}", operationId: "get_forecast_status_jobId" },
-  { method: "GET", path: "/hyperparameter", operationId: "get_hyperparameter" },
-  { method: "POST", path: "/hyperparameter", operationId: "post_hyperparameter" },
-  { method: "POST", path: "/inventory/amazon-ipi", operationId: "post_inventory_amazon_ipi" },
-  { method: "POST", path: "/inventory/caryying-cost", operationId: "post_inventory_caryying_cost" },
-  { method: "POST", path: "/inventory/eoq", operationId: "post_inventory_eoq" },
-  { method: "POST", path: "/inventory/fill-rate", operationId: "post_inventory_fill_rate" },
-  {
-    method: "POST",
-    path: "/inventory/financial-imapct-forecast-accuracy",
-    operationId: "post_inventory_financial_imapct_forecast_accuracy",
-  },
-  { method: "POST", path: "/inventory/inventory-turnover", operationId: "post_inventory_inventory_turnover" },
-  { method: "POST", path: "/inventory/ltd", operationId: "post_inventory_ltd" },
-  { method: "POST", path: "/inventory/moq", operationId: "post_inventory_moq" },
-  { method: "POST", path: "/inventory/optimal-service-level", operationId: "post_inventory_optimal_service_level" },
-  { method: "POST", path: "/inventory/reorder-point", operationId: "post_inventory_reorder_point" },
-  { method: "POST", path: "/inventory/safety-stock", operationId: "post_inventory_safety_stock" },
-  { method: "POST", path: "/inventory/service-level", operationId: "post_inventory_service_level" },
-  { method: "POST", path: "/inventory/turns", operationId: "post_inventory_turns" },
-  { method: "POST", path: "/lifecycle/many-to-one", operationId: "post_lifecycle_many_to_one" },
-  { method: "POST", path: "/lifecycle/one-to-one", operationId: "post_lifecycle_one_to_one" },
-  { method: "POST", path: "/outlier", operationId: "post_outlier" },
-  { method: "POST", path: "/portfolio", operationId: "post_portfolio" },
-  { method: "POST", path: "/portfolio/abc", operationId: "post_portfolio_abc" },
-  { method: "POST", path: "/portfolio/file-to-portfolio", operationId: "post_portfolio_file_to_portfolio" },
-  {
-    method: "POST",
-    path: "/portfolio/forecast-performance-rewind",
-    operationId: "post_portfolio_forecast_performance_rewind",
-  },
-  { method: "POST", path: "/portfolio/xyz", operationId: "post_portfolio_xyz" },
-  { method: "POST", path: "/pricing/bundle-pricing", operationId: "post_pricing_bundle_pricing" },
-  { method: "POST", path: "/pricing/competitive-pricing", operationId: "post_pricing_competitive_pricing" },
-  { method: "POST", path: "/pricing/cost-plus-pricing", operationId: "post_pricing_cost_plus_pricing" },
-  { method: "POST", path: "/pricing/decoy-pricing", operationId: "post_pricing_decoy_pricing" },
-  { method: "POST", path: "/pricing/odd-pricing", operationId: "post_pricing_odd_pricing" },
-  { method: "POST", path: "/pricing/penetration-pricing", operationId: "post_pricing_penetration_pricing" },
-  {
-    method: "POST",
-    path: "/pricing/price-elasticity-of-demand",
-    operationId: "post_pricing_price_elasticity_of_demand",
-  },
-  {
-    method: "GET",
-    path: "/report/performance/sku-rationalization/{planningLevelId}",
-    operationId: "get_report_performance_sku_rationalization_planningLevelId",
-  },
-  { method: "GET", path: "/report/performance/{planningLevelId}", operationId: "get_report_performance_planningLevelId" },
-  {
-    method: "GET",
-    path: "/report/planning-level/organization",
-    operationId: "get_report_planning_level_organization",
-  },
-  { method: "GET", path: "/report/planning-level/user", operationId: "get_report_planning_level_user" },
-  { method: "GET", path: "/report/user", operationId: "get_report_user" },
+/** Compact `[METHOD, path]` route table covering all 64 OpenAPI operations. */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["GET", "/administration/entity"],
+  ["POST", "/administration/entity"],
+  ["PUT", "/administration/entity"],
+  ["DELETE", "/administration/entity/{id}"],
+  ["POST", "/administration/file-to-json"],
+  ["GET", "/administration/model"],
+  ["POST", "/administration/model"],
+  ["GET", "/administration/model/{entityId}"],
+  ["POST", "/administration/model/{entityId}"],
+  ["POST", "/administration/planning-level/lock"],
+  ["DELETE", "/administration/planning-level/{entityId}/{id}"],
+  ["POST", "/administration/token"],
+  ["POST", "/administration/user"],
+  ["PUT", "/administration/user"],
+  ["PUT", "/administration/user/lock"],
+  ["GET", "/administration/user/{entityId}"],
+  ["DELETE", "/administration/user/{entityId}/{id}"],
+  ["POST", "/forecast"],
+  ["POST", "/forecast/AI"],
+  ["POST", "/forecast/AI/history-and-forecast"],
+  ["POST", "/forecast/file-to-forecast"],
+  ["POST", "/forecast/forecast-bottom-up"],
+  ["POST", "/forecast/forecast-top-down"],
+  ["POST", "/forecast/full-detail"],
+  ["POST", "/forecast/history-and-forecast"],
+  ["POST", "/forecast/optimal-parameter"],
+  ["POST", "/forecast/rerun"],
+  ["GET", "/forecast/result/{jobId}"],
+  ["GET", "/forecast/status/{jobId}"],
+  ["GET", "/hyperparameter"],
+  ["POST", "/hyperparameter"],
+  ["POST", "/inventory/amazon-ipi"],
+  ["POST", "/inventory/caryying-cost"],
+  ["POST", "/inventory/eoq"],
+  ["POST", "/inventory/fill-rate"],
+  ["POST", "/inventory/financial-imapct-forecast-accuracy"],
+  ["POST", "/inventory/inventory-turnover"],
+  ["POST", "/inventory/ltd"],
+  ["POST", "/inventory/moq"],
+  ["POST", "/inventory/optimal-service-level"],
+  ["POST", "/inventory/reorder-point"],
+  ["POST", "/inventory/safety-stock"],
+  ["POST", "/inventory/service-level"],
+  ["POST", "/inventory/turns"],
+  ["POST", "/lifecycle/many-to-one"],
+  ["POST", "/lifecycle/one-to-one"],
+  ["POST", "/outlier"],
+  ["POST", "/portfolio"],
+  ["POST", "/portfolio/abc"],
+  ["POST", "/portfolio/file-to-portfolio"],
+  ["POST", "/portfolio/forecast-performance-rewind"],
+  ["POST", "/portfolio/xyz"],
+  ["POST", "/pricing/bundle-pricing"],
+  ["POST", "/pricing/competitive-pricing"],
+  ["POST", "/pricing/cost-plus-pricing"],
+  ["POST", "/pricing/decoy-pricing"],
+  ["POST", "/pricing/odd-pricing"],
+  ["POST", "/pricing/penetration-pricing"],
+  ["POST", "/pricing/price-elasticity-of-demand"],
+  ["GET", "/report/performance/sku-rationalization/{planningLevelId}"],
+  ["GET", "/report/performance/{planningLevelId}"],
+  ["GET", "/report/planning-level/organization"],
+  ["GET", "/report/planning-level/user"],
+  ["GET", "/report/user"],
 ];
+
+/** 100% of the OpenAPI operations, with stable operation ids. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path]) => ({
+  method,
+  path,
+  operationId: method.toLowerCase() + path.replace(/[^\w]+/g, "_"),
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -147,27 +127,18 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the origin of the OpenAPI document. */
   baseUrl?: string;
-  /** User authentication token sent in the `Token` header. */
   token?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
 /** Per-call options. */
 export interface RequestOptions {
-  /** Overrides the client-wide `Token` header for this call. */
   token?: string;
-  /** Cancellation signal forwarded to the underlying fetch. */
   signal?: AbortSignal;
 }
 
@@ -216,20 +187,19 @@ interface SendOptions extends RequestOptions {
 /** Base URL of the iCUE Growth Services API. */
 export const SDK_BASE_URL = "https://api.i-cue.solutions";
 
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
+const sanitize = (value: string): string => {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
+};
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -256,19 +226,13 @@ export function fillPath(template: string, values: Record<string, string | numbe
   });
 }
 
-function appendForm(form: FormData, key: string, value: string | number | boolean | undefined): void {
+const appendForm = (form: FormData, key: string, value: string | number | boolean | undefined): void => {
   if (value !== undefined) {
     form.set(key, String(value));
   }
-}
+};
 
-/**
- * Typed client for the iCUE Growth Services API.
- *
- * @example
- * const client = new OrchidClient({ token: process.env.ICUE_TOKEN });
- * const organizations = await client.getOrganizations();
- */
+/** Typed client for the iCUE Growth Services API. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly token: string | undefined;
@@ -288,11 +252,10 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Build a same-origin URL for a known endpoint path (SSRF-safe). */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -307,126 +270,94 @@ export class OrchidClient {
     return url;
   }
 
-  // ---------------------------------------------------------------------------
-  // Administration
-  // ---------------------------------------------------------------------------
+  // Administration -----------------------------------------------------------------
 
-  /** `GET /administration/entity` — Get all organizations. */
-  getOrganizations(options: RequestOptions = {}): Promise<EntityResponse[]> {
-    return this.send<EntityResponse[]>("GET", "/administration/entity", options);
+  getOrganizations(o: RequestOptions = {}): Promise<EntityResponse[]> {
+    return this.send<EntityResponse[]>("GET", "/administration/entity", o);
   }
 
-  /** `POST /administration/entity` — Create organization. */
-  createOrganization(body: NewEntityRequest, options: RequestOptions = {}): Promise<string> {
-    return this.send<string>("POST", "/administration/entity", { ...options, body });
+  createOrganization(body: NewEntityRequest, o: RequestOptions = {}): Promise<string> {
+    return this.send<string>("POST", "/administration/entity", { ...o, body });
   }
 
-  /** `PUT /administration/entity` — Pause organization. */
-  pauseOrganization(body: ToggleRequest, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("PUT", "/administration/entity", { ...options, body });
+  pauseOrganization(body: ToggleRequest, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("PUT", "/administration/entity", { ...o, body });
   }
 
-  /** `DELETE /administration/entity/{id}` — Delete organization. */
-  deleteOrganization(id: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("DELETE", fillPath("/administration/entity/{id}", { id }), options);
+  deleteOrganization(id: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("DELETE", fillPath("/administration/entity/{id}", { id }), o);
   }
 
-  /** `POST /administration/file-to-json` — Transform data file to JSON format. */
-  transformFileToJson(params: FileToJsonParams, options: RequestOptions = {}): Promise<JsonForecastResponse> {
+  transformFileToJson(params: FileToJsonParams, o: RequestOptions = {}): Promise<JsonForecastResponse> {
     const form = new FormData();
     form.set("File", params.file);
     appendForm(form, "Periodicity", params.periodicity);
-    return this.send<JsonForecastResponse>("POST", "/administration/file-to-json", { ...options, form });
+    return this.send<JsonForecastResponse>("POST", "/administration/file-to-json", { ...o, form });
   }
 
-  /** `GET /administration/model` — Get all common models. */
-  getCommonModels(options: RequestOptions = {}): Promise<MethodDto[]> {
-    return this.send<MethodDto[]>("GET", "/administration/model", options);
+  getCommonModels(o: RequestOptions = {}): Promise<MethodDto[]> {
+    return this.send<MethodDto[]>("GET", "/administration/model", o);
   }
 
-  /** `POST /administration/model` — Register a forecasting model for all organizations. */
-  registerModel(body: NewModelRequest, options: RequestOptions = {}): Promise<MethodDto> {
-    return this.send<MethodDto>("POST", "/administration/model", { ...options, body });
+  registerModel(body: NewModelRequest, o: RequestOptions = {}): Promise<MethodDto> {
+    return this.send<MethodDto>("POST", "/administration/model", { ...o, body });
   }
 
-  /** `GET /administration/model/{entityId}` — Get models registered for an organization. */
-  getOrganizationModels(entityId: number, options: RequestOptions = {}): Promise<MethodDto[]> {
-    return this.send<MethodDto[]>("GET", fillPath("/administration/model/{entityId}", { entityId }), options);
+  getOrganizationModels(entityId: number, o: RequestOptions = {}): Promise<MethodDto[]> {
+    return this.send<MethodDto[]>("GET", fillPath("/administration/model/{entityId}", { entityId }), o);
   }
 
-  /** `POST /administration/model/{entityId}` — Register a model for a single organization. */
-  registerOrganizationModel(entityId: number, body: NewModelRequest, options: RequestOptions = {}): Promise<MethodDto> {
-    return this.send<MethodDto>("POST", fillPath("/administration/model/{entityId}", { entityId }), {
-      ...options,
-      body,
-    });
+  registerOrganizationModel(entityId: number, body: NewModelRequest, o: RequestOptions = {}): Promise<MethodDto> {
+    return this.send<MethodDto>("POST", fillPath("/administration/model/{entityId}", { entityId }), { ...o, body });
   }
 
-  /** `POST /administration/planning-level/lock` — Lock planning level against modification. */
-  lockPlanningLevel(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/administration/planning-level/lock", options);
+  lockPlanningLevel(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/administration/planning-level/lock", o);
   }
 
-  /** `DELETE /administration/planning-level/{entityId}/{id}` — Delete planning level. */
-  deletePlanningLevel(entityId: number, id: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>(
-      "DELETE",
-      fillPath("/administration/planning-level/{entityId}/{id}", { entityId, id }),
-      options
-    );
+  deletePlanningLevel(entityId: number, id: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("DELETE", fillPath("/administration/planning-level/{entityId}/{id}", { entityId, id }), o);
   }
 
-  /** `POST /administration/token` — Issue a token. */
-  issueToken(body: NewTokenRequest, options: RequestOptions = {}): Promise<string> {
-    return this.send<string>("POST", "/administration/token", { ...options, body });
+  issueToken(body: NewTokenRequest, o: RequestOptions = {}): Promise<string> {
+    return this.send<string>("POST", "/administration/token", { ...o, body });
   }
 
-  /** `POST /administration/user` — Create a user for an entity/organization. */
-  createUser(body: NewUserRequest, options: RequestOptions = {}): Promise<string> {
-    return this.send<string>("POST", "/administration/user", { ...options, body });
+  createUser(body: NewUserRequest, o: RequestOptions = {}): Promise<string> {
+    return this.send<string>("POST", "/administration/user", { ...o, body });
   }
 
-  /** `PUT /administration/user` — Update user. */
-  updateUser(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("PUT", "/administration/user", options);
+  updateUser(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("PUT", "/administration/user", o);
   }
 
-  /** `PUT /administration/user/lock` — Lock user. */
-  lockUser(body: ToggleUserRequest, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("PUT", "/administration/user/lock", { ...options, body });
+  lockUser(body: ToggleUserRequest, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("PUT", "/administration/user/lock", { ...o, body });
   }
 
-  /** `GET /administration/user/{entityId}` — Get all users of an organization. */
-  getUsers(entityId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", fillPath("/administration/user/{entityId}", { entityId }), options);
+  getUsers(entityId: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", fillPath("/administration/user/{entityId}", { entityId }), o);
   }
 
-  /** `DELETE /administration/user/{entityId}/{id}` — Delete user. */
-  deleteUser(entityId: number, id: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("DELETE", fillPath("/administration/user/{entityId}/{id}", { entityId, id }), options);
+  deleteUser(entityId: number, id: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("DELETE", fillPath("/administration/user/{entityId}/{id}", { entityId, id }), o);
   }
 
-  // ---------------------------------------------------------------------------
-  // Insight-driven planning (forecast & optimization)
-  // ---------------------------------------------------------------------------
+  // Forecast & optimization --------------------------------------------------------
 
-  /** `POST /forecast` — Forecast only, for faster results. */
-  forecast(body: PlanningLevelRequest, options: RequestOptions = {}): Promise<ForecastResponse> {
-    return this.send<ForecastResponse>("POST", "/forecast", { ...options, body });
+  forecast(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<ForecastResponse> {
+    return this.send<ForecastResponse>("POST", "/forecast", { ...o, body });
   }
 
-  /** `POST /forecast/AI` — Forecast utilizing advanced machine learning models. */
-  forecastAi(body: AiPlanningLevelRequest, options: RequestOptions = {}): Promise<JobResponse> {
-    return this.send<JobResponse>("POST", "/forecast/AI", { ...options, body });
+  forecastAi(body: AiPlanningLevelRequest, o: RequestOptions = {}): Promise<JobResponse> {
+    return this.send<JobResponse>("POST", "/forecast/AI", { ...o, body });
   }
 
-  /** `POST /forecast/AI/history-and-forecast` — History and forecast via ML models. */
-  forecastAiHistoryAndForecast(body: AiPlanningLevelRequest, options: RequestOptions = {}): Promise<JobResponse> {
-    return this.send<JobResponse>("POST", "/forecast/AI/history-and-forecast", { ...options, body });
+  forecastAiHistoryAndForecast(body: AiPlanningLevelRequest, o: RequestOptions = {}): Promise<JobResponse> {
+    return this.send<JobResponse>("POST", "/forecast/AI/history-and-forecast", { ...o, body });
   }
 
-  /** `POST /forecast/file-to-forecast` — Forecast from an Excel/CSV file. */
-  forecastFromFile(params: ForecastFileParams, options: RequestOptions = {}): Promise<JobResponse> {
+  forecastFromFile(params: ForecastFileParams, o: RequestOptions = {}): Promise<JobResponse> {
     const form = new FormData();
     form.set("File", params.file);
     form.set("Method", params.method);
@@ -436,279 +367,217 @@ export class OrchidClient {
     appendForm(form, "NoFcst", params.noFcst);
     appendForm(form, "OutlierDetection", params.outlierDetection);
     appendForm(form, "Periodicity", params.periodicity);
-    return this.send<JobResponse>("POST", "/forecast/file-to-forecast", { ...options, form });
+    return this.send<JobResponse>("POST", "/forecast/file-to-forecast", { ...o, form });
   }
 
-  /** `POST /forecast/forecast-bottom-up` — Bottom-up forecasting. */
-  forecastBottomUp(body: PlanningLevelRequest, options: RequestOptions = {}): Promise<ForecastBottomUpResponse> {
-    return this.send<ForecastBottomUpResponse>("POST", "/forecast/forecast-bottom-up", { ...options, body });
+  forecastBottomUp(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<ForecastBottomUpResponse> {
+    return this.send<ForecastBottomUpResponse>("POST", "/forecast/forecast-bottom-up", { ...o, body });
   }
 
-  /** `POST /forecast/forecast-top-down` — Top-down forecasting. */
-  forecastTopDown(body: PlanningLevelRequest, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/forecast/forecast-top-down", { ...options, body });
+  forecastTopDown(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/forecast/forecast-top-down", { ...o, body });
   }
 
-  /** `POST /forecast/full-detail` — Full forecast details, including error, trend, seasonality and outliers. */
-  forecastFullDetail(body: PlanningLevelRequest, options: RequestOptions = {}): Promise<FullDetailsForecastResponse> {
-    return this.send<FullDetailsForecastResponse>("POST", "/forecast/full-detail", { ...options, body });
+  forecastFullDetail(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<FullDetailsForecastResponse> {
+    return this.send<FullDetailsForecastResponse>("POST", "/forecast/full-detail", { ...o, body });
   }
 
-  /** `POST /forecast/history-and-forecast` — History and forecast per time series. */
-  forecastHistoryAndForecast(
-    body: PlanningLevelRequest,
-    options: RequestOptions = {}
-  ): Promise<HistoryAndForecastResponse> {
-    return this.send<HistoryAndForecastResponse>("POST", "/forecast/history-and-forecast", { ...options, body });
+  forecastHistoryAndForecast(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<HistoryAndForecastResponse> {
+    return this.send<HistoryAndForecastResponse>("POST", "/forecast/history-and-forecast", { ...o, body });
   }
 
-  /** `POST /forecast/optimal-parameter` — Optimal parameter per method. */
-  forecastOptimalParameter(body: PlanningLevelRequest, options: RequestOptions = {}): Promise<OptimalParameterResponse> {
-    return this.send<OptimalParameterResponse>("POST", "/forecast/optimal-parameter", { ...options, body });
+  forecastOptimalParameter(body: PlanningLevelRequest, o: RequestOptions = {}): Promise<OptimalParameterResponse> {
+    return this.send<OptimalParameterResponse>("POST", "/forecast/optimal-parameter", { ...o, body });
   }
 
-  /** `POST /forecast/rerun` — Rerun a previously uploaded planning level. */
-  forecastRerun(body: PlanningLevelReRunRequest, options: RequestOptions = {}): Promise<ForecastResponse> {
-    return this.send<ForecastResponse>("POST", "/forecast/rerun", { ...options, body });
+  forecastRerun(body: PlanningLevelReRunRequest, o: RequestOptions = {}): Promise<ForecastResponse> {
+    return this.send<ForecastResponse>("POST", "/forecast/rerun", { ...o, body });
   }
 
-  /** `GET /forecast/result/{jobId}` — Forecast result. */
-  getForecastResult(jobId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", fillPath("/forecast/result/{jobId}", { jobId }), options);
+  getForecastResult(jobId: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", fillPath("/forecast/result/{jobId}", { jobId }), o);
   }
 
-  /** `GET /forecast/status/{jobId}` — Forecast status. */
-  getForecastStatus(jobId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", fillPath("/forecast/status/{jobId}", { jobId }), options);
+  getForecastStatus(jobId: number, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", fillPath("/forecast/status/{jobId}", { jobId }), o);
   }
 
-  /** `POST /outlier` — Identify outliers per time series. */
-  getOutliers(body: OutliersRequest, options: RequestOptions = {}): Promise<TimeSeriesOutliersResponse[]> {
-    return this.send<TimeSeriesOutliersResponse[]>("POST", "/outlier", { ...options, body });
+  getOutliers(body: OutliersRequest, o: RequestOptions = {}): Promise<TimeSeriesOutliersResponse[]> {
+    return this.send<TimeSeriesOutliersResponse[]>("POST", "/outlier", { ...o, body });
   }
 
-  // ---------------------------------------------------------------------------
-  // Hyperparameter management
-  // ---------------------------------------------------------------------------
+  // Hyperparameters ----------------------------------------------------------------
 
-  /** `GET /hyperparameter` — Get entity global hyperparameters. */
-  getHyperparameters(options: RequestOptions = {}): Promise<HyperparameterModel> {
-    return this.send<HyperparameterModel>("GET", "/hyperparameter", options);
+  getHyperparameters(o: RequestOptions = {}): Promise<HyperparameterModel> {
+    return this.send<HyperparameterModel>("GET", "/hyperparameter", o);
   }
 
-  /** `POST /hyperparameter` — Set entity global hyperparameters. */
-  setHyperparameters(body: HyperparameterModel, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/hyperparameter", { ...options, body });
+  setHyperparameters(body: HyperparameterModel, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/hyperparameter", { ...o, body });
   }
 
-  // ---------------------------------------------------------------------------
-  // Inventory management
-  // ---------------------------------------------------------------------------
+  // Inventory ----------------------------------------------------------------------
 
-  /** `POST /inventory/amazon-ipi` — Calculate the Amazon Inventory Performance Index. */
-  calculateAmazonIpi(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/amazon-ipi", options);
+  calculateAmazonIpi(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/amazon-ipi", o);
   }
 
-  /** `POST /inventory/caryying-cost` — Carrying cost. */
-  calculateCarryingCost(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/caryying-cost", options);
+  calculateCarryingCost(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/caryying-cost", o);
   }
 
-  /** `POST /inventory/eoq` — Calculate economic order quantity. */
-  calculateEoq(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/eoq", options);
+  calculateEoq(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/eoq", o);
   }
 
-  /** `POST /inventory/fill-rate` — Calculate fill rate. */
-  calculateFillRate(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/fill-rate", options);
+  calculateFillRate(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/fill-rate", o);
   }
 
-  /** `POST /inventory/financial-imapct-forecast-accuracy` — Financial impact of forecast accuracy. */
-  calculateFinancialImpactForecastAccuracy(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/financial-imapct-forecast-accuracy", options);
+  calculateFinancialImpactForecastAccuracy(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/financial-imapct-forecast-accuracy", o);
   }
 
-  /** `POST /inventory/inventory-turnover` — Inventory turnover. */
-  calculateInventoryTurnover(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/inventory-turnover", options);
+  calculateInventoryTurnover(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/inventory-turnover", o);
   }
 
-  /** `POST /inventory/ltd` — Calculate lead time demand. */
-  calculateLeadTimeDemand(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/ltd", options);
+  calculateLeadTimeDemand(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/ltd", o);
   }
 
-  /** `POST /inventory/moq` — Calculate minimum order quantity. */
-  calculateMinimumOrderQuantity(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/moq", options);
+  calculateMinimumOrderQuantity(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/moq", o);
   }
 
-  /** `POST /inventory/optimal-service-level` — Calculate optimal service level. */
-  calculateOptimalServiceLevel(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/optimal-service-level", options);
+  calculateOptimalServiceLevel(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/optimal-service-level", o);
   }
 
-  /** `POST /inventory/reorder-point` — Re-order point. */
-  calculateReorderPoint(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/reorder-point", options);
+  calculateReorderPoint(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/reorder-point", o);
   }
 
-  /** `POST /inventory/safety-stock` — Safety stock. */
-  calculateSafetyStock(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/safety-stock", options);
+  calculateSafetyStock(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/safety-stock", o);
   }
 
-  /** `POST /inventory/service-level` — Calculate service level. */
-  calculateServiceLevel(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/service-level", options);
+  calculateServiceLevel(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/service-level", o);
   }
 
-  /** `POST /inventory/turns` — Calculate inventory turns. */
-  calculateInventoryTurns(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/inventory/turns", options);
+  calculateInventoryTurns(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/inventory/turns", o);
   }
 
-  // ---------------------------------------------------------------------------
-  // Product lifecycle management
-  // ---------------------------------------------------------------------------
+  // Lifecycle ----------------------------------------------------------------------
 
-  /** `POST /lifecycle/many-to-one` — Map many old products to one new product. */
-  lifecycleManyToOne(body: LifecycleManyToOneRequest, options: RequestOptions = {}): Promise<PlanningLevelDataDto> {
-    return this.send<PlanningLevelDataDto>("POST", "/lifecycle/many-to-one", { ...options, body });
+  lifecycleManyToOne(body: LifecycleManyToOneRequest, o: RequestOptions = {}): Promise<PlanningLevelDataDto> {
+    return this.send<PlanningLevelDataDto>("POST", "/lifecycle/many-to-one", { ...o, body });
   }
 
-  /** `POST /lifecycle/one-to-one` — Map one old product to one new product. */
-  lifecycleOneToOne(body: LifecycleOneToOneRequest, options: RequestOptions = {}): Promise<PlanningLevelDataDto> {
-    return this.send<PlanningLevelDataDto>("POST", "/lifecycle/one-to-one", { ...options, body });
+  lifecycleOneToOne(body: LifecycleOneToOneRequest, o: RequestOptions = {}): Promise<PlanningLevelDataDto> {
+    return this.send<PlanningLevelDataDto>("POST", "/lifecycle/one-to-one", { ...o, body });
   }
 
-  // ---------------------------------------------------------------------------
-  // Portfolio performance management
-  // ---------------------------------------------------------------------------
+  // Portfolio ----------------------------------------------------------------------
 
-  /** `POST /portfolio` — ABCxyz analysis. */
-  analyzePortfolio(body: PortfolioRequest, options: RequestOptions = {}): Promise<PortfolioModel[]> {
-    return this.send<PortfolioModel[]>("POST", "/portfolio", { ...options, body });
+  analyzePortfolio(body: PortfolioRequest, o: RequestOptions = {}): Promise<PortfolioModel[]> {
+    return this.send<PortfolioModel[]>("POST", "/portfolio", { ...o, body });
   }
 
-  /** `POST /portfolio/abc` — ABC analysis. */
-  analyzePortfolioAbc(body: PortfolioRequest, options: RequestOptions = {}): Promise<PortfolioAbcModel[]> {
-    return this.send<PortfolioAbcModel[]>("POST", "/portfolio/abc", { ...options, body });
+  analyzePortfolioAbc(body: PortfolioRequest, o: RequestOptions = {}): Promise<PortfolioAbcModel[]> {
+    return this.send<PortfolioAbcModel[]>("POST", "/portfolio/abc", { ...o, body });
   }
 
-  /** `POST /portfolio/file-to-portfolio` — ABCxyz analysis from a file upload. */
-  portfolioFromFile(params: FileToPortfolioParams, options: RequestOptions = {}): Promise<unknown> {
+  portfolioFromFile(params: FileToPortfolioParams, o: RequestOptions = {}): Promise<unknown> {
     const form = new FormData();
     form.set("File", params.file);
-    return this.send<unknown>("POST", "/portfolio/file-to-portfolio", { ...options, form });
+    return this.send<unknown>("POST", "/portfolio/file-to-portfolio", { ...o, form });
   }
 
-  /** `POST /portfolio/forecast-performance-rewind` — Rewind and compare internal versus iCUE performance. */
-  analyzeForecastPerformanceRewind(body: ForecastPerformanceRequest, options: RequestOptions = {}): Promise<RewindResponse> {
-    return this.send<RewindResponse>("POST", "/portfolio/forecast-performance-rewind", { ...options, body });
+  analyzeForecastPerformanceRewind(body: ForecastPerformanceRequest, o: RequestOptions = {}): Promise<RewindResponse> {
+    return this.send<RewindResponse>("POST", "/portfolio/forecast-performance-rewind", { ...o, body });
   }
 
-  /** `POST /portfolio/xyz` — XYZ analysis. */
-  analyzePortfolioXyz(body: PortfolioRequest, options: RequestOptions = {}): Promise<PortfolioXyzModel[]> {
-    return this.send<PortfolioXyzModel[]>("POST", "/portfolio/xyz", { ...options, body });
+  analyzePortfolioXyz(body: PortfolioRequest, o: RequestOptions = {}): Promise<PortfolioXyzModel[]> {
+    return this.send<PortfolioXyzModel[]>("POST", "/portfolio/xyz", { ...o, body });
   }
 
-  // ---------------------------------------------------------------------------
-  // Pricing
-  // ---------------------------------------------------------------------------
+  // Pricing ------------------------------------------------------------------------
 
-  /** `POST /pricing/bundle-pricing` — Bundle pricing. */
-  calculateBundlePricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/bundle-pricing", options);
+  calculateBundlePricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/bundle-pricing", o);
   }
 
-  /** `POST /pricing/competitive-pricing` — Competitive pricing. */
-  calculateCompetitivePricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/competitive-pricing", options);
+  calculateCompetitivePricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/competitive-pricing", o);
   }
 
-  /** `POST /pricing/cost-plus-pricing` — Cost-plus pricing. */
-  calculateCostPlusPricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/cost-plus-pricing", options);
+  calculateCostPlusPricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/cost-plus-pricing", o);
   }
 
-  /** `POST /pricing/decoy-pricing` — Decoy pricing. */
-  calculateDecoyPricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/decoy-pricing", options);
+  calculateDecoyPricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/decoy-pricing", o);
   }
 
-  /** `POST /pricing/odd-pricing` — Odd pricing. */
-  calculateOddPricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/odd-pricing", options);
+  calculateOddPricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/odd-pricing", o);
   }
 
-  /** `POST /pricing/penetration-pricing` — Penetration pricing. */
-  calculatePenetrationPricing(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/penetration-pricing", options);
+  calculatePenetrationPricing(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/penetration-pricing", o);
   }
 
-  /** `POST /pricing/price-elasticity-of-demand` — Price elasticity of demand. */
-  calculatePriceElasticityOfDemand(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("POST", "/pricing/price-elasticity-of-demand", options);
+  calculatePriceElasticityOfDemand(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("POST", "/pricing/price-elasticity-of-demand", o);
   }
 
-  // ---------------------------------------------------------------------------
-  // Reporting and monitoring
-  // ---------------------------------------------------------------------------
+  // Reporting ----------------------------------------------------------------------
 
-  /** `GET /report/performance/sku-rationalization/{planningLevelId}` — SKU rationalization report. */
-  getSkuRationalizationReport(planningLevelId: number, options: RequestOptions = {}): Promise<PortfolioModel[]> {
+  getSkuRationalizationReport(planningLevelId: number, o: RequestOptions = {}): Promise<PortfolioModel[]> {
     return this.send<PortfolioModel[]>(
       "GET",
       fillPath("/report/performance/sku-rationalization/{planningLevelId}", { planningLevelId }),
-      options
+      o
     );
   }
 
-  /** `GET /report/performance/{planningLevelId}` — Month over month performance per planning level. */
-  getPerformanceReport(planningLevelId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", fillPath("/report/performance/{planningLevelId}", { planningLevelId }), options);
+  getPerformanceReport(planningLevelId: string, o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", fillPath("/report/performance/{planningLevelId}", { planningLevelId }), o);
   }
 
-  /** `GET /report/planning-level/organization` — Planning levels of the organization. */
-  getOrganizationPlanningLevels(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", "/report/planning-level/organization", options);
+  getOrganizationPlanningLevels(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", "/report/planning-level/organization", o);
   }
 
-  /** `GET /report/planning-level/user` — Planning levels of the user. */
-  getUserPlanningLevels(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", "/report/planning-level/user", options);
+  getUserPlanningLevels(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", "/report/planning-level/user", o);
   }
 
-  /** `GET /report/user` — Usage statistics per user. */
-  getUserUsageStatistics(options: RequestOptions = {}): Promise<unknown> {
-    return this.send<unknown>("GET", "/report/user", options);
+  getUserUsageStatistics(o: RequestOptions = {}): Promise<unknown> {
+    return this.send<unknown>("GET", "/report/user", o);
   }
 
-  // ---------------------------------------------------------------------------
-  // Transport
-  // ---------------------------------------------------------------------------
+  // Transport ----------------------------------------------------------------------
 
   private async send<T>(method: string, path: string, init: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.query);
     const token = init.token ?? this.token;
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      init.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      init.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (token !== undefined && token !== "") {
-          headers.set("Token", sanitizeHeaderValue(token));
+          headers.set("Token", sanitize(token));
         }
         let body: BodyInit | undefined;
         if (init.form !== undefined) {
@@ -717,15 +586,12 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
           body = JSON.stringify(init.body);
         }
-
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -734,22 +600,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        init.signal?.removeEventListener("abort", forwardAbort);
+        init.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
