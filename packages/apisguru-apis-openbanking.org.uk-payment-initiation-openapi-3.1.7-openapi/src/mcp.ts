@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions, type FapiHeaders, type JsonValue } from "./client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type FapiHeaders, type JsonValue } from "./client";
+import { MAX_PATH_PARAM_LENGTH, assertSafeJson, assertSafePathParam, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -47,45 +48,86 @@ const HEADER_FIELDS = [
 ] as const;
 
 const headerShape: Record<string, z.ZodTypeAny> = {
-  authorization: z.string().min(1).optional().describe("OAuth2 bearer token (Authorization header)"),
+  authorization: z.string().min(1).max(4096).optional().describe("OAuth2 bearer token (Authorization header)"),
   xFapiAuthDate: z
     .string()
     .min(1)
+    .max(128)
     .optional()
     .describe("RFC 7231 full date of the PSU's last login, e.g. Sun, 10 Sep 2017 19:43:31 UTC"),
-  xFapiCustomerIpAddress: z.string().min(1).optional().describe("IP address of the PSU"),
-  xFapiInteractionId: z.string().min(1).optional().describe("RFC4122 correlation id"),
-  xCustomerUserAgent: z.string().min(1).optional().describe("User agent the PSU is using"),
+  xFapiCustomerIpAddress: z.string().min(1).max(64).optional().describe("IP address of the PSU"),
+  xFapiInteractionId: z.string().min(1).max(128).optional().describe("RFC4122 correlation id"),
+  xCustomerUserAgent: z.string().min(1).max(512).optional().describe("User agent the PSU is using"),
   xIdempotencyKey: z.string().min(1).max(40).optional().describe("Idempotency key, valid for 24 hours"),
-  xJwsSignature: z.string().min(1).optional().describe("Detached JWS signature of the payload"),
+  xJwsSignature: z.string().min(1).max(8192).optional().describe("Detached JWS signature of the payload"),
 };
 
-type ToolArgs = {
-  readonly id: string;
-  readonly body: JsonValue;
-  readonly headers: FapiHeaders;
-};
-
-type ToolRun = (client: OrchidClient, args: ToolArgs) => Promise<JsonValue>;
-
-interface ToolDescriptor {
+/** One row of the tool table; the operation itself comes from `SDK_ENDPOINTS`. */
+interface ToolRow {
   readonly name: string;
   readonly summary: string;
-  readonly method: "GET" | "POST";
-  readonly path: string;
-  readonly operationId: string;
   readonly pathParam?: string;
   readonly hasBody?: boolean;
-  readonly run: ToolRun;
 }
+
+const TOOL_ROWS: readonly ToolRow[] = [
+  { name: "create_domestic_payment_consent", summary: "Create a domestic payment consent", hasBody: true },
+  { name: "get_domestic_payment_consent", summary: "Read a domestic payment consent", pathParam: "ConsentId" },
+  { name: "get_domestic_payment_consent_funds_confirmation", summary: "Check funds availability for a domestic payment consent", pathParam: "ConsentId" },
+  { name: "create_domestic_payment", summary: "Create a domestic payment", hasBody: true },
+  { name: "get_domestic_payment", summary: "Read a domestic payment", pathParam: "DomesticPaymentId" },
+  { name: "get_domestic_payment_details", summary: "Read the payment details of a domestic payment", pathParam: "DomesticPaymentId" },
+  { name: "create_domestic_scheduled_payment_consent", summary: "Create a domestic scheduled payment consent", hasBody: true },
+  { name: "get_domestic_scheduled_payment_consent", summary: "Read a domestic scheduled payment consent", pathParam: "ConsentId" },
+  { name: "create_domestic_scheduled_payment", summary: "Create a domestic scheduled payment", hasBody: true },
+  { name: "get_domestic_scheduled_payment", summary: "Read a domestic scheduled payment", pathParam: "DomesticScheduledPaymentId" },
+  { name: "get_domestic_scheduled_payment_details", summary: "Read the payment details of a domestic scheduled payment", pathParam: "DomesticScheduledPaymentId" },
+  { name: "create_domestic_standing_order_consent", summary: "Create a domestic standing order consent", hasBody: true },
+  { name: "get_domestic_standing_order_consent", summary: "Read a domestic standing order consent", pathParam: "ConsentId" },
+  { name: "create_domestic_standing_order", summary: "Create a domestic standing order", hasBody: true },
+  { name: "get_domestic_standing_order", summary: "Read a domestic standing order", pathParam: "DomesticStandingOrderId" },
+  { name: "get_domestic_standing_order_details", summary: "Read the payment details of a domestic standing order", pathParam: "DomesticStandingOrderId" },
+  { name: "create_file_payment_consent", summary: "Create a file payment consent", hasBody: true },
+  { name: "get_file_payment_consent", summary: "Read a file payment consent", pathParam: "ConsentId" },
+  { name: "get_file_payment_consent_file", summary: "Read the file attached to a file payment consent", pathParam: "ConsentId" },
+  { name: "create_file_payment_consent_file", summary: "Upload the file for a file payment consent", pathParam: "ConsentId", hasBody: true },
+  { name: "create_file_payment", summary: "Create a file payment", hasBody: true },
+  { name: "get_file_payment", summary: "Read a file payment", pathParam: "FilePaymentId" },
+  { name: "get_file_payment_details", summary: "Read the payment details of a file payment", pathParam: "FilePaymentId" },
+  { name: "get_file_payment_report_file", summary: "Read the report file of a file payment", pathParam: "FilePaymentId" },
+  { name: "create_international_payment_consent", summary: "Create an international payment consent", hasBody: true },
+  { name: "get_international_payment_consent", summary: "Read an international payment consent", pathParam: "ConsentId" },
+  { name: "get_international_payment_consent_funds_confirmation", summary: "Check funds availability for an international payment consent", pathParam: "ConsentId" },
+  { name: "create_international_payment", summary: "Create an international payment", hasBody: true },
+  { name: "get_international_payment", summary: "Read an international payment", pathParam: "InternationalPaymentId" },
+  { name: "get_international_payment_details", summary: "Read the payment details of an international payment", pathParam: "InternationalPaymentId" },
+  { name: "create_international_scheduled_payment_consent", summary: "Create an international scheduled payment consent", hasBody: true },
+  { name: "get_international_scheduled_payment_consent", summary: "Read an international scheduled payment consent", pathParam: "ConsentId" },
+  { name: "get_international_scheduled_payment_consent_funds_confirmation", summary: "Check funds availability for an international scheduled payment consent", pathParam: "ConsentId" },
+  { name: "create_international_scheduled_payment", summary: "Create an international scheduled payment", hasBody: true },
+  { name: "get_international_scheduled_payment", summary: "Read an international scheduled payment", pathParam: "InternationalScheduledPaymentId" },
+  { name: "get_international_scheduled_payment_details", summary: "Read the payment details of an international scheduled payment", pathParam: "InternationalScheduledPaymentId" },
+  { name: "create_international_standing_order_consent", summary: "Create an international standing order consent", hasBody: true },
+  { name: "get_international_standing_order_consent", summary: "Read an international standing order consent", pathParam: "ConsentId" },
+  { name: "create_international_standing_order", summary: "Create an international standing order", hasBody: true },
+  { name: "get_international_standing_order", summary: "Read an international standing order", pathParam: "InternationalStandingOrderPaymentId" },
+  { name: "get_international_standing_order_details", summary: "Read the payment details of an international standing order", pathParam: "InternationalStandingOrderPaymentId" },
+];
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Error result for a failed tool call.
+ *
+ * The message is redacted and the raw error body is dropped so that an OAuth
+ * bearer token can never leak through the MCP transport.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -93,8 +135,19 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Copy an untrusted object, dropping prototype-polluting keys. */
 function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  if (typeof value !== "object" || value === null) {
+    return {};
+  }
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(value)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
+    out[key] = (value as Record<string, unknown>)[key];
+  }
+  return out;
 }
 
 function requiredString(input: Record<string, unknown>, key: string): string {
@@ -114,8 +167,11 @@ function toJson(value: unknown): JsonValue {
   }
   if (typeof value === "object") {
     const out: Record<string, JsonValue> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      out[key] = toJson(entry);
+    for (const key of Object.keys(value)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      out[key] = toJson((value as Record<string, unknown>)[key]);
     }
     return out;
   }
@@ -133,82 +189,101 @@ function pickHeaders(input: Record<string, unknown>): FapiHeaders {
   return headers;
 }
 
+/** Path parameter schema: bounded length and free of traversal sequences. */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine((value: string) => {
+      try {
+        assertSafePathParam(name, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, `${name} must not contain path separators, traversal sequences or control characters`)
+    .describe(`${name} path parameter`);
+}
+
+/** Request body schema: bounded, prototype-pollution free JSON. */
+const bodySchema: z.ZodTypeAny = z.unknown().refine((value: unknown) => {
+  try {
+    assertSafeJson(value, "body");
+    return true;
+  } catch {
+    return false;
+  }
+}, "body must be bounded, acyclic JSON without prototype-polluting keys");
+
 function schemaFor(pathParam: string | undefined, hasBody: boolean): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = { ...headerShape };
   if (pathParam) {
-    shape[pathParam] = z.string().min(1).describe(`${pathParam} path parameter`);
+    shape[pathParam] = pathParamSchema(pathParam);
   }
   if (hasBody) {
-    shape.body = z.record(z.unknown()).describe("JSON request payload");
+    shape.body = bodySchema;
   }
   return z.object(shape).strict();
 }
 
-const DESCRIPTORS: readonly ToolDescriptor[] = [
-  { name: "create_domestic_payment_consent", summary: "Create a domestic payment consent", method: "POST", path: "/domestic-payment-consents", operationId: "CreateDomesticPaymentConsents", hasBody: true, run: (c, a) => c.createDomesticPaymentConsent(a.body, a.headers) },
-  { name: "get_domestic_payment_consent", summary: "Read a domestic payment consent", method: "GET", path: "/domestic-payment-consents/{ConsentId}", operationId: "GetDomesticPaymentConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getDomesticPaymentConsent(a.id, a.headers) },
-  { name: "get_domestic_payment_consent_funds_confirmation", summary: "Check funds availability for a domestic payment consent", method: "GET", path: "/domestic-payment-consents/{ConsentId}/funds-confirmation", operationId: "GetDomesticPaymentConsentsConsentIdFundsConfirmation", pathParam: "ConsentId", run: (c, a) => c.getDomesticPaymentConsentFundsConfirmation(a.id, a.headers) },
-  { name: "create_domestic_payment", summary: "Create a domestic payment", method: "POST", path: "/domestic-payments", operationId: "CreateDomesticPayments", hasBody: true, run: (c, a) => c.createDomesticPayment(a.body, a.headers) },
-  { name: "get_domestic_payment", summary: "Read a domestic payment", method: "GET", path: "/domestic-payments/{DomesticPaymentId}", operationId: "GetDomesticPaymentsDomesticPaymentId", pathParam: "DomesticPaymentId", run: (c, a) => c.getDomesticPayment(a.id, a.headers) },
-  { name: "get_domestic_payment_details", summary: "Read the payment details of a domestic payment", method: "GET", path: "/domestic-payments/{DomesticPaymentId}/payment-details", operationId: "GetDomesticPaymentsDomesticPaymentIdPaymentDetails", pathParam: "DomesticPaymentId", run: (c, a) => c.getDomesticPaymentDetails(a.id, a.headers) },
-  { name: "create_domestic_scheduled_payment_consent", summary: "Create a domestic scheduled payment consent", method: "POST", path: "/domestic-scheduled-payment-consents", operationId: "CreateDomesticScheduledPaymentConsents", hasBody: true, run: (c, a) => c.createDomesticScheduledPaymentConsent(a.body, a.headers) },
-  { name: "get_domestic_scheduled_payment_consent", summary: "Read a domestic scheduled payment consent", method: "GET", path: "/domestic-scheduled-payment-consents/{ConsentId}", operationId: "GetDomesticScheduledPaymentConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getDomesticScheduledPaymentConsent(a.id, a.headers) },
-  { name: "create_domestic_scheduled_payment", summary: "Create a domestic scheduled payment", method: "POST", path: "/domestic-scheduled-payments", operationId: "CreateDomesticScheduledPayments", hasBody: true, run: (c, a) => c.createDomesticScheduledPayment(a.body, a.headers) },
-  { name: "get_domestic_scheduled_payment", summary: "Read a domestic scheduled payment", method: "GET", path: "/domestic-scheduled-payments/{DomesticScheduledPaymentId}", operationId: "GetDomesticScheduledPaymentsDomesticScheduledPaymentId", pathParam: "DomesticScheduledPaymentId", run: (c, a) => c.getDomesticScheduledPayment(a.id, a.headers) },
-  { name: "get_domestic_scheduled_payment_details", summary: "Read the payment details of a domestic scheduled payment", method: "GET", path: "/domestic-scheduled-payments/{DomesticScheduledPaymentId}/payment-details", operationId: "GetDomesticScheduledPaymentsDomesticScheduledPaymentIdPaymentDetails", pathParam: "DomesticScheduledPaymentId", run: (c, a) => c.getDomesticScheduledPaymentDetails(a.id, a.headers) },
-  { name: "create_domestic_standing_order_consent", summary: "Create a domestic standing order consent", method: "POST", path: "/domestic-standing-order-consents", operationId: "CreateDomesticStandingOrderConsents", hasBody: true, run: (c, a) => c.createDomesticStandingOrderConsent(a.body, a.headers) },
-  { name: "get_domestic_standing_order_consent", summary: "Read a domestic standing order consent", method: "GET", path: "/domestic-standing-order-consents/{ConsentId}", operationId: "GetDomesticStandingOrderConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getDomesticStandingOrderConsent(a.id, a.headers) },
-  { name: "create_domestic_standing_order", summary: "Create a domestic standing order", method: "POST", path: "/domestic-standing-orders", operationId: "CreateDomesticStandingOrders", hasBody: true, run: (c, a) => c.createDomesticStandingOrder(a.body, a.headers) },
-  { name: "get_domestic_standing_order", summary: "Read a domestic standing order", method: "GET", path: "/domestic-standing-orders/{DomesticStandingOrderId}", operationId: "GetDomesticStandingOrdersDomesticStandingOrderId", pathParam: "DomesticStandingOrderId", run: (c, a) => c.getDomesticStandingOrder(a.id, a.headers) },
-  { name: "get_domestic_standing_order_details", summary: "Read the payment details of a domestic standing order", method: "GET", path: "/domestic-standing-orders/{DomesticStandingOrderId}/payment-details", operationId: "GetDomesticStandingOrdersDomesticStandingOrderIdPaymentDetails", pathParam: "DomesticStandingOrderId", run: (c, a) => c.getDomesticStandingOrderDetails(a.id, a.headers) },
-  { name: "create_file_payment_consent", summary: "Create a file payment consent", method: "POST", path: "/file-payment-consents", operationId: "CreateFilePaymentConsents", hasBody: true, run: (c, a) => c.createFilePaymentConsent(a.body, a.headers) },
-  { name: "get_file_payment_consent", summary: "Read a file payment consent", method: "GET", path: "/file-payment-consents/{ConsentId}", operationId: "GetFilePaymentConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getFilePaymentConsent(a.id, a.headers) },
-  { name: "get_file_payment_consent_file", summary: "Read the file attached to a file payment consent", method: "GET", path: "/file-payment-consents/{ConsentId}/file", operationId: "GetFilePaymentConsentsConsentIdFile", pathParam: "ConsentId", run: (c, a) => c.getFilePaymentConsentFile(a.id, a.headers) },
-  { name: "create_file_payment_consent_file", summary: "Upload the file for a file payment consent", method: "POST", path: "/file-payment-consents/{ConsentId}/file", operationId: "CreateFilePaymentConsentsConsentIdFile", pathParam: "ConsentId", hasBody: true, run: (c, a) => c.uploadFilePaymentConsentFile(a.id, a.body, a.headers) },
-  { name: "create_file_payment", summary: "Create a file payment", method: "POST", path: "/file-payments", operationId: "CreateFilePayments", hasBody: true, run: (c, a) => c.createFilePayment(a.body, a.headers) },
-  { name: "get_file_payment", summary: "Read a file payment", method: "GET", path: "/file-payments/{FilePaymentId}", operationId: "GetFilePaymentsFilePaymentId", pathParam: "FilePaymentId", run: (c, a) => c.getFilePayment(a.id, a.headers) },
-  { name: "get_file_payment_details", summary: "Read the payment details of a file payment", method: "GET", path: "/file-payments/{FilePaymentId}/payment-details", operationId: "GetFilePaymentsFilePaymentIdPaymentDetails", pathParam: "FilePaymentId", run: (c, a) => c.getFilePaymentDetails(a.id, a.headers) },
-  { name: "get_file_payment_report_file", summary: "Read the report file of a file payment", method: "GET", path: "/file-payments/{FilePaymentId}/report-file", operationId: "GetFilePaymentsFilePaymentIdReportFile", pathParam: "FilePaymentId", run: (c, a) => c.getFilePaymentReportFile(a.id, a.headers) },
-  { name: "create_international_payment_consent", summary: "Create an international payment consent", method: "POST", path: "/international-payment-consents", operationId: "CreateInternationalPaymentConsents", hasBody: true, run: (c, a) => c.createInternationalPaymentConsent(a.body, a.headers) },
-  { name: "get_international_payment_consent", summary: "Read an international payment consent", method: "GET", path: "/international-payment-consents/{ConsentId}", operationId: "GetInternationalPaymentConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getInternationalPaymentConsent(a.id, a.headers) },
-  { name: "get_international_payment_consent_funds_confirmation", summary: "Check funds availability for an international payment consent", method: "GET", path: "/international-payment-consents/{ConsentId}/funds-confirmation", operationId: "GetInternationalPaymentConsentsConsentIdFundsConfirmation", pathParam: "ConsentId", run: (c, a) => c.getInternationalPaymentConsentFundsConfirmation(a.id, a.headers) },
-  { name: "create_international_payment", summary: "Create an international payment", method: "POST", path: "/international-payments", operationId: "CreateInternationalPayments", hasBody: true, run: (c, a) => c.createInternationalPayment(a.body, a.headers) },
-  { name: "get_international_payment", summary: "Read an international payment", method: "GET", path: "/international-payments/{InternationalPaymentId}", operationId: "GetInternationalPaymentsInternationalPaymentId", pathParam: "InternationalPaymentId", run: (c, a) => c.getInternationalPayment(a.id, a.headers) },
-  { name: "get_international_payment_details", summary: "Read the payment details of an international payment", method: "GET", path: "/international-payments/{InternationalPaymentId}/payment-details", operationId: "GetInternationalPaymentsInternationalPaymentIdPaymentDetails", pathParam: "InternationalPaymentId", run: (c, a) => c.getInternationalPaymentDetails(a.id, a.headers) },
-  { name: "create_international_scheduled_payment_consent", summary: "Create an international scheduled payment consent", method: "POST", path: "/international-scheduled-payment-consents", operationId: "CreateInternationalScheduledPaymentConsents", hasBody: true, run: (c, a) => c.createInternationalScheduledPaymentConsent(a.body, a.headers) },
-  { name: "get_international_scheduled_payment_consent", summary: "Read an international scheduled payment consent", method: "GET", path: "/international-scheduled-payment-consents/{ConsentId}", operationId: "GetInternationalScheduledPaymentConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getInternationalScheduledPaymentConsent(a.id, a.headers) },
-  { name: "get_international_scheduled_payment_consent_funds_confirmation", summary: "Check funds availability for an international scheduled payment consent", method: "GET", path: "/international-scheduled-payment-consents/{ConsentId}/funds-confirmation", operationId: "GetInternationalScheduledPaymentConsentsConsentIdFundsConfirmation", pathParam: "ConsentId", run: (c, a) => c.getInternationalScheduledPaymentConsentFundsConfirmation(a.id, a.headers) },
-  { name: "create_international_scheduled_payment", summary: "Create an international scheduled payment", method: "POST", path: "/international-scheduled-payments", operationId: "CreateInternationalScheduledPayments", hasBody: true, run: (c, a) => c.createInternationalScheduledPayment(a.body, a.headers) },
-  { name: "get_international_scheduled_payment", summary: "Read an international scheduled payment", method: "GET", path: "/international-scheduled-payments/{InternationalScheduledPaymentId}", operationId: "GetInternationalScheduledPaymentsInternationalScheduledPaymentId", pathParam: "InternationalScheduledPaymentId", run: (c, a) => c.getInternationalScheduledPayment(a.id, a.headers) },
-  { name: "get_international_scheduled_payment_details", summary: "Read the payment details of an international scheduled payment", method: "GET", path: "/international-scheduled-payments/{InternationalScheduledPaymentId}/payment-details", operationId: "GetInternationalScheduledPaymentsInternationalScheduledPaymentIdPaymentDetails", pathParam: "InternationalScheduledPaymentId", run: (c, a) => c.getInternationalScheduledPaymentDetails(a.id, a.headers) },
-  { name: "create_international_standing_order_consent", summary: "Create an international standing order consent", method: "POST", path: "/international-standing-order-consents", operationId: "CreateInternationalStandingOrderConsents", hasBody: true, run: (c, a) => c.createInternationalStandingOrderConsent(a.body, a.headers) },
-  { name: "get_international_standing_order_consent", summary: "Read an international standing order consent", method: "GET", path: "/international-standing-order-consents/{ConsentId}", operationId: "GetInternationalStandingOrderConsentsConsentId", pathParam: "ConsentId", run: (c, a) => c.getInternationalStandingOrderConsent(a.id, a.headers) },
-  { name: "create_international_standing_order", summary: "Create an international standing order", method: "POST", path: "/international-standing-orders", operationId: "CreateInternationalStandingOrders", hasBody: true, run: (c, a) => c.createInternationalStandingOrder(a.body, a.headers) },
-  { name: "get_international_standing_order", summary: "Read an international standing order", method: "GET", path: "/international-standing-orders/{InternationalStandingOrderPaymentId}", operationId: "GetInternationalStandingOrdersInternationalStandingOrderPaymentId", pathParam: "InternationalStandingOrderPaymentId", run: (c, a) => c.getInternationalStandingOrder(a.id, a.headers) },
-  { name: "get_international_standing_order_details", summary: "Read the payment details of an international standing order", method: "GET", path: "/international-standing-orders/{InternationalStandingOrderPaymentId}/payment-details", operationId: "GetInternationalStandingOrdersInternationalStandingOrderPaymentIdPaymentDetails", pathParam: "InternationalStandingOrderPaymentId", run: (c, a) => c.getInternationalStandingOrderDetails(a.id, a.headers) },
-];
+/** One resolved tool descriptor: the row joined with its OpenAPI operation. */
+interface ToolEntry {
+  readonly row: ToolRow;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
 
-/** Build the MCP tool catalogue bound to a specific SDK client. */
+function placeholders(path: string): readonly string[] {
+  return [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
+}
+
+/** Join the tool rows with `SDK_ENDPOINTS` positionally (both cover 100% of the spec). */
+function resolveEntries(): readonly ToolEntry[] {
+  return TOOL_ROWS.map((row, index) => {
+    const endpoint = SDK_ENDPOINTS[index];
+    if (!endpoint) {
+      throw new Error("tool table does not match the endpoint manifest");
+    }
+    return { row, method: endpoint.method, path: endpoint.path, operationId: endpoint.operationId };
+  });
+}
+
+/**
+ * Build the MCP tool catalogue bound to a specific SDK client.
+ *
+ * Every tool validates its input with a strict Zod schema, then calls the SDK
+ * through the generic `request` method so the SDK's URL, header and payload
+ * hardening applies to MCP traffic too.
+ */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return DESCRIPTORS.map((descriptor): McpTool => {
-    const schema = schemaFor(descriptor.pathParam, descriptor.hasBody === true);
+  return resolveEntries().map((entry): McpTool => {
+    const { row, method, path, operationId } = entry;
+    const paramNames = placeholders(path);
+    const pathParam = row.pathParam ?? paramNames[0];
+    const schema = schemaFor(pathParam, row.hasBody === true);
     return {
-      name: descriptor.name,
-      description: `${descriptor.summary} (${descriptor.method} ${descriptor.path}).`,
-      method: descriptor.method,
-      path: descriptor.path,
-      operationId: descriptor.operationId,
+      name: row.name,
+      description: `${row.summary} (${method} ${path}).`,
+      method,
+      path,
+      operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(new Error(`Invalid input: ${parsed.error.message}`));
+          return errorResult(new Error("Invalid input for tool " + row.name));
         }
         const data = asRecord(parsed.data);
         try {
-          const id = descriptor.pathParam ? requiredString(data, descriptor.pathParam) : "";
-          const body = descriptor.hasBody === true ? toJson(data.body ?? {}) : {};
-          return textResult(await descriptor.run(client, { id, body, headers: pickHeaders(data) }));
+          const params: Record<string, string> = {};
+          for (const name of paramNames) {
+            params[name] = requiredString(data, name);
+          }
+          const body = row.hasBody === true ? toJson(data.body ?? {}) : undefined;
+          const result = await client.request(method, path, params, body, pickHeaders(data));
+          return textResult(result);
         } catch (error) {
           return errorResult(error);
         }
@@ -230,7 +305,7 @@ export function createMcpServer(client: OrchidClient, options: ClientOptions = {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

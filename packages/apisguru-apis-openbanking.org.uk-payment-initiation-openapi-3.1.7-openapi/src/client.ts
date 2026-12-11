@@ -3,7 +3,19 @@
  * v3.1.7 (`apisguru-apis-openbanking.org.uk-payment-initiation-openapi-3.1.7-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All URL, header and payload inputs are validated by `./security`.
  */
+
+import {
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSameOrigin,
+  redactSecrets,
+  serializeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -102,13 +114,18 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/**
+ * Error thrown for non-2xx responses or malformed payloads.
+ *
+ * `message` is redacted: it never contains the bearer token or any other
+ * credential that was used for the request.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -127,13 +144,6 @@ const FAPI_HEADERS: ReadonlyArray<readonly [keyof FapiHeaders, string]> = [
   ["xIdempotencyKey", "x-idempotency-key"],
   ["xJwsSignature", "x-jws-signature"],
 ];
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -172,9 +182,13 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
+    for (const [name, value] of Object.entries(this.headers)) {
+      assertSafeHeaderName(name);
+      assertSafeHeaderValue(value);
+    }
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -183,26 +197,26 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path, filling `{Param}` placeholders. */
   buildUrl(path: string, params: Record<string, string> = {}): URL {
+    if (typeof path !== "string" || !path.startsWith("/")) {
+      throw new Error("Invalid endpoint path");
+    }
+    if (/[\u0000-\u001f\u007f]|\/\//.test(path)) {
+      throw new Error("Invalid endpoint path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const filled = path.replace(/\{(\w+)\}/g, (_match, key: string) => {
       const value = params[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      if (/[/\\]|\.\.|[\u0000-\u001f\u007f]/.test(value)) {
-        throw new Error(`Invalid path parameter: ${key}`);
-      }
-      return encodeURIComponent(value);
+      return encodeURIComponent(assertSafePathParam(key, value));
     });
     const relative = filled.startsWith("/") ? filled : `/${filled}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    return url;
+    return assertSameOrigin(this.baseUrl, url);
   }
 
   /** Execute one OpenAPI operation, retrying transient failures. */
@@ -217,6 +231,11 @@ export class OrchidClient {
     const url = this.buildUrl(path, params);
     const upperMethod = method.toUpperCase();
     let lastError: unknown = null;
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+      payload = serializeJson(body);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -226,9 +245,9 @@ export class OrchidClient {
       try {
         const headers = this.buildHeaders(fapi);
         const init: RequestInit = { method: upperMethod, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -473,7 +492,7 @@ export class OrchidClient {
   private buildHeaders(fapi: FapiHeaders): Headers {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
     }
     headers.set("Accept", "application/json");
     const resolved: FapiHeaders = {
@@ -483,15 +502,16 @@ export class OrchidClient {
     for (const [key, headerName] of FAPI_HEADERS) {
       const value = resolved[key];
       if (value !== undefined && value !== "") {
-        headers.set(headerName, sanitizeHeaderValue(value));
+        headers.set(headerName, assertSafeHeaderValue(value));
       }
     }
     return headers;
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    const raw = Number(response.headers.get("Retry-After") ?? "0");
+    const retryAfter = Number.isFinite(raw) && raw > 0 ? raw : 0;
+    if (retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
