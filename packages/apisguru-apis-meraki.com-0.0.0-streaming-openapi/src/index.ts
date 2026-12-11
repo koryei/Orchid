@@ -3,8 +3,11 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   assertSafePathSegment,
+  buildEndpointIndex,
   createClient,
+  endpointKey,
   expandPath,
+  parseRetryAfter,
   sanitizeHeaderName,
   sanitizeHeaderValue,
   sanitizeJson,
@@ -14,6 +17,7 @@ export {
   type FetchLike,
   type PathValue,
   type QueryValue,
+  type TokenProvider,
 } from "./client";
 export {
   MCP_SERVER,

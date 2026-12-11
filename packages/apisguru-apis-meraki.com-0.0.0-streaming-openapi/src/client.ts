@@ -4,7 +4,8 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Hardened against SSRF origin overrides, path traversal, prototype pollution,
- * CRLF/header injection, oversized/deeply nested payloads and credential leaks.
+ * CRLF/header injection, oversized/deeply nested payloads, credential leaks and
+ * concurrent OAuth refresh stampedes (single-flight token refresh).
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -289,12 +290,20 @@ export interface CallInput {
   readonly signal?: AbortSignal;
 }
 
+/**
+ * Returns a fresh access token. Concurrent callers share one in-flight refresh
+ * (single-flight), so an expired token never triggers a refresh stampede.
+ */
+export type TokenProvider = () => Promise<string>;
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
   /** Optional API key sent in the `X-Cisco-Meraki-API-Key` header. */
   apiKey?: string;
+  /** Optional OAuth bearer-token provider (single-flight refreshed). */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -303,6 +312,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff sleep in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Maximum accepted response body size in bytes (default 8388608). */
   maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
@@ -397,14 +408,51 @@ export function assertSafePathSegment(segment: string): string {
   return segment;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/**
+ * Parse a `Retry-After` header value: delta-seconds or an HTTP-date.
+ * Returns milliseconds, or 0 when the header is absent or unparseable.
+ */
+export function parseRetryAfter(value: string | null, now = Date.now()): number {
+  if (value === null) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - now);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted during backoff"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted during backoff"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (text.trim().length === 0) {
     return undefined;
   }
   let parsed: unknown;
@@ -448,9 +496,12 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly maxResponseBytes: number;
   private readonly origin: string;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -460,12 +511,40 @@ export class OrchidClient {
     }
     this.origin = parsedBase.origin;
     this.apiKey = options.apiKey;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Resolve the OAuth access token, coalescing every concurrent caller onto a
+   * single in-flight refresh (single-flight). A rejected refresh clears the
+   * slot so the next caller can retry instead of inheriting a dead promise.
+   */
+  async getAccessToken(): Promise<string> {
+    if (this.tokenProvider === undefined) {
+      throw new Error("No token provider configured");
+    }
+    if (this.pendingToken === null) {
+      const provider = this.tokenProvider;
+      this.pendingToken = Promise.resolve()
+        .then(() => provider())
+        .catch((error: unknown) => {
+          this.pendingToken = null;
+          throw error;
+        });
+    }
+    return this.pendingToken;
+  }
+
+  /** Drop the cached token so the next call triggers a fresh refresh. */
+  invalidateToken(): void {
+    this.pendingToken = null;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -506,9 +585,13 @@ export class OrchidClient {
     const path = expandPath(pathTemplate, input.path);
     const url = this.buildUrl(path, input.query);
     const upperMethod = method.toUpperCase();
+    const body = input.body === undefined ? undefined : JSON.stringify(sanitizeJson(input.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (input.signal?.aborted) {
+        throw this.redact(new Error("Request aborted"));
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -521,11 +604,15 @@ export class OrchidClient {
         if (this.apiKey !== undefined) {
           headers.set("X-Cisco-Meraki-API-Key", sanitizeHeaderValue(this.apiKey));
         }
+        if (this.tokenProvider !== undefined) {
+          const token = await this.getAccessToken();
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method: upperMethod, headers, signal: controller.signal };
-        if (input.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(sanitizeJson(input.body));
+          init.body = body;
         }
 
         const response = await this.fetchFn(url, init);
@@ -539,7 +626,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), input.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${upperMethod} ${pathTemplate}`, response.status, parsed);
@@ -548,8 +635,11 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (input.signal?.aborted) {
+          throw this.redact(error);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), input.signal);
           continue;
         }
         throw this.redact(error);
@@ -565,24 +655,41 @@ export class OrchidClient {
     throw new Error(`Request failed: ${upperMethod} ${pathTemplate}`);
   }
 
-  /** Strip the configured API key from any error message before it escapes. */
+  /** Strip the configured secrets from any error message before it escapes. */
   redact(error: unknown): Error {
     const message = error instanceof Error ? error.message : String(error);
-    const secret = this.apiKey;
-    const cleaned = secret !== undefined && secret.length > 0 ? message.split(secret).join("[REDACTED]") : message;
+    const secrets = [this.apiKey].filter((value): value is string => value !== undefined && value.length > 0);
+    let cleaned = message;
+    for (const secret of secrets) {
+      cleaned = cleaned.split(secret).join("[REDACTED]");
+    }
     return new Error(cleaned);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter > 0) {
+      return Math.min(retryAfter, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * (attempt + 1), this.maxDelayMs);
   }
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Lookup key for one endpoint: `METHOD /path`. */
+export function endpointKey(method: string, path: string): string {
+  return `${method.toUpperCase()} ${path}`;
+}
+
+/** Index every declared endpoint by `METHOD /path` for O(1) dispatch. */
+export function buildEndpointIndex(): ReadonlyMap<string, EndpointSpec> {
+  const index = new Map<string, EndpointSpec>();
+  for (const spec of endpoints) {
+    index.set(endpointKey(spec.method, spec.path), spec);
+  }
+  return index;
 }

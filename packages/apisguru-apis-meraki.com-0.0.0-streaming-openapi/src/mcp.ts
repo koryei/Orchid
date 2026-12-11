@@ -202,7 +202,13 @@ const bodySchema = z.record(z.string(), z.unknown()).superRefine((value, ctx) =>
   }
 });
 
-function pathParamNames(template: string): string[] {
+const pathParamCache = new Map<string, readonly string[]>();
+
+function pathParamNames(template: string): readonly string[] {
+  const cached = pathParamCache.get(template);
+  if (cached !== undefined) {
+    return cached;
+  }
   const names: string[] = [];
   for (const match of template.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1];
@@ -210,13 +216,14 @@ function pathParamNames(template: string): string[] {
       names.push(name);
     }
   }
+  pathParamCache.set(template, names);
   return names;
 }
 
 function humanize(operationId: string): string {
   const words = operationId
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/, "$1 $2")
     .toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -225,7 +232,7 @@ function humanize(operationId: string): string {
 export function toToolName(operationId: string): string {
   return operationId
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/, "$1_$2")
     .toLowerCase();
 }
 
@@ -320,6 +327,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -331,7 +339,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
@@ -342,6 +350,11 @@ export function createMcpServer(client: OrchidClient): McpServer {
 
 /** Tool catalogue of the default server instance (100% of OpenAPI operations). */
 export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
+
+/** Tool catalogue indexed by tool name for O(1) dispatch. */
+export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(
+  MCP_TOOLS.map((tool) => [tool.name, tool])
+);
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
