@@ -187,7 +187,9 @@ export function redactSecret(message: string, secret: string | undefined): strin
  *
  * Concurrent callers that arrive while a refresh is in flight share the very
  * same promise, so a burst of parallel requests can never perform more than
- * one refresh (the classic OAuth refresh race).
+ * one refresh (the classic OAuth refresh race). A provider that throws
+ * synchronously is normalised into a rejected promise, and the in-flight slot
+ * is always released, so one failed refresh can never poison later requests.
  */
 export class TokenResolver {
   private readonly staticToken: string | undefined;
@@ -205,7 +207,13 @@ export class TokenResolver {
       return Promise.resolve(this.staticToken);
     }
     if (this.pending === null) {
-      this.pending = Promise.resolve(provider()).finally(() => {
+      let created: Promise<string>;
+      try {
+        created = Promise.resolve(provider());
+      } catch (error) {
+        created = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+      this.pending = created.finally(() => {
         this.pending = null;
       });
     }

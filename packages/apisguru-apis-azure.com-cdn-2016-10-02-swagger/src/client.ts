@@ -835,6 +835,9 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      }
       try {
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -862,6 +865,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -880,9 +886,14 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After") ?? "";
+    const seconds = Number(header);
+    if (header.length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, 2_000);
+    }
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) {
+      return Math.min(Math.max(date - Date.now(), 0), 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
   }
