@@ -15,14 +15,6 @@ export function isRetryableStatus(status: number): boolean {
 /** Upper bound for a single backoff sleep, in milliseconds. */
 export const MAX_BACKOFF_MS = 2_000;
 
-function parseRetryAfterDate(value: string, nowMs: number): number {
-  const at = Date.parse(value);
-  if (Number.isNaN(at)) {
-    return Number.NaN;
-  }
-  return at - nowMs;
-}
-
 /**
  * Delay before the next attempt.
  *
@@ -35,11 +27,11 @@ export function nextBackoffMs(
   retryAfter: string | null,
   nowMs: number = Date.now()
 ): number {
-  if (retryAfter !== null && retryAfter.trim().length > 0) {
-    const raw = retryAfter.trim();
+  const raw = retryAfter?.trim() ?? "";
+  if (raw !== "") {
     const seconds = Number(raw);
-    const delay = Number.isFinite(seconds) ? seconds * 1000 : parseRetryAfterDate(raw, nowMs);
-    if (Number.isFinite(delay) && delay > 0) {
+    const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - nowMs;
+    if (delay > 0) {
       return Math.min(delay, MAX_BACKOFF_MS);
     }
   }
@@ -48,16 +40,10 @@ export function nextBackoffMs(
 
 /** Normalises a user-supplied retry count to a non-negative integer. */
 export function normaliseRetries(value: number | undefined, fallback: number): number {
-  if (value === undefined || !Number.isFinite(value)) {
-    return fallback;
-  }
-  return Math.max(0, Math.floor(value));
+  return value === undefined || !Number.isFinite(value) ? fallback : Math.max(0, Math.floor(value));
 }
 
 /** Normalises a user-supplied timeout to a positive number of milliseconds. */
 export function normaliseTimeout(value: number | undefined, fallback: number): number {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) {
-    return fallback;
-  }
-  return value;
+  return value === undefined || !Number.isFinite(value) || value <= 0 ? fallback : value;
 }

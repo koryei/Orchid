@@ -6,6 +6,8 @@
  */
 import { assertSafePath } from "./security";
 
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
+
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
  * backslash-smuggled paths that would escape the base origin.
@@ -16,12 +18,12 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   assertSafePath(relative);
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (url.origin !== base.origin) {
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }

@@ -20,17 +20,17 @@ export class SecurityError extends Error {
   }
 }
 
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const UNSAFE_JSON_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
  * Rejects a header whose name is not a token or whose value contains CR, LF or
  * NUL, which would otherwise split the header and inject a second one.
  */
 export function assertSafeHeader(name: string, value: string): void {
-  if (!HEADER_NAME_PATTERN.test(name)) {
+  if (!HEADER_NAME.test(name)) {
     throw new SecurityError(`Unsafe header name: ${name.slice(0, 32)}`);
   }
   if (HEADER_VALUE_FORBIDDEN.test(value)) {
@@ -108,18 +108,11 @@ export function assertNoPrototypePollution(value: unknown, depth = 0): void {
   if (value === null || typeof value !== "object") {
     return;
   }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      assertNoPrototypePollution(item, depth + 1);
-    }
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
+  for (const [key, entry] of Object.entries(value)) {
     if (UNSAFE_JSON_KEYS.has(key)) {
       throw new SecurityError(`Unsafe JSON key rejected: ${key}`);
     }
-    assertNoPrototypePollution(record[key], depth + 1);
+    assertNoPrototypePollution(entry, depth + 1);
   }
 }
 
@@ -148,9 +141,8 @@ const REDACTION_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 
 /** Removes bearer tokens, AWS key ids and credential assignments from text. */
 export function redactSecrets(text: string): string {
-  let out = text;
   for (const [pattern, replacement] of REDACTION_PATTERNS) {
-    out = out.replace(pattern, replacement);
+    text = text.replace(pattern, replacement);
   }
-  return out;
+  return text;
 }

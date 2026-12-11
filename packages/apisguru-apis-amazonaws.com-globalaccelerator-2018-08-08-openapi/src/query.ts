@@ -12,20 +12,18 @@ export function appendQuery(
   path: string,
   params: Record<string, string | number | undefined>
 ): string {
-  const entries: Array<[string, string]> = [];
+  const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
+    if (value !== undefined && value !== "") {
+      search.append(key, String(value));
     }
-    entries.push([key, String(value)]);
   }
-  if (entries.length === 0) {
+  const qs = search.toString();
+  if (qs === "") {
     return path;
   }
-  const qs = new URLSearchParams(entries).toString();
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }

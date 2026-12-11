@@ -79,7 +79,8 @@ export class MalformedResponseError extends Error {
 }
 
 export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://globalaccelerator.${DEFAULT_REGION}.amazonaws.com`;
+const serviceHost = (region: string): string => `https://globalaccelerator.${region}.amazonaws.com`;
+export const DEFAULT_BASE_URL = serviceHost(DEFAULT_REGION);
 export const SERVICE_TARGET_PREFIX = "GlobalAccelerator_V20180706";
 
 /** Amazon Resource Name of a Global Accelerator resource. */
@@ -638,74 +639,14 @@ export interface WithdrawByoipCidrResponse extends JsonObject {
 /** Result of an operation whose OpenAPI response carries no body. */
 export type EmptyResult = JsonObject;
 
+const OPERATION_ID_LIST =
+  "AddCustomRoutingEndpoints AddEndpoints AdvertiseByoipCidr AllowCustomRoutingTraffic CreateAccelerator CreateCustomRoutingAccelerator CreateCustomRoutingEndpointGroup CreateCustomRoutingListener CreateEndpointGroup CreateListener DeleteAccelerator DeleteCustomRoutingAccelerator DeleteCustomRoutingEndpointGroup DeleteCustomRoutingListener DeleteEndpointGroup DeleteListener DenyCustomRoutingTraffic DeprovisionByoipCidr DescribeAccelerator DescribeAcceleratorAttributes DescribeCustomRoutingAccelerator DescribeCustomRoutingAcceleratorAttributes DescribeCustomRoutingEndpointGroup DescribeCustomRoutingListener DescribeEndpointGroup DescribeListener ListAccelerators ListByoipCidrs ListCustomRoutingAccelerators ListCustomRoutingEndpointGroups ListCustomRoutingListeners ListCustomRoutingPortMappings ListCustomRoutingPortMappingsByDestination ListEndpointGroups ListListeners ListTagsForResource ProvisionByoipCidr RemoveCustomRoutingEndpoints RemoveEndpoints TagResource UntagResource UpdateAccelerator UpdateAcceleratorAttributes UpdateCustomRoutingAccelerator UpdateCustomRoutingAcceleratorAttributes UpdateCustomRoutingListener UpdateEndpointGroup UpdateListener WithdrawByoipCidr";
+
 /** Every operation of the OpenAPI document, in specification order. */
-export const OPERATION_IDS = [
-  "AddCustomRoutingEndpoints",
-  "AddEndpoints",
-  "AdvertiseByoipCidr",
-  "AllowCustomRoutingTraffic",
-  "CreateAccelerator",
-  "CreateCustomRoutingAccelerator",
-  "CreateCustomRoutingEndpointGroup",
-  "CreateCustomRoutingListener",
-  "CreateEndpointGroup",
-  "CreateListener",
-  "DeleteAccelerator",
-  "DeleteCustomRoutingAccelerator",
-  "DeleteCustomRoutingEndpointGroup",
-  "DeleteCustomRoutingListener",
-  "DeleteEndpointGroup",
-  "DeleteListener",
-  "DenyCustomRoutingTraffic",
-  "DeprovisionByoipCidr",
-  "DescribeAccelerator",
-  "DescribeAcceleratorAttributes",
-  "DescribeCustomRoutingAccelerator",
-  "DescribeCustomRoutingAcceleratorAttributes",
-  "DescribeCustomRoutingEndpointGroup",
-  "DescribeCustomRoutingListener",
-  "DescribeEndpointGroup",
-  "DescribeListener",
-  "ListAccelerators",
-  "ListByoipCidrs",
-  "ListCustomRoutingAccelerators",
-  "ListCustomRoutingEndpointGroups",
-  "ListCustomRoutingListeners",
-  "ListCustomRoutingPortMappings",
-  "ListCustomRoutingPortMappingsByDestination",
-  "ListEndpointGroups",
-  "ListListeners",
-  "ListTagsForResource",
-  "ProvisionByoipCidr",
-  "RemoveCustomRoutingEndpoints",
-  "RemoveEndpoints",
-  "TagResource",
-  "UntagResource",
-  "UpdateAccelerator",
-  "UpdateAcceleratorAttributes",
-  "UpdateCustomRoutingAccelerator",
-  "UpdateCustomRoutingAcceleratorAttributes",
-  "UpdateCustomRoutingListener",
-  "UpdateEndpointGroup",
-  "UpdateListener",
-  "WithdrawByoipCidr",
-] as const;
+export const OPERATION_IDS: readonly string[] = OPERATION_ID_LIST.split(" ");
 
 /** Identifier of one operation. */
-export type OperationId = (typeof OPERATION_IDS)[number];
-
-/** Operations whose request also carries pagination query parameters. */
-const PAGINATED: ReadonlySet<string> = new Set([
-  "ListAccelerators",
-  "ListByoipCidrs",
-  "ListCustomRoutingAccelerators",
-  "ListCustomRoutingEndpointGroups",
-  "ListCustomRoutingListeners",
-  "ListCustomRoutingPortMappings",
-  "ListCustomRoutingPortMappingsByDestination",
-  "ListEndpointGroups",
-  "ListListeners",
-]);
+export type OperationId = string;
 
 /** Path of one operation, including its `X-Amz-Target` selector. */
 export function operationPath(operationId: string): string {
@@ -719,27 +660,9 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
   operationId,
 }));
 
-/** Recursively redacts credentials from strings inside a parsed JSON value. */
-function redactValue(value: unknown): unknown {
-  if (typeof value === "string") {
-    return redactSecrets(value);
-  }
-  if (Array.isArray(value)) {
-    return value.map(redactValue);
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = redactValue(entry);
-    }
-    return out;
-  }
-  return value;
-}
-
 function parseBody(text: string, operationId: string): unknown {
   const trimmed = text.trim();
-  if (trimmed.length === 0) {
+  if (trimmed === "") {
     return {};
   }
   try {
@@ -750,26 +673,23 @@ function parseBody(text: string, operationId: string): unknown {
 }
 
 function parseErrorBody(text: string): unknown {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) {
+  const redacted = redactSecrets(text).trim();
+  if (redacted === "") {
     return {};
   }
   try {
-    return redactValue(JSON.parse(trimmed) as unknown);
+    return JSON.parse(redacted) as unknown;
   } catch {
-    return redactSecrets(trimmed);
+    return redacted;
   }
 }
 
 function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "__type" in body) {
-    const raw = (body as Record<string, unknown>)["__type"];
-    if (typeof raw === "string") {
-      const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
-    }
-  }
-  return undefined;
+  const raw =
+    body !== null && typeof body === "object"
+      ? (body as Record<string, unknown>)["__type"]
+      : undefined;
+  return typeof raw === "string" ? raw.split("#").pop() : undefined;
 }
 
 /**
@@ -789,10 +709,10 @@ export class GlobalAcceleratorClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: GlobalAcceleratorClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://globalaccelerator.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? serviceHost(config.region ?? DEFAULT_REGION)).replace(
+      /\/+$/,
+      ""
+    );
     this.defaultHeaders = sanitizeHeaders({
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
@@ -818,25 +738,22 @@ export class GlobalAcceleratorClient {
   async invoke<T = JsonObject>(
     operationId: OperationId,
     body: JsonObject = {},
-    options?: RequestOptions,
-    paginated = false
+    options?: RequestOptions
   ): Promise<T> {
-    const query = paginated
-      ? {
-          MaxResults: body.MaxResults as number | undefined,
-          NextToken: body.NextToken as string | undefined,
-        }
-      : {};
-    const url = this.buildUrl(appendQuery(operationPath(operationId), query));
+    const url = this.buildUrl(
+      appendQuery(operationPath(operationId), {
+        MaxResults: body.MaxResults as number | undefined,
+        NextToken: body.NextToken as string | undefined,
+      })
+    );
     assertNoPrototypePollution(body);
     const payload = JSON.stringify(body);
     assertPayloadSize(payload);
-    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
+    const extraHeaders = Object.entries(sanitizeHeaders(options?.headers ?? {}));
     const external = options?.signal ?? this.signal;
-    const cancelled = (): boolean => isAborted(external);
 
     for (let attempt = 0; ; attempt += 1) {
-      if (cancelled()) {
+      if (isAborted(external)) {
         throw abortError(external);
       }
       const controller = new AbortController();
@@ -848,7 +765,7 @@ export class GlobalAcceleratorClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(extraHeaders)) {
+        for (const [key, value] of extraHeaders) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -862,7 +779,7 @@ export class GlobalAcceleratorClient {
           return parseBody(text, operationId) as T;
         }
         const parsed = parseErrorBody(text);
-        if (!cancelled() && isRetryableStatus(response.status) && attempt < this.maxRetries) {
+        if (!isAborted(external) && isRetryableStatus(response.status) && attempt < this.maxRetries) {
           await sleep(nextBackoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
@@ -876,15 +793,14 @@ export class GlobalAcceleratorClient {
         if (
           error instanceof GlobalAcceleratorApiError ||
           error instanceof MalformedResponseError ||
-          cancelled()
+          isAborted(external)
         ) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(nextBackoffMs(attempt, 50, null), external);
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(nextBackoffMs(attempt, 50, null), external);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -899,16 +815,18 @@ export class GlobalAcceleratorClient {
  * {@link GlobalAcceleratorClient.invoke}, so the transport exists once.
  */
 for (const operationId of OPERATION_IDS) {
-  const method = operationId.charAt(0).toLowerCase() + operationId.slice(1);
-  const paginated = PAGINATED.has(operationId);
-  Object.defineProperty(GlobalAcceleratorClient.prototype, method, {
-    value(this: GlobalAcceleratorClient, body: JsonObject = {}, options?: RequestOptions) {
-      return this.invoke(operationId, body, options, paginated);
-    },
-    writable: true,
-    configurable: true,
-    enumerable: false,
-  });
+  Object.defineProperty(
+    GlobalAcceleratorClient.prototype,
+    operationId.charAt(0).toLowerCase() + operationId.slice(1),
+    {
+      value(this: GlobalAcceleratorClient, body: JsonObject = {}, options?: RequestOptions) {
+        return this.invoke(operationId, body, options);
+      },
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    }
+  );
 }
 
 /** The client with every generated operation method available. */

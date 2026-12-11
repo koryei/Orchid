@@ -6,7 +6,7 @@
 
 /** True when `signal` exists and has already been aborted. */
 export function isAborted(signal?: AbortSignal): boolean {
-  return signal !== undefined && signal.aborted;
+  return signal?.aborted === true;
 }
 
 /** Error used for every abort, keeping the abort reason when one is present. */
