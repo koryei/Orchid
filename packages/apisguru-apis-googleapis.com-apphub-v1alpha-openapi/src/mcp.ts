@@ -9,6 +9,8 @@ import {
   type ServiceProjectAttachment,
   type Workload,
 } from "./client";
+import { checkBounds } from "./hardening";
+import { findPoisonKey } from "./safety";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -45,34 +47,75 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-apphub-v1alpha-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const zJson = z.record(z.unknown());
+/** Maximum nesting depth accepted by the free-form JSON schema. */
+export const MAX_SCHEMA_DEPTH = 8;
+/** Maximum node count accepted by the free-form JSON schema. */
+export const MAX_SCHEMA_NODES = 2_000;
+/** Maximum length of a resource name accepted by a tool schema. */
+export const MAX_RESOURCE_NAME = 1_024;
+/** Maximum length of a free-text query parameter. */
+export const MAX_QUERY_TEXT = 4_096;
+/** Maximum number of entries in a list parameter. */
+export const MAX_LIST_ITEMS = 256;
+
+const zResourceName = z.string().min(1).max(MAX_RESOURCE_NAME);
+
+/**
+ * Free-form JSON object with bounded size, bounded depth and a refusal of
+ * prototype-polluting keys. The checks run on the RAW value before Zod turns it
+ * into a record, because rebuilding a record would silently drop `__proto__`.
+ */
+const zJson = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === undefined) {
+      return;
+    }
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expected a JSON object" });
+      return;
+    }
+    if (findPoisonKey(value) !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Prototype-polluting key rejected" });
+      return;
+    }
+    try {
+      checkBounds(value, MAX_SCHEMA_DEPTH, MAX_SCHEMA_NODES);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Payload out of bounds",
+      });
+    }
+  })
+  .transform((value) => value as Record<string, unknown>);
 
 const zPage = {
-  filter: z.string().optional().describe("Filter expression (AIP-160)"),
-  orderBy: z.string().optional().describe("Hint for how to order the results"),
-  pageSize: z.number().int().nonnegative().optional().describe("Maximum number of results to return"),
-  pageToken: z.string().optional().describe("Token identifying the page of results to return"),
+  filter: z.string().max(MAX_QUERY_TEXT).optional().describe("Filter expression (AIP-160)"),
+  orderBy: z.string().max(MAX_QUERY_TEXT).optional().describe("Hint for how to order the results"),
+  pageSize: z.number().int().nonnegative().max(1_000).optional().describe("Maximum number of results to return"),
+  pageToken: z.string().max(MAX_QUERY_TEXT).optional().describe("Token identifying the page of results to return"),
 };
 
 const zNameOnly = z
   .object({
-    name: z.string().min(1).describe("Resource name, e.g. projects/p/locations/global/serviceProjectAttachments/s"),
+    name: zResourceName.describe("Resource name, e.g. projects/p/locations/global/serviceProjectAttachments/s"),
   })
   .strict();
 
 const zParentOnly = z
   .object({
-    parent: z.string().min(1).describe("Parent resource, e.g. projects/p/locations/us-east1"),
+    parent: zResourceName.describe("Parent resource, e.g. projects/p/locations/us-east1"),
   })
   .strict();
 
-const zListByName = z.object({ name: z.string().min(1).describe("Resource that owns the collection"), ...zPage }).strict();
-const zListByParent = z.object({ parent: z.string().min(1).describe("Parent resource"), ...zPage }).strict();
+const zListByName = z.object({ name: zResourceName.describe("Resource that owns the collection"), ...zPage }).strict();
+const zListByParent = z.object({ parent: zResourceName.describe("Parent resource"), ...zPage }).strict();
 
 const zDelete = z
   .object({
-    name: z.string().min(1).describe("Resource name of the service project attachment to delete"),
-    requestId: z.string().optional().describe("Idempotency token (UUID) for the request"),
+    name: zResourceName.describe("Resource name of the service project attachment to delete"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional().describe("Idempotency token (UUID) for the request"),
   })
   .strict();
 
@@ -80,15 +123,15 @@ const zAttributes = zJson.optional().describe("Consumer provided attributes");
 
 const zWorkload = z
   .object({
-    name: z.string().optional(),
-    displayName: z.string().optional(),
-    description: z.string().optional(),
-    discoveredWorkload: z.string().optional(),
+    name: z.string().max(MAX_RESOURCE_NAME).optional(),
+    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
+    description: z.string().max(MAX_QUERY_TEXT).optional(),
+    discoveredWorkload: z.string().max(MAX_RESOURCE_NAME).optional(),
     attributes: zAttributes,
-    state: z.string().optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    state: z.string().max(64).optional(),
+    uid: z.string().max(128).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
     workloadReference: zJson.optional(),
     workloadProperties: zJson.optional(),
   })
@@ -96,139 +139,160 @@ const zWorkload = z
 
 const zApplication = z
   .object({
-    name: z.string().optional(),
-    displayName: z.string().optional(),
-    description: z.string().optional(),
+    name: z.string().max(MAX_RESOURCE_NAME).optional(),
+    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
+    description: z.string().max(MAX_QUERY_TEXT).optional(),
     scope: zJson.optional(),
     attributes: zAttributes,
-    state: z.string().optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    state: z.string().max(64).optional(),
+    uid: z.string().max(128).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
   })
   .strict();
 
 const zService = z
   .object({
-    name: z.string().optional(),
-    displayName: z.string().optional(),
-    description: z.string().optional(),
-    discoveredService: z.string().optional(),
+    name: z.string().max(MAX_RESOURCE_NAME).optional(),
+    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
+    description: z.string().max(MAX_QUERY_TEXT).optional(),
+    discoveredService: z.string().max(MAX_RESOURCE_NAME).optional(),
     serviceReference: zJson.optional(),
     serviceProperties: zJson.optional(),
     attributes: zAttributes,
-    state: z.string().optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    state: z.string().max(64).optional(),
+    uid: z.string().max(128).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
   })
   .strict();
 
 const zServiceProjectAttachment = z
   .object({
-    name: z.string().optional(),
-    serviceProject: z.string().optional(),
-    state: z.string().optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
+    name: z.string().max(MAX_RESOURCE_NAME).optional(),
+    serviceProject: z.string().max(MAX_RESOURCE_NAME).optional(),
+    state: z.string().max(64).optional(),
+    uid: z.string().max(128).optional(),
+    createTime: z.string().max(64).optional(),
   })
   .strict();
 
 const zPolicy = z
   .object({
-    version: z.number().int().optional(),
-    bindings: z.array(zJson).optional(),
-    auditConfigs: z.array(zJson).optional(),
-    etag: z.string().optional(),
+    version: z.number().int().min(0).max(1_000).optional(),
+    bindings: z.array(zJson).max(MAX_LIST_ITEMS).optional(),
+    auditConfigs: z.array(zJson).max(MAX_LIST_ITEMS).optional(),
+    etag: z.string().max(MAX_QUERY_TEXT).optional(),
   })
   .strict();
 
 const zPatchWorkload = z
   .object({
-    name: z.string().min(1).describe("Resource name of the workload"),
-    requestId: z.string().optional().describe("Idempotency token (UUID) for the request"),
-    updateMask: z.string().optional().describe("Comma separated field mask of the fields to overwrite"),
+    name: zResourceName.describe("Resource name of the workload"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional().describe("Idempotency token (UUID) for the request"),
+    updateMask: z.string().max(MAX_QUERY_TEXT).optional().describe("Comma separated field mask of the fields to overwrite"),
     workload: zWorkload.describe("Workload resource to apply"),
   })
   .strict();
 
 const zCancelOperation = z
   .object({
-    name: z.string().min(1).describe("Resource name of the operation to cancel"),
+    name: zResourceName.describe("Resource name of the operation to cancel"),
   })
   .strict();
 
 const zDetach = z
   .object({
-    name: z.string().min(1).describe("Host or service project resource name"),
+    name: zResourceName.describe("Host or service project resource name"),
   })
   .strict();
 
 const zCreateApplication = z
   .object({
-    parent: z.string().min(1),
-    applicationId: z.string().optional().describe("Required application identifier"),
-    requestId: z.string().optional(),
+    parent: zResourceName,
+    applicationId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required application identifier"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
     application: zApplication,
   })
   .strict();
 
 const zCreateServiceProjectAttachment = z
   .object({
-    parent: z.string().min(1),
-    serviceProjectAttachmentId: z.string().optional().describe("Required attachment identifier"),
-    requestId: z.string().optional(),
+    parent: zResourceName,
+    serviceProjectAttachmentId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required attachment identifier"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
     serviceProjectAttachment: zServiceProjectAttachment,
   })
   .strict();
 
 const zCreateService = z
   .object({
-    parent: z.string().min(1),
-    serviceId: z.string().optional().describe("Required service identifier"),
-    requestId: z.string().optional(),
+    parent: zResourceName,
+    serviceId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required service identifier"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
     service: zService,
   })
   .strict();
 
 const zCreateWorkload = z
   .object({
-    parent: z.string().min(1),
-    workloadId: z.string().optional().describe("Required workload identifier"),
-    requestId: z.string().optional(),
+    parent: zResourceName,
+    workloadId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required workload identifier"),
+    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
     workload: zWorkload,
   })
   .strict();
 
 const zGetIamPolicy = z
   .object({
-    resource: z.string().min(1),
-    requestedPolicyVersion: z.number().int().optional().describe("Maximum policy version used to format the policy"),
+    resource: zResourceName,
+    requestedPolicyVersion: z.number().int().min(0).max(64).optional().describe("Maximum policy version used to format the policy"),
   })
   .strict();
 
 const zSetIamPolicy = z
   .object({
-    resource: z.string().min(1),
+    resource: zResourceName,
     policy: zPolicy,
-    updateMask: z.string().optional(),
+    updateMask: z.string().max(MAX_QUERY_TEXT).optional(),
   })
   .strict();
 
 const zTestIamPermissions = z
   .object({
-    resource: z.string().min(1),
-    permissions: z.array(z.string().min(1)).min(1).describe("Permissions to check for the resource"),
+    resource: zResourceName,
+    permissions: z.array(z.string().min(1).max(256)).min(1).max(MAX_LIST_ITEMS).describe("Permissions to check for the resource"),
   })
   .strict();
+
+/** Maximum length of an error message echoed back through an MCP result. */
+const MAX_ERROR_TEXT = 512;
+
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /(access_token|api_key|apikey|token|password|secret)=([^&\s"']+)/gi,
+];
+
+/** Strip credential material from a message before it leaves the process. */
+function redactText(text: string): string {
+  let output = text;
+  for (const pattern of SECRET_PATTERNS) {
+    output = output.replace(pattern, (match: string, name?: string): string =>
+      name === undefined ? "Bearer [REDACTED]" : `${name}=[REDACTED]`
+    );
+  }
+  return output;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
   return { content: [{ type: "text", text }] };
 }
 
+/** Build an error result that never echoes credentials or oversized messages. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactText(raw).slice(0, MAX_ERROR_TEXT);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -241,14 +305,15 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      content: [{ type: "text", text: `Invalid input: ${parsed.error.issues[0]?.message ?? "schema mismatch"}` }],
+      isError: true,
+    };
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
