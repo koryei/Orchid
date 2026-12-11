@@ -2,7 +2,9 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
+  createTokenProvider,
   type AuthorizationListResult,
   type AuthorizationPropertiesFormat,
   type AuthorizationParams,
@@ -48,6 +50,8 @@ export {
   type SubResource,
   type SubscriptionParams,
   type TagsObject,
+  type TokenProvider,
+  type TokenProviderOptions,
 } from "./client";
 
 export {
