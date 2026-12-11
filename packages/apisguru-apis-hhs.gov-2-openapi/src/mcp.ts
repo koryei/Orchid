@@ -13,6 +13,7 @@ import {
   type TagLanguage,
   type TagType,
 } from "./client";
+import { assertSafeStructure, redactSecrets, sanitizeRecord } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -49,13 +50,24 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-hhs.gov-2-openapi";
 const SERVER_VERSION = "2.0.0";
 
-const idSchema = z.number().int().min(1).describe("Numeric record identifier");
+/**
+ * Bound every free-form string so a hostile payload cannot force the schema
+ * (or anything downstream) into pathological work.
+ */
+const MAX_TEXT = 512;
+
+const text = (description: string): z.ZodString =>
+  z.string().min(1).max(MAX_TEXT).describe(description);
+const optionalText = (description: string): z.ZodOptional<z.ZodString> =>
+  z.string().min(1).max(MAX_TEXT).optional().describe(description);
+
+const idSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe("Numeric record identifier");
 const formatSchema = z
   .enum(["json", "xml", "html"])
   .describe("Response rendering format appended to the path");
 const maxSchema = z.number().int().min(1).max(10_000).optional().describe("Maximum number of records to return");
-const offsetSchema = z.number().int().min(0).optional().describe("Offset of the record set for pagination");
-const sortSchema = z.string().min(1).optional().describe("Comma separated sort fields, prefix with - for descending");
+const offsetSchema = z.number().int().min(0).max(1_000_000).optional().describe("Offset of the record set for pagination");
+const sortSchema = optionalText("Comma separated sort fields, prefix with - for descending");
 const displayMethodSchema = z
   .enum(["mv", "list", "feed"])
   .optional()
@@ -71,7 +83,7 @@ const listShape = {
 
 const searchInputSchema = z
   .object({
-    q: z.string().min(1).describe("Lucene search query supplied by the user"),
+    q: text("Lucene search query supplied by the user"),
     ...listShape,
   })
   .strict();
@@ -91,56 +103,56 @@ const idOnlyInputSchema = z.object({ id: idSchema }).strict();
 const mediaListInputSchema = z
   .object({
     ...listShape,
-    order: z.string().min(1).optional().describe("Ascending or descending order"),
-    mediaTypes: z.string().min(1).optional().describe("Restrict to the supplied media types"),
-    name: z.string().min(1).optional().describe("Exact media name, case insensitive"),
+    order: optionalText("Ascending or descending order"),
+    mediaTypes: optionalText("Restrict to the supplied media types"),
+    name: optionalText("Exact media name, case insensitive"),
     collectionId: z.number().int().optional().describe("Restrict to a collection"),
-    nameContains: z.string().min(1).optional().describe("Partial media name, case insensitive"),
-    descriptionContains: z.string().min(1).optional().describe("Partial description, case insensitive"),
-    sourceUrl: z.string().min(1).optional().describe("Exact source URL"),
-    sourceUrlContains: z.string().min(1).optional().describe("Partial source URL"),
-    customThumbnailUrl: z.string().min(1).optional().describe("Exact custom thumbnail URL"),
-    customThumbnailUrlContains: z.string().min(1).optional().describe("Partial custom thumbnail URL"),
-    dateContentAuthored: z.string().min(1).optional().describe("Authored on the given day (RFC 3339)"),
-    dateContentUpdated: z.string().min(1).optional().describe("Updated on the given day (RFC 3339)"),
-    dateContentPublished: z.string().min(1).optional().describe("Published on the given day (RFC 3339)"),
-    dateContentReviewed: z.string().min(1).optional().describe("Reviewed on the given day (RFC 3339)"),
-    dateSyndicationCaptured: z.string().min(1).optional().describe("Syndication captured on the given day"),
-    dateSyndicationUpdated: z.string().min(1).optional().describe("Syndication updated on the given day"),
-    contentAuthoredSinceDate: z.string().min(1).optional().describe("Authored since the given day"),
-    contentAuthoredBeforeDate: z.string().min(1).optional().describe("Authored before the given day"),
-    contentAuthoredInRange: z.string().min(1).optional().describe("Authored within a comma separated range"),
-    contentUpdatedSinceDate: z.string().min(1).optional().describe("Updated since the given day"),
-    contentUpdatedBeforeDate: z.string().min(1).optional().describe("Updated before the given day"),
-    contentUpdatedInRange: z.string().min(1).optional().describe("Updated within a comma separated range"),
-    contentPublishedSinceDate: z.string().min(1).optional().describe("Published since the given day"),
-    contentPublishedBeforeDate: z.string().min(1).optional().describe("Published before the given day"),
-    contentPublishedInRange: z.string().min(1).optional().describe("Published within a comma separated range"),
-    contentReviewedSinceDate: z.string().min(1).optional().describe("Reviewed since the given day"),
-    contentReviewedBeforeDate: z.string().min(1).optional().describe("Reviewed before the given day"),
-    contentReviewedInRange: z.string().min(1).optional().describe("Reviewed within a comma separated range"),
-    syndicationCapturedSinceDate: z.string().min(1).optional().describe("Syndication captured since day"),
-    syndicationCapturedBeforeDate: z.string().min(1).optional().describe("Syndication captured before day"),
-    syndicationCapturedInRange: z.string().min(1).optional().describe("Syndication captured in range"),
-    syndicationUpdatedSinceDate: z.string().min(1).optional().describe("Syndication updated since day"),
-    syndicationUpdatedBeforeDate: z.string().min(1).optional().describe("Syndication updated before day"),
-    syndicationUpdatedInRange: z.string().min(1).optional().describe("Syndication updated in range"),
-    syndicationVisibleSinceDate: z.string().min(1).optional().describe("Syndication visible since day"),
-    syndicationVisibleBeforeDate: z.string().min(1).optional().describe("Syndication visible before day"),
-    syndicationVisibleInRange: z.string().min(1).optional().describe("Syndication visible in range"),
+    nameContains: optionalText("Partial media name, case insensitive"),
+    descriptionContains: optionalText("Partial description, case insensitive"),
+    sourceUrl: optionalText("Exact source URL"),
+    sourceUrlContains: optionalText("Partial source URL"),
+    customThumbnailUrl: optionalText("Exact custom thumbnail URL"),
+    customThumbnailUrlContains: optionalText("Partial custom thumbnail URL"),
+    dateContentAuthored: optionalText("Authored on the given day (RFC 3339)"),
+    dateContentUpdated: optionalText("Updated on the given day (RFC 3339)"),
+    dateContentPublished: optionalText("Published on the given day (RFC 3339)"),
+    dateContentReviewed: optionalText("Reviewed on the given day (RFC 3339)"),
+    dateSyndicationCaptured: optionalText("Syndication captured on the given day"),
+    dateSyndicationUpdated: optionalText("Syndication updated on the given day"),
+    contentAuthoredSinceDate: optionalText("Authored since the given day"),
+    contentAuthoredBeforeDate: optionalText("Authored before the given day"),
+    contentAuthoredInRange: optionalText("Authored within a comma separated range"),
+    contentUpdatedSinceDate: optionalText("Updated since the given day"),
+    contentUpdatedBeforeDate: optionalText("Updated before the given day"),
+    contentUpdatedInRange: optionalText("Updated within a comma separated range"),
+    contentPublishedSinceDate: optionalText("Published since the given day"),
+    contentPublishedBeforeDate: optionalText("Published before the given day"),
+    contentPublishedInRange: optionalText("Published within a comma separated range"),
+    contentReviewedSinceDate: optionalText("Reviewed since the given day"),
+    contentReviewedBeforeDate: optionalText("Reviewed before the given day"),
+    contentReviewedInRange: optionalText("Reviewed within a comma separated range"),
+    syndicationCapturedSinceDate: optionalText("Syndication captured since day"),
+    syndicationCapturedBeforeDate: optionalText("Syndication captured before day"),
+    syndicationCapturedInRange: optionalText("Syndication captured in range"),
+    syndicationUpdatedSinceDate: optionalText("Syndication updated since day"),
+    syndicationUpdatedBeforeDate: optionalText("Syndication updated before day"),
+    syndicationUpdatedInRange: optionalText("Syndication updated in range"),
+    syndicationVisibleSinceDate: optionalText("Syndication visible since day"),
+    syndicationVisibleBeforeDate: optionalText("Syndication visible before day"),
+    syndicationVisibleInRange: optionalText("Syndication visible in range"),
     languageId: z.number().int().optional().describe("Written in the language with this id"),
-    languageName: z.string().min(1).optional().describe("Written in the language with this name"),
-    languageIsoCode: z.string().min(1).optional().describe("Written in the language with this 639-2 code"),
-    hash: z.string().min(1).optional().describe("Exact content hash"),
-    hashContains: z.string().min(1).optional().describe("Partial content hash"),
+    languageName: optionalText("Written in the language with this name"),
+    languageIsoCode: optionalText("Written in the language with this 639-2 code"),
+    hash: optionalText("Exact content hash"),
+    hashContains: optionalText("Partial content hash"),
     sourceId: z.number().int().optional().describe("Belongs to the source with this id"),
-    sourceName: z.string().min(1).optional().describe("Belongs to the source with this name"),
-    sourceNameContains: z.string().min(1).optional().describe("Belongs to the source with this partial name"),
-    sourceAcronym: z.string().min(1).optional().describe("Belongs to the source with this acronym"),
-    sourceAcronymContains: z.string().min(1).optional().describe("Belongs to the source with this partial acronym"),
-    tagIds: z.string().min(1).optional().describe("Comma separated tag ids"),
-    restrictToSet: z.string().min(1).optional().describe("Comma separated media ids"),
-    createdBy: z.string().min(1).optional().describe("Creator value"),
+    sourceName: optionalText("Belongs to the source with this name"),
+    sourceNameContains: optionalText("Belongs to the source with this partial name"),
+    sourceAcronym: optionalText("Belongs to the source with this acronym"),
+    sourceAcronymContains: optionalText("Belongs to the source with this partial acronym"),
+    tagIds: optionalText("Comma separated tag ids"),
+    restrictToSet: optionalText("Comma separated media ids"),
+    createdBy: optionalText("Creator value"),
   })
   .strict();
 
@@ -148,7 +160,7 @@ const popularMediaInputSchema = z.object({ format: formatSchema, ...listShape })
 
 const mediaSearchInputSchema = z
   .object({
-    q: z.string().min(1).describe("Keyword or URL search query"),
+    q: text("Keyword or URL search query"),
     ...listShape,
   })
   .strict();
@@ -161,12 +173,12 @@ const mediaEmbedInputSchema = z
   .object({
     id: idSchema,
     flavor: z.enum(["javascript", "iframe"]).optional().describe("Embed flavor"),
-    width: z.number().int().min(1).optional().describe("Iframe width in pixels"),
-    height: z.number().int().min(1).optional().describe("Iframe height in pixels"),
-    iframeName: z.string().min(1).optional().describe("Iframe element name"),
+    width: z.number().int().min(1).max(10_000).optional().describe("Iframe width in pixels"),
+    height: z.number().int().min(1).max(10_000).optional().describe("Iframe height in pixels"),
+    iframeName: optionalText("Iframe element name"),
     excludeJquery: boolSchema("Omit the JQuery library reference"),
     excludeDiv: boolSchema("Omit the div to insert content into"),
-    divId: z.string().min(1).optional().describe("Name of the div to insert content into"),
+    divId: optionalText("Name of the div to insert content into"),
     displayMethod: displayMethodSchema,
   })
   .strict();
@@ -177,17 +189,18 @@ const mediaSyndicateInputSchema = z
   .object({
     id: idSchema,
     format: formatSchema,
-    cssClass: z.string().min(1).optional().describe("CSS class to target for extraction"),
+    cssClass: optionalText("CSS class to target for extraction"),
     stripStyles: boolSchema("Remove inline styles"),
     stripScripts: boolSchema("Remove script tags"),
     stripImages: boolSchema("Remove image tags"),
     stripBreaks: boolSchema("Remove break tags"),
     stripClasses: boolSchema("Remove class attributes"),
-    fontSize: z.number().int().min(1).optional().describe("Font size in points for p, div and span tags"),
+    fontSize: z.number().int().min(1).max(200).optional().describe("Font size in points for p, div and span tags"),
     imageFloat: z.enum(["left", "right"]).optional().describe("CSS float applied to images"),
     imageMargin: z
       .string()
-      .regex(/^\d+(,\d+){3}$/)
+      .max(32)
+      .regex(/^\d{1,4}(,\d{1,4}){3}$/)
       .optional()
       .describe("Four CSV pixel margins: north,east,south,west"),
     autoplay: boolSchema("Autoplay embedded video"),
@@ -207,11 +220,11 @@ const tagListInputSchema = z
   .object({
     format: formatSchema,
     ...listShape,
-    name: z.string().min(1).optional().describe("Tag name"),
-    nameContains: z.string().min(1).optional().describe("Partial tag name"),
+    name: optionalText("Tag name"),
+    nameContains: optionalText("Partial tag name"),
     mediaId: z.number().int().optional().describe("Tags associated with this media id"),
     typeId: z.number().int().optional().describe("Tags of this tag type id"),
-    typeName: z.string().min(1).optional().describe("Tags of this tag type name"),
+    typeName: optionalText("Tags of this tag type name"),
   })
   .strict();
 
@@ -226,11 +239,24 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Turn any failure into a tool error result.
+ *
+ * Zod issues are summarised without echoing the submitted value, and every
+ * message is passed through {@link redactSecrets} so a token can never leak.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  let message = "Unknown error";
+  if (error instanceof z.ZodError) {
+    const paths = error.issues.map((issue) => issue.path.join(".") || "input").slice(0, 5);
+    message = `Invalid input for: ${paths.join(", ")}`;
+  } else if (error instanceof Error) {
+    message = error.message;
+  }
+  const safe = redactSecrets(message);
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -242,6 +268,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeStructure(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -339,7 +366,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: mediaListInputSchema,
       handler: (input) =>
         run(mediaListInputSchema, input, (p) => {
-          const rest: Record<string, unknown> = { ...p };
+          const rest: Record<string, unknown> = sanitizeRecord({ ...p });
           return client.listMedia(rest);
         }),
     },
@@ -643,7 +670,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { InputRejected, redactSecrets, safeHeader, safeQueryValue, safeSegment, safeUrl } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -359,6 +360,13 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /**
+   * Single-flight OAuth token refresh.
+   *
+   * Concurrent callers share one in-flight refresh, so a burst of 401s can
+   * never mint (or leak) more than one token.
+   */
+  refreshToken?: () => Promise<string>;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -367,7 +375,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -376,22 +384,15 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.digitalmedia.hhs.gov/api/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const PATH_SEGMENT = /^[A-Za-z0-9._~:@-]+$/;
+const MAX_RESPONSE_CHARS = 8_000_000;
 
 /** Encode a single path parameter, rejecting traversal sequences. */
 function seg(value: string | number): string {
-  const text = String(value);
-  if (!PATH_SEGMENT.test(text) || text.includes("..")) {
-    throw new Error(`Invalid path segment: ${text}`);
-  }
-  return encodeURIComponent(text);
+  return safeSegment(value);
 }
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+  return safeHeader("X-Custom", value)[1];
 }
 
 function sleep(ms: number): Promise<void> {
@@ -401,6 +402,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
+  if (text.length > MAX_RESPONSE_CHARS) {
+    throw new ApiError("Response body too large", 0, undefined);
+  }
   if (text.length === 0) {
     return undefined;
   }
@@ -408,9 +412,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
-    return text;
+    return text.slice(0, 512);
   }
 }
 
@@ -428,6 +432,10 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshToken?: () => Promise<string>;
+  private refreshing: Promise<string> | null = null;
+  private accessToken: string | null = null;
+  private refreshCount = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -436,26 +444,46 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshToken = options.refreshToken;
+  }
+
+  /** How many token refreshes have actually run (mutex observability). */
+  get tokenRefreshes(): number {
+    return this.refreshCount;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: object): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    return safeUrl(this.baseUrl, path, query);
+  }
+
+  /**
+   * Refresh the access token at most once at a time.
+   *
+   * Concurrent callers await the same promise, so a refresh race cannot
+   * produce duplicate tokens or leave a half-updated credential behind.
+   */
+  async refreshAccessToken(): Promise<string> {
+    if (!this.refreshToken) {
+      throw new InputRejected("No token refresher configured");
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (this.refreshing) {
+      return this.refreshing;
     }
-    for (const [key, value] of Object.entries(query ?? {}) as [string, unknown][]) {
-      if (value === undefined || value === null || value === "") continue;
-      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") continue;
-      url.searchParams.set(key, String(value));
-    }
-    return url;
+    const pending = this.refreshToken().then(
+      (token) => {
+        this.accessToken = redactSecrets(token) === token ? token : "";
+        this.refreshCount += 1;
+        this.refreshing = null;
+        return token;
+      },
+      (error: unknown) => {
+        this.refreshing = null;
+        throw error;
+      }
+    );
+    this.refreshing = pending;
+    return pending;
   }
 
   /** `GET /resources.json` — global search across resources. */
@@ -696,9 +724,13 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          const [name, safeValue] = safeHeader(key, value);
+          headers.set(name, safeValue);
         }
         headers.set("Accept", "application/json");
+        if (this.accessToken !== null && this.accessToken !== "") {
+          headers.set("Authorization", `Bearer ${this.accessToken}`);
+        }
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
         const text = await response.text();
@@ -707,13 +739,19 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.refreshToken && attempt < this.maxRetries) {
+          const token = await this.refreshAccessToken();
+          const [name, safeValue] = safeHeader("Authorization", `Bearer ${token}`);
+          headers.set(name, safeValue);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof InputRejected) {
           throw error;
         }
         lastError = error;
@@ -747,3 +785,5 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+export { safeQueryValue };

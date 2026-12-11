@@ -1,0 +1,3 @@
+Subdirs: src test
+src: client.ts index.ts mcp.ts security.ts
+test: redteam.test.ts sdk.test.ts
