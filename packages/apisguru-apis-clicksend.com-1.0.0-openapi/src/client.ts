@@ -84,12 +84,87 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://rest.clicksend.com/v3";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const REDACTED = "[REDACTED]";
+const MAX_SEGMENT_LENGTH = 1024;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Keys that could rewrite a prototype when copied into a plain object. */
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const UNSAFE_SEGMENT = /[/\\%\u0000-\u001f\u007f]/;
+const CONTROL_CHARS = /[\r\n\u0000]/;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/** Reject object keys that could pollute a prototype chain. */
+export function assertSafeKey(key: string, where = "input"): string {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe key "${key}" rejected in ${where}`);
+  }
+  return key;
+}
+
+/** Reject CRLF / NUL characters that could split a header or status line. */
+export function sanitizeHeaderValue(value: string): string {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Validate an HTTP header name (RFC 7230 `token`). */
+export function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Percent-encode one path segment, refusing traversal and origin overrides.
+ *
+ * Values containing `/`, `\`, `%`, control characters or `..` are rejected so a
+ * hostile path parameter can never escape its segment or rewrite the URL host.
+ */
+export function safePathSegment(value: string, name = "value"): string {
+  if (value.length > MAX_SEGMENT_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (UNSAFE_SEGMENT.test(value) || value.includes("..")) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  return encodeURIComponent(value);
+}
+
+/** Serialize one query value, refusing control characters. */
+export function safeQueryValue(value: QueryValue, key: string): string | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  const text = String(value);
+  if (CONTROL_CHARS.test(text)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+  return text;
+}
+
+/** Strip credentials (`Basic`/`Bearer` schemes and known secrets) from text. */
+export function redactSecrets(
+  text: string,
+  secrets: readonly (string | undefined)[] = []
+): string {
+  let out = text.replace(
+    /\b(Basic|Bearer)\s+[A-Za-z0-9._~+/=-]+/gi,
+    (_match, scheme: string) => `${scheme} ${REDACTED}`
+  );
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 3) {
+      out = out.split(secret).join(REDACTED);
+    }
+  }
+  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -162,8 +237,10 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      assertSafeKey(key, "query");
+      const text = safeQueryValue(value, key);
+      if (text !== undefined) {
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -177,8 +254,13 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      return safePathSegment(String(value), name);
     });
+  }
+
+  /** Redact credentials from text before it reaches an error message or log. */
+  redact(text: string): string {
+    return redactSecrets(text, [this.apiKey, this.username]);
   }
 
   /** Dispatch any OpenAPI operation by method and path template. */
@@ -208,15 +290,25 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted) {
+        controller.abort();
+      } else {
+        options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.username !== undefined && this.apiKey !== undefined) {
-          headers.set("Authorization", encodeBasicAuth(this.username, this.apiKey));
+          headers.set(
+            "Authorization",
+            encodeBasicAuth(
+              sanitizeHeaderValue(this.username),
+              sanitizeHeaderValue(this.apiKey)
+            )
+          );
         }
         let payload: string | undefined;
         if (hasBody) {
@@ -240,7 +332,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -260,7 +356,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
