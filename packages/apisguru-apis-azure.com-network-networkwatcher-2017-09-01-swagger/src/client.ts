@@ -2,7 +2,7 @@
  * Zero-dependency TypeScript SDK for the Azure Network Watcher management API
  * (`apisguru-apis-azure.com-network-networkwatcher-2017-09-01-swagger`).
  *
- * Built on Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -414,90 +414,74 @@ export class ApiError extends Error {
   }
 }
 
-/** Resource scope of an operation: the number of path parameters it consumes minus one. */
-type Level = 0 | 1 | 2 | 3;
-
-/** `[method, operationId, client method name, scope, path suffix, takes body]`. */
-const OPS: readonly (readonly [string, string, string, Level, string, boolean])[] = [
-  ["GET", "NetworkWatchers_ListAll", "listAllNetworkWatchers", 0, "", false],
-  ["GET", "NetworkWatchers_List", "listNetworkWatchers", 1, "", false],
-  ["DELETE", "NetworkWatchers_Delete", "deleteNetworkWatcher", 2, "", false],
-  ["GET", "NetworkWatchers_Get", "getNetworkWatcher", 2, "", false],
-  ["PATCH", "NetworkWatchers_UpdateTags", "updateNetworkWatcherTags", 2, "", true],
-  ["PUT", "NetworkWatchers_CreateOrUpdate", "createOrUpdateNetworkWatcher", 2, "", true],
-  ["POST", "NetworkWatchers_ListAvailableProviders", "listAvailableProviders", 2, "/availableProvidersList", true],
-  ["POST", "NetworkWatchers_GetAzureReachabilityReport", "getAzureReachabilityReport", 2, "/azureReachabilityReport", true],
-  ["POST", "NetworkWatchers_SetFlowLogConfiguration", "setFlowLogConfiguration", 2, "/configureFlowLog", true],
-  ["POST", "NetworkWatchers_CheckConnectivity", "checkConnectivity", 2, "/connectivityCheck", true],
-  ["POST", "NetworkWatchers_VerifyIPFlow", "verifyIpFlow", 2, "/ipFlowVerify", true],
-  ["POST", "NetworkWatchers_GetNextHop", "getNextHop", 2, "/nextHop", true],
-  ["GET", "PacketCaptures_List", "listPacketCaptures", 2, "/packetCaptures", false],
-  ["DELETE", "PacketCaptures_Delete", "deletePacketCapture", 3, "", false],
-  ["GET", "PacketCaptures_Get", "getPacketCapture", 3, "", false],
-  ["PUT", "PacketCaptures_Create", "createPacketCapture", 3, "", true],
-  ["POST", "PacketCaptures_GetStatus", "getPacketCaptureStatus", 3, "/queryStatus", false],
-  ["POST", "PacketCaptures_Stop", "stopPacketCapture", 3, "/stop", false],
-  ["POST", "NetworkWatchers_GetFlowLogStatus", "getFlowLogStatus", 2, "/queryFlowLogStatus", true],
-  ["POST", "NetworkWatchers_GetTroubleshootingResult", "getTroubleshootingResult", 2, "/queryTroubleshootResult", true],
-  ["POST", "NetworkWatchers_GetVMSecurityRules", "getVmSecurityRules", 2, "/securityGroupView", true],
-  ["POST", "NetworkWatchers_GetTopology", "getTopology", 2, "/topology", true],
-  ["POST", "NetworkWatchers_GetTroubleshooting", "getTroubleshooting", 2, "/troubleshoot", true],
-];
-
-const SUBSCRIPTION_ONLY = "/subscriptions/{subscriptionId}";
-const RESOURCE_GROUP = `${SUBSCRIPTION_ONLY}/resourceGroups/{resourceGroupName}`;
-const WATCHERS = `${RESOURCE_GROUP}/providers/Microsoft.Network/networkWatchers`;
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const WATCHERS = `${RG}/providers/Microsoft.Network/networkWatchers`;
 const WATCHER = `${WATCHERS}/{networkWatcherName}`;
-const CAPTURE = `${WATCHER}/packetCaptures/{packetCaptureName}`;
 
-/** Path prefix of each scope. */
-const BASES: readonly [string, string, string, string] = [
-  `${SUBSCRIPTION_ONLY}/providers/Microsoft.Network/networkWatchers`,
+/**
+ * Path prefix of each resource scope. Scope `n` holds `n + 1` placeholders,
+ * so the prefix alone describes which parameters a call consumes.
+ */
+const BASES = [
+  `${SUB}/providers/Microsoft.Network/networkWatchers`,
   WATCHERS,
   WATCHER,
-  CAPTURE,
-];
+  `${WATCHER}/packetCaptures/{packetCaptureName}`,
+] as const;
 
-/** Path parameter names consumed by each scope, in call order. */
-const PARAMS: readonly [readonly string[], readonly string[], readonly string[], readonly string[]] = [
-  ["subscriptionId"],
-  ["subscriptionId", "resourceGroupName"],
-  ["subscriptionId", "resourceGroupName", "networkWatcherName"],
-  ["subscriptionId", "resourceGroupName", "networkWatcherName", "packetCaptureName"],
-];
+/**
+ * Operation table: `[method, operationId, client method, scope, path suffix, takes body]`.
+ * The path template of an operation is `BASES[scope] + suffix`.
+ */
+const OPS = [
+  ["GET", "NetworkWatchers_ListAll", "listAllNetworkWatchers", 0, "", 0],
+  ["GET", "NetworkWatchers_List", "listNetworkWatchers", 1, "", 0],
+  ["DELETE", "NetworkWatchers_Delete", "deleteNetworkWatcher", 2, "", 0],
+  ["GET", "NetworkWatchers_Get", "getNetworkWatcher", 2, "", 0],
+  ["PATCH", "NetworkWatchers_UpdateTags", "updateNetworkWatcherTags", 2, "", 1],
+  ["PUT", "NetworkWatchers_CreateOrUpdate", "createOrUpdateNetworkWatcher", 2, "", 1],
+  ["POST", "NetworkWatchers_ListAvailableProviders", "listAvailableProviders", 2, "/availableProvidersList", 1],
+  ["POST", "NetworkWatchers_GetAzureReachabilityReport", "getAzureReachabilityReport", 2, "/azureReachabilityReport", 1],
+  ["POST", "NetworkWatchers_SetFlowLogConfiguration", "setFlowLogConfiguration", 2, "/configureFlowLog", 1],
+  ["POST", "NetworkWatchers_CheckConnectivity", "checkConnectivity", 2, "/connectivityCheck", 1],
+  ["POST", "NetworkWatchers_VerifyIPFlow", "verifyIpFlow", 2, "/ipFlowVerify", 1],
+  ["POST", "NetworkWatchers_GetNextHop", "getNextHop", 2, "/nextHop", 1],
+  ["GET", "PacketCaptures_List", "listPacketCaptures", 2, "/packetCaptures", 0],
+  ["DELETE", "PacketCaptures_Delete", "deletePacketCapture", 3, "", 0],
+  ["GET", "PacketCaptures_Get", "getPacketCapture", 3, "", 0],
+  ["PUT", "PacketCaptures_Create", "createPacketCapture", 3, "", 1],
+  ["POST", "PacketCaptures_GetStatus", "getPacketCaptureStatus", 3, "/queryStatus", 0],
+  ["POST", "PacketCaptures_Stop", "stopPacketCapture", 3, "/stop", 0],
+  ["POST", "NetworkWatchers_GetFlowLogStatus", "getFlowLogStatus", 2, "/queryFlowLogStatus", 1],
+  ["POST", "NetworkWatchers_GetTroubleshootingResult", "getTroubleshootingResult", 2, "/queryTroubleshootResult", 1],
+  ["POST", "NetworkWatchers_GetVMSecurityRules", "getVmSecurityRules", 2, "/securityGroupView", 1],
+  ["POST", "NetworkWatchers_GetTopology", "getTopology", 2, "/topology", 1],
+  ["POST", "NetworkWatchers_GetTroubleshooting", "getTroubleshooting", 2, "/troubleshoot", 1],
+] as const;
+
+/** Path template of every operation, in table order. */
+const PATHS = OPS.map(([, , , scope, suffix]) => `${BASES[scope]}${suffix}`);
 
 /** 100% of the operations defined in the Network Watcher OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, operationId, , level, suffix]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, operationId], index) => ({
   method,
-  path: `${BASES[level]}${suffix}`,
+  path: PATHS[index] ?? "",
   operationId,
 }));
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-09-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const MAX_DEPTH = 64;
-const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
-const MAX_RETRY_DELAY_MS = 2_000;
+const BAD_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const CRLF = /[\r\n\0]/;
-const ABORTED = "The operation was aborted.";
+const TOKEN_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const UNSAFE = /\.\.|\/|\\|%2e|%2f|%5c|%00|[\r\n\0]/i;
+const SECRET = /\b(?:eyJ[\w-]+\.){2}[\w-]+|\b(?:token|secret|password|api[_-]?key)[\w-]*(?:[=:]\s*)?[^\s,;]*/gi;
 
-interface SendOptions {
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
+const aborted = (signal?: AbortSignal): boolean => signal?.aborted === true;
 
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
-}
-
-function abortError(): DOMException {
-  return new DOMException(ABORTED, "AbortError");
-}
+const abortError = (): DOMException => new DOMException("The operation was aborted.", "AbortError");
 
 /** Reject CRLF / NUL sequences that could split headers. */
-function sanitizeHeaderValue(value: string): string {
+function headerValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -505,8 +489,8 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 /** Reject header names that are not RFC 7230 tokens. */
-function sanitizeHeaderName(name: string): string {
-  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+function headerName(name: string): string {
+  if (!TOKEN_NAME.test(name)) {
     throw new Error("Invalid header name");
   }
   return name;
@@ -516,7 +500,7 @@ function sanitizeHeaderName(name: string): string {
  * Reject traversal, encoded separators, encoded dots and control characters
  * in a path parameter before percent-encoding it for the URL.
  */
-function sanitizePathSegment(key: string, value: string): string {
+function segment(key: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
   }
@@ -533,36 +517,16 @@ function sanitizePathSegment(key: string, value: string): string {
     }
     decoded = next;
   }
-  const lower = decoded.toLowerCase();
-  if (
-    decoded.includes("..") ||
-    decoded.includes("/") ||
-    decoded.includes("\\") ||
-    lower.includes("%2e") ||
-    lower.includes("%2f") ||
-    lower.includes("%5c") ||
-    lower.includes("%00") ||
-    CRLF.test(decoded)
-  ) {
+  if (UNSAFE.test(decoded)) {
     throw new Error("Path traversal segment rejected");
   }
   return encodeURIComponent(value);
 }
 
-/** Pair path parameter names with the leading arguments of one call. */
-function paramsOf(names: readonly string[], values: readonly unknown[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let index = 0; index < names.length; index += 1) {
-    out[names[index] ?? ""] = String(values[index] ?? "");
-  }
-  return out;
-}
-
-/** Fill `{param}` placeholders with sanitized values. */
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template
-    .replace(/\{([^}]+)\}/g, (_match, rawKey: string) => sanitizePathSegment(rawKey.trim(), params[rawKey.trim()] ?? ""))
-    .replace(/\/{2,}/g, "/");
+/** Fill every `{param}` placeholder of a path template with sanitized argument values. */
+function opPath(path: string, args: readonly unknown[]): string {
+  let index = 0;
+  return path.replace(/\{(\w+)\}/g, (_match, key: string) => segment(key, String(args[index++] ?? "")));
 }
 
 /**
@@ -571,7 +535,7 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
  * response payloads need.
  */
 function scrub(value: unknown, strict: boolean, depth = 0): unknown {
-  if (depth > MAX_DEPTH) {
+  if (depth > 64) {
     if (strict) {
       throw new Error("Payload nesting too deep");
     }
@@ -584,7 +548,7 @@ function scrub(value: unknown, strict: boolean, depth = 0): unknown {
     const source = value as Record<string, unknown>;
     const out: Record<string, unknown> = strict ? {} : (Object.create(null) as Record<string, unknown>);
     for (const key of Object.keys(source)) {
-      if (DANGEROUS_KEYS.has(key)) {
+      if (BAD_KEYS.has(key)) {
         if (strict) {
           throw new Error(`Prototype pollution key rejected: ${key}`);
         }
@@ -599,7 +563,7 @@ function scrub(value: unknown, strict: boolean, depth = 0): unknown {
 
 /** Parse a response body defensively, bounded in size. */
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length > MAX_RESPONSE_CHARS) {
+  if (text.length > 8388608) {
     throw new ApiError("Response body too large", 0, undefined);
   }
   if (text.length === 0) {
@@ -618,18 +582,10 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/** Redact plausible credential material from a free-form message. */
-function redactCredentials(message: string): string {
-  return message
-    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, "[redacted]")
-    .replace(/((?:token|secret|password|api[_-]?key)[A-Za-z0-9_-]*)\s*[=:]\s*[^\s,;]+/gi, "$1=[redacted]")
-    .replace(/\b(token|secret|password)[-_][A-Za-z0-9_-]+/gi, "$1-[redacted]");
-}
-
 /** Abort-aware sleep used between retry attempts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (isAborted(signal)) {
+    if (aborted(signal)) {
       reject(abortError());
       return;
     }
@@ -646,24 +602,11 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
-function parseRetryAfter(raw: string | null): number | null {
-  if (raw === null) {
-    return null;
-  }
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    const seconds = Number(trimmed);
-    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
-  }
-  const date = Date.parse(trimmed);
-  if (Number.isNaN(date)) {
-    return null;
-  }
-  const delta = date - Date.now();
-  return delta > 0 ? delta : null;
+function retryAfter(raw: string | null): number | null {
+  const text = raw?.trim() ?? "";
+  const seconds = Number(text);
+  const ms = text.length > 0 && Number.isFinite(seconds) ? seconds * 1000 : Date.parse(text) - Date.now();
+  return ms > 0 ? ms : null;
 }
 
 /**
@@ -674,49 +617,59 @@ function parseRetryAfter(raw: string | null): number | null {
  * const watchers = await client.listNetworkWatchers(subscriptionId);
  */
 export class NetworkWatcherClient {
+  /** API root used for every request. */
   readonly baseUrl: string;
+  /** `api-version` query value sent with every request. */
   readonly apiVersion: string;
+  /** Static bearer token, if any. */
   private readonly token: string | undefined;
-  private readonly tokenProvider: (() => string | Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private tokenPromise: Promise<string> | null = null;
+  /** Single-flight token supplier, if any. */
+  private readonly provider: (() => string | Promise<string>) | undefined;
+  /** Extra headers merged into every request. */
+  private readonly extra: Readonly<Record<string, string>>;
+  /** Per-attempt timeout in milliseconds. */
+  private readonly timeout: number;
+  /** Retry budget per request. */
+  private readonly retries: number;
+  /** Base backoff delay in milliseconds. */
+  private readonly delay: number;
+  /** Fetch implementation. */
+  private readonly send: FetchLike;
+  /** In-flight token refresh shared by every concurrent request. */
+  private pending: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2017-09-01";
     this.token = options.token;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.provider = options.tokenProvider;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.send = options.fetch ?? fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const baseUrl = new URL(base);
-    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const origin = new URL(base);
+    if (origin.username.length > 0 || origin.password.length > 0) {
       throw new Error("Credentials in base URL are rejected");
     }
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== baseUrl.origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        if (DANGEROUS_KEYS.has(key)) {
+      if (value != null && value !== "") {
+        if (BAD_KEYS.has(key)) {
           throw new Error(`Prototype pollution key rejected: ${key}`);
         }
-        url.searchParams.set(sanitizeHeaderValue(key), sanitizeHeaderValue(String(value)));
+        url.searchParams.set(headerValue(key), headerValue(String(value)));
       }
     }
     return url;
@@ -724,85 +677,75 @@ export class NetworkWatcherClient {
 
   /** Resolve the OAuth bearer token with single-flight refresh (no concurrent races). */
   private async resolveToken(): Promise<string | undefined> {
-    if (this.tokenProvider === undefined) {
-      return this.token === undefined ? undefined : sanitizeHeaderValue(this.token);
+    if (this.provider === undefined) {
+      return this.token === undefined ? undefined : headerValue(this.token);
     }
-    if (this.tokenPromise === null) {
-      const provider = this.tokenProvider;
-      this.tokenPromise = Promise.resolve()
+    if (this.pending === null) {
+      const provider = this.provider;
+      this.pending = Promise.resolve()
         .then(() => provider())
-        .then((value) => sanitizeHeaderValue(value))
+        .then(headerValue)
         .catch((error: unknown) => {
-          this.tokenPromise = null;
+          this.pending = null;
           const reason = error instanceof Error ? error.message : "unknown error";
-          throw new Error(`Token acquisition failed: ${redactCredentials(reason)}`);
+          throw new Error(`Token acquisition failed: ${reason.replace(SECRET, "[redacted]")}`);
         });
     }
-    return this.tokenPromise;
+    return this.pending;
   }
 
   /** Execute one OpenAPI operation and return its decoded response payload. */
   async invoke(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
-    const bodyText = body === undefined ? undefined : JSON.stringify(scrub(body, true));
-    let lastError: unknown = null;
+    const payload = body === undefined ? undefined : JSON.stringify(scrub(body, true));
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (isAborted(signal)) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+      if (aborted(signal)) {
         throw abortError();
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const token = await this.resolveToken();
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        const headers: Record<string, string> = { Accept: "application/json" };
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers[headerName(key)] = headerValue(value);
         }
-        headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
-          headers.set("Content-Type", "application/json");
+        if (payload !== undefined) {
+          headers["Content-Type"] = "application/json";
         }
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${token}`);
+          headers.Authorization = `Bearer ${token}`;
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
+        const response = await this.send(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-          const delay = retryAfter === null ? this.baseDelayMs * (attempt + 1) : Math.min(retryAfter, MAX_RETRY_DELAY_MS);
-          await sleep(delay, signal);
+        const status = response.status;
+        if ((status === 429 || (status > 501 && status < 505)) && attempt < this.retries) {
+          const hinted = retryAfter(response.headers.get("Retry-After"));
+          await sleep(hinted === null ? this.delay * (attempt + 1) : Math.min(hinted, 2000), signal);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || aborted(signal)) {
           throw error;
         }
-        lastError = error;
-        if (isAborted(signal)) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1), signal);
+        if (attempt < this.retries) {
+          await sleep(this.delay * (attempt + 1), signal);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -814,14 +757,12 @@ type OperationFn = (this: NetworkWatcherClient, ...args: unknown[]) => Promise<u
 /** Generate one bound method per OpenAPI operation from the shared table. */
 function makeOperations(): Record<string, OperationFn> {
   const operations: Record<string, OperationFn> = {};
-  for (const [method, , name, level, suffix, hasBody] of OPS) {
+  OPS.forEach(([method, , name, scope, , hasBody], index) => {
     operations[name] = async function (this: NetworkWatcherClient, ...args: unknown[]): Promise<unknown> {
-      const path = fillPath(`${BASES[level]}${suffix}`, paramsOf(PARAMS[level], args));
-      const next = level + 1;
-      const options = args[next + (hasBody ? 1 : 0)] as RequestOptions | undefined;
-      return this.invoke(method, path, hasBody ? args[next] : undefined, options?.signal);
+      const options = args[scope + (hasBody === 1 ? 2 : 1)] as RequestOptions | undefined;
+      return this.invoke(method, opPath(PATHS[index] ?? "", args), hasBody === 1 ? args[scope + 1] : undefined, options?.signal);
     };
-  }
+  });
   return operations;
 }
 
