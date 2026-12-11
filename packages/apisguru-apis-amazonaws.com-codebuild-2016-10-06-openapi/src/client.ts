@@ -11,11 +11,19 @@ import {
   backoffDelay,
   isRetryableStatus,
   parseJsonOrText,
-  resolveSameOrigin,
   sleep,
   type JsonObject,
 } from "@factory/core";
 import type * as Model from "@factory/core";
+import {
+  assertOperationId,
+  assertSafeHeaders,
+  redactErrorBody,
+  sanitizeBaseUrl,
+  sanitizeRegion,
+  secretFragments,
+} from "./guard";
+import { resolveSameOrigin } from "./url";
 import { OPERATION_IDS, OPERATION_ROWS } from "./endpoints";
 import { pagingKeys } from "./endpoints/types";
 
@@ -54,7 +62,7 @@ export class CodeBuildApiError extends Error {
   readonly operationId: string;
 
   constructor(operationId: string, status: number, body: unknown) {
-    super(`HTTP ${status} for ${operationId}`);
+    super(`HTTP ${status} for ${assertOperationId(operationId)}`);
     this.name = "CodeBuildApiError";
     this.status = status;
     this.body = body;
@@ -69,7 +77,7 @@ export const TARGET_PREFIX = "CodeBuild_20161006.";
 
 /** Canonical request path for a CodeBuild operation. */
 export function targetPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}${operationId}`;
+  return `/#X-Amz-Target=${TARGET_PREFIX}${assertOperationId(operationId)}`;
 }
 
 /** Every (method, path) pair exposed by this SDK. */
@@ -106,11 +114,11 @@ export class CodeBuildClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: CodeBuildClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://codebuild.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    const region = sanitizeRegion(config.region ?? DEFAULT_REGION);
+    this.baseUrl = sanitizeBaseUrl(
+      config.baseUrl ?? `https://codebuild.${region}.amazonaws.com`
     );
+    assertSafeHeaders(config.headers ?? {});
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
@@ -138,7 +146,13 @@ export class CodeBuildClient {
     body: JsonObject = {},
     options?: RequestOptions
   ): Promise<T> {
-    return this.send<T>(operationId, requestPath(operationId, body), body, options);
+    let path: string;
+    try {
+      path = requestPath(operationId, body);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return this.send<T>(operationId, path, body, options);
   }
 
   /** Starts running a build. */
@@ -227,6 +241,8 @@ export class CodeBuildClient {
     body: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    assertOperationId(operationId);
+    assertSafeHeaders(options?.headers ?? {});
     const url = this.buildUrl(path);
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
@@ -256,7 +272,11 @@ export class CodeBuildClient {
           await sleep(backoffDelay(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
-        throw new CodeBuildApiError(operationId, response.status, parsed);
+        throw new CodeBuildApiError(
+          operationId,
+          response.status,
+          redactErrorBody(parsed, secretFragments(headers))
+        );
       } catch (error) {
         if (error instanceof CodeBuildApiError || attempt >= this.maxRetries) {
           throw error;

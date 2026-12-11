@@ -5,9 +5,13 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  * The tool list is derived from {@link OPERATION_ROWS}, so a new operation is
  * one extra table row rather than a hand-written tool definition.
+ *
+ * Untrusted tool input is bounded before it reaches a Zod schema, so a
+ * deeply nested or oversized payload is refused instead of being walked.
  */
 import { z } from "zod";
 import { codebuildToolSchema } from "@factory/core/codebuild-mcp";
+import { assertBoundedValue } from "@factory/core";
 import { CodeBuildClient, type JsonObject, OPERATION_ROWS, targetPath } from "./client";
 
 /** Context handed to every MCP tool handler. */
@@ -24,6 +28,13 @@ export interface McpTool {
   readonly inputSchema: z.ZodTypeAny;
   readonly handler: (input: unknown, client?: CodeBuildClient) => Promise<unknown>;
 }
+
+/** Nesting depth accepted by a tool input. */
+export const MAX_TOOL_DEPTH = 16;
+/** Nodes accepted by one tool input. */
+export const MAX_TOOL_NODES = 5_000;
+/** Length accepted for a single tool input string. */
+export const MAX_TOOL_STRING = 100_000;
 
 let sharedClient: CodeBuildClient | null = null;
 
@@ -44,6 +55,11 @@ function defineTool(operationId: string, requiredKey: string): McpTool {
     path: targetPath(operationId),
     inputSchema,
     handler: async (input: unknown, client?: CodeBuildClient): Promise<unknown> => {
+      assertBoundedValue(input, {
+        maxDepth: MAX_TOOL_DEPTH,
+        maxNodes: MAX_TOOL_NODES,
+        maxString: MAX_TOOL_STRING,
+      });
       const parsed = inputSchema.parse(input) as JsonObject;
       const target = client ?? getSharedClient();
       return target.call(operationId, parsed);
