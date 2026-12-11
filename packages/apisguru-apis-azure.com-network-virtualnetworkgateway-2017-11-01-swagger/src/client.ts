@@ -6,7 +6,7 @@
  *
  * Hardened against SSRF/origin override, path traversal, prototype pollution,
  * CRLF header injection, oversized/deeply nested payloads, secret leakage in
- * error messages and concurrent token-refresh races.
+ * error messages, concurrent token-refresh races and caller aborts mid-retry.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -557,6 +557,7 @@ const MAX_BODY_BYTES = 1_048_576;
 const MAX_RESPONSE_BYTES = 4_194_304;
 const MAX_PARAM_LENGTH = 1_024;
 const MAX_QUERY_VALUE_LENGTH = 2_048;
+const MAX_RETRY_DELAY_MS = 2_000;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const FORBIDDEN_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "upgrade"]);
 const SENSITIVE_KEY = /(authorization|shared_?key|access_?token|refresh_?token|id_?token|client_?secret|password|secret|bearer)/i;
@@ -734,9 +735,50 @@ function parseBody(text: string, ok: boolean, secrets: readonly string[]): unkno
   return parsed;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || /abort/i.test(error.message));
+}
+
+/** Parse `Retry-After` as delta-seconds, an HTTP-date, or a millisecond hint. */
+function parseRetryAfter(raw: string | null): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : null;
+  }
+  const when = Date.parse(trimmed);
+  if (Number.isNaN(when)) {
+    return null;
+  }
+  const delta = when - Date.now();
+  return delta > 0 ? delta : null;
+}
+
+/** Abort-aware sleep: rejects with `AbortError` as soon as the signal fires. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    const aborted = new Error("Request aborted");
+    aborted.name = "AbortError";
+    return Promise.reject(aborted);
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      const aborted = new Error("Request aborted");
+      aborted.name = "AbortError";
+      reject(aborted);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -1298,22 +1340,30 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : serializeBody(body);
+    const signal = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const token = await this.resolveToken();
       const secrets = this.secrets(token);
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(headerName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (token !== undefined) {
+        if (token !== undefined && token.length > 0) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -1330,7 +1380,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), signal);
           continue;
         }
         throw new ApiError(
@@ -1342,16 +1392,22 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (signal?.aborted && !timedOut) {
+          throw new Error("Request aborted by caller");
+        }
         lastError = error;
+        if (timedOut) {
+          lastError = new Error(`Request timed out after ${this.timeoutMs}ms`);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), signal);
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
+        const message = lastError instanceof Error ? lastError.message : "Request failed";
         throw new Error(redactText(message, secrets));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -1362,9 +1418,9 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const hinted = parseRetryAfter(response.headers.get("Retry-After"));
+    if (hinted !== null) {
+      return Math.min(hinted, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
