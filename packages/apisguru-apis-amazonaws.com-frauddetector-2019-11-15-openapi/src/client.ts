@@ -17,6 +17,7 @@
  * the primitives in `./security`.
  */
 
+import { isCancelled, linkAbort } from "./abort.patch";
 import {
   UNSAFE_KEYS,
   assertSafeInput,
@@ -691,6 +692,14 @@ export class FraudDetectorApiError extends Error {
   }
 }
 
+/** Error thrown when the caller cancels a request through an `AbortSignal`. */
+export class FraudDetectorAbortError extends Error {
+  constructor(operationId: string) {
+    super(`Request aborted: POST ${TARGET_PREFIX}.${sanitizeOperationId(operationId)}`);
+    this.name = "FraudDetectorAbortError";
+  }
+}
+
 const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
 /** Query parameter names are plain identifiers. */
@@ -876,12 +885,17 @@ export class FraudDetectorClient {
   /**
    * Resolves credentials with single-flight caching so concurrent requests
    * share one refresh instead of racing it (and never leak the token).
+   *
+   * A cached credential is only reused while it is unexpired; an expired one
+   * is dropped before the pending refresh is inspected so a burst that starts
+   * after expiry still shares exactly one refresh.
    */
   async resolveCredentials(): Promise<Credentials> {
     const cached = this.cachedCredentials;
     if (cached !== null && (cached.expiresAt === undefined || cached.expiresAt > Date.now())) {
       return cached;
     }
+    this.cachedCredentials = null;
     if (this.pendingCredentials !== null) {
       return this.pendingCredentials;
     }
@@ -927,6 +941,9 @@ export class FraudDetectorClient {
     const extraHeaders = args.headers ?? {};
     const external = args.signal ?? this.signal;
     const credentials = (await this.resolveCredentials()).headers;
+    if (isCancelled(external)) {
+      throw new FraudDetectorAbortError(args.operationId);
+    }
 
     const headers = new Headers();
     for (const [key, value] of Object.entries({ ...credentials, ...this.headers, ...extraHeaders })) {
@@ -939,8 +956,7 @@ export class FraudDetectorClient {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      external?.addEventListener("abort", forwardAbort, { once: true });
+      const unlink = linkAbort(controller, external);
       try {
         const response = await this.fetchFn(url, {
           method: "POST",
@@ -967,6 +983,9 @@ export class FraudDetectorClient {
         if (error instanceof FraudDetectorApiError) {
           throw error;
         }
+        if (isCancelled(external)) {
+          throw new FraudDetectorAbortError(args.operationId);
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -974,7 +993,7 @@ export class FraudDetectorClient {
         throw redactError(error);
       } finally {
         clearTimeout(timer);
-        external?.removeEventListener("abort", forwardAbort);
+        unlink();
       }
     }
     throw new Error(`Request failed: POST ${TARGET_PREFIX}.${sanitizeOperationId(args.operationId)}`);
