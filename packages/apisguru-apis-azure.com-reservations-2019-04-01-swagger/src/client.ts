@@ -943,3 +943,112 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Resolves the current OAuth bearer token, refreshing it when it expires. */
+export type TokenProvider = () => Promise<string>;
+
+/** Options of {@link createAuthenticatedFetch}. */
+export interface AuthFetchOptions {
+  /** Transport used for the real calls (default `globalThis.fetch`). */
+  fetch?: FetchLike;
+  /** Token source shared by every concurrent call. */
+  tokenProvider: TokenProvider;
+  /** Extra attempts after a `401` (default 1). */
+  maxAuthRetries?: number;
+}
+
+/** Fetch implementation that injects a bearer token and refreshes it on `401`. */
+export type AuthenticatedFetch = FetchLike & {
+  /** Number of token refreshes started so far. */
+  refreshes(): number;
+  /** Drop the cached token so the next call refreshes it. */
+  invalidate(): void;
+};
+
+/**
+ * Wraps a fetch transport with single-flight OAuth token handling.
+ *
+ * Concurrent callers share one in-flight refresh, so a burst of requests that
+ * all observe the same expired token triggers exactly one token request
+ * instead of a refresh stampede.
+ */
+export function createAuthenticatedFetch(options: AuthFetchOptions): AuthenticatedFetch {
+  const transport: FetchLike = options.fetch ?? globalThis.fetch;
+  const maxAuthRetries = options.maxAuthRetries ?? 1;
+  let cached: string | null = null;
+  let pending: Promise<string> | null = null;
+  let refreshCount = 0;
+
+  const refresh = (stale: string | null): Promise<string> => {
+    if (stale !== null && cached !== null && cached !== stale) {
+      return Promise.resolve(cached);
+    }
+    if (pending === null) {
+      refreshCount += 1;
+      const started = Promise.resolve()
+        .then(() => options.tokenProvider())
+        .then((token) => {
+          cached = token;
+          return token;
+        });
+      pending = started.finally(() => {
+        pending = null;
+      });
+    }
+    return pending;
+  };
+
+  const withAuth = (init: RequestInit | undefined, token: string): RequestInit => {
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    return { ...init, headers };
+  };
+
+  const fetchImpl: FetchLike = async (input, init) => {
+    let token = await refresh(null);
+    let response = await transport(input, withAuth(init, token));
+    let attempts = 0;
+    while (response.status === 401 && attempts < maxAuthRetries) {
+      attempts += 1;
+      token = await refresh(token);
+      response = await transport(input, withAuth(init, token));
+    }
+    return response;
+  };
+
+  return Object.assign(fetchImpl, {
+    refreshes: (): number => refreshCount,
+    invalidate: (): void => {
+      cached = null;
+    },
+  });
+}
+
+/** Exponential backoff delay in milliseconds for one retry attempt. */
+export function backoffDelay(attempt: number, baseDelayMs = 50, maxDelayMs = 2_000): number {
+  const exponential = baseDelayMs * 2 ** Math.max(0, attempt - 1);
+  return Math.min(exponential, maxDelayMs);
+}
+
+/**
+ * Parse a `Retry-After` header (delta seconds or HTTP date) into milliseconds.
+ * Returns `null` when the header is absent or unparseable.
+ */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - now);
+}

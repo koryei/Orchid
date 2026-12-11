@@ -2,11 +2,16 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  backoffDelay,
+  createAuthenticatedFetch,
   createClient,
+  parseRetryAfter,
   type AppliedReservationList,
   type AppliedReservations,
   type AppliedReservationsProperties,
   type AppliedScopeType,
+  type AuthFetchOptions,
+  type AuthenticatedFetch,
   type CalculatePriceResponse,
   type CalculatePriceResponseProperties,
   type Catalog,
@@ -63,6 +68,7 @@ export {
   type SplitRequest,
   type SubscriptionParams,
   type SubscriptionScopeProperties,
+  type TokenProvider,
 } from "./client";
 
 export {
