@@ -3,6 +3,19 @@
  * operation is a POST to "/" selected by the X-Amz-Target header.
  * Pure Web Standards only: fetch, URL, Headers and AbortController.
  */
+import {
+  MAX_STRING,
+  assertPathShape,
+  assertSafeKey,
+  assertSafeMethod,
+  assertSafePath,
+  assertSafeTarget,
+  redact,
+  safeHeaderName,
+  safeHeaderValue,
+  sanitizeJson,
+} from "./hardening";
+
 export interface EndpointSpec {
   readonly method: string;
   readonly path: string;
@@ -14,6 +27,9 @@ const TARGET_HEADER = "X-Amz-Target=";
 const NAMES =
   "AcceptEnvironmentAccountConnection CancelComponentDeployment CancelEnvironmentDeployment CancelServiceInstanceDeployment CancelServicePipelineDeployment CreateComponent CreateEnvironment CreateEnvironmentAccountConnection CreateEnvironmentTemplate CreateEnvironmentTemplateVersion CreateRepository CreateService CreateServiceInstance CreateServiceSyncConfig CreateServiceTemplate CreateServiceTemplateVersion CreateTemplateSyncConfig DeleteComponent DeleteDeployment DeleteEnvironment DeleteEnvironmentAccountConnection DeleteEnvironmentTemplate DeleteEnvironmentTemplateVersion DeleteRepository DeleteService DeleteServiceSyncConfig DeleteServiceTemplate DeleteServiceTemplateVersion DeleteTemplateSyncConfig GetAccountSettings GetComponent GetDeployment GetEnvironment GetEnvironmentAccountConnection GetEnvironmentTemplate GetEnvironmentTemplateVersion GetRepository GetRepositorySyncStatus GetResourcesSummary GetService GetServiceInstance GetServiceInstanceSyncStatus GetServiceSyncBlockerSummary GetServiceSyncConfig GetServiceTemplate GetServiceTemplateVersion GetTemplateSyncConfig GetTemplateSyncStatus ListComponentOutputs ListComponentProvisionedResources ListComponents ListDeployments ListEnvironmentAccountConnections ListEnvironmentOutputs ListEnvironmentProvisionedResources ListEnvironmentTemplateVersions ListEnvironmentTemplates ListEnvironments ListRepositories ListRepositorySyncDefinitions ListServiceInstanceOutputs ListServiceInstanceProvisionedResources ListServiceInstances ListServicePipelineOutputs ListServicePipelineProvisionedResources ListServiceTemplateVersions ListServiceTemplates ListServices ListTagsForResource NotifyResourceDeploymentStatusChange RejectEnvironmentAccountConnection TagResource UntagResource UpdateAccountSettings UpdateComponent UpdateEnvironment UpdateEnvironmentAccountConnection UpdateEnvironmentTemplate UpdateEnvironmentTemplateVersion UpdateService UpdateServiceInstance UpdateServicePipeline UpdateServiceSyncBlocker UpdateServiceSyncConfig UpdateServiceTemplate UpdateServiceTemplateVersion UpdateTemplateSyncConfig"
     .split(" ");
+
+/** Whitelisted Proton action names; anything else is refused. */
+const NAME_SET: ReadonlySet<string> = new Set(NAMES);
 
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = NAMES.map((operationId) => ({
   method: "POST",
@@ -67,7 +83,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -89,11 +105,6 @@ function parseBody(text: string): unknown {
   } catch {
     return text;
   }
-}
-
-function safeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
-  return value;
 }
 
 /** Split a Proton path into its request target and its X-Amz-Target marker. */
@@ -128,20 +139,24 @@ export class ProtonClient {
 
   /** Build a same-origin URL for an OpenAPI path plus query parameters. */
   buildUrl(path: string, query?: Query): URL {
+    assertSafePath(path);
     const base = this.baseUrl.replace(/\/$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
     const { pathname } = splitTargetPath(path);
+    assertPathShape(pathname);
     const url = new URL(`${base}${pathname.startsWith("/") ? pathname : `/${pathname}`}`);
     if (url.origin !== origin.origin) throw new Error("URL origin mismatch (SSRF blocked)");
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value === undefined || value === null) continue;
-      if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
-      } else {
-        url.searchParams.set(key, String(value));
+      const items: readonly (string | number)[] = Array.isArray(value) ? value : [value];
+      for (const item of items) {
+        const text = String(item);
+        if (text.length > MAX_STRING) throw new Error("Query value too long");
+        url.searchParams.append(key, text);
       }
     }
     return url;
@@ -149,10 +164,20 @@ export class ProtonClient {
 
   /** Execute any operation by method/path, used by generated and MCP callers. */
   async invoke<T>(method: string, path: string, options: CallOptions = {}): Promise<T> {
+    const upper = assertSafeMethod(method);
     const url = this.buildUrl(path, options.query);
     const { target } = splitTargetPath(path);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
-    const upper = method.toUpperCase();
+    if (target !== null) assertSafeTarget(target);
+    const payload =
+      options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries({ ...this.headers, ...options.headers })) {
+      headers.set(safeHeaderName(key), safeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (target !== null) headers.set("X-Amz-Target", target);
+    if (payload !== undefined) headers.set("Content-Type", "application/json");
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -160,13 +185,6 @@ export class ProtonClient {
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...options.headers })) {
-          headers.set(key, safeHeader(value));
-        }
-        headers.set("Accept", "application/json");
-        if (target !== null) headers.set("X-Amz-Target", safeHeader(target));
-        if (payload !== undefined) headers.set("Content-Type", "application/json");
         const init: RequestInit = { method: upper, headers, signal: controller.signal };
         if (payload !== undefined) init.body = payload;
         const response = await this.fetchFn(url, init);
@@ -185,7 +203,9 @@ export class ProtonClient {
         throw new ApiError(`HTTP ${response.status} for ${upper} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries) {
+          throw new Error(redact(error instanceof Error ? error.message : "Request failed"));
+        }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
@@ -196,6 +216,7 @@ export class ProtonClient {
 
   /** Dispatch one Proton action by operationId. */
   call(operationId: string, options: CallOptions = {}): Promise<ProtonResponse> {
+    if (!NAME_SET.has(operationId)) throw new Error(`Unknown Proton action: ${redact(operationId)}`);
     return this.invoke<ProtonResponse>("POST", PREFIX + operationId, options);
   }
 }

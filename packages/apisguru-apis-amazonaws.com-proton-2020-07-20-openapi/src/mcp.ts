@@ -8,6 +8,7 @@ import {
   type Query,
   type QueryValue,
 } from "./client";
+import { MAX_TOKEN, inspectPayload, redact, safePathSegment, singleFlight } from "./hardening";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -41,6 +42,11 @@ export interface McpServer {
   callTool(name: string, input: unknown): Promise<McpToolResult>;
 }
 
+/** Optional credential provider; concurrent callers share one refresh. */
+export interface McpAuthOptions {
+  readonly refreshToken?: () => Promise<string>;
+}
+
 /** One OpenAPI operation, described declaratively. */
 interface OpDef {
   readonly operationId: string;
@@ -54,6 +60,7 @@ const SERVER_NAME = "apisguru-apis-amazonaws.com-proton-2020-07-20-openapi";
 const SERVER_VERSION = "2020-07-20";
 const TARGET_PREFIX = "/#X-Amz-Target=AwsProton20200720.";
 const LIST_QUERY = ["maxResults", "nextToken"] as const;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /** Actions whose OpenAPI operation also declares `maxResults`/`nextToken`. */
 const PAGINATED = new Set<string>(
@@ -92,18 +99,34 @@ function pathParams(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter(Boolean);
 }
 
+/** Bounded pagination token: length-capped and free of control characters. */
+const tokenSchema = z
+  .string()
+  .max(MAX_TOKEN)
+  .refine((value) => !CONTROL_CHARS.test(value), "Control characters are not allowed")
+  .describe("Pagination token");
+
+/** JSON body schema that refuses deep nesting, oversized and polluted payloads. */
+function payloadSchema(operationId: string): z.ZodTypeAny {
+  return z
+    .record(z.unknown())
+    .superRefine((value, ctx) => {
+      const problem = inspectPayload(value);
+      if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    })
+    .describe(`JSON request body for ${operationId}`);
+}
+
 function buildSchema(op: OpDef): z.ZodTypeAny {
-  const shape: Record<string, z.ZodTypeAny> = {
-    body: z.record(z.unknown()).describe(`JSON request body for ${op.operationId}`),
-  };
+  const shape: Record<string, z.ZodTypeAny> = { body: payloadSchema(op.operationId) };
   for (const name of pathParams(op.path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = z.string().min(1).max(MAX_TOKEN).describe(`Path parameter ${name}`);
   }
   for (const name of op.queryParams) {
     shape[name] =
       name === "maxResults"
-        ? z.number().int().min(0).optional().describe("Pagination limit")
-        : z.string().optional().describe("Pagination token");
+        ? z.number().int().min(0).max(100).optional().describe("Pagination limit")
+        : tokenSchema.optional();
   }
   return z.object(shape).strict();
 }
@@ -120,11 +143,11 @@ function errorResult(error: unknown): McpToolResult {
       (issue) => `${issue.path.join(".") || "input"}: ${issue.message}`
     );
     return {
-      content: [{ type: "text", text: `Invalid input - ${issues.join("; ")}` }],
+      content: [{ type: "text", text: redact(`Invalid input - ${issues.join("; ")}`) }],
       isError: true,
     };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -144,13 +167,17 @@ function toQuery(op: OpDef, data: Record<string, unknown>): Query {
 function toPath(op: OpDef, data: Record<string, unknown>): string {
   let path = op.path;
   for (const name of pathParams(op.path)) {
-    path = path.replace(`{${name}}`, encodeURIComponent(String(data[name] ?? "")));
+    path = path.replace(`{${name}}`, safePathSegment(String(data[name] ?? "")));
   }
   return path;
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: ProtonClient): readonly McpTool[] {
+export function createMcpTools(
+  client: ProtonClient,
+  auth: McpAuthOptions = {}
+): readonly McpTool[] {
+  const refresh = auth.refreshToken ? singleFlight(auth.refreshToken) : null;
   return OPS.map((op) => {
     const schema = buildSchema(op);
     return {
@@ -165,9 +192,11 @@ export function createMcpTools(client: ProtonClient): readonly McpTool[] {
         if (!parsed.success) return errorResult(parsed.error);
         const data = parsed.data as Record<string, unknown>;
         try {
+          const token = refresh ? await refresh() : null;
           const result = await client.invoke(op.method, toPath(op, data), {
             query: toQuery(op, data),
             body: (data.body ?? {}) as JsonValue,
+            ...(token === null ? {} : { headers: { Authorization: `Bearer ${token}` } }),
           });
           return textResult(result);
         } catch (error) {
@@ -179,8 +208,8 @@ export function createMcpTools(client: ProtonClient): readonly McpTool[] {
 }
 
 /** Build a semantic MCP server over an SDK client. */
-export function createMcpServer(client: ProtonClient): McpServer {
-  const tools = createMcpTools(client);
+export function createMcpServer(client: ProtonClient, auth: McpAuthOptions = {}): McpServer {
+  const tools = createMcpTools(client, auth);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -194,7 +223,10 @@ export function createMcpServer(client: ProtonClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },
