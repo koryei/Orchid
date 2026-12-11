@@ -7,7 +7,15 @@
  * `specs/valid/apisguru-apis-amazonaws.com-codeguruprofiler-2019-07-18-openapi.json`
  * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
-import { appendQuery, fillPath, resolveSameOrigin, type QueryParams } from "./url";
+import {
+  appendQuery,
+  assertSafeHeader,
+  assertSafeHeaders,
+  fillPath,
+  normalizeBaseUrl,
+  resolveSameOrigin,
+  type QueryParams,
+} from "./url";
 
 export type { QueryParams, QueryValue } from "./url";
 
@@ -59,6 +67,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://codeguru-profiler.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const REGION_PATTERN = /^[a-z0-9-]{1,64}$/;
 
 /* ------------------------------------------------------------------ */
 /* Scalar and enum types                                               */
@@ -559,6 +568,23 @@ interface RequestInit2 {
   options?: RequestOptions;
 }
 
+/** Maximum number of characters kept from an upstream error body. */
+const MAX_ERROR_BODY_CHARS = 4096;
+
+/**
+ * Redacts anything that looks like a credential from `text`, so tokens can
+ * never leak through error messages or parsed error bodies.
+ */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/(AWS4-HMAC-SHA256\s+)[^\s"',;]+/gi, "$1[redacted]")
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [redacted]")
+    .replace(
+      /\b(X-Amz-(?:Security-Token|Signature|Credential)|Authorization|Cookie|Set-Cookie|X-Api-Key)(["']?\s*[:=]\s*["']?)[^\s"',;]+/gi,
+      "$1$2[redacted]"
+    );
+}
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -566,7 +592,8 @@ function parseBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    const clipped = text.length > MAX_ERROR_BODY_CHARS ? text.slice(0, MAX_ERROR_BODY_CHARS) : text;
+    return redactSecrets(clipped);
   }
 }
 
@@ -584,11 +611,19 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+function regionOf(region: string): string {
+  if (!REGION_PATTERN.test(region)) {
+    throw new Error("Invalid AWS region");
+  }
+  return region;
+}
+
 /**
  * Client for Amazon CodeGuru Profiler.
  *
- * Transport concerns (timeouts, abort signals, retry with exponential backoff)
- * live in {@link CodeGuruProfilerClient.request} so each endpoint method stays a
+ * Transport concerns (origin locking, header validation, timeouts, abort
+ * signals, retry with exponential backoff and single-flight auth refresh) live
+ * in {@link CodeGuruProfilerClient.request}, so each endpoint method stays a
  * thin typed wrapper.
  */
 export class CodeGuruProfilerClient {
@@ -602,19 +637,26 @@ export class CodeGuruProfilerClient {
   private readonly getAuthHeader:
     | (() => string | undefined | Promise<string | undefined>)
     | undefined;
+  private pendingAuth: Promise<string | undefined> | null = null;
 
   constructor(config: CodeGuruProfilerClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
+    const region = regionOf(config.region ?? DEFAULT_REGION);
+    this.baseUrl = normalizeBaseUrl(
       config.baseUrl ?? `https://codeguru-profiler.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    );
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
     this.signal = config.signal;
     this.getAuthHeader = config.getAuthHeader;
+  }
+
+  /** The single origin every request from this client is locked to. */
+  get origin(): string {
+    return new URL(this.baseUrl).origin;
   }
 
   /**
@@ -636,6 +678,26 @@ export class CodeGuruProfilerClient {
     return resolveSameOrigin(this.baseUrl, withoutFragment);
   }
 
+  /**
+   * Resolves the auth header at most once per in-flight refresh: concurrent
+   * callers share the same promise, so a racing refresh can never observe a
+   * stale or half-written token.
+   */
+  private authHeader(): Promise<string | undefined> {
+    if (this.getAuthHeader === undefined) {
+      return Promise.resolve(undefined);
+    }
+    if (this.pendingAuth === null) {
+      this.pendingAuth = Promise.resolve()
+        .then(() => this.getAuthHeader?.())
+        .then((value) => (value === undefined || value.length === 0 ? undefined : value))
+        .finally(() => {
+          this.pendingAuth = null;
+        });
+    }
+    return this.pendingAuth;
+  }
+
   private async request<T>(
     operationId: string,
     method: string,
@@ -644,6 +706,8 @@ export class CodeGuruProfilerClient {
   ): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
     const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const extraHeaders = init.options?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     const external = init.options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -653,15 +717,19 @@ export class CodeGuruProfilerClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.defaultHeaders)) {
+          headers.set(key, value);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(init.options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
-        const auth = await this.getAuthHeader?.();
-        if (auth !== undefined && auth.length > 0) {
+        const auth = await this.authHeader();
+        if (auth !== undefined) {
+          assertSafeHeader("Authorization", auth);
           headers.set("Authorization", auth);
         }
         const response = await this.fetchImpl(url, {
@@ -955,14 +1023,19 @@ export class CodeGuruProfilerClient {
     query: ListProfilingGroupsQuery = {},
     options?: RequestOptions
   ): Promise<ListProfilingGroupsResponse> {
-    return this.request<ListProfilingGroupsResponse>("ListProfilingGroups", "GET", "/profilingGroups", {
-      query: {
-        includeDescription: query.includeDescription,
-        maxResults: query.maxResults,
-        nextToken: query.nextToken,
-      },
-      options,
-    });
+    return this.request<ListProfilingGroupsResponse>(
+      "ListProfilingGroups",
+      "GET",
+      "/profilingGroups",
+      {
+        query: {
+          includeDescription: query.includeDescription,
+          maxResults: query.maxResults,
+          nextToken: query.nextToken,
+        },
+        options,
+      }
+    );
   }
 
   /** Returns the tags assigned to a resource. */
@@ -1054,7 +1127,11 @@ export class CodeGuruProfilerClient {
       "RemovePermission",
       "DELETE",
       "/profilingGroups/{profilingGroupName}/policy/{actionGroup}#revisionId",
-      { pathParams: { profilingGroupName, actionGroup }, query: { revisionId: query.revisionId }, options }
+      {
+        pathParams: { profilingGroupName, actionGroup },
+        query: { revisionId: query.revisionId },
+        options,
+      }
     );
   }
 

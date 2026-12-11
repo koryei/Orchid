@@ -5,9 +5,19 @@ export {
   DEFAULT_REGION,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url";
+export {
+  appendQuery,
+  assertNoControlChars,
+  assertSafeHeader,
+  assertSafeHeaders,
+  encodePathParam,
+  fillPath,
+  normalizeBaseUrl,
+  resolveSameOrigin,
+} from "./url";
 
 export type { QueryParams, QueryValue } from "./url";
 
@@ -95,6 +105,14 @@ export type {
   UserFeedback,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MCP_TOOLS,
+  callTool,
+  exceedsDepth,
+  findTool,
+  getSharedClient,
+  listTools,
+  reservedKeysOf,
+} from "./mcp";
 
 export type { McpTool } from "./mcp";
