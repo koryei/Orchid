@@ -366,7 +366,11 @@ export class CloudSearchClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const onAbort = (): void => controller.abort();
-    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    if (opts.signal?.aborted === true) {
+      controller.abort();
+    } else {
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
+    }
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       const text = await response.text();
