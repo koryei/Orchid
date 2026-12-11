@@ -3,6 +3,9 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are bounded (lengths, array sizes, bounded quantifiers) and every
+ * parsed input is walked by `assertSafeJson`, so oversized payloads, deep
+ * nesting and prototype-poisoning keys are refused before a handler runs.
  */
 import { z } from "zod";
 import {
@@ -35,10 +38,20 @@ import {
   type UpdateNetworkSitePlanRequest,
   type UpdateNetworkSiteRequest,
 } from "./client";
+import { SecurityError, assertSafeJson } from "./security";
+
+/** Longest accepted ARN. */
+const MAX_ARN_LENGTH = 2048;
+/** Longest accepted opaque pagination token. */
+const MAX_TOKEN_LENGTH = 2048;
 
 const arnSchema = z
   .string()
   .min(1)
+  .max(MAX_ARN_LENGTH)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+    message: "An ARN must not contain control characters.",
+  })
   .describe("Amazon Resource Name, e.g. arn:aws:private-networks:us-east-1:123456789012:network/abc.");
 
 const clientTokenSchema = z
@@ -61,10 +74,20 @@ const nameSchema = z
   .regex(/^[0-9a-zA-Z-]*$/, "Only alphanumeric characters and hyphens are allowed.")
   .describe("Resource name of 1-64 alphanumeric or hyphen characters.");
 
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
 const tagMapSchema = z
   .record(z.string().max(128), z.string().max(256))
-  .refine((tags) => Object.keys(tags).length >= 1 && Object.keys(tags).length <= 50, {
-    message: "A tag map holds between 1 and 50 entries.",
+  .superRefine((tags, ctx) => {
+    const keys = Object.keys(tags);
+    if (keys.length < 1 || keys.length > 50) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "A tag map holds 1-50 entries." });
+    }
+    for (const key of keys) {
+      if (UNSAFE_KEYS.has(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Refusing unsafe tag key: ${key}` });
+      }
+    }
   })
   .describe("Map of tag key to tag value.");
 
@@ -78,11 +101,18 @@ const maxResultsSchema = z
 
 const paginationTokenSchema = z
   .string()
+  .max(MAX_TOKEN_LENGTH)
   .optional()
   .describe("Opaque token for the next page of results.");
 
 const filterValuesSchema = z
-  .record(z.string(), z.array(z.string()))
+  .record(z.string().max(256), z.array(z.string().max(256)).max(50))
+  .refine((filters) => Object.keys(filters).every((key) => !UNSAFE_KEYS.has(key)), {
+    message: "Filter keys must not be prototype-poisoning names.",
+  })
+  .refine((filters) => Object.keys(filters).length <= 50, {
+    message: "At most 50 filters are allowed.",
+  })
   .optional()
   .describe("Map of filter key to one or more case-sensitive filter values.");
 
@@ -127,14 +157,14 @@ const commitmentConfigurationSchema = z
 
 const nameValuePairSchema = z
   .object({
-    name: z.string().describe("The name of the pair."),
-    value: z.string().optional().describe("The value of the pair."),
+    name: z.string().max(256).describe("The name of the pair."),
+    value: z.string().max(1024).optional().describe("The value of the pair."),
   })
   .describe("Information about a name/value pair.");
 
 const sitePlanSchema = z
   .object({
-    options: z.array(nameValuePairSchema).optional().describe("The options of the plan."),
+    options: z.array(nameValuePairSchema).max(100).optional().describe("The options of the plan."),
     resourceDefinitions: z
       .array(
         z.object({
@@ -142,9 +172,14 @@ const sitePlanSchema = z
           type: z
             .enum(["RADIO_UNIT", "DEVICE_IDENTIFIER"])
             .describe("The type in the network resource definition."),
-          options: z.array(nameValuePairSchema).optional().describe("The options of the definition."),
+          options: z
+            .array(nameValuePairSchema)
+            .max(100)
+            .optional()
+            .describe("The options of the definition."),
         })
       )
+      .max(100)
       .optional()
       .describe("The resource definitions of the plan."),
   })
@@ -193,16 +228,12 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: PrivateNetworksClient): Promise<unknown> => {
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      assertSafeJson(parsed, { maxDepth: 16, maxNodes: 5_000 });
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },
   };
 }
-
-const listQuerySchema = {
-  maxResults: maxResultsSchema,
-  startToken: paginationTokenSchema,
-};
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: McpTool[] = [
@@ -212,7 +243,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/v1/orders/acknowledge",
     inputSchema: z.object({ orderArn: arnSchema.describe("The ARN of the order.") }),
-    handler: (input, client) => client.acknowledgeOrderReceipt(input as AcknowledgeOrderReceiptRequest),
+    handler: (input, client) =>
+      client.acknowledgeOrderReceipt(input as AcknowledgeOrderReceiptRequest),
   }),
   defineTool({
     name: "ActivateDeviceIdentifier",
@@ -223,7 +255,8 @@ export const MCP_TOOLS: McpTool[] = [
       deviceIdentifierArn: arnSchema.describe("The ARN of the device identifier."),
       clientToken: clientTokenSchema,
     }),
-    handler: (input, client) => client.activateDeviceIdentifier(input as ActivateDeviceIdentifierRequest),
+    handler: (input, client) =>
+      client.activateDeviceIdentifier(input as ActivateDeviceIdentifierRequest),
   }),
   defineTool({
     name: "ActivateNetworkSite",
@@ -251,7 +284,8 @@ export const MCP_TOOLS: McpTool[] = [
       cpiUsername: z.string().min(1).max(4096).optional().describe("The CPI user name."),
       position: positionSchema.optional(),
     }),
-    handler: (input, client) => client.configureAccessPoint(input as ConfigureAccessPointRequest),
+    handler: (input, client) =>
+      client.configureAccessPoint(input as ConfigureAccessPointRequest),
   }),
   defineTool({
     name: "CreateNetwork",
@@ -274,8 +308,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       networkArn: arnSchema.describe("The ARN of the network."),
       networkSiteName: nameSchema.describe("The name of the site; it cannot be changed later."),
-      availabilityZone: z.string().optional().describe("The parent Availability Zone of the site."),
-      availabilityZoneId: z.string().optional().describe("The ID of the parent Availability Zone."),
+      availabilityZone: z.string().max(64).optional().describe("The parent Availability Zone."),
+      availabilityZoneId: z.string().max(64).optional().describe("The ID of the parent zone."),
       clientToken: clientTokenSchema,
       description: descriptionSchema,
       pendingPlan: sitePlanSchema.optional(),
@@ -372,7 +406,8 @@ export const MCP_TOOLS: McpTool[] = [
       maxResults: maxResultsSchema,
       startToken: paginationTokenSchema,
     }),
-    handler: (input, client) => client.listDeviceIdentifiers(input as ListDeviceIdentifiersRequest),
+    handler: (input, client) =>
+      client.listDeviceIdentifiers(input as ListDeviceIdentifiersRequest),
   }),
   defineTool({
     name: "ListNetworkResources",
@@ -385,7 +420,8 @@ export const MCP_TOOLS: McpTool[] = [
       maxResults: maxResultsSchema,
       startToken: paginationTokenSchema,
     }),
-    handler: (input, client) => client.listNetworkResources(input as ListNetworkResourcesRequest),
+    handler: (input, client) =>
+      client.listNetworkResources(input as ListNetworkResourcesRequest),
   }),
   defineTool({
     name: "ListNetworkSites",
@@ -519,7 +555,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new SecurityError(`Unknown MCP tool: ${name}`);
   }
   return tool.handler(input, client);
 }

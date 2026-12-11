@@ -4,7 +4,33 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation is a REST call against
  * `https://private-networks.<region>.amazonaws.com`.
+ *
+ * Hostile input (origin overrides, path traversal, prototype pollution, CRLF
+ * header injection, oversized payloads, credential leakage) is refused by the
+ * helpers in `./security` before a request leaves the process.
  */
+import {
+  SecurityError,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  originOverrideReason,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./security";
+
+export {
+  SecurityError,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  createTokenRefresher,
+  originOverrideReason,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -45,7 +71,7 @@ export class PrivateNetworksApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "PrivateNetworksApiError";
     this.status = status;
     this.body = body;
@@ -529,18 +555,19 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((operation) => ({
 }));
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * traversal or backslash-smuggled paths that would escape the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  const reason = originOverrideReason(relative);
+  if (reason !== null) {
+    throw new SecurityError(`Refusing to send a request to a foreign origin (${reason})`);
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new SecurityError("Refusing to send a request to a foreign origin");
   }
   return url.toString();
 }
@@ -558,12 +585,13 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
     if (value === undefined) {
       continue;
     }
+    assertSafeQueryKey(key);
     if (Array.isArray(value)) {
       for (const item of value) {
-        search.append(key, item);
+        search.append(key, assertSafeQueryValue(key, item));
       }
     } else {
-      search.append(key, String(value));
+      search.append(key, assertSafeQueryValue(key, String(value)));
     }
   }
   const query = search.toString();
@@ -579,12 +607,12 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
 
 /** Substitutes `{name}` placeholders with percent-encoded path parameters. */
 export function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (match: string, name: string): string => {
+  return template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
     const value = params[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(name, value));
   });
 }
 
@@ -605,7 +633,7 @@ function errorCode(body: unknown): string | undefined {
     const raw = record["code"] ?? record["__type"];
     if (typeof raw === "string") {
       const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
+      return redactSecrets(at < 0 ? raw : raw.slice(at + 1));
     }
   }
   return undefined;
@@ -637,8 +665,9 @@ interface SendParams {
 /**
  * Client for AWS Private 5G.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin wrapper.
+ * Transport concerns (origin locking, header validation, payload limits,
+ * timeouts, abort signals, retry with backoff) live in one place so each
+ * endpoint method stays a thin wrapper.
  */
 export class PrivateNetworksClient {
   private readonly baseUrl: string;
@@ -654,11 +683,8 @@ export class PrivateNetworksClient {
       /\/+$/,
       ""
     );
-    this.defaultHeaders = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      ...config.headers,
-    };
+    const custom = sanitizeHeaders(config.headers ?? {});
+    this.defaultHeaders = { "Content-Type": "application/json", Accept: "application/json", ...custom };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -678,7 +704,11 @@ export class PrivateNetworksClient {
     const filled = fillPath(pathTemplate, params.pathParams ?? {});
     const path = appendQuery(filled, params.query ?? {});
     const url = this.buildUrl(path);
+    if (params.body !== undefined) {
+      assertSafeJson(params.body);
+    }
     const payload = params.body === undefined ? undefined : JSON.stringify(params.body);
+    const extraHeaders = sanitizeHeaders(params.options?.headers ?? {});
     const external = params.options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -694,7 +724,7 @@ export class PrivateNetworksClient {
       }
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(params.options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -1034,3 +1064,5 @@ export function createClient(
 ): PrivateNetworksClient {
   return new PrivateNetworksClient(config);
 }
+export type { TokenRefresher } from "./security";
+

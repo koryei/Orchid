@@ -6,10 +6,19 @@ export {
   PrivateNetworksClient,
   SDK_ENDPOINTS,
   SIGNING_NAME,
+  SecurityError,
   appendQuery,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
   createClient,
+  createTokenRefresher,
   fillPath,
+  originOverrideReason,
+  redactSecrets,
   resolveSameOrigin,
+  sanitizeHeaders,
 } from "./client";
 
 export type {
@@ -85,6 +94,7 @@ export type {
   TagMap,
   TagResourceRequest,
   TagResourceResponse,
+  TokenRefresher,
   TrackingInformation,
   UntagResourceRequest,
   UntagResourceResponse,
