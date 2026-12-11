@@ -30,6 +30,8 @@ export {
   type Waypoint,
 } from "./client";
 
+export { createRefreshFetch, type RefreshFetchOptions } from "./auth";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,

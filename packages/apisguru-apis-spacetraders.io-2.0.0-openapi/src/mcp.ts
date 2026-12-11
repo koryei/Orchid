@@ -45,21 +45,13 @@ const pageSchema = z
 
 const emptySchema = z.object({}).strict();
 
-const factionSymbolSchema = z
-  .object({ factionSymbol: z.string().min(1).describe("The faction symbol") })
-  .strict();
+const factionSymbolSchema = z.object({ factionSymbol: z.string().min(1).describe("The faction symbol") }).strict();
 
-const contractIdSchema = z
-  .object({ contractId: z.string().min(1).describe("The contract ID") })
-  .strict();
+const contractIdSchema = z.object({ contractId: z.string().min(1).describe("The contract ID") }).strict();
 
-const shipSchema = z
-  .object({ shipSymbol: z.string().min(1).describe("The ship symbol") })
-  .strict();
+const shipSchema = z.object({ shipSymbol: z.string().min(1).describe("The ship symbol") }).strict();
 
-const systemSchema = z
-  .object({ systemSymbol: z.string().min(1).describe("The system symbol") })
-  .strict();
+const systemSchema = z.object({ systemSymbol: z.string().min(1).describe("The system symbol") }).strict();
 
 const waypointSchema = z
   .object({
@@ -78,9 +70,10 @@ const surveySchema = z
   })
   .strict();
 
-const tradeSchema = z.object({ symbol: z.string().min(1), units: z.number().int() }).strict();
-
 function textResult(data: unknown): McpToolResult {
+  if (data === undefined) {
+    return { content: [{ type: "text", text: "" }] };
+  }
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
@@ -567,7 +560,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       z
         .object({
           symbol: z.string().min(3).max(14).describe("How other agents will see your ships and information"),
-          faction: z.enum(["COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"]).describe("The faction you choose determines your headquarters"),
+          faction: z
+            .enum(["COSMIC", "VOID", "GALACTIC", "QUANTUM", "DOMINION"])
+            .describe("The faction you choose determines your headquarters"),
         })
         .strict(),
       (parsed) => client.register({ symbol: parsed.symbol, faction: parsed.faction })
