@@ -3,10 +3,13 @@
  *
  * Every OpenAPI operation is exposed as an MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are hardened against path traversal, prototype pollution, oversized
+ * payloads and unbounded nesting before any handler runs.
  */
 import { z } from "zod";
 import type { LogisticsClient, RequestOptions } from "./client";
 import { LogisticsClient as LogisticsClientImpl } from "./client";
+import { assertBoundedPayload, assertSafePathSegment } from "./security";
 import type {
   DockInput,
   InventoryUpdateInput,
@@ -19,25 +22,58 @@ import type {
   WarehouseInput,
 } from "./types";
 
-/** Any JSON value, used where the API accepts free-form payloads. */
-const json = (): z.ZodType<JsonValue> =>
-  z.union([
+function isSafeId(value: string): boolean {
+  try {
+    assertSafePathSegment(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const UNSAFE_ID = { message: "Unsafe identifier" };
+
+const boundedJson: z.ZodType<JsonValue> = z
+  .union([
     z.string(),
     z.number(),
     z.boolean(),
     z.null(),
     z.array(z.unknown()),
     z.record(z.string(), z.unknown()),
-  ]) as z.ZodType<JsonValue>;
+  ])
+  .superRefine((value, ctx) => {
+    try {
+      assertBoundedPayload(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Unsafe payload",
+      });
+    }
+  }) as z.ZodType<JsonValue>;
 
-/** A generic JSON object payload. */
-const jsonObject = (): z.ZodType<JsonObject> => z.record(z.string(), z.unknown());
+/** Any bounded JSON value. */
+const json = (): z.ZodType<JsonValue> => boundedJson;
 
-/** A non-empty identifier used in a path segment. */
-const id = z.string().min(1).max(512);
+/** A bounded JSON object payload. */
+const jsonObject = (): z.ZodType<JsonObject> =>
+  z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
+    try {
+      assertBoundedPayload(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Unsafe payload",
+      });
+    }
+  }) as unknown as z.ZodType<JsonObject>;
+
+/** A traversal-safe identifier used in a path segment. */
+const id = z.string().min(1).max(512).refine(isSafeId, UNSAFE_ID);
 
 /** A ZIP code, either `00000000` or `00000-000`. */
-const zipCode = z.string().min(3).max(16);
+const zipCode = z.string().min(3).max(16).refine(isSafeId, UNSAFE_ID);
 
 /** A free-form query string value. */
 const queryString = z.string().max(512);
@@ -102,11 +138,13 @@ export const pagedSchema = z.object({ page: queryString, perPage: queryString })
 
 /** Polygon payload. */
 export const polygonSchema = z
-  .object({ name: z.string().min(1), geoShape: z.object({ coordinates: z.array(z.array(z.number())) }).strict() })
+  .object({ name: z.string().min(1).max(512), geoShape: z.object({ coordinates: z.array(z.array(z.number())) }).strict() })
   .strict();
 
 /** Holiday payload. */
-export const holidaySchema = z.object({ name: z.string().min(1), startDate: z.string().min(1) }).strict();
+export const holidaySchema = z
+  .object({ name: z.string().min(1).max(512), startDate: z.string().min(1).max(64) })
+  .strict();
 
 /** Holiday identifier plus payload. */
 export const holidayUpdateSchema = z.object({ holidayId: id, body: holidaySchema }).strict();
@@ -114,15 +152,15 @@ export const holidayUpdateSchema = z.object({ holidayId: id, body: holidaySchema
 /** Dock payload. */
 export const dockSchema = z
   .object({
-    id: z.string().min(1),
-    name: z.string().min(1),
+    id: z.string().min(1).max(512),
+    name: z.string().min(1).max(512),
     priority: z.number().int(),
-    dockTimeFake: z.string(),
-    timeFakeOverhead: z.string(),
-    salesChannels: z.array(z.string()),
-    salesChannel: z.string().nullable(),
-    freightTableIds: z.array(z.string()),
-    wmsEndPoint: z.string(),
+    dockTimeFake: z.string().max(64),
+    timeFakeOverhead: z.string().max(64),
+    salesChannels: z.array(z.string().max(64)),
+    salesChannel: z.string().max(64).nullable(),
+    freightTableIds: z.array(z.string().max(64)),
+    wmsEndPoint: z.string().max(2048),
     pickupStoreInfo: z.record(z.string(), z.unknown()),
     address: z.record(z.string(), z.unknown()),
   })
@@ -139,18 +177,20 @@ export const pickupPointSearchSchema = z
 /** Pickup point payload. */
 export const pickupPointSchema = z
   .object({
-    id: z.string().min(1),
-    name: z.string().min(1),
-    description: z.string(),
-    instructions: z.string(),
-    formatted_address: z.string(),
+    id: z.string().min(1).max(512),
+    name: z.string().min(1).max(512),
+    description: z.string().max(2048),
+    instructions: z.string().max(2048),
+    formatted_address: z.string().max(2048),
     address: z.record(z.string(), z.unknown()),
     isActive: z.boolean(),
     businessHours: z.array(
-      z.object({ dayOfWeek: z.number().int(), openingTime: z.string(), closingTime: z.string() }).strict(),
+      z
+        .object({ dayOfWeek: z.number().int(), openingTime: z.string().max(32), closingTime: z.string().max(32) })
+        .strict(),
     ),
-    tagsLabel: z.array(z.string()),
-    pickupHolidays: z.array(z.string()).optional(),
+    tagsLabel: z.array(z.string().max(64)),
+    pickupHolidays: z.array(z.string().max(64)).optional(),
     isThirdPartyPickup: z.boolean().optional(),
   })
   .passthrough() as unknown as z.ZodType<PickupPointInput>;
@@ -161,17 +201,17 @@ export const pickupPointUpdateSchema = z.object({ pickupPointId: id, body: picku
 /** Warehouse payload. */
 export const warehouseSchema = z
   .object({
-    id: z.string().min(1),
-    name: z.string().min(1),
+    id: z.string().min(1).max(512),
+    name: z.string().min(1).max(512),
     warehouseDocks: z.array(
       z
         .object({
-          dockId: z.string().min(1),
-          name: z.string().optional(),
-          time: z.string().optional(),
-          cost: z.union([z.number(), z.string()]).optional(),
-          costToDisplay: z.string().optional(),
-          translateDays: z.string().optional(),
+          dockId: z.string().min(1).max(512),
+          name: z.string().max(512).optional(),
+          time: z.string().max(64).optional(),
+          cost: z.union([z.number(), z.string().max(64)]).optional(),
+          costToDisplay: z.string().max(64).optional(),
+          translateDays: z.string().max(64).optional(),
         })
         .passthrough(),
     ),
@@ -204,8 +244,8 @@ export const saveSupplyLotSchema = z
     supplyLotId: id,
     body: z
       .object({
-        quantity: z.number(),
-        dateOfSupplyUtc: z.string().min(1),
+        quantity: z.number().finite(),
+        dateOfSupplyUtc: z.string().min(1).max(64),
         keepSellingAfterExpiration: z.boolean(),
       })
       .strict() as unknown as z.ZodType<SupplyLotInput>,
@@ -215,9 +255,9 @@ export const saveSupplyLotSchema = z
 /** Reservation payload. */
 export const reservationSchema = z
   .object({
-    salesChannel: z.string().min(1),
-    lockId: z.string().nullable().optional(),
-    autorizationExpirationTTL: z.string().min(1),
+    salesChannel: z.string().min(1).max(64),
+    lockId: z.string().max(512).nullable().optional(),
+    autorizationExpirationTTL: z.string().min(1).max(64),
     deliveryItemOptions: z.array(jsonObject()),
   })
   .strict() as unknown as z.ZodType<ReservationInput>;
@@ -233,8 +273,8 @@ export const inventoryUpdateSchema = z
     body: z
       .object({
         unlimitedQuantity: z.boolean(),
-        quantity: z.number().int(),
-        dateUtcOnBalanceSystem: z.string().nullable().optional(),
+        quantity: z.number().finite().int(),
+        dateUtcOnBalanceSystem: z.string().max(64).nullable().optional(),
       })
       .passthrough() as unknown as z.ZodType<InventoryUpdateInput>,
   })
@@ -243,9 +283,9 @@ export const inventoryUpdateSchema = z
 /** Shipping policy payload. */
 export const shippingPolicySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().min(1).optional(),
-    shippingMethod: z.string().optional(),
+    id: z.string().max(512).optional(),
+    name: z.string().min(1).max(512).optional(),
+    shippingMethod: z.string().max(512).optional(),
     isActive: z.boolean().optional(),
   })
   .passthrough();
@@ -263,13 +303,18 @@ export const slaSchema = z
       .object({
         items: z.array(jsonObject()),
         location: z
-          .object({ zipCode: z.string().min(1), country: z.string().min(1), point: z.array(z.number()).optional() })
+          .object({
+            zipCode: z.string().min(1).max(32),
+            country: z.string().min(1).max(8),
+            point: z.array(z.number().finite()).optional(),
+          })
           .strict(),
-        salesChannel: z.string().min(1),
+        salesChannel: z.string().min(1).max(64),
       })
       .strict(),
   )
-  .min(1) as unknown as z.ZodType<SlaItemInput[]>;
+  .min(1)
+  .max(256) as unknown as z.ZodType<SlaItemInput[]>;
 
 /** SLA calculation arguments. */
 export const slaInputSchema = z.object({ body: slaSchema }).strict();
@@ -292,8 +337,7 @@ export interface McpTool {
 export const MCP_TOOLS: readonly McpTool[] = [
   {
     name: "get_capacity_time_frames",
-    description:
-      "Search capacity reservations made to scheduled delivery windows of a shipping policy within a date range.",
+    description: "Search capacity reservations of a shipping policy within a date range.",
     method: "GET",
     path: "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames",
     operationId: "getCapacityTimeFrames",
@@ -308,7 +352,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "get_capacity_window_usage",
-    description: "Retrieve capacity usage of one specific scheduled delivery reservation window.",
+    description: "Retrieve capacity usage of one scheduled delivery reservation window.",
     method: "GET",
     path: "/api/logistics-capacity/resources/carrier@{capacityType}@{shippingPolicyId}/time-frames/{windowDay}F{windowStartTime}T{windowEndTime}",
     operationId: "getCapacityWindowUsage",
@@ -364,7 +408,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "list_docks",
-    description: "List every dock (loading dock) configured in the account.",
+    description: "List every dock configured in the account.",
     method: "GET",
     path: "/api/logistics/pvt/configuration/docks",
     operationId: "AllDocks",
@@ -373,7 +417,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "create_or_update_dock",
-    description: "Create a new dock or update an existing one, identified by its `id`.",
+    description: "Create a new dock or update an existing one, identified by its id.",
     method: "POST",
     path: "/api/logistics/pvt/configuration/docks",
     operationId: "Create/UpdateDock",
@@ -450,7 +494,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "get_freight_values",
-    description: "List the freight values of a carrier filtered by postal code (`cep`).",
+    description: "List the freight values of a carrier filtered by postal code.",
     method: "GET",
     path: "/api/logistics/pvt/configuration/freights/{carrierId}/{cep}/values",
     operationId: "FreightValues",
@@ -939,7 +983,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
   {
     name: "calculate_sla",
-    description: "Calculate the Service Level Agreement (SLA) options for a cart of items and a delivery location.",
+    description: "Calculate the SLA options for a cart of items and a delivery location.",
     method: "POST",
     path: "/api/logistics/pvt/shipping/calculate",
     operationId: "CalculateSLA",

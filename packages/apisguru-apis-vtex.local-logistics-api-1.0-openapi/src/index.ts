@@ -17,6 +17,21 @@ export type {
   QueryValue,
   RequestOptions,
 } from "./client";
+export {
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_ENTRIES,
+  MAX_STRING_LENGTH,
+  SecurityError,
+  assertBoundedPayload,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeOrigin,
+  assertSafePathSegment,
+  decodePathSegment,
+  isForbiddenKey,
+  redactSecrets,
+  safeRecord,
+} from "./security";
 export { MCP_TOOLS, callTool, createMcpServer, findTool } from "./mcp";
 export type { McpServer, McpTool } from "./mcp";
 export type {

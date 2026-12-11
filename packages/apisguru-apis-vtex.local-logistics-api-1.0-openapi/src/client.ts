@@ -2,6 +2,8 @@
  * Zero-dependency TypeScript SDK for the VTEX Logistics API (v1.0).
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every origin, path segment, header and payload crosses a hardening boundary
+ * implemented in `./security`.
  */
 import type {
   CapacityReservation,
@@ -27,6 +29,16 @@ import type {
   Warehouse,
   WarehouseInput,
 } from "./types";
+import {
+  SecurityError,
+  assertBoundedPayload,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeOrigin,
+  assertSafePathSegment,
+  isForbiddenKey,
+  redactSecrets,
+} from "./security";
 
 /** Default API origin, as declared by the OpenAPI `servers` entry. */
 export const DEFAULT_BASE_URL = "https://vtex.local";
@@ -43,21 +55,13 @@ export type AuthValue = string | (() => string | Promise<string>);
 
 /** Configuration for {@link LogisticsClient}. */
 export interface LogisticsClientConfig {
-  /** API origin, defaults to {@link DEFAULT_BASE_URL}. */
   baseUrl?: string;
-  /** VTEX application key, sent as `X-VTEX-API-AppKey`. */
   appKey?: AuthValue;
-  /** VTEX application token, sent as `X-VTEX-API-AppToken`. */
   appToken?: AuthValue;
-  /** Custom fetch implementation (defaults to `globalThis.fetch`). */
   fetch?: typeof globalThis.fetch;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-request timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/5xx/network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
 }
 
@@ -366,24 +370,12 @@ const E = {
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(E);
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
+const MAX_SAFE_DELAY_MS = 60_000;
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function encodePathSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (raw.includes("/") || raw.includes("\\") || raw.includes("..")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
+  const bounded = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_SAFE_DELAY_MS) : 0;
+  return new Promise((resolve) => setTimeout(resolve, bounded));
 }
 
 function parsePayload(text: string): unknown {
@@ -400,7 +392,7 @@ function errorMessage(body: unknown): string | undefined {
     const record = body as Record<string, unknown>;
     for (const key of ["message", "error", "detail"]) {
       const value = record[key];
-      if (typeof value === "string" && value.length > 0) return value;
+      if (typeof value === "string" && value.length > 0) return value.slice(0, 512);
     }
   }
   return undefined;
@@ -433,22 +425,22 @@ export class LogisticsClient {
     pathParams?: Record<string, string | number | boolean>,
     query?: QueryParams,
   ): string {
-    const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
-    }
+    const origin = assertSafeOrigin(this.baseUrl);
     const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodePathSegment(value);
+      return assertSafePathSegment(value);
     });
     const url = new URL(`${this.baseUrl}${resolved}`);
-    if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== origin.origin || url.protocol !== origin.protocol) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isForbiddenKey(key)) {
+        throw new SecurityError(`Forbidden query parameter: ${key}`);
+      }
       if (value === undefined || value === null) continue;
       if (Array.isArray(value)) {
         for (const item of value) url.searchParams.append(key, String(item));
@@ -463,25 +455,25 @@ export class LogisticsClient {
 
   private async call<T>(endpoint: EndpointSpec, options: CallOptions = {}): Promise<T> {
     const fetchFn = this.config.fetch ?? globalThis.fetch;
-    const maxRetries = this.config.maxRetries ?? 2;
-    const baseDelayMs = this.config.baseDelayMs ?? 50;
-    const timeoutMs = options.timeoutMs ?? this.config.timeoutMs ?? 15_000;
+    const maxRetries = Math.max(0, Math.min(this.config.maxRetries ?? 2, 10));
+    const baseDelayMs = Math.max(0, this.config.baseDelayMs ?? 50);
+    const timeoutMs = Math.max(1, options.timeoutMs ?? this.config.timeoutMs ?? 15_000);
     const url = this.buildUrl(endpoint, options.path, options.query);
+    if (options.body !== undefined) assertBoundedPayload(options.body);
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
 
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers();
       headers.set("Accept", "application/json");
-      for (const [key, value] of Object.entries(this.config.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
-      }
-      for (const [key, value] of Object.entries(options.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
+      for (const source of [this.config.headers ?? {}, options.headers ?? {}]) {
+        for (const [key, value] of Object.entries(source)) {
+          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
+        }
       }
       const appKey = await this.authValue(this.config.appKey);
       const appToken = await this.authValue(this.config.appToken);
-      if (appKey) headers.set("X-VTEX-API-AppKey", sanitizeHeaderValue(appKey));
-      if (appToken) headers.set("X-VTEX-API-AppToken", sanitizeHeaderValue(appToken));
+      if (appKey) headers.set("X-VTEX-API-AppKey", assertSafeHeaderValue(appKey));
+      if (appToken) headers.set("X-VTEX-API-AppToken", assertSafeHeaderValue(appToken));
       if (payload !== undefined && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
       }
@@ -504,12 +496,17 @@ export class LogisticsClient {
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * (attempt + 1);
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS)
+              : baseDelayMs * (attempt + 1);
           await sleep(delay);
           continue;
         }
-        throw new ApiError(errorMessage(body) ?? `HTTP ${response.status}`, response.status, body);
+        const message = redactSecrets(errorMessage(body) ?? `HTTP ${response.status}`, [appKey, appToken]);
+        throw new ApiError(message, response.status, body);
       } catch (error) {
+        if (error instanceof SecurityError) throw error;
         if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
           throw error;
         }
@@ -822,10 +819,7 @@ export class LogisticsClient {
 
   /** List shipping policies. */
   listShippingPolicies(query: { page: string; perPage: string }, options?: RequestOptions): Promise<JsonValue> {
-    return this.call<JsonValue>(E.shippingPolicies, {
-      ...options,
-      query: { page: query.page, perPage: query.perPage },
-    });
+    return this.call<JsonValue>(E.shippingPolicies, { ...options, query: checkedQuery(query) });
   }
 
   /** Create shipping policy. */
@@ -861,3 +855,13 @@ export function createClient(config: LogisticsClientConfig = {}): LogisticsClien
 
 /** Endpoint table shared by the SDK and the semantic MCP server. */
 export const ENDPOINTS = E;
+
+/** Reject prototype-polluting query keys before they reach the URL. */
+function checkedQuery(query: Record<string, QueryValue>): QueryParams {
+  for (const key of Object.keys(query)) {
+    if (isForbiddenKey(key)) {
+      throw new SecurityError(`Forbidden query parameter: ${key}`);
+    }
+  }
+  return query;
+}
