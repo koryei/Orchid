@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  assertNoPrototypePollution,
+  redactSecrets,
   type ClientOptions,
 } from "./client";
 
@@ -41,28 +43,121 @@ const SERVER_NAME = "apisguru-apis-azure.com-storagesync-2018-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
 /* ------------------------------------------------------------------ */
-/* Shared Zod field schemas                                            */
+/* Hardened schema primitives                                          */
 /* ------------------------------------------------------------------ */
+
+/** Control characters (CR/LF/NUL) that enable header and log injection. */
+const CONTROL_CHARS = /[\r\n\u0000]/;
+/** Traversal sequences and encoded path separators. */
+const UNSAFE_SEGMENT = /\.\.|%2e|%2f|%5c|[\\/]/i;
+/** Longest accepted path parameter (matches the SDK limit). */
+const MAX_SEGMENT_LENGTH = 256;
+/** Longest accepted free-form URI string. */
+const MAX_URI_LENGTH = 4096;
+/** Deepest accepted `properties` object. */
+const MAX_PROPERTY_DEPTH = 16;
+/** Largest accepted serialized `properties` object, in bytes. */
+const MAX_PROPERTY_BYTES = 65_536;
+
+/**
+ * A path parameter schema: bounded length, no CRLF, no traversal sequences and
+ * no encoded separators. Keeps every MCP tool input a single URL segment.
+ */
+const segment = (label: string, max = MAX_SEGMENT_LENGTH) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), {
+      message: `${label} must not contain CR/LF/NUL control characters`,
+    })
+    .refine((value) => !UNSAFE_SEGMENT.test(value), {
+      message: `${label} must not contain path traversal or encoded path separators`,
+    })
+    .describe(label);
+
+/** A bounded free-form string without control characters. */
+const safeText = (label: string, max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), {
+      message: `${label} must not contain CR/LF/NUL control characters`,
+    })
+    .describe(label);
+
+/** Nesting depth of a JSON-like value, capped so cycles always terminate. */
+function depthOf(value: unknown, depth = 0): number {
+  if (depth > MAX_PROPERTY_DEPTH || value === null || typeof value !== "object") {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const item of value) {
+      max = Math.max(max, depthOf(item, depth + 1));
+    }
+    return max;
+  }
+  let max = depth;
+  for (const key of Object.keys(value)) {
+    max = Math.max(max, depthOf((value as Record<string, unknown>)[key], depth + 1));
+  }
+  return max;
+}
+
+/** Serialized size of a JSON-like value (unserializable values count as huge). */
+function jsonSize(value: unknown): number {
+  try {
+    return JSON.stringify(value)?.length ?? 0;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+/**
+ * Guard a free-form JSON object body before it reaches a Zod record schema.
+ *
+ * Rejects deeply nested payloads (stack-exhaustion denial of service),
+ * oversized payloads and prototype-pollution keys (`__proto__`,
+ * `constructor`, `prototype`). Runs before record parsing because Zod's record
+ * parse would otherwise re-assign a `__proto__` key onto the result object.
+ */
+function guardJsonObject(value: unknown): unknown {
+  if (value === undefined) {
+    return value;
+  }
+  if (depthOf(value) > MAX_PROPERTY_DEPTH) {
+    throw new Error(`properties must not nest deeper than ${MAX_PROPERTY_DEPTH} levels`);
+  }
+  if (jsonSize(value) > MAX_PROPERTY_BYTES) {
+    throw new Error(`properties must not exceed ${MAX_PROPERTY_BYTES} bytes`);
+  }
+  assertNoPrototypePollution(value);
+  return value;
+}
 
 const apiVersion = z
   .string()
   .min(1)
+  .max(32)
+  .refine((value) => !CONTROL_CHARS.test(value), {
+    message: "apiVersion must not contain CR/LF/NUL control characters",
+  })
   .optional()
   .describe("The API version to use for this operation (defaults to 2018-10-01)");
 
-const subscriptionId = z.string().min(1).describe("The ID of the target subscription");
-const resourceGroupName = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("The name of the resource group. The name is case insensitive");
-const storageSyncServiceName = z.string().min(1).describe("Name of Storage Sync Service resource");
-const serverId = z.string().min(1).describe("GUID identifying the on-premises server");
-const syncGroupName = z.string().min(1).describe("Name of Sync Group resource");
-const cloudEndpointName = z.string().min(1).describe("Name of Cloud Endpoint object");
-const serverEndpointName = z.string().min(1).describe("Name of Server Endpoint object");
-const workflowId = z.string().min(1).describe("Workflow Id");
-const locationName = z.string().min(1).describe("The desired region for the name check");
+const subscriptionId = segment("The ID of the target subscription", 128);
+const resourceGroupName = segment(
+  "The name of the resource group. The name is case insensitive",
+  90
+);
+const storageSyncServiceName = segment("Name of Storage Sync Service resource");
+const serverId = segment("GUID identifying the on-premises server");
+const syncGroupName = segment("Name of Sync Group resource");
+const cloudEndpointName = segment("Name of Cloud Endpoint object");
+const serverEndpointName = segment("Name of Server Endpoint object");
+const workflowId = segment("Workflow Id");
+const locationName = segment("The desired region for the name check");
 
 const subscriptionFields = { subscriptionId, apiVersion };
 const resourceGroupFields = { subscriptionId, resourceGroupName, apiVersion };
@@ -73,19 +168,29 @@ const cloudEndpointFields = { ...syncGroupFields, cloudEndpointName };
 const serverEndpointFields = { ...syncGroupFields, serverEndpointName };
 const workflowFields = { ...serviceFields, workflowId };
 
-const jsonObject = z.record(z.unknown());
-const stringMap = z.record(z.string());
+/** Arbitrary JSON object body, hardened by {@link guardJsonObject}. */
+const jsonObject = z.preprocess(guardJsonObject, z.record(z.unknown()));
+
+/** String map (tags) with bounded entry count, key and value length. */
+const stringMap = z
+  .record(z.string().max(1024))
+  .refine((value) => Object.keys(value).length <= 64, {
+    message: "tags must not contain more than 64 entries",
+  });
 
 const restoreFields = {
-  azureFileShareUri: z.string().optional(),
-  partition: z.string().optional(),
-  replicaGroup: z.string().optional(),
-  requestId: z.string().optional(),
+  azureFileShareUri: safeText("Azure file share URI", MAX_URI_LENGTH).optional(),
+  partition: safeText("Partition", 128).optional(),
+  replicaGroup: safeText("Replica group", 128).optional(),
+  requestId: safeText("Request id", 128).optional(),
   restoreFileSpec: z
-    .array(z.object({ path: z.string().optional(), isdir: z.boolean().optional() }).strict())
+    .array(
+      z.object({ path: safeText("Restore file path", 1024).optional(), isdir: z.boolean().optional() }).strict()
+    )
+    .max(256)
     .optional(),
-  sourceAzureFileShareUri: z.string().optional(),
-  status: z.string().optional(),
+  sourceAzureFileShareUri: safeText("Source Azure file share URI", MAX_URI_LENGTH).optional(),
+  status: safeText("Status", 128).optional(),
 };
 
 /* ------------------------------------------------------------------ */
@@ -109,7 +214,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -178,6 +284,19 @@ const P_SERVER_ENDPOINT = `${P_SERVER_ENDPOINTS}/{serverEndpointName}`;
 const P_WORKFLOWS = `${P_STORAGE_SYNC_SERVICE}/workflows`;
 const P_WORKFLOW = `${P_WORKFLOWS}/{workflowId}`;
 
+/** `api-version` is required for live cloud-endpoint backup/restore actions. */
+const apiVersionLive = z
+  .string()
+  .min(1)
+  .max(32)
+  .refine((value) => !CONTROL_CHARS.test(value), {
+    message: "apiVersion must not contain CR/LF/NUL control characters",
+  })
+  .describe("The API version to use for this operation (required for live actions)");
+
+/** Cloud endpoint fields plus a mandatory `api-version` (live actions). */
+const liveFields = { ...cloudEndpointFields, apiVersion: apiVersionLive };
+
 /* ------------------------------------------------------------------ */
 /* Tool catalogue                                                      */
 /* ------------------------------------------------------------------ */
@@ -207,7 +326,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           apiVersion,
           body: z
             .object({
-              name: z.string().min(1),
+              name: z.string().min(1).max(260),
               type: z.literal("Microsoft.StorageSync/storageSyncServices"),
             })
             .strict(),
@@ -310,7 +429,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           ...serviceFields,
           body: z
             .object({
-              location: z.string().min(1),
+              location: z.string().min(1).max(64),
               tags: stringMap.optional(),
               properties: jsonObject.optional(),
             })
@@ -408,7 +527,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           ...registeredServerFields,
-          body: z.object({ serverCertificate: z.string().optional() }).strict().optional(),
+          body: z.object({ serverCertificate: safeText("Server certificate", 16384).optional() }).strict().optional(),
         })
         .strict(),
       execute: (c, input) =>
@@ -557,9 +676,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             .object({
               properties: z
                 .object({
-                  storageAccountResourceId: z.string().optional(),
-                  storageAccountShareName: z.string().optional(),
-                  storageAccountTenantId: z.string().optional(),
+                  storageAccountResourceId: safeText("Storage account resource id", 1024).optional(),
+                  storageAccountShareName: safeText("Storage account share name", 256).optional(),
+                  storageAccountTenantId: safeText("Storage account tenant id", 128).optional(),
                 })
                 .strict()
                 .optional(),
@@ -589,8 +708,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CloudEndpoints_PostBackup",
       inputSchema: z
         .object({
-          ...cloudEndpointFields,
-          body: z.object({ azureFileShare: z.string().optional() }).strict().optional(),
+          ...liveFields,
+          body: z.object({ azureFileShare: safeText("Azure file share", 1024).optional() }).strict().optional(),
         })
         .strict(),
       execute: (c, input) =>
@@ -614,9 +733,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CloudEndpoints_PostRestore",
       inputSchema: z
         .object({
-          ...cloudEndpointFields,
+          ...liveFields,
           body: z
-            .object({ ...restoreFields, failedFileList: z.string().optional() })
+            .object({ ...restoreFields, failedFileList: safeText("Failed file list", 65_536).optional() })
             .strict()
             .optional(),
         })
@@ -642,8 +761,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CloudEndpoints_PreBackup",
       inputSchema: z
         .object({
-          ...cloudEndpointFields,
-          body: z.object({ azureFileShare: z.string().optional() }).strict().optional(),
+          ...liveFields,
+          body: z.object({ azureFileShare: safeText("Azure file share", 1024).optional() }).strict().optional(),
         })
         .strict(),
       execute: (c, input) =>
@@ -667,12 +786,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CloudEndpoints_PreRestore",
       inputSchema: z
         .object({
-          ...cloudEndpointFields,
+          ...liveFields,
           body: z
             .object({
               ...restoreFields,
-              backupMetadataPropertyBag: z.string().optional(),
-              pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().optional(),
+              backupMetadataPropertyBag: safeText("Backup metadata property bag", 65_536).optional(),
+              pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().min(0).max(86_400).optional(),
             })
             .strict()
             .optional(),
@@ -773,8 +892,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
                 .object({
                   cloudTiering: z.enum(["on", "off"]).optional(),
                   offlineDataTransfer: z.enum(["on", "off"]).optional(),
-                  offlineDataTransferShareName: z.string().optional(),
-                  tierFilesOlderThanDays: z.number().int().min(0).optional(),
+                  offlineDataTransferShareName: safeText("Offline data transfer share name", 256).optional(),
+                  tierFilesOlderThanDays: z.number().int().min(0).max(36_500).optional(),
                   volumeFreeSpacePercent: z.number().int().min(0).max(100).optional(),
                 })
                 .strict()
@@ -811,12 +930,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               properties: z
                 .object({
                   cloudTiering: z.enum(["on", "off"]).optional(),
-                  friendlyName: z.string().optional(),
+                  friendlyName: safeText("Friendly name", 256).optional(),
                   offlineDataTransfer: z.enum(["on", "off"]).optional(),
-                  offlineDataTransferShareName: z.string().optional(),
-                  serverLocalPath: z.string().optional(),
-                  serverResourceId: z.string().optional(),
-                  tierFilesOlderThanDays: z.number().int().min(0).optional(),
+                  offlineDataTransferShareName: safeText("Offline data transfer share name", 256).optional(),
+                  serverLocalPath: safeText("Server local path", 1024).optional(),
+                  serverResourceId: safeText("Server resource id", 1024).optional(),
+                  tierFilesOlderThanDays: z.number().int().min(0).max(36_500).optional(),
                   volumeFreeSpacePercent: z.number().int().min(0).max(100).optional(),
                 })
                 .strict()
@@ -849,7 +968,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           ...serverEndpointFields,
           body: z
-            .object({ pattern: z.string().optional(), recallPath: z.string().optional() })
+            .object({
+              pattern: safeText("Pattern", 256).optional(),
+              recallPath: safeText("Recall path", 1024).optional(),
+            })
             .strict()
             .optional(),
         })

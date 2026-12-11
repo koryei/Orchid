@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-storagesync-2018-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound request is hardened against hostile input: SSRF host
+ * overrides, path traversal, prototype pollution, CRLF header injection and
+ * oversized/deeply nested payloads.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -20,6 +23,97 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Arbitrary JSON object payload. */
 export type JsonObject = Record<string, unknown>;
+
+/* ------------------------------------------------------------------ */
+/* Hardening limits                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Maximum accepted length of a single path parameter value. */
+export const MAX_PATH_PARAM_LENGTH = 1024;
+/** Maximum accepted length of a request body once serialized. */
+export const MAX_BODY_BYTES = 1_048_576;
+/** Maximum accepted nesting depth of a request body. */
+export const MAX_BODY_DEPTH = 32;
+/** Maximum accepted length of a query-string value. */
+export const MAX_QUERY_VALUE_LENGTH = 2048;
+
+const TRAVERSAL_SEGMENT = /^(?:\.|%2e){1,2}$|(?:\.|%2e){2}/i;
+const ENCODED_SLASH = /%2f|%5c/i;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/**
+ * Validate a single path parameter value.
+ *
+ * Rejects traversal sequences (`..`, `%2e%2e`), encoded slashes/backslashes,
+ * control characters (CRLF), separators and oversized values.
+ */
+export function assertSafePathParam(name: string, value: string): string {
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${name}`);
+  }
+  if (TRAVERSAL_SEGMENT.test(value) || value.includes("..")) {
+    throw new Error(`Path traversal sequence in path parameter: ${name}`);
+  }
+  if (ENCODED_SLASH.test(value) || value.includes("/") || value.includes("\\")) {
+    throw new Error(`Path separator in path parameter: ${name}`);
+  }
+  return value;
+}
+
+/**
+ * Reject prototype-pollution keys inside an arbitrary value.
+ *
+ * Walks own enumerable properties only, so the real `Object.prototype` is
+ * never touched. Throws on `__proto__`, `constructor` or `prototype` keys and
+ * on values nested deeper than {@link MAX_BODY_DEPTH}.
+ */
+export function assertNoPrototypePollution(value: unknown, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertNoPrototypePollution(item, depth + 1);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Prototype pollution key rejected: ${key}`);
+    }
+    assertNoPrototypePollution((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+/** Serialize a body after enforcing depth, size and pollution limits. */
+export function serializeBody(body: unknown): string {
+  assertNoPrototypePollution(body);
+  let text: string;
+  try {
+    text = JSON.stringify(body) ?? "null";
+  } catch {
+    throw new Error("Request body is not JSON serializable");
+  }
+  if (text.length > MAX_BODY_BYTES) {
+    throw new Error("Request body too large");
+  }
+  return text;
+}
+
+/** Redact bearer credentials and SAS-style secrets from a message. */
+export function redactSecrets(message: string): string {
+  return message
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
+    .replace(/sig=[^&\s"',]+/gi, "sig=[redacted]")
+    .replace(/access_token=[^&\s"',]+/gi, "access_token=[redacted]");
+}
 
 /* ------------------------------------------------------------------ */
 /* Path templates (identical to the OpenAPI document)                  */
@@ -517,7 +611,7 @@ export interface CheckNameAvailabilityParams extends SubscriptionParams {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
+  /** API root, defaults to the ARM endpoint of the OpenAPI document. */
   baseUrl?: string;
   /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
@@ -541,7 +635,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -559,12 +653,12 @@ const fillPath = (template: string, params: object): string =>
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(name, value));
   });
 
-const safeHeader = (value: string): string => {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+const safeHeader = (name: string, value: string): string => {
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header: ${name}`);
   }
   return value;
 };
@@ -599,18 +693,30 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\r\n]/.test(path)) {
+      throw new Error("Invalid CRLF sequence in request path");
+    }
     const base = this.baseUrl.replace(/\/$/, "");
+    const origin = new URL(base).origin;
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      if (text.length > MAX_QUERY_VALUE_LENGTH) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      if (/[\r\n\u0000]/.test(text)) {
+        throw new Error(`Invalid CRLF sequence in query parameter: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -872,6 +978,7 @@ export class OrchidClient {
   ): Promise<T> {
     const path = fillPath(template, params);
     const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.ver });
+    const payload = body === undefined ? undefined : serializeBody(body);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeout);
     const abort = (): void => controller.abort();
@@ -882,15 +989,15 @@ export class OrchidClient {
       if (this.token !== undefined) {
         headers.Authorization = `Bearer ${this.token}`;
       }
-      if (body !== undefined) {
+      if (payload !== undefined) {
         headers["Content-Type"] = "application/json";
       }
       for (const [key, value] of Object.entries(headers)) {
-        headers[key] = safeHeader(value);
+        headers[key] = safeHeader(key, value);
       }
       const init: RequestInit = { method: m, headers, signal: controller.signal };
-      if (body !== undefined) {
-        init.body = JSON.stringify(body);
+      if (payload !== undefined) {
+        init.body = payload;
       }
 
       const response = await this.f(url, init);
@@ -920,8 +1027,12 @@ export class OrchidClient {
         throw new ApiError(`HTTP ${status} for ${m} ${path}`, status, parsed);
       }
     } catch (error) {
+      const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
       if (error instanceof ApiError || attempt >= this.retries) {
-        throw error;
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        throw new Error(message);
       }
       backoff = this.delayMs * (attempt + 1);
     } finally {
