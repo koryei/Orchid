@@ -16,6 +16,7 @@ import {
   type VirtualNetworkGatewayListResult,
   type VpnClientParameters,
 } from "./client";
+import { assertSafeJsonPayload } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -62,67 +63,73 @@ const GATEWAY_BASE =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways";
 const GATEWAY_ITEM = `${GATEWAY_BASE}/{virtualNetworkGatewayName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
+/**
+ * Azure resource names: word characters, dash, dot and parentheses only.
+ *
+ * The negative lookahead rejects `..`, so a name can never traverse upwards.
+ */
+const RESOURCE_NAME_PATTERN = /^(?!.*\.\.)[-\w.()]+$/;
+const MAX_NAME_LENGTH = 256;
+const MAX_BODY_STRING = 4_096;
+const MAX_ARRAY_ITEMS = 256;
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .regex(/^[-\w.()]+$/)
-  .describe("The name of the resource group of the Azure Network resource.");
+const safeResourceName = (max: number, description: string): z.ZodString =>
+  z.string().min(1).max(max).regex(RESOURCE_NAME_PATTERN).describe(description);
 
-const connectionNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the virtual network gateway connection.");
+const subscriptionIdSchema = safeResourceName(
+  MAX_NAME_LENGTH,
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription."
+);
 
-const localGatewayNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the local network gateway.");
+const resourceGroupNameSchema = safeResourceName(90, "The name of the resource group of the Azure Network resource.");
 
-const gatewayNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the virtual network gateway.");
+const connectionNameSchema = safeResourceName(MAX_NAME_LENGTH, "The name of the virtual network gateway connection.");
+
+const localGatewayNameSchema = safeResourceName(MAX_NAME_LENGTH, "The name of the local network gateway.");
+
+const gatewayNameSchema = safeResourceName(MAX_NAME_LENGTH, "The name of the virtual network gateway.");
 
 const peerSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9A-Za-z.:-]+$/)
   .describe("The IP address of the peer BGP speaker.");
 
 const gatewayVipSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9A-Za-z.:-]+$/)
   .optional()
   .describe("Virtual network gateway VIP address used when resetting an active-active gateway.");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2017-08-01).");
 
-const subResourceSchema = z.object({ id: z.string().optional() }).strict();
+const boundedString = (): z.ZodString => z.string().max(MAX_BODY_STRING);
+
+const subResourceSchema = z.object({ id: boundedString().optional() }).strict();
 
 const addressSpaceSchema = z
   .object({
-    addressPrefixes: z.array(z.string()).optional().describe("Address blocks in CIDR notation."),
+    addressPrefixes: z
+      .array(z.string().max(64))
+      .max(MAX_ARRAY_ITEMS)
+      .optional()
+      .describe("Address blocks in CIDR notation."),
   })
   .strict();
 
 const bgpSettingsSchema = z
   .object({
     asn: z.number().int().optional().describe("The BGP speaker's ASN."),
-    bgpPeeringAddress: z.string().optional().describe("The BGP peering address and BGP identifier."),
+    bgpPeeringAddress: z.string().max(64).optional().describe("The BGP peering address and BGP identifier."),
     peerWeight: z.number().int().optional().describe("The weight added to routes learned from this speaker."),
   })
   .strict();
@@ -131,19 +138,19 @@ const ipsecPolicySchema = z
   .object({
     saLifeTimeSeconds: z.number().int().describe("Lifetime in seconds for the site to site VPN tunnel."),
     saDataSizeKilobytes: z.number().int().describe("IPSec Security Association payload size in KB."),
-    ipsecEncryption: z.string().min(1),
-    ipsecIntegrity: z.string().min(1),
-    ikeEncryption: z.string().min(1),
-    ikeIntegrity: z.string().min(1),
-    dhGroup: z.string().min(1),
-    pfsGroup: z.string().min(1),
+    ipsecEncryption: z.string().min(1).max(64),
+    ipsecIntegrity: z.string().min(1).max(64),
+    ikeEncryption: z.string().min(1).max(64),
+    ikeIntegrity: z.string().min(1).max(64),
+    dhGroup: z.string().min(1).max(64),
+    pfsGroup: z.string().min(1).max(64),
   })
   .strict();
 
 const gatewaySkuSchema = z
   .object({
-    name: z.string().optional(),
-    tier: z.string().optional(),
+    name: boundedString().optional(),
+    tier: boundedString().optional(),
     capacity: z.number().int().optional(),
   })
   .strict();
@@ -155,51 +162,53 @@ const vpnClientConfigurationSchema = z
       .array(
         z
           .object({
-            id: z.string().optional(),
-            name: z.string().optional(),
-            etag: z.string().optional(),
+            id: boundedString().optional(),
+            name: boundedString().optional(),
+            etag: boundedString().optional(),
             properties: z
               .object({
-                publicCertData: z.string(),
-                provisioningState: z.string().optional(),
+                publicCertData: boundedString(),
+                provisioningState: boundedString().optional(),
               })
               .strict(),
           })
           .strict()
       )
+      .max(MAX_ARRAY_ITEMS)
       .optional(),
     vpnClientRevokedCertificates: z
       .array(
         z
           .object({
-            id: z.string().optional(),
-            name: z.string().optional(),
-            etag: z.string().optional(),
+            id: boundedString().optional(),
+            name: boundedString().optional(),
+            etag: boundedString().optional(),
             properties: z
-              .object({ thumbprint: z.string().optional(), provisioningState: z.string().optional() })
+              .object({ thumbprint: boundedString().optional(), provisioningState: boundedString().optional() })
               .strict()
               .optional(),
           })
           .strict()
       )
+      .max(MAX_ARRAY_ITEMS)
       .optional(),
-    vpnClientProtocols: z.array(z.enum(["IkeV2", "SSTP"])).optional(),
-    radiusServerAddress: z.string().optional(),
-    radiusServerSecret: z.string().optional(),
+    vpnClientProtocols: z.array(z.enum(["IkeV2", "SSTP"])).max(16).optional(),
+    radiusServerAddress: z.string().max(256).optional(),
+    radiusServerSecret: z.string().max(MAX_BODY_STRING).optional(),
   })
   .strict();
 
 const gatewayIpConfigurationSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: boundedString().optional(),
+    name: boundedString().optional(),
+    etag: boundedString().optional(),
     properties: z
       .object({
         privateIPAllocationMethod: z.enum(["Static", "Dynamic"]).optional(),
         subnet: subResourceSchema.optional(),
         publicIPAddress: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: boundedString().optional(),
       })
       .strict()
       .optional(),
@@ -208,7 +217,7 @@ const gatewayIpConfigurationSchema = z
 
 const gatewayPropertiesSchema = z
   .object({
-    ipConfigurations: z.array(gatewayIpConfigurationSchema).optional(),
+    ipConfigurations: z.array(gatewayIpConfigurationSchema).max(MAX_ARRAY_ITEMS).optional(),
     gatewayType: z.enum(["Vpn", "ExpressRoute"]).optional(),
     vpnType: z.enum(["PolicyBased", "RouteBased"]).optional(),
     enableBgp: z.boolean().optional(),
@@ -216,19 +225,19 @@ const gatewayPropertiesSchema = z
     gatewayDefaultSite: subResourceSchema.optional(),
     sku: gatewaySkuSchema.optional(),
     vpnClientConfiguration: vpnClientConfigurationSchema.optional(),
-    resourceGuid: z.string().optional(),
-    provisioningState: z.string().optional(),
+    resourceGuid: boundedString().optional(),
+    provisioningState: boundedString().optional(),
   })
   .strict();
 
 const gatewayBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: boundedString().optional(),
+    location: boundedString().optional(),
+    name: boundedString().optional(),
+    type: boundedString().optional(),
+    etag: boundedString().optional(),
+    tags: z.record(z.string().max(256)).optional(),
     properties: gatewayPropertiesSchema,
   })
   .strict();
@@ -236,74 +245,75 @@ const gatewayBodySchema = z
 const localGatewayPropertiesSchema = z
   .object({
     localNetworkAddressSpace: addressSpaceSchema.optional(),
-    gatewayIpAddress: z.string().optional().describe("IP address of the local network gateway."),
+    gatewayIpAddress: z.string().max(64).optional().describe("IP address of the local network gateway."),
     bgpSettings: bgpSettingsSchema.optional(),
-    resourceGuid: z.string().optional(),
-    provisioningState: z.string().optional(),
+    resourceGuid: boundedString().optional(),
+    provisioningState: boundedString().optional(),
   })
   .strict();
 
 const localGatewayBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: boundedString().optional(),
+    location: boundedString().optional(),
+    name: boundedString().optional(),
+    type: boundedString().optional(),
+    etag: boundedString().optional(),
+    tags: z.record(z.string().max(256)).optional(),
     properties: localGatewayPropertiesSchema,
   })
   .strict();
 
 const connectionPropertiesSchema = z
   .object({
-    authorizationKey: z.string().optional(),
+    authorizationKey: z.string().max(MAX_BODY_STRING).optional(),
     virtualNetworkGateway1: gatewayBodySchema.optional(),
     virtualNetworkGateway2: gatewayBodySchema.optional(),
     localNetworkGateway2: localGatewayBodySchema.optional(),
     connectionType: z.enum(["IPsec", "Vnet2Vnet", "ExpressRoute", "VPNClient"]),
     routingWeight: z.number().int().optional(),
-    sharedKey: z.string().optional(),
+    sharedKey: z.string().max(MAX_BODY_STRING).optional(),
     peer: subResourceSchema.optional(),
     enableBgp: z.boolean().optional(),
     usePolicyBasedTrafficSelectors: z.boolean().optional(),
-    ipsecPolicies: z.array(ipsecPolicySchema).optional(),
-    connectionStatus: z.string().optional(),
+    ipsecPolicies: z.array(ipsecPolicySchema).max(MAX_ARRAY_ITEMS).optional(),
+    connectionStatus: boundedString().optional(),
     ingressBytesTransferred: z.number().int().optional(),
     egressBytesTransferred: z.number().int().optional(),
-    resourceGuid: z.string().optional(),
-    provisioningState: z.string().optional(),
+    resourceGuid: boundedString().optional(),
+    provisioningState: boundedString().optional(),
     tunnelConnectionStatus: z
       .array(
         z
           .object({
-            tunnel: z.string().optional(),
-            connectionStatus: z.string().optional(),
+            tunnel: boundedString().optional(),
+            connectionStatus: boundedString().optional(),
             ingressBytesTransferred: z.number().int().optional(),
             egressBytesTransferred: z.number().int().optional(),
-            lastConnectionEstablishedUtcTime: z.string().optional(),
+            lastConnectionEstablishedUtcTime: boundedString().optional(),
           })
           .strict()
       )
+      .max(MAX_ARRAY_ITEMS)
       .optional(),
   })
   .strict();
 
 const connectionBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: boundedString().optional(),
+    location: boundedString().optional(),
+    name: boundedString().optional(),
+    type: boundedString().optional(),
+    etag: boundedString().optional(),
+    tags: z.record(z.string().max(256)).optional(),
     properties: connectionPropertiesSchema,
   })
   .strict();
 
 const sharedKeyBodySchema = z
   .object({
-    value: z.string().describe("The virtual network connection shared key value."),
+    value: z.string().max(512).describe("The virtual network connection shared key value."),
   })
   .strict();
 
@@ -317,8 +327,8 @@ const vpnClientParametersSchema = z
   .object({
     processorArchitecture: z.enum(["Amd64", "X86"]).optional(),
     authenticationMethod: z.enum(["EAPTLS", "EAPMSCHAPv2"]).optional(),
-    radiusServerAuthCertificate: z.string().optional(),
-    clientRootCertificates: z.array(z.string()).optional(),
+    radiusServerAuthCertificate: boundedString().optional(),
+    clientRootCertificates: z.array(boundedString()).max(MAX_ARRAY_ITEMS).optional(),
   })
   .strict();
 
@@ -452,7 +462,26 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Summarize a Zod failure without echoing user input.
+ *
+ * Only the schema path and the issue code are reported, so secrets pasted
+ * into a rejected field can never be reflected back to the caller.
+ */
+function summarizeIssues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 5)
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`)
+    .join("; ");
+}
+
 function errorResult(error: unknown): McpToolResult {
+  if (error instanceof z.ZodError) {
+    return {
+      content: [{ type: "text", text: `Invalid tool input: ${summarizeIssues(error)}` }],
+      isError: true,
+    };
+  }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
@@ -466,6 +495,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJsonPayload(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);

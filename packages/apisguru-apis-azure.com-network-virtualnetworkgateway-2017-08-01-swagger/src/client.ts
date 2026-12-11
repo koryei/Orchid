@@ -4,6 +4,28 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  MAX_JSON_BYTES,
+  assertSafeHeaderValue,
+  assertSafeJsonPayload,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  redactSecrets,
+} from "./security";
+
+export {
+  MAX_JSON_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  assertSafeHeaderValue,
+  assertSafeJsonPayload,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  redactSecrets,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -401,21 +423,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-08-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -439,6 +446,10 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 /**
  * Typed client for the Azure Virtual Network Gateway API.
  *
+ * Every path parameter, query pair, header and request body is validated
+ * before a request is issued, so hostile input is refused instead of being
+ * turned into an outbound request.
+ *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
  * const gateways = await client.virtualNetworkGatewaysList({ subscriptionId, resourceGroupName });
@@ -452,6 +463,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenPromise: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -479,7 +491,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return assertSafePathParam(key, value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
@@ -489,7 +501,7 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(assertSafeQueryKey(key), assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -788,11 +800,28 @@ export class OrchidClient {
     return { ...this.rgPath(params), virtualNetworkGatewayName: params.virtualNetworkGatewayName };
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+  /**
+   * Resolve the bearer token at most once per client.
+   *
+   * Concurrent callers share a single in-flight promise, so a rotating token
+   * provider can not be refreshed twice in parallel (refresh race).
+   */
+  async resolveToken(): Promise<string | undefined> {
+    if (typeof this.accessToken !== "function") {
+      return this.accessToken;
     }
-    return this.accessToken;
+    if (this.tokenPromise === null) {
+      const provider = this.accessToken;
+      this.tokenPromise = (async (): Promise<string | undefined> => {
+        try {
+          const token = await provider();
+          return typeof token === "string" && token.length > 0 ? token : undefined;
+        } finally {
+          this.tokenPromise = null;
+        }
+      })();
+    }
+    return this.tokenPromise;
   }
 
   private async request<T>(
@@ -807,6 +836,17 @@ export class OrchidClient {
       ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
+    let payload: string | undefined;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+      if (payload === undefined) {
+        throw new Error("Request body is not serializable");
+      }
+      if (Buffer.byteLength(payload, "utf8") > MAX_JSON_BYTES) {
+        throw new Error("Request body is too large");
+      }
+      assertSafeJsonPayload(JSON.parse(payload));
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -817,17 +857,15 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderValue(key, value), value);
         }
         headers.set("Accept", "application/json");
         const token = await this.resolveToken();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", assertSafeHeaderValue("Authorization", `Bearer ${token}`));
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, {
@@ -846,7 +884,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${pathTemplate}`,
+          response.status,
+          redactSecrets(parsed, token)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
