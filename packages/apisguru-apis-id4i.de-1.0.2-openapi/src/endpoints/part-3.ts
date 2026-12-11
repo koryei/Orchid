@@ -1,0 +1,30 @@
+/** Endpoint table, part 3: organizations (addresses, collections, logo, messaging, partners, roles, users). */
+import type { EndpointRow } from "../client";
+
+export const PART_3: readonly EndpointRow[] = [
+  ["POST", "/api/v1/organizations", "createOrganization", []],
+  ["DELETE", "/api/v1/organizations/{organizationId}", "deleteOrganization", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}", "findOrganization", ["organizationId"]],
+  ["PUT", "/api/v1/organizations/{organizationId}", "updateOrganization", ["organizationId"]],
+  ["DELETE", "/api/v1/organizations/{organizationId}/addresses/billing", "deleteOrganizationBillingAddress", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/addresses/billing", "findOrganizationBillingAddress", ["organizationId"]],
+  ["PUT", "/api/v1/organizations/{organizationId}/addresses/billing", "updateOrganizationBillingAddress", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/addresses/default", "findOrganizationAddress", ["organizationId"]],
+  ["PUT", "/api/v1/organizations/{organizationId}/addresses/default", "updateOrganizationAddress", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/collections", "getAllCollectionsOfOrganization", ["organizationId"]],
+  ["DELETE", "/api/v1/organizations/{organizationId}/logo", "deleteOrganizationLogo", ["organizationId"]],
+  ["POST", "/api/v1/organizations/{organizationId}/logo", "setOrganizationLogo", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/messaging", "getDefaultQueue", ["organizationId"]],
+  ["PATCH", "/api/v1/organizations/{organizationId}/messaging", "patchDefaultQueue", ["organizationId"]],
+  ["POST", "/api/v1/organizations/{organizationId}/messaging/enqueueCustomMessage", "enqueueCustomMessage", ["organizationId"]],
+  ["DELETE", "/api/v1/organizations/{organizationId}/partner", "removePartnerOrganization", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/partner", "getPartnerOrganizations", ["organizationId"]],
+  ["PUT", "/api/v1/organizations/{organizationId}/partner", "addPartnerOrganization", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/privileges", "getOrganizationPrivileges", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/roles", "getAllOrganizationRoles", ["organizationId"]],
+  ["GET", "/api/v1/organizations/{organizationId}/users", "getUsersOfOrganization", ["organizationId"]],
+  ["POST", "/api/v1/organizations/{organizationId}/users/invite", "inviteUsers", ["organizationId"]],
+  ["DELETE", "/api/v1/organizations/{organizationId}/users/{username}/roles", "removeUserRoles", ["organizationId", "username"]],
+  ["GET", "/api/v1/organizations/{organizationId}/users/{username}/roles", "getUserRoles", ["organizationId", "username"]],
+  ["POST", "/api/v1/organizations/{organizationId}/users/{username}/roles", "addUserRoles", ["organizationId", "username"]],
+];
