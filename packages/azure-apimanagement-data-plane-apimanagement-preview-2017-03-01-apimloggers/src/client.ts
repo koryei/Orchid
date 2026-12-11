@@ -164,13 +164,78 @@ interface RawResponse {
   readonly text: string;
 }
 
+/**
+ * A path template compiled once into flat arrays so that expansion performs no
+ * regular-expression work and no intermediate allocations per call.
+ */
+interface CompiledPath {
+  readonly literals: readonly string[];
+  readonly keys: readonly string[];
+}
+
+const pathCache = new Map<string, CompiledPath>();
+
+/** Compile `{key}` templates once and memoize the result by template text. */
+function compilePath(template: string): CompiledPath {
+  const cached = pathCache.get(template);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const literals: string[] = [];
+  const keys: string[] = [];
+  let last = 0;
+  let open = template.indexOf("{");
+  while (open >= 0) {
+    const close = template.indexOf("}", open + 1);
+    if (close < 0) {
+      break;
+    }
+    if (close > open + 1) {
+      literals.push(template.slice(last, open));
+      keys.push(template.slice(open + 1, close));
+      last = close + 1;
+    }
+    open = template.indexOf("{", open + 1);
+  }
+  literals.push(template.slice(last));
+  const compiled: CompiledPath = { literals, keys };
+  pathCache.set(template, compiled);
+  return compiled;
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-03-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const SLASH = 47;
+/** Maximum number of interned request URLs kept per client. */
+const URL_CACHE_LIMIT = 512;
+/** Separator used when serializing query parameters into a cache key. */
+const KEY_SEPARATOR = "\u0000";
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
+/** True when `code` is a character `encodeURIComponent` leaves untouched. */
+function isUnreserved(code: number): boolean {
+  if ((code >= 48 && code <= 57) || (code >= 97 && code <= 122)) {
+    return true;
+  }
+  if ((code >= 65 && code <= 90) || code === 45 || code === 46 || code === 95 || code === 126) {
+    return true;
+  }
+  return code === 33 || code === 42 || code === 39 || code === 40 || code === 41;
+}
+
+/** Percent-encode a path segment, skipping the encoder for already-safe values. */
+function encodePathValue(value: string): string {
+  for (let index = 0; index < value.length; index += 1) {
+    if (!isUnreserved(value.charCodeAt(index))) {
+      return encodeURIComponent(value);
+    }
   }
   return value;
 }
@@ -205,6 +270,8 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
+  private readonly base: string;
+  private readonly origin: string;
   private readonly apiKey: string | undefined;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -212,9 +279,24 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  /**
+   * Interned request URLs. Repeated calls for the same path and query reuse one
+   * parsed `URL`, which removes the dominant per-call parsing cost. Returned
+   * URLs are shared: treat them as read-only.
+   */
+  private readonly urlCache: Map<string, URL>;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = rawBase;
+    this.base = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
+    let origin = "";
+    try {
+      origin = new URL(this.base).origin;
+    } catch {
+      origin = "";
+    }
+    this.origin = origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.apiKey = options.apiKey;
     this.accessToken = options.accessToken;
@@ -223,36 +305,87 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.urlCache = new Map<string, URL>();
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Results are interned per path/query combination, so the returned `URL` is
+   * shared between equal requests and must not be mutated by callers.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    const relative = path.charCodeAt(0) === SLASH ? path : `/${path}`;
+    let cacheKey = relative;
+    if (query !== undefined) {
+      for (const key in query) {
+        if (!Object.hasOwn(query, key)) {
+          continue;
+        }
+        const value = query[key];
+        if (value !== undefined && value !== null && value !== "") {
+          cacheKey += `${KEY_SEPARATOR}${key}${KEY_SEPARATOR}${value}`;
+        }
       }
     }
+    const cached = this.urlCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const url = new URL(this.base + relative);
+    const protocol = url.protocol;
+    if (protocol !== "https:" && protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${protocol}`);
+    }
+    if (url.origin !== this.origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (query !== undefined) {
+      const searchParams = url.searchParams;
+      for (const key in query) {
+        if (!Object.hasOwn(query, key)) {
+          continue;
+        }
+        const value = query[key];
+        if (value !== undefined && value !== null && value !== "") {
+          searchParams.set(key, typeof value === "string" ? value : String(value));
+        }
+      }
+    }
+    if (this.urlCache.size >= URL_CACHE_LIMIT) {
+      this.urlCache.clear();
+    }
+    this.urlCache.set(cacheKey, url);
     return url;
   }
 
   /** Expand `{param}` placeholders of an endpoint path. */
   expandPath(template: string, params: Record<string, string>): string {
-    return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const compiled = compilePath(template);
+    const keys = compiled.keys;
+    const count = keys.length;
+    if (count === 0) {
+      return template;
+    }
+    const literals = compiled.literals;
+    if (count === 1) {
+      const key = keys[0] as string;
       const value = params[key];
       if (value === undefined || value.length === 0) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
-    });
+      return (literals[0] as string) + encodePathValue(value) + (literals[1] as string);
+    }
+    let out = literals[0] as string;
+    for (let index = 0; index < count; index += 1) {
+      const key = keys[index] as string;
+      const value = params[key];
+      if (value === undefined || value.length === 0) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
+      out += encodePathValue(value) + (literals[index + 1] as string);
+    }
+    return out;
   }
 
   /** `GET /loggers` — lists a collection of loggers in the service instance. */
@@ -336,7 +469,13 @@ export class OrchidClient {
     extraHeaders: Record<string, string> = {}
   ): Promise<RawResponse> {
     const path = this.expandPath(template, pathParams);
-    const url = this.buildUrl(path, { "api-version": this.apiVersion, ...query });
+    const merged: Record<string, QueryValue> = { "api-version": this.apiVersion };
+    for (const key in query) {
+      if (Object.hasOwn(query, key)) {
+        merged[key] = query[key];
+      }
+    }
+    const url = this.buildUrl(path, merged);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
