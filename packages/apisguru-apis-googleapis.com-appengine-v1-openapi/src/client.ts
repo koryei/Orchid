@@ -342,9 +342,15 @@ export class OrchidClient {
     const hasBody = body !== undefined;
     const payload = hasBody ? serializeBody(body) : undefined;
     const headers = this.buildHeaders(method, hasBody);
+    if (options.signal?.aborted) {
+      throw new Error(`Request aborted: ${method} ${template}`);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${template}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -372,11 +378,10 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (options.signal?.aborted || attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
