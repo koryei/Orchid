@@ -258,6 +258,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when the caller (not the per-attempt timeout) aborted the request. */
+export class AbortedError extends Error {
+  constructor(reason: unknown) {
+    super(redactSecrets(reason instanceof Error ? reason.message : "The request was aborted by the caller"));
+    this.name = "AbortedError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://dev.ndhm.gov.in/gateway";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
@@ -648,13 +656,17 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path);
     const safeBody = body === undefined ? undefined : sanitizeJson(body);
+    const callerSignal = options.signal;
+    if (callerSignal?.aborted) {
+      throw new AbortedError(callerSignal.reason);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = this.buildHeaders(options);
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -663,6 +675,9 @@ export class OrchidClient {
           init.body = JSON.stringify(safeBody);
         }
         const response = await this.fetchFn(url, init);
+        if (callerSignal?.aborted) {
+          throw new AbortedError(callerSignal.reason);
+        }
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
         if (response.ok) {
@@ -674,7 +689,18 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || error instanceof SecurityError) {
+        if (error instanceof ApiError || error instanceof SecurityError || error instanceof AbortedError) {
+          throw error;
+        }
+        if (callerSignal?.aborted) {
+          throw new AbortedError(callerSignal.reason);
+        }
+        if (controller.signal.aborted && !(callerSignal?.aborted ?? false)) {
+          lastError = error;
+          if (attempt < this.maxRetries) {
+            await sleep(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
           throw error;
         }
         lastError = error;
@@ -685,7 +711,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
