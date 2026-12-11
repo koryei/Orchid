@@ -5,6 +5,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type BackendAddressPool,
   type ChildResourceOptions,
@@ -39,6 +40,7 @@ export {
   type ResourceGroupOptions,
   type SubResource,
   type SubscriptionOptions,
+  type TokenSource,
 } from "./client";
 
 export {

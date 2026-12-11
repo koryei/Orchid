@@ -120,6 +120,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Pluggable OAuth2 token source with an optional single-flight refresh hook. */
+export interface TokenSource {
+  /** Returns the token currently in use (may be async). */
+  getToken(): string | undefined | Promise<string | undefined>;
+  /** Exchanges a stale token for a fresh one; shared by every concurrent 401. */
+  refresh?(staleToken: string | undefined): Promise<string>;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -130,6 +138,8 @@ export interface ClientOptions {
   subscriptionId?: string;
   /** Bearer token for the `azure_auth` OAuth2 security scheme. */
   accessToken?: string;
+  /** OAuth2 token source, enables single-flight refresh on 401 responses. */
+  auth?: TokenSource;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -380,18 +390,30 @@ export interface CreateInboundNatRuleOptions extends ChildResourceOptions {
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /** Server requested backoff in milliseconds (`Retry-After`), when present. */
+  readonly retryAfterMs: number | undefined;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfterMs?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/** Error thrown when a single HTTP attempt exceeds the configured timeout. */
+export class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
   }
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-08-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -406,7 +428,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -414,10 +436,27 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
+}
+
+function retryAfterMs(response: Response): number | undefined {
+  const raw = response.headers.get("Retry-After");
+  if (raw === null || raw.trim().length === 0) {
+    return undefined;
+  }
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_DELAY_MS) : undefined;
+  }
+  const at = Date.parse(raw);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  const delta = at - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_RETRY_DELAY_MS) : undefined;
 }
 
 function encodeSegment(value: PathValue): string {
@@ -428,8 +467,20 @@ function encodeSegment(value: PathValue): string {
   return encodeURIComponent(text);
 }
 
+/** Outcome of one HTTP attempt, before retry / refresh policy is applied. */
+interface AttemptResult {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly body: unknown;
+  readonly retryAfterMs: number | undefined;
+}
+
 /**
  * Typed client for the Azure Network LoadBalancer management API.
+ *
+ * The transport is chaos-hardened: per-attempt `AbortController` timeouts,
+ * `429`/`502`/`503`/`504` retries that honour `Retry-After`, and single-flight
+ * OAuth token refresh so concurrent `401`s share one refresh round-trip.
  *
  * @example
  * const client = new OrchidClient({ subscriptionId: "subid", accessToken: token });
@@ -439,18 +490,21 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   readonly subscriptionId: string | undefined;
-  private readonly accessToken: string | undefined;
+  private token: string | undefined;
+  private readonly auth: TokenSource | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.subscriptionId = options.subscriptionId;
-    this.accessToken = options.accessToken;
+    this.token = options.accessToken;
+    this.auth = options.auth;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -838,6 +892,110 @@ export class OrchidClient {
     );
   }
 
+  /** Token currently in use, sourced from the OAuth2 token source when configured. */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.auth !== undefined) {
+      const token = await this.auth.getToken();
+      if (token !== undefined) {
+        this.token = token;
+        return token;
+      }
+    }
+    return this.token;
+  }
+
+  /**
+   * Single-flight OAuth refresh: every concurrent 401 awaits the same promise,
+   * so exactly one refresh round-trip is performed.
+   */
+  private async refreshToken(stale: string | undefined): Promise<string> {
+    const auth = this.auth;
+    if (auth === undefined || auth.refresh === undefined) {
+      throw new Error("No OAuth refresh handler configured");
+    }
+    if (this.refreshPromise === undefined) {
+      const pending = auth.refresh(stale).then((fresh) => {
+        this.token = fresh;
+        return fresh;
+      });
+      this.refreshPromise = pending.finally(() => {
+        this.refreshPromise = undefined;
+      });
+    }
+    return this.refreshPromise;
+  }
+
+  private backoff(attempt: number): number {
+    return this.baseDelayMs * (attempt + 1);
+  }
+
+  /** One HTTP attempt guarded by a timeout `AbortController` and the caller signal. */
+  private async fetchOnce(
+    url: URL,
+    method: string,
+    token: string | undefined,
+    body: unknown,
+    signal: AbortSignal | undefined
+  ): Promise<AttemptResult> {
+    if (signal?.aborted) {
+      throw new Error("Request aborted");
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    signal?.addEventListener("abort", forwardAbort, { once: true });
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(key, sanitizeHeaderValue(value));
+      }
+      headers.set("Accept", "application/json");
+      if (token !== undefined && token.length > 0) {
+        headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+      }
+      let payload: string | undefined;
+      if (body !== undefined) {
+        headers.set("Content-Type", "application/json");
+        payload = JSON.stringify(body);
+      }
+      const response = await this.fetchFn(url, {
+        method,
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (response.ok) {
+        return {
+          ok: true,
+          status: response.status,
+          body: parseBody(text, true, response.status),
+          retryAfterMs: undefined,
+        };
+      }
+      return {
+        ok: false,
+        status: response.status,
+        body: parseBody(text, false, response.status),
+        retryAfterMs: retryAfterMs(response),
+      };
+    } catch (error) {
+      if (timedOut) {
+        throw new TimeoutError(
+          `Request timed out after ${this.timeoutMs}ms: ${method} ${url.pathname}`
+        );
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -846,73 +1004,57 @@ export class OrchidClient {
     signal: AbortSignal | undefined
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+    for (;;) {
+      const token = await this.currentToken();
+      let result: AttemptResult;
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined && this.accessToken.length > 0) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        result = await this.fetchOnce(url, method, token, body, signal);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof TimeoutError) {
+          if (attempt < this.maxRetries) {
+            await sleep(this.backoff(attempt));
+            attempt += 1;
+            continue;
+          }
           throw error;
         }
-        lastError = error;
+        if (signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.backoff(attempt));
+          attempt += 1;
           continue;
         }
         throw error;
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
       }
-    }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
+      if (result.ok) {
+        return result.body as T;
+      }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      if (result.status === 401 && !refreshed && this.auth?.refresh !== undefined) {
+        refreshed = true;
+        await this.refreshToken(token);
+        continue;
+      }
+
+      if (RETRYABLE_STATUS.has(result.status) && attempt < this.maxRetries) {
+        await sleep(result.retryAfterMs ?? this.backoff(attempt));
+        attempt += 1;
+        continue;
+      }
+
+      throw new ApiError(
+        `HTTP ${result.status} for ${method} ${path}`,
+        result.status,
+        result.body,
+        result.retryAfterMs
+      );
     }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
