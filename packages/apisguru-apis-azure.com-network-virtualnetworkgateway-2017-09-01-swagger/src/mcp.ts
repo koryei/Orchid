@@ -5,6 +5,7 @@ import {
   type ClientOptions,
   type ResourceGroupScope,
 } from "./client";
+import { assertSafeJson, redactSecrets, sanitizeDisplay } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -100,7 +101,52 @@ const PATH_PARAM_NAMES: Readonly<Record<string, string>> = {
   virtualNetworkGatewayName: "Virtual network gateway name",
 };
 
-const bodySchema = z.record(z.string(), z.unknown()).describe("JSON request body of the operation");
+const NAME_MAX = 256;
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Bounded string with no control characters (header/CRLF injection guard). */
+function safeText(description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(NAME_MAX)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
+    .describe(description);
+}
+
+/** Bounded string that additionally refuses traversal and separators. */
+function safeName(description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(NAME_MAX)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
+    .refine((value) => !/\.\.|[/\\%]/.test(value), { message: "Unsafe path parameter" })
+    .describe(description);
+}
+
+/**
+ * Request body: opaque JSON validated with bounded depth/size and with
+ * prototype-pollution keys rejected before anything is copied.
+ */
+const bodySchema = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Body must be a JSON object" });
+      return;
+    }
+    try {
+      assertSafeJson(value, "body");
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Unsafe body",
+      });
+    }
+  })
+  .describe("JSON request body of the operation");
 
 function toSnake(value: string): string {
   return value
@@ -133,15 +179,14 @@ function hasBody(method: string, path: string): boolean {
 }
 
 function buildSchema(method: string, path: string): z.ZodTypeAny {
-  const shape: Record<string, z.ZodTypeAny> = {
-    subscriptionId: z.string().min(1).optional().describe("Azure subscription id (overrides the client default)"),
-    resourceGroupName: z.string().min(1).describe("Name of the Azure resource group"),
-  };
+  const shape: Record<string, z.ZodTypeAny> = Object.create(null) as Record<string, z.ZodTypeAny>;
+  shape.subscriptionId = safeName("Azure subscription id (overrides the client default)").optional();
+  shape.resourceGroupName = safeName("Name of the Azure resource group");
   for (const name of pathParamNames(path)) {
-    shape[name] = z.string().min(1).describe(PATH_PARAM_NAMES[name] ?? name);
+    shape[name] = safeName(PATH_PARAM_NAMES[name] ?? name);
   }
   for (const name of QUERY_PARAMS[lastSegment(path)] ?? []) {
-    shape[name] = z.string().min(1).optional().describe(`Optional \`${name}\` query parameter`);
+    shape[name] = safeText(`Optional \`${name}\` query parameter`).optional();
   }
   if (hasBody(method, path)) {
     shape.body = bodySchema;
@@ -150,14 +195,22 @@ function buildSchema(method: string, path: string): z.ZodTypeAny {
 }
 
 function textResult(data: unknown): McpToolResult {
-  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data ?? null) }] };
+  return {
+    content: [
+      {
+        type: "text",
+        text: sanitizeDisplay(typeof data === "string" ? data : JSON.stringify(data ?? null), 100_000),
+      },
+    ],
+  };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = sanitizeDisplay(redactSecrets(message), 500);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -177,7 +230,12 @@ function buildTool(client: OrchidClient, row: string): McpTool {
     operationId,
     inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      const parsed = inputSchema.safeParse(input);
+      let parsed: ReturnType<typeof inputSchema.safeParse>;
+      try {
+        parsed = inputSchema.safeParse(input);
+      } catch {
+        return errorResult(new Error("Invalid tool input"));
+      }
       if (!parsed.success) {
         return errorResult(parsed.error);
       }
@@ -186,7 +244,7 @@ function buildTool(client: OrchidClient, row: string): McpTool {
         subscriptionId: typeof data.subscriptionId === "string" ? data.subscriptionId : undefined,
         resourceGroupName: String(data.resourceGroupName),
       });
-      const params: Record<string, string> = {};
+      const params: Record<string, string> = Object.create(null) as Record<string, string>;
       for (const name of pathParamNames(path)) {
         params[name] = String(data[name]);
       }
@@ -222,7 +280,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${sanitizeDisplay(name, 100)}` }], isError: true };
       }
       return tool.handler(input);
     },

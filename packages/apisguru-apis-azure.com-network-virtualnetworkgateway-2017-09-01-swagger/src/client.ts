@@ -6,6 +6,15 @@
  * Every operation is described by one compact row of `ENDPOINTS`, so the whole
  * surface stays table-driven and the minified bundle stays tiny.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  isDangerousKey,
+  redactSecrets,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -172,7 +181,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -182,15 +191,18 @@ export class ApiError extends Error {
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2017-09-01";
 const RETRYABLE = [429, 502, 503, 504];
+const SAFE_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 
 function encodePath(name: string, value: string): string {
-  if (value.length === 0) {
-    throw new Error("Empty path parameter");
+  return encodeURIComponent(assertSafePathParam(name, value));
+}
+
+function assertSafeMethod(method: string): string {
+  const upper = method.toUpperCase();
+  if (!SAFE_METHODS.has(upper)) {
+    throw new Error("Unsupported HTTP method");
   }
-  if (/[/\\]|\.\.|%2e/i.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
+  return upper;
 }
 
 function wait(ms: number): Promise<void> {
@@ -217,10 +229,12 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? BASE_URL;
+    const baseUrl = options.baseUrl ?? BASE_URL;
+    assertSafeBaseUrl(baseUrl);
+    this.baseUrl = baseUrl;
     this.subscriptionId = options.subscriptionId;
     this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.defaultHeaders = options.headers ?? {};
+    this.defaultHeaders = { ...options.headers };
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -233,10 +247,10 @@ export class OrchidClient {
     pathParams: Record<string, string | undefined> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    if (!path.startsWith("/")) {
+      throw new Error("Endpoint path must be absolute (start with /)");
     }
+    const base = assertSafeBaseUrl(this.baseUrl);
     const url = new URL(
       base.origin +
         base.pathname.replace(/\/+$/, "") +
@@ -248,12 +262,15 @@ export class OrchidClient {
           return encodePath(key, value);
         })
     );
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.protocol !== base.protocol) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (isDangerousKey(key)) {
+        throw new Error(`Prototype pollution key rejected in query: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -272,6 +289,7 @@ export class OrchidClient {
     body?: unknown,
     options: RequestOptions = {}
   ): Promise<T> {
+    const verb = assertSafeMethod(method);
     const subscriptionId = scope.subscriptionId ?? this.subscriptionId;
     if (subscriptionId === undefined) {
       throw new Error("Missing subscriptionId (pass it to the client or the call)");
@@ -283,12 +301,16 @@ export class OrchidClient {
     };
     const query: Record<string, QueryValue> = { "api-version": this.apiVersion };
     for (const key of Object.keys(params)) {
+      if (isDangerousKey(key)) {
+        throw new Error(`Prototype pollution key rejected in params: ${key}`);
+      }
       if (path.includes(`{${key}}`)) {
         continue;
       }
       query[key] = params[key];
     }
     const url = this.buildUrl(path, pathParams, query);
+    const payload = body === undefined ? undefined : JSON.stringify(assertSafeJson(body, "request body"));
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -298,18 +320,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.defaultHeaders)) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error("Invalid CRLF sequence in header value");
-          }
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         headers.set("Accept", "application/json");
-        const payload = body === undefined ? undefined : JSON.stringify(body);
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const fetchFn = this.fetchFn;
+        const response = await fetchFn(url, { method: verb, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         let parsed: unknown;
         if (text.length > 0) {
@@ -334,9 +354,12 @@ export class OrchidClient {
           );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
+          if (error instanceof Error && !(error instanceof ApiError)) {
+            throw new Error(redactSecrets(error.message));
+          }
           throw error;
         }
         await wait(this.baseDelayMs * (attempt + 1));
