@@ -38,6 +38,7 @@ export {
   type SettingName,
   type SettingProperties,
   type SettingsList,
+  type TokenProvider,
   type WorkspaceSetting,
   type WorkspaceSettingList,
   type WorkspaceSettingProperties,

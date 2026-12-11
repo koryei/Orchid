@@ -167,6 +167,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
+/** Supplies (and optionally refreshes) the OAuth2 bearer token. */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Common Azure resource envelope. */
 export interface AzureResource {
   readonly id?: string;
@@ -364,6 +367,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** OAuth2 bearer token supplier; concurrent requests share one refresh (single-flight). */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -372,6 +377,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff delay in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -396,6 +403,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-08-01-preview";
+const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set(["resourceId", "scope"]);
 
@@ -420,9 +428,27 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(): Error {
+  const error = new Error("Request aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -466,15 +492,15 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
   return filled.replace(/\/{2,}/g, "/");
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+    if (status < 400) {
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -491,20 +517,26 @@ export class SecurityCenterClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private inflightToken: Promise<string> | null = null;
+  private cachedToken: string | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -525,6 +557,35 @@ export class SecurityCenterClient {
       }
     }
     return url;
+  }
+
+  /** Current bearer token, refreshing at most once for all concurrent callers. */
+  async getToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.cachedToken !== null) {
+      return this.cachedToken;
+    }
+    if (this.inflightToken === null) {
+      this.inflightToken = Promise.resolve()
+        .then(() => this.tokenProvider?.() ?? "")
+        .then((value) => {
+          this.cachedToken = value;
+          this.inflightToken = null;
+          return value;
+        })
+        .catch((error: unknown) => {
+          this.inflightToken = null;
+          throw error;
+        });
+    }
+    return this.inflightToken;
+  }
+
+  /** Invalidate the cached OAuth token (for example after a 401). */
+  invalidateToken(): void {
+    this.cachedToken = null;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Security/autoProvisioningSettings`. */
@@ -898,11 +959,18 @@ export class SecurityCenterClient {
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
+    if (options.signal?.aborted) {
+      throw abortError();
+    }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      const canRetry = attempt < this.maxRetries;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timedOut = { value: false };
+      const timer = setTimeout(() => {
+        timedOut.value = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -914,8 +982,9 @@ export class SecurityCenterClient {
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const bearer = await this.getToken();
+        if (bearer !== undefined && bearer.length > 0) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -925,13 +994,13 @@ export class SecurityCenterClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.status);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE_STATUS.has(response.status) && canRetry) {
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -939,30 +1008,44 @@ export class SecurityCenterClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (options.signal?.aborted) {
+          throw abortError();
+        }
+        if (timedOut.value) {
+          const timeoutError = new Error(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`);
+          timeoutError.name = "TimeoutError";
+          if (!canRetry) {
+            throw timeoutError;
+          }
+          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
-        throw error;
+        if (!canRetry) {
+          throw error;
+        }
+        await sleep(this.baseDelayMs * (attempt + 1), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    let delay = this.baseDelayMs * (attempt + 1);
+    if (header !== null) {
+      const seconds = Number(header.trim());
+      if (header.trim().length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+        delay = seconds * 1000;
+      } else {
+        const at = Date.parse(header);
+        if (!Number.isNaN(at)) {
+          delay = Math.max(0, at - Date.now());
+        }
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(delay, this.maxRetryDelayMs);
   }
 }
 
