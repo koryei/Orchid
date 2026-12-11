@@ -136,47 +136,57 @@ export class AuthError extends ApiError {
 
 const ORIGIN = "https://management.azure.com";
 const VERSION = "2014-09-01";
-const OPS_PATH = "/providers/Microsoft.EventHub/operations";
 
-/**
- * Route table, one operation per line: `METHOD path|operationId`.
- * The subscription-scoped operations listing is the first entry.
- */
-const TABLE = `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/operations|Operations_List
-POST /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/CheckNameAvailability|Namespaces_CheckNameAvailability
-POST /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/CheckNamespaceAvailability|Namespaces_CheckNameSpaceAvailability
-GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces|Namespaces_ListBySubscription
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces|Namespaces_ListByResourceGroup
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}|Namespaces_Get
-PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}|Namespaces_CreateOrUpdate
-PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}|Namespaces_Update
-DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}|Namespaces_Delete
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules|Namespaces_ListAuthorizationRules
-POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules|Namespaces_ListPostAuthorizationRules
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}|Namespaces_GetAuthorizationRule
-POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}|Namespaces_PostAuthorizationRule
-PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}|Namespaces_CreateOrUpdateAuthorizationRule
-DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}|Namespaces_DeleteAuthorizationRule
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs|EventHubs_ListAll
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}|EventHubs_Get
-PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}|EventHubs_CreateOrUpdate
-DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}|EventHubs_Delete
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/authorizationRules|EventHubs_ListAuthorizationRules
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}|EventHubs_GetAuthorizationRule
-POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}|EventHubs_PostAuthorizationRule
-PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}|EventHubs_CreateOrUpdateAuthorizationRule
-DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}|EventHubs_DeleteAuthorizationRule
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/consumergroups|ConsumerGroups_ListAll
-GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/consumergroups/{consumerGroupName}|ConsumerGroups_Get
-PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/consumergroups/{consumerGroupName}|ConsumerGroups_CreateOrUpdate
-DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}/eventhubs/{eventHubName}/consumergroups/{consumerGroupName}|ConsumerGroups_Delete`;
+/* Path fragments shared by the route table, so no template is written twice. */
+const S = "/subscriptions/{subscriptionId}";
+const M = "/providers/Microsoft.EventHub";
+const P = `${S}${M}`;
+const G = `${S}/resourceGroups/{resourceGroupName}${M}`;
+const N = `${G}/namespaces/{namespaceName}`;
+const A = `${N}/AuthorizationRules`;
+const R = `${A}/{authorizationRuleName}`;
+const E = `${N}/eventhubs`;
+const H = `${E}/{eventHubName}`;
+const HA = `${H}/authorizationRules`;
+const HR = `${HA}/{authorizationRuleName}`;
+const C = `${H}/consumergroups`;
+const CR = `${C}/{consumerGroupName}`;
+const OPS_PATH = `${M}/operations`;
 
-/** Parsed route table: each line split into `[method, path template, operationId]`. */
-const ROUTES = TABLE.split("\n").map((line) => {
-  const [target = "", operationId = ""] = line.split("|");
-  const cut = target.indexOf(" ");
-  return [target.slice(0, cut), target.slice(cut + 1), operationId] as const;
-});
+/** One route row: `[method, path template, operationId]`. */
+type Route = readonly [method: string, path: string, operationId: string];
+
+/** Route table, one row per operation: the subscription-scoped listing is first. */
+const ROUTES: readonly Route[] = [
+  ["GET", `${S}${OPS_PATH}`, "Operations_List"],
+  ["POST", `${P}/CheckNameAvailability`, "Namespaces_CheckNameAvailability"],
+  ["POST", `${P}/CheckNamespaceAvailability`, "Namespaces_CheckNameSpaceAvailability"],
+  ["GET", `${P}/namespaces`, "Namespaces_ListBySubscription"],
+  ["GET", `${G}/namespaces`, "Namespaces_ListByResourceGroup"],
+  ["GET", N, "Namespaces_Get"],
+  ["PUT", N, "Namespaces_CreateOrUpdate"],
+  ["PATCH", N, "Namespaces_Update"],
+  ["DELETE", N, "Namespaces_Delete"],
+  ["GET", A, "Namespaces_ListAuthorizationRules"],
+  ["POST", A, "Namespaces_ListPostAuthorizationRules"],
+  ["GET", R, "Namespaces_GetAuthorizationRule"],
+  ["POST", R, "Namespaces_PostAuthorizationRule"],
+  ["PUT", R, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["DELETE", R, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", E, "EventHubs_ListAll"],
+  ["GET", H, "EventHubs_Get"],
+  ["PUT", H, "EventHubs_CreateOrUpdate"],
+  ["DELETE", H, "EventHubs_Delete"],
+  ["GET", HA, "EventHubs_ListAuthorizationRules"],
+  ["GET", HR, "EventHubs_GetAuthorizationRule"],
+  ["POST", HR, "EventHubs_PostAuthorizationRule"],
+  ["PUT", HR, "EventHubs_CreateOrUpdateAuthorizationRule"],
+  ["DELETE", HR, "EventHubs_DeleteAuthorizationRule"],
+  ["GET", C, "ConsumerGroups_ListAll"],
+  ["GET", CR, "ConsumerGroups_Get"],
+  ["PUT", CR, "ConsumerGroups_CreateOrUpdate"],
+  ["DELETE", CR, "ConsumerGroups_Delete"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId], index) => ({
@@ -185,14 +195,14 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path,
   operationId,
 }));
 
-const MAX_DEPTH = 32;
-const UNSAFE = ["__proto__", "constructor", "prototype"];
+const UNSAFE = /^(?:__proto__|constructor|prototype)$/;
 const BAD_SEG = /\.\.|\/|\\|[\u0000-\u001f\u007f]/;
 const ABS = /^(?:\/\/|[a-zA-Z][a-zA-Z0-9+.-]*:)/;
 const HNAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const CRLF = /[\r\n\u0000]/;
-const RETRY = [429, 502, 503, 504];
-const MAX_RETRY_AFTER_MS = 2_000;
+const SSRF = "URL origin mismatch (SSRF blocked)";
+const UNSAFE_SEG = "Unsafe path parameter: ";
+const UNSAFE_BODY = "Unsafe payload";
 
 function fail(message: string): never {
   throw new Error(message);
@@ -214,7 +224,7 @@ function seg(value: PathValue): string {
   let cur = raw;
   for (let round = 0; round < 4; round += 1) {
     if (BAD_SEG.test(cur)) {
-      fail(`Unsafe path parameter: ${raw}`);
+      fail(UNSAFE_SEG + raw);
     }
     try {
       const decoded = decodeURIComponent(cur);
@@ -223,15 +233,15 @@ function seg(value: PathValue): string {
       }
       cur = decoded;
     } catch {
-      fail(`Unsafe path parameter: ${raw}`);
+      fail(UNSAFE_SEG + raw);
     }
   }
-  return fail(`Unsafe path parameter: ${raw}`);
+  return fail(UNSAFE_SEG + raw);
 }
 
 function safe(value: unknown, depth = 0): void {
-  if (depth > MAX_DEPTH) {
-    fail("Unsafe payload: nesting too deep");
+  if (depth > 32) {
+    fail(`${UNSAFE_BODY}: nesting too deep`);
   }
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -240,11 +250,11 @@ function safe(value: unknown, depth = 0): void {
   } else if (value !== null && typeof value === "object") {
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) {
-      fail("Unsafe payload: unexpected prototype");
+      fail(`${UNSAFE_BODY}: unexpected prototype`);
     }
     for (const key of Object.keys(value)) {
-      if (UNSAFE.includes(key)) {
-        fail(`Unsafe payload key: ${key}`);
+      if (UNSAFE.test(key)) {
+        fail(`${UNSAFE_BODY} key: ${key}`);
       }
       safe((value as Record<string, unknown>)[key], depth + 1);
     }
@@ -257,31 +267,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
-    return text;
-  }
-}
-
-/** Mark an error as caused by an aborted transport so it is never retried. */
-function abortError(message: string): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
-  return error;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
-}
-
 /**
  * Typed client for the Azure Event Hub management API.
  *
@@ -292,25 +277,13 @@ function isAbortError(error: unknown): boolean {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Record<string, string>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private refreshPromise: Promise<string | undefined> | null = null;
+  private readonly o: ClientOptions;
+  private pending: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
     this.baseUrl = options.baseUrl ?? ORIGIN;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.o = options;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -323,25 +296,24 @@ export class OrchidClient {
       fail("Base URL must not contain credentials");
     }
     const path = template.replace(/\{([^}]+)\}/g, (_m, key: string) => {
-      const given = params[key];
-      const value = given === undefined && key === "subscriptionId" ? this.subscriptionId : given;
+      const value = params[key] ?? (key === "subscriptionId" ? this.subscriptionId : undefined);
       if (value === undefined || value === "") {
         fail(`Missing required path parameter: ${key}`);
       }
       return seg(value);
     });
     if (ABS.test(path)) {
-      fail("URL origin mismatch (SSRF blocked)");
+      fail(SSRF);
     }
     const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${path.replace(/^\//, "")}`);
     if (url.origin !== base.origin) {
-      fail("URL origin mismatch (SSRF blocked)");
+      fail(SSRF);
     }
     for (const [key, value] of Object.entries(query)) {
-      if (UNSAFE.includes(key)) {
+      if (UNSAFE.test(key)) {
         fail(`Unsafe query parameter: ${key}`);
       }
-      if (value !== undefined && value !== null && value !== "") {
+      if (value != null && value !== "") {
         url.searchParams.set(key, hdr(key, String(value)));
       }
     }
@@ -349,171 +321,171 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.EventHub/operations` — list available REST API operations. */
-  listOperations(o: RequestOptions = {}): Promise<Shape> {
-    return this.send(0, {}, undefined, o);
+  listOperations(o?: RequestOptions): Promise<Shape> {
+    return this.send(0, o);
   }
 
   /** `POST .../CheckNameAvailability` — check namespace name availability. */
-  checkNameAvailability(body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(1, {}, body, o);
+  checkNameAvailability(body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(1, o, {}, body);
   }
 
   /** `POST .../CheckNamespaceAvailability` — check namespace name availability (legacy path). */
-  checkNamespaceAvailability(body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(2, {}, body, o);
+  checkNamespaceAvailability(body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(2, o, {}, body);
   }
 
   /** `GET .../Microsoft.EventHub/namespaces` — list namespaces in a subscription. */
-  listNamespacesBySubscription(o: RequestOptions = {}): Promise<Shape> {
-    return this.send(3, {}, undefined, o);
+  listNamespacesBySubscription(o?: RequestOptions): Promise<Shape> {
+    return this.send(3, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../namespaces` — list namespaces in a resource group. */
-  listNamespacesByResourceGroup(resourceGroupName: string, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(4, { resourceGroupName }, undefined, o);
+  listNamespacesByResourceGroup(resourceGroupName: string, o?: RequestOptions): Promise<Shape> {
+    return this.send(4, o, { resourceGroupName });
   }
 
   /** `GET .../namespaces/{namespaceName}` — get one namespace. */
-  getNamespace(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(5, p, undefined, o);
+  getNamespace(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(5, o, p);
   }
 
   /** `PUT .../namespaces/{namespaceName}` — create or update a namespace (long running). */
-  createOrUpdateNamespace(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(6, p, body, o);
+  createOrUpdateNamespace(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(6, o, p, body);
   }
 
   /** `PATCH .../namespaces/{namespaceName}` — update a namespace. */
-  updateNamespace(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(7, p, body, o);
+  updateNamespace(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(7, o, p, body);
   }
 
   /** `DELETE .../namespaces/{namespaceName}` — delete a namespace (long running). */
-  async deleteNamespace(p: Params, o: RequestOptions = {}): Promise<void> {
-    await this.send(8, p, undefined, o);
+  async deleteNamespace(p: Params, o?: RequestOptions): Promise<void> {
+    await this.send(8, o, p);
   }
 
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules` — list namespace rules. */
-  listAuthorizationRules(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(9, p, undefined, o);
+  listAuthorizationRules(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(9, o, p);
   }
 
   /** `POST .../namespaces/{namespaceName}/AuthorizationRules` — list namespace rules via POST. */
-  listPostAuthorizationRules(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(10, p, undefined, o);
+  listPostAuthorizationRules(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(10, o, p);
   }
 
   /** `GET .../AuthorizationRules/{authorizationRuleName}` — get one namespace rule. */
-  getAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(11, p, undefined, o);
+  getAuthorizationRule(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(11, o, p);
   }
 
   /** `POST .../AuthorizationRules/{authorizationRuleName}` — get one namespace rule via POST. */
-  postAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(12, p, undefined, o);
+  postAuthorizationRule(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(12, o, p);
   }
 
   /** `PUT .../AuthorizationRules/{authorizationRuleName}` — create or update a namespace rule. */
-  createOrUpdateAuthorizationRule(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(13, p, body, o);
+  createOrUpdateAuthorizationRule(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(13, o, p, body);
   }
 
   /** `DELETE .../AuthorizationRules/{authorizationRuleName}` — delete a namespace rule. */
-  async deleteAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<void> {
-    await this.send(14, p, undefined, o);
+  async deleteAuthorizationRule(p: Params, o?: RequestOptions): Promise<void> {
+    await this.send(14, o, p);
   }
 
   /** `GET .../namespaces/{namespaceName}/eventhubs` — list Event Hubs in a namespace. */
-  listEventHubs(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(15, p, undefined, o);
+  listEventHubs(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(15, o, p);
   }
 
   /** `GET .../eventhubs/{eventHubName}` — get one Event Hub. */
-  getEventHub(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(16, p, undefined, o);
+  getEventHub(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(16, o, p);
   }
 
   /** `PUT .../eventhubs/{eventHubName}` — create or update an Event Hub. */
-  createOrUpdateEventHub(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(17, p, body, o);
+  createOrUpdateEventHub(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(17, o, p, body);
   }
 
   /** `DELETE .../eventhubs/{eventHubName}` — delete an Event Hub. */
-  async deleteEventHub(p: Params, o: RequestOptions = {}): Promise<void> {
-    await this.send(18, p, undefined, o);
+  async deleteEventHub(p: Params, o?: RequestOptions): Promise<void> {
+    await this.send(18, o, p);
   }
 
   /** `GET .../eventhubs/{eventHubName}/authorizationRules` — list Event Hub rules. */
-  listEventHubAuthorizationRules(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(19, p, undefined, o);
+  listEventHubAuthorizationRules(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(19, o, p);
   }
 
   /** `GET .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  getEventHubAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(20, p, undefined, o);
+  getEventHubAuthorizationRule(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(20, o, p);
   }
 
   /** `POST .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  postEventHubAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(21, p, undefined, o);
+  postEventHubAuthorizationRule(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(21, o, p);
   }
 
   /** `PUT .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  createOrUpdateEventHubAuthorizationRule(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(22, p, body, o);
+  createOrUpdateEventHubAuthorizationRule(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(22, o, p, body);
   }
 
   /** `DELETE .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteEventHubAuthorizationRule(p: Params, o: RequestOptions = {}): Promise<void> {
-    await this.send(23, p, undefined, o);
+  async deleteEventHubAuthorizationRule(p: Params, o?: RequestOptions): Promise<void> {
+    await this.send(23, o, p);
   }
 
   /** `GET .../consumergroups` — list consumer groups in an Event Hub. */
-  listConsumerGroups(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(24, p, undefined, o);
+  listConsumerGroups(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(24, o, p);
   }
 
   /** `GET .../consumergroups/{consumerGroupName}` — get one consumer group. */
-  getConsumerGroup(p: Params, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(25, p, undefined, o);
+  getConsumerGroup(p: Params, o?: RequestOptions): Promise<Shape> {
+    return this.send(25, o, p);
   }
 
   /** `PUT .../consumergroups/{consumerGroupName}` — create or update a consumer group. */
-  createOrUpdateConsumerGroup(p: Params, body: Shape, o: RequestOptions = {}): Promise<Shape> {
-    return this.send(26, p, body, o);
+  createOrUpdateConsumerGroup(p: Params, body: Shape, o?: RequestOptions): Promise<Shape> {
+    return this.send(26, o, p, body);
   }
 
   /** `DELETE .../consumergroups/{consumerGroupName}` — delete a consumer group. */
-  async deleteConsumerGroup(p: Params, o: RequestOptions = {}): Promise<void> {
-    await this.send(27, p, undefined, o);
+  async deleteConsumerGroup(p: Params, o?: RequestOptions): Promise<void> {
+    await this.send(27, o, p);
   }
 
   /** Resolve the bearer token, refreshing at most once for concurrent callers. */
   private token(): Promise<string | undefined> {
-    const source = this.accessToken;
+    const source = this.o.accessToken;
     if (typeof source !== "function") {
       return Promise.resolve(source);
     }
-    if (this.refreshPromise === null) {
+    if (this.pending === null) {
       const pending: Promise<string | undefined> = Promise.resolve()
         .then(() => source())
         .then(
           (value) => {
-            if (this.refreshPromise === pending) {
-              this.refreshPromise = null;
+            if (this.pending === pending) {
+              this.pending = null;
             }
             return value;
           },
           (error: unknown) => {
-            if (this.refreshPromise === pending) {
-              this.refreshPromise = null;
+            if (this.pending === pending) {
+              this.pending = null;
             }
             throw error;
           }
         );
-      this.refreshPromise = pending;
+      this.pending = pending;
     }
-    return this.refreshPromise;
+    return this.pending;
   }
 
   /** Retry delay for a transient failure: capped `Retry-After`, else linear backoff. */
@@ -521,61 +493,89 @@ export class OrchidClient {
     const raw = headers?.get("Retry-After") ?? "";
     const after = Number(raw);
     if (raw !== "" && Number.isFinite(after) && after >= 0) {
-      return Math.min(after * 1e3, MAX_RETRY_AFTER_MS);
+      return Math.min(after * 1e3, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return (this.o.baseDelayMs ?? 50) * (attempt + 1);
   }
 
-  private async send(index: number, params: Params, body: unknown, o: RequestOptions): Promise<Shape> {
+  private async send(index: number, o: RequestOptions = {}, params: Params = {}, body?: unknown): Promise<Shape> {
     const [method = "GET", template = "/"] = ROUTES[index] ?? [];
-    const url = this.buildUrl(template, params, { "api-version": o.apiVersion ?? this.apiVersion });
+    const url = this.buildUrl(template, params, { "api-version": o.apiVersion ?? this.o.apiVersion ?? VERSION });
     if (body !== undefined) {
       safe(body);
     }
     const data = body === undefined ? undefined : JSON.stringify(body);
     const token = await this.token();
     const headers: Record<string, string> = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(this.headers)) {
+    for (const [key, value] of Object.entries(this.o.headers ?? {})) {
       headers[key] = hdr(key, value);
     }
     if (data !== undefined) {
       headers["Content-Type"] = "application/json";
     }
-    if (token !== undefined) {
+    if (token) {
       headers.Authorization = hdr("Authorization", `Bearer ${token}`);
     }
     if (o.signal?.aborted) {
-      throw abortError(`Request aborted: ${method} ${template}`);
+      throw Object.assign(new Error("Request aborted"), { name: "AbortError" });
     }
+    const timeoutMs = this.o.timeoutMs ?? 15_000;
+    const maxRetries = this.o.maxRetries ?? 2;
     for (let attempt = 0; ; attempt += 1) {
-      const timeout = AbortSignal.timeout(this.timeoutMs);
+      const timeout = AbortSignal.timeout(timeoutMs);
       const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
       try {
-        const response = await this.fetchFn(url, { method, headers, body: data, signal, redirect: "error" });
-        const parsed = parseBody(await response.text(), response.ok, response.status);
+        const response = await (this.o.fetch ?? globalThis.fetch)(url, {
+          method,
+          headers,
+          body: data,
+          signal,
+          redirect: "error",
+        });
+        const text = await response.text();
+        let parsed: unknown;
+        if (text.length > 0) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", response.status, text);
+            }
+            parsed = text;
+          }
+        }
         if (response.ok) {
           return parsed as Shape;
         }
-        if (RETRY.includes(response.status) && attempt < this.maxRetries && !o.signal?.aborted) {
+        if (
+          (response.status === 429 || (response.status > 501 && response.status < 505)) &&
+          attempt < maxRetries &&
+          !o.signal?.aborted
+        ) {
           await sleep(this.retryDelay(response.headers, attempt));
           continue;
         }
+        const message = `HTTP ${response.status}`;
         if (response.status === 401) {
-          throw new AuthError(`HTTP 401 for ${method} ${template}`, parsed);
+          throw new AuthError(message, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        throw new ApiError(message, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         const timedOut = timeout.aborted;
-        const aborted = timedOut || isAbortError(error) || o.signal?.aborted === true;
-        if (attempt < this.maxRetries && !aborted) {
+        const aborted =
+          timedOut || o.signal?.aborted === true || (error instanceof Error && error.name === "AbortError");
+        if (attempt < maxRetries && !aborted) {
           await sleep(this.retryDelay(undefined, attempt));
           continue;
         }
-        const fallback = `Request failed: ${method} ${template}`;
-        const raw = timedOut ? `Request timeout after ${this.timeoutMs}ms` : error instanceof Error ? error.message : fallback;
+        const raw = timedOut
+          ? `Request timeout after ${timeoutMs}ms`
+          : error instanceof Error
+            ? error.message
+            : "Request failed";
         throw new Error(token ? raw.split(token).join("[REDACTED]") : raw);
       }
     }
