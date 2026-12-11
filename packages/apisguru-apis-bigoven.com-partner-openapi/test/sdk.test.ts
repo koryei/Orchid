@@ -15,11 +15,10 @@ function mockFetch(
   const calls: Recorded[] = [];
   const fetchImpl: FetchLike = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const headers = new Headers(init?.headers);
     calls.push({
       url: url.toString(),
       method: init?.method ?? "GET",
-      headers,
+      headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? init.body : undefined,
     });
     return handler(url, init, calls.length);
@@ -48,10 +47,10 @@ describe("SDK endpoint manifest", () => {
 });
 
 describe("OrchidClient", () => {
-  test("recipeGet fills path parameters and sends the API key header", async () => {
+  test("fills path parameters and sends the API key header", async () => {
     const { fetch, calls } = mockFetch(() => json({ RecipeID: 42, Title: "Soup" }));
     const client = new OrchidClient({ fetch, apiKey: "key-123" });
-    const recipe = await client.recipeGet(42, { prefetch: true });
+    const recipe = await client.request("GET", "/recipe/{id}", { id: 42 }, { prefetch: true });
     expect(recipe).toEqual({ RecipeID: 42, Title: "Soup" });
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe("/recipe/42");
@@ -60,10 +59,10 @@ describe("OrchidClient", () => {
     expect(calls[0]?.headers.get("Accept")).toBe("application/json");
   });
 
-  test("recipeSearch forwards every query filter", async () => {
+  test("forwards every query filter", async () => {
     const { fetch, calls } = mockFetch(() => json({ ResultCount: 0, Results: [] }));
     const client = createClient({ fetch });
-    await client.recipeSearch({ title_kw: "pie", pg: 2, rpp: 25, photos: true });
+    await client.request("GET", "/recipes", {}, { title_kw: "pie", pg: 2, rpp: 25, photos: true });
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe("/recipes");
     expect(url.searchParams.get("title_kw")).toBe("pie");
@@ -72,10 +71,10 @@ describe("OrchidClient", () => {
     expect(url.searchParams.get("photos")).toBe("true");
   });
 
-  test("groceryListUpdateItem sends a PUT with a JSON body", async () => {
+  test("sends a PUT with a JSON body", async () => {
     const { fetch, calls } = mockFetch(() => json({ StatusCode: 0 }));
     const client = new OrchidClient({ fetch });
-    await client.groceryListUpdateItem("guid-1", { name: "Milk", ischecked: false });
+    await client.request("PUT", "/grocerylist/item/{guid}", { guid: "guid-1" }, {}, { name: "Milk", ischecked: false });
     expect(calls[0]?.method).toBe("PUT");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe("/grocerylist/item/guid-1");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -85,11 +84,17 @@ describe("OrchidClient", () => {
   test("builds nested path parameters in order", async () => {
     const { fetch, calls } = mockFetch(() => json({ ID: 7 }));
     const client = new OrchidClient({ fetch });
-    await client.noteGet(100, 7);
+    await client.request("GET", "/recipe/{recipeId}/note/{noteId}", { recipeId: 100, noteId: 7 });
     expect(new URL(calls[0]?.url ?? "").pathname).toBe("/recipe/100/note/7");
-    await client.reviewDelete(55, 3);
+    await client.request("DELETE", "/recipe/{recipeId}/review/{reviewId}", { recipeId: 55, reviewId: 3 });
     expect(new URL(calls[1]?.url ?? "").pathname).toBe("/recipe/55/review/3");
     expect(calls[1]?.method).toBe("DELETE");
+  });
+
+  test("rejects missing path parameters", async () => {
+    const { fetch } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await expect(client.request("GET", "/recipe/{id}")).rejects.toThrow("Missing path parameter: id");
   });
 
   test("retries 429 responses honouring Retry-After before succeeding", async () => {
@@ -97,14 +102,14 @@ describe("OrchidClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ Title: "Ok" })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.recipeGetRandom()).resolves.toEqual({ Title: "Ok" });
+    await expect(client.request("GET", "/recipes/random")).resolves.toEqual({ Title: "Ok" });
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.meIndex().catch((err: unknown) => err);
+    const error = await client.request("GET", "/me").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -116,23 +121,28 @@ describe("OrchidClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "bad key" }, 401));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.collections()).rejects.toThrow("HTTP 401");
+    await expect(client.request("GET", "/collections")).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.recipeCategories()).rejects.toThrow("Malformed JSON response");
+    await expect(client.request("GET", "/recipe/categories")).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects non-http base URLs and CRLF header injection", async () => {
-    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" }).buildUrl("/me")).toThrow(
-      "Unsupported protocol"
-    );
+    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" }).buildUrl("/me")).toThrow("Unsupported protocol");
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Test": "a\r\nb" }, maxRetries: 0 });
-    await expect(client.meSkinny()).rejects.toThrow("Invalid CRLF sequence");
+    await expect(client.request("GET", "/me/skinny")).rejects.toThrow("Invalid CRLF sequence");
+  });
+
+  test("sends Basic authentication when configured", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch, basicAuth: "user:pass" });
+    await client.request("GET", "/me");
+    expect(calls[0]?.headers.get("Authorization")).toBe(`Basic ${btoa("user:pass")}`);
   });
 });
 
@@ -144,6 +154,7 @@ describe("MCP server", () => {
     for (const tool of MCP_TOOLS) {
       expect(typeof tool.inputSchema.safeParse).toBe("function");
       expect(typeof tool.handler).toBe("function");
+      expect(tool.operationId.length).toBeGreaterThan(0);
       if (!FREE_FORM_SEARCH_TOOLS.has(tool.name)) {
         expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
       }
@@ -159,7 +170,7 @@ describe("MCP server", () => {
     }
     const result = await tool.handler({ id: 9 });
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe("{\"RecipeID\":9}");
+    expect(result.content[0]?.text).toBe('{"RecipeID":9}');
     expect(new URL(calls[0]?.url ?? "").pathname).toBe("/recipe/9");
   });
 
@@ -171,6 +182,16 @@ describe("MCP server", () => {
     const url = new URL(calls[0]?.url ?? "");
     expect(url.searchParams.get("any_kw")).toBe("tacos");
     expect(url.searchParams.get("rpp")).toBe("10");
+  });
+
+  test("grocerylist_update_item sends the body and path params", async () => {
+    const { fetch, calls } = mockFetch(() => json({ StatusCode: 0 }));
+    const server = createMcpServer(new OrchidClient({ fetch }));
+    const result = await server.callTool("grocerylist_update_item", { guid: "abc", body: { name: "Eggs" } });
+    expect(result.isError).toBeUndefined();
+    expect(calls[0]?.method).toBe("PUT");
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe("/grocerylist/item/abc");
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ name: "Eggs" });
   });
 
   test("validates input and reports HTTP failures as tool errors", async () => {
