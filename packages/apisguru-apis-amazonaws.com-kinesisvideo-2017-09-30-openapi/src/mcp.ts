@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { KinesisVideoClient, type JsonObject } from "./client";
+import { SecurityError, assertSafeJson } from "./guard";
 
 const streamName = z
   .string()
@@ -165,6 +166,30 @@ export function getSharedClient(): KinesisVideoClient {
   return sharedClient;
 }
 
+/**
+ * Validates raw tool input before any schema work happens.
+ *
+ * Prototype-polluting keys, control characters, absurd nesting and
+ * multi-megabyte strings are rejected here so a hostile payload can never
+ * reach Zod, the SDK client or the network. Rejection messages contain only
+ * the offending field path, never the payload itself.
+ */
+export function validateToolInput<S extends z.ZodTypeAny>(
+  schema: S,
+  input: unknown
+): z.infer<S> {
+  assertSafeJson(input);
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const path = result.error.issues
+      .map((issue) => issue.path.join(".") || "(root)")
+      .slice(0, 5)
+      .join(", ");
+    throw new SecurityError(`Invalid MCP tool input at: ${path}`);
+  }
+  return result.data as z.infer<S>;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -173,7 +198,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: KinesisVideoClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = validateToolInput(spec.inputSchema, input);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },

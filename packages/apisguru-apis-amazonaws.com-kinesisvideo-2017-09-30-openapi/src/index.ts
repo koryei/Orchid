@@ -10,6 +10,20 @@ export {
   resolveSameOrigin,
 } from "./client";
 
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_STRING_LENGTH,
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  redactSecrets,
+  safeStringify,
+  sanitizeHeaders,
+  singleFlight,
+} from "./guard";
+
 export type {
   APIName,
   ChannelInfo,
@@ -80,6 +94,6 @@ export type {
   UpdateStreamRequest,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, validateToolInput } from "./mcp";
 
 export type { McpTool } from "./mcp";

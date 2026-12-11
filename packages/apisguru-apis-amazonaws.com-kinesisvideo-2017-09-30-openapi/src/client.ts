@@ -7,6 +7,14 @@
  * `specs/valid/apisguru-apis-amazonaws.com-kinesisvideo-2017-09-30-openapi.json`.
  */
 import { appendQuery, expandPath, resolveSameOrigin } from "./url";
+import {
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  redactSecrets,
+  safeStringify,
+  sanitizeHeaders,
+} from "./guard";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -54,6 +62,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://kinesisvideo.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const SENSITIVE_HEADER = /authorization|token|key|secret|credential|signature/i;
 
 /** A key/value pair attached to a signaling channel or stream. */
 export interface Tag {
@@ -495,6 +504,17 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Collects the header values that must never appear in a log or error. */
+function secretValues(headers: Record<string, string>): string[] {
+  const secrets: string[] = [];
+  for (const [name, value] of Object.entries(headers)) {
+    if (SENSITIVE_HEADER.test(name) && value.length >= 4) {
+      secrets.push(value);
+    }
+  }
+  return secrets;
+}
+
 /**
  * Client for the Amazon Kinesis Video Streams control plane API.
  *
@@ -511,11 +531,12 @@ export class KinesisVideoClient {
 
   constructor(config: KinesisVideoClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://kinesisvideo.${region}.amazonaws.com`).replace(
+    const rawBase = (config.baseUrl ?? `https://kinesisvideo.${region}.amazonaws.com`).replace(
       /\/+$/,
       ""
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.baseUrl = assertSafeBaseUrl(rawBase).origin;
+    this.defaultHeaders = sanitizeHeaders({ Accept: "application/json", ...config.headers });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -527,6 +548,11 @@ export class KinesisVideoClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
+  /** Header values known to be sensitive for this client. */
+  private secrets(extra?: Record<string, string>): string[] {
+    return [...secretValues(this.defaultHeaders), ...secretValues(extra ?? {})];
+  }
+
   private async request<T>(
     operationId: string,
     method: string,
@@ -535,7 +561,12 @@ export class KinesisVideoClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : safeStringify(body);
+    const extraHeaders = options?.headers ?? {};
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      assertSafeHeader(key, value);
+    }
+    const secrets = this.secrets(extraHeaders);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -549,7 +580,7 @@ export class KinesisVideoClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -568,20 +599,21 @@ export class KinesisVideoClient {
           continue;
         }
         throw new KinesisVideoApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          redactSecrets(`HTTP ${response.status} for ${operationId}`, secrets),
           response.status,
           parsed
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof KinesisVideoApiError) {
+        if (error instanceof KinesisVideoApiError || error instanceof SecurityError) {
           throw error;
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(redactSecrets(message, secrets));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -590,21 +622,40 @@ export class KinesisVideoClient {
     throw lastError;
   }
 
+  /**
+   * Serialises the whitelisted keys of `input` and sends one POST request.
+   *
+   * Centralising this keeps every endpoint method a one-line descriptor and
+   * guarantees the same validation, redaction and retry behaviour everywhere.
+   */
+  private post<T>(
+    operationId: string,
+    path: string,
+    input: object,
+    keys: readonly string[],
+    options?: RequestOptions
+  ): Promise<T> {
+    const record = input as Record<string, unknown>;
+    const body: JsonObject = {};
+    for (const key of keys) {
+      const value = record[key];
+      if (value !== undefined) {
+        body[key] = value;
+      }
+    }
+    return this.request<T>(operationId, "POST", path, body, options);
+  }
+
   /** Creates a signaling channel. */
   createSignalingChannel(
     input: CreateSignalingChannelRequest,
     options?: RequestOptions
   ): Promise<CreateSignalingChannelResponse> {
-    return this.request<CreateSignalingChannelResponse>(
+    return this.post(
       "CreateSignalingChannel",
-      "POST",
       "/createSignalingChannel",
-      pick(input, [
-        "ChannelName",
-        "ChannelType",
-        "SingleMasterConfiguration",
-        "Tags",
-      ]),
+      input,
+      ["ChannelName", "ChannelType", "SingleMasterConfiguration", "Tags"],
       options
     );
   }
@@ -614,18 +665,11 @@ export class KinesisVideoClient {
     input: CreateStreamRequest,
     options?: RequestOptions
   ): Promise<CreateStreamResponse> {
-    return this.request<CreateStreamResponse>(
+    return this.post(
       "CreateStream",
-      "POST",
       "/createStream",
-      pick(input, [
-        "StreamName",
-        "DeviceName",
-        "MediaType",
-        "KmsKeyId",
-        "DataRetentionInHours",
-        "Tags",
-      ]),
+      input,
+      ["StreamName", "DeviceName", "MediaType", "KmsKeyId", "DataRetentionInHours", "Tags"],
       options
     );
   }
@@ -635,11 +679,11 @@ export class KinesisVideoClient {
     input: StreamTargetRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "DeleteEdgeConfiguration",
-      "POST",
       "/deleteEdgeConfiguration",
-      pick(input, ["StreamName", "StreamARN"]),
+      input,
+      ["StreamName", "StreamARN"],
       options
     );
   }
@@ -649,22 +693,22 @@ export class KinesisVideoClient {
     input: DeleteSignalingChannelRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "DeleteSignalingChannel",
-      "POST",
       "/deleteSignalingChannel",
-      pick(input, ["ChannelARN", "CurrentVersion"]),
+      input,
+      ["ChannelARN", "CurrentVersion"],
       options
     );
   }
 
   /** Deletes a Kinesis video stream and the data contained in it. */
   deleteStream(input: DeleteStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "DeleteStream",
-      "POST",
       "/deleteStream",
-      pick(input, ["StreamARN", "CurrentVersion"]),
+      input,
+      ["StreamARN", "CurrentVersion"],
       options
     );
   }
@@ -674,11 +718,11 @@ export class KinesisVideoClient {
     input: StreamTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeEdgeConfigurationResponse> {
-    return this.request<DescribeEdgeConfigurationResponse>(
+    return this.post(
       "DescribeEdgeConfiguration",
-      "POST",
       "/describeEdgeConfiguration",
-      pick(input, ["StreamName", "StreamARN"]),
+      input,
+      ["StreamName", "StreamARN"],
       options
     );
   }
@@ -688,11 +732,11 @@ export class KinesisVideoClient {
     input: StreamTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeImageGenerationConfigurationResponse> {
-    return this.request<DescribeImageGenerationConfigurationResponse>(
+    return this.post(
       "DescribeImageGenerationConfiguration",
-      "POST",
       "/describeImageGenerationConfiguration",
-      pick(input, ["StreamName", "StreamARN"]),
+      input,
+      ["StreamName", "StreamARN"],
       options
     );
   }
@@ -706,11 +750,11 @@ export class KinesisVideoClient {
       MaxResults: input.MaxResults,
       NextToken: input.NextToken,
     });
-    return this.request<DescribeMappedResourceConfigurationResponse>(
+    return this.post(
       "DescribeMappedResourceConfiguration",
-      "POST",
       path,
-      pick(input, ["StreamName", "StreamARN", "MaxResults", "NextToken"]),
+      input,
+      ["StreamName", "StreamARN", "MaxResults", "NextToken"],
       options
     );
   }
@@ -720,11 +764,11 @@ export class KinesisVideoClient {
     input: ChannelTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeMediaStorageConfigurationResponse> {
-    return this.request<DescribeMediaStorageConfigurationResponse>(
+    return this.post(
       "DescribeMediaStorageConfiguration",
-      "POST",
       "/describeMediaStorageConfiguration",
-      pick(input, ["ChannelName", "ChannelARN"]),
+      input,
+      ["ChannelName", "ChannelARN"],
       options
     );
   }
@@ -734,11 +778,11 @@ export class KinesisVideoClient {
     input: StreamTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeNotificationConfigurationResponse> {
-    return this.request<DescribeNotificationConfigurationResponse>(
+    return this.post(
       "DescribeNotificationConfiguration",
-      "POST",
       "/describeNotificationConfiguration",
-      pick(input, ["StreamName", "StreamARN"]),
+      input,
+      ["StreamName", "StreamARN"],
       options
     );
   }
@@ -748,11 +792,11 @@ export class KinesisVideoClient {
     input: ChannelTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeSignalingChannelResponse> {
-    return this.request<DescribeSignalingChannelResponse>(
+    return this.post(
       "DescribeSignalingChannel",
-      "POST",
       "/describeSignalingChannel",
-      pick(input, ["ChannelName", "ChannelARN"]),
+      input,
+      ["ChannelName", "ChannelARN"],
       options
     );
   }
@@ -762,11 +806,11 @@ export class KinesisVideoClient {
     input: StreamTargetRequest,
     options?: RequestOptions
   ): Promise<DescribeStreamResponse> {
-    return this.request<DescribeStreamResponse>(
+    return this.post(
       "DescribeStream",
-      "POST",
       "/describeStream",
-      pick(input, ["StreamName", "StreamARN"]),
+      input,
+      ["StreamName", "StreamARN"],
       options
     );
   }
@@ -776,11 +820,11 @@ export class KinesisVideoClient {
     input: GetDataEndpointRequest,
     options?: RequestOptions
   ): Promise<GetDataEndpointResponse> {
-    return this.request<GetDataEndpointResponse>(
+    return this.post(
       "GetDataEndpoint",
-      "POST",
       "/getDataEndpoint",
-      pick(input, ["StreamName", "StreamARN", "APIName"]),
+      input,
+      ["StreamName", "StreamARN", "APIName"],
       options
     );
   }
@@ -790,11 +834,11 @@ export class KinesisVideoClient {
     input: GetSignalingChannelEndpointRequest,
     options?: RequestOptions
   ): Promise<GetSignalingChannelEndpointResponse> {
-    return this.request<GetSignalingChannelEndpointResponse>(
+    return this.post(
       "GetSignalingChannelEndpoint",
-      "POST",
       "/getSignalingChannelEndpoint",
-      pick(input, ["ChannelARN", "SingleMasterChannelEndpointConfiguration"]),
+      input,
+      ["ChannelARN", "SingleMasterChannelEndpointConfiguration"],
       options
     );
   }
@@ -808,11 +852,11 @@ export class KinesisVideoClient {
       MaxResults: input.MaxResults,
       NextToken: input.NextToken,
     });
-    return this.request<ListEdgeAgentConfigurationsResponse>(
+    return this.post(
       "ListEdgeAgentConfigurations",
-      "POST",
       path,
-      pick(input, ["HubDeviceArn", "MaxResults", "NextToken"]),
+      input,
+      ["HubDeviceArn", "MaxResults", "NextToken"],
       options
     );
   }
@@ -826,29 +870,26 @@ export class KinesisVideoClient {
       MaxResults: input.MaxResults,
       NextToken: input.NextToken,
     });
-    return this.request<ListSignalingChannelsResponse>(
+    return this.post(
       "ListSignalingChannels",
-      "POST",
       path,
-      pick(input, ["MaxResults", "NextToken", "ChannelNameCondition"]),
+      input,
+      ["MaxResults", "NextToken", "ChannelNameCondition"],
       options
     );
   }
 
   /** Returns an array of StreamInfo objects. */
-  listStreams(
-    input: ListStreamsRequest,
-    options?: RequestOptions
-  ): Promise<ListStreamsResponse> {
+  listStreams(input: ListStreamsRequest, options?: RequestOptions): Promise<ListStreamsResponse> {
     const path = appendQuery("/listStreams", {
       MaxResults: input.MaxResults,
       NextToken: input.NextToken,
     });
-    return this.request<ListStreamsResponse>(
+    return this.post(
       "ListStreams",
-      "POST",
       path,
-      pick(input, ["MaxResults", "NextToken", "StreamNameCondition"]),
+      input,
+      ["MaxResults", "NextToken", "StreamNameCondition"],
       options
     );
   }
@@ -858,11 +899,11 @@ export class KinesisVideoClient {
     input: ListTagsForResourceRequest,
     options?: RequestOptions
   ): Promise<ListTagsResponse> {
-    return this.request<ListTagsResponse>(
+    return this.post(
       "ListTagsForResource",
-      "POST",
       "/ListTagsForResource",
-      pick(input, ["ResourceARN", "NextToken"]),
+      input,
+      ["ResourceARN", "NextToken"],
       options
     );
   }
@@ -872,11 +913,11 @@ export class KinesisVideoClient {
     input: ListTagsForStreamRequest,
     options?: RequestOptions
   ): Promise<ListTagsResponse> {
-    return this.request<ListTagsResponse>(
+    return this.post(
       "ListTagsForStream",
-      "POST",
       "/listTagsForStream",
-      pick(input, ["NextToken", "StreamARN", "StreamName"]),
+      input,
+      ["NextToken", "StreamARN", "StreamName"],
       options
     );
   }
@@ -886,55 +927,49 @@ export class KinesisVideoClient {
     input: StartEdgeConfigurationUpdateRequest,
     options?: RequestOptions
   ): Promise<StartEdgeConfigurationUpdateResponse> {
-    return this.request<StartEdgeConfigurationUpdateResponse>(
+    return this.post(
       "StartEdgeConfigurationUpdate",
-      "POST",
       "/startEdgeConfigurationUpdate",
-      pick(input, ["StreamName", "StreamARN", "EdgeConfig"]),
+      input,
+      ["StreamName", "StreamARN", "EdgeConfig"],
       options
     );
   }
 
   /** Adds one or more tags to a signaling channel. */
   tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
-      "TagResource",
-      "POST",
-      "/TagResource",
-      pick(input, ["ResourceARN", "Tags"]),
-      options
-    );
+    return this.post("TagResource", "/TagResource", input, ["ResourceARN", "Tags"], options);
   }
 
   /** Adds one or more tags to a stream. */
   tagStream(input: TagStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "TagStream",
-      "POST",
       "/tagStream",
-      pick(input, ["StreamARN", "StreamName", "Tags"]),
+      input,
+      ["StreamARN", "StreamName", "Tags"],
       options
     );
   }
 
   /** Removes one or more tags from a signaling channel. */
   untagResource(input: UntagResourceRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UntagResource",
-      "POST",
       "/UntagResource",
-      pick(input, ["ResourceARN", "TagKeyList"]),
+      input,
+      ["ResourceARN", "TagKeyList"],
       options
     );
   }
 
   /** Removes one or more tags from a stream. */
   untagStream(input: UntagStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UntagStream",
-      "POST",
       "/untagStream",
-      pick(input, ["StreamARN", "StreamName", "TagKeyList"]),
+      input,
+      ["StreamARN", "StreamName", "TagKeyList"],
       options
     );
   }
@@ -944,17 +979,11 @@ export class KinesisVideoClient {
     input: UpdateDataRetentionRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateDataRetention",
-      "POST",
       "/updateDataRetention",
-      pick(input, [
-        "StreamName",
-        "StreamARN",
-        "CurrentVersion",
-        "Operation",
-        "DataRetentionChangeInHours",
-      ]),
+      input,
+      ["StreamName", "StreamARN", "CurrentVersion", "Operation", "DataRetentionChangeInHours"],
       options
     );
   }
@@ -964,11 +993,11 @@ export class KinesisVideoClient {
     input: UpdateImageGenerationConfigurationRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateImageGenerationConfiguration",
-      "POST",
       "/updateImageGenerationConfiguration",
-      pick(input, ["StreamName", "StreamARN", "ImageGenerationConfiguration"]),
+      input,
+      ["StreamName", "StreamARN", "ImageGenerationConfiguration"],
       options
     );
   }
@@ -978,11 +1007,11 @@ export class KinesisVideoClient {
     input: UpdateMediaStorageConfigurationRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateMediaStorageConfiguration",
-      "POST",
       "/updateMediaStorageConfiguration",
-      pick(input, ["ChannelARN", "MediaStorageConfiguration"]),
+      input,
+      ["ChannelARN", "MediaStorageConfiguration"],
       options
     );
   }
@@ -992,11 +1021,11 @@ export class KinesisVideoClient {
     input: UpdateNotificationConfigurationRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateNotificationConfiguration",
-      "POST",
       "/updateNotificationConfiguration",
-      pick(input, ["StreamName", "StreamARN", "NotificationConfiguration"]),
+      input,
+      ["StreamName", "StreamARN", "NotificationConfiguration"],
       options
     );
   }
@@ -1006,22 +1035,22 @@ export class KinesisVideoClient {
     input: UpdateSignalingChannelRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateSignalingChannel",
-      "POST",
       "/updateSignalingChannel",
-      pick(input, ["ChannelARN", "CurrentVersion", "SingleMasterConfiguration"]),
+      input,
+      ["ChannelARN", "CurrentVersion", "SingleMasterConfiguration"],
       options
     );
   }
 
   /** Updates stream metadata such as device name and media type. */
   updateStream(input: UpdateStreamRequest, options?: RequestOptions): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.post(
       "UpdateStream",
-      "POST",
       "/updateStream",
-      pick(input, ["StreamName", "StreamARN", "CurrentVersion", "DeviceName", "MediaType"]),
+      input,
+      ["StreamName", "StreamARN", "CurrentVersion", "DeviceName", "MediaType"],
       options
     );
   }
@@ -1033,3 +1062,12 @@ export function createClient(config: KinesisVideoClientConfig = {}): KinesisVide
 }
 
 export { appendQuery, expandPath, resolveSameOrigin };
+
+export {
+  SecurityError,
+  assertSafeJson,
+  redactSecrets,
+  safeStringify,
+  sanitizeHeaders,
+  singleFlight,
+} from "./guard";
