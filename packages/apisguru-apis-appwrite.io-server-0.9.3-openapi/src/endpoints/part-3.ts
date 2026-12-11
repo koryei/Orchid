@@ -1,0 +1,30 @@
+import type { Row } from "./types";
+
+/** Functions and Health operations. */
+export const PART_3: readonly Row[] = [
+  ["GET", "/functions", "functionsList"],
+  ["POST", "/functions", "functionsCreate"],
+  ["DELETE", "/functions/{functionId}", "functionsDelete"],
+  ["GET", "/functions/{functionId}", "functionsGet"],
+  ["PUT", "/functions/{functionId}", "functionsUpdate"],
+  ["GET", "/functions/{functionId}/executions", "functionsListExecutions"],
+  ["POST", "/functions/{functionId}/executions", "functionsCreateExecution"],
+  ["GET", "/functions/{functionId}/executions/{executionId}", "functionsGetExecution"],
+  ["PATCH", "/functions/{functionId}/tag", "functionsUpdateTag"],
+  ["GET", "/functions/{functionId}/tags", "functionsListTags"],
+  ["POST", "/functions/{functionId}/tags", "functionsCreateTag"],
+  ["DELETE", "/functions/{functionId}/tags/{tagId}", "functionsDeleteTag"],
+  ["GET", "/functions/{functionId}/tags/{tagId}", "functionsGetTag"],
+  ["GET", "/health", "healthGet"],
+  ["GET", "/health/anti-virus", "healthGetAntiVirus"],
+  ["GET", "/health/cache", "healthGetCache"],
+  ["GET", "/health/db", "healthGetDB"],
+  ["GET", "/health/queue/certificates", "healthGetQueueCertificates"],
+  ["GET", "/health/queue/functions", "healthGetQueueFunctions"],
+  ["GET", "/health/queue/logs", "healthGetQueueLogs"],
+  ["GET", "/health/queue/tasks", "healthGetQueueTasks"],
+  ["GET", "/health/queue/usage", "healthGetQueueUsage"],
+  ["GET", "/health/queue/webhooks", "healthGetQueueWebhooks"],
+  ["GET", "/health/storage/local", "healthGetStorageLocal"],
+  ["GET", "/health/time", "healthGetTime"],
+];
