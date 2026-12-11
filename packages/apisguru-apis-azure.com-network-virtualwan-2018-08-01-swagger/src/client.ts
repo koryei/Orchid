@@ -4,6 +4,17 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  REDACTED,
+  assertHeaderName,
+  assertHeaderValue,
+  assertNoPrototypePollution,
+  assertPathParam,
+  isDangerousKey,
+  pinOrigin,
+  redact,
+  serializeBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -226,6 +237,12 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * Single-flight token provider used when the credential must be refreshed.
+   * Concurrent requests share one refresh, so a rotating token can never be
+   * observed half-updated and the refresh endpoint is never stampeded.
+   */
+  tokenProvider?: () => Promise<string>;
   /** `api-version` query value (default `2018-08-01`). */
   apiVersion?: string;
   /** Per-attempt timeout in milliseconds (default 30000). */
@@ -269,13 +286,6 @@ export class ApiError extends Error {
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2018-08-01";
 
-function sanitize(value: string, label: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error(`Invalid CRLF sequence in ${label}`);
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -308,16 +318,22 @@ export class OrchidClient {
   readonly apiVersion: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private cachedToken: string | undefined;
+  private inflightToken: Promise<string> | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? BASE_URL;
+    const requested = options.baseUrl ?? BASE_URL;
+    this.baseUrl = pinOrigin(BASE_URL, requested).replace(/\/$/, "");
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.headers = options.headers ?? {};
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
+    this.cachedToken = options.token;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -326,15 +342,12 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
-    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const url = new URL(this.baseUrl + (path.startsWith("/") ? path : `/${path}`));
+    pinOrigin(this.baseUrl, url.toString());
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isDangerousKey(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -346,6 +359,9 @@ export class OrchidClient {
   expandPath(template: string, params: Record<string, string | number> = {}): string {
     const lower: Record<string, string | number> = {};
     for (const [key, value] of Object.entries(params)) {
+      if (isDangerousKey(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
       lower[key.toLowerCase()] = value;
     }
     return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
@@ -353,7 +369,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(sanitize(String(value), `path parameter ${name}`));
+      return encodeURIComponent(assertPathParam(name, String(value)));
     });
   }
 
@@ -605,6 +621,36 @@ export class OrchidClient {
     };
   }
 
+  /**
+   * Resolve the bearer token exactly once per refresh: concurrent callers share
+   * the same in-flight promise, so a rotated credential is never partially
+   * visible and the provider is never called more than once at a time.
+   */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.inflightToken === undefined) {
+      this.inflightToken = this.tokenProvider()
+        .then((token) => {
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.inflightToken = undefined;
+        });
+    }
+    return this.inflightToken;
+  }
+
+  /** Drop the cached credential so the next call refreshes it once. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -613,6 +659,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : serializeBody(body);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -622,20 +669,21 @@ export class OrchidClient {
       try {
         const headers: Record<string, string> = {};
         for (const [key, value] of Object.entries(this.headers)) {
-          headers[key] = sanitize(value, "header value");
+          headers[assertHeaderName(key)] = assertHeaderValue(key, value);
         }
-        if (this.token !== undefined) {
-          headers.Authorization = `Bearer ${sanitize(this.token, "token")}`;
+        const token = await this.currentToken();
+        if (token !== undefined) {
+          headers.Authorization = `Bearer ${assertHeaderValue("Authorization", token)}`;
         }
         headers.Accept = "application/json";
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers["Content-Type"] = "application/json";
         }
 
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: payload,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text(), response.ok, response.status);
@@ -644,6 +692,9 @@ export class OrchidClient {
           return parsed as T;
         }
         const status = response.status;
+        if (status === 401) {
+          this.invalidateToken();
+        }
         if (
           (status === 429 || status === 502 || status === 503 || status === 504) &&
           attempt < this.maxRetries
@@ -654,9 +705,16 @@ export class OrchidClient {
           );
           continue;
         }
-        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${status} for ${method} ${path}`, this.cachedToken ?? this.token),
+          status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
+          if (error instanceof Error && !(error instanceof ApiError)) {
+            throw new Error(redact(error.message, this.cachedToken ?? this.token));
+          }
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
@@ -672,3 +730,6 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Marker re-exported for callers that render redacted diagnostics. */
+export { REDACTED };

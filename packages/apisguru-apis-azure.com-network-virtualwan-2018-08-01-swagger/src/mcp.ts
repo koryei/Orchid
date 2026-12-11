@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type EndpointSpec, type OperationId } from "./client";
+import { REDACTED } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,35 +37,70 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualwan-2018-08-01-swagger";
 const SERVER_VERSION = "2018-08-01";
 
-const ENDPOINT_BY_ID: ReadonlyMap<string, EndpointSpec> = new Map(
-  SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
-);
+const MAX_JSON_DEPTH = 12;
+const MAX_PATH_PARAM_LENGTH = 256;
 
-const apiVersion = z
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Path parameter schema: one URL segment, no traversal, no control chars. */
+const pathParam: z.ZodTypeAny = z
   .string()
   .min(1)
-  .optional()
-  .describe("Client API version query parameter (default 2018-08-01)");
+  .max(MAX_PATH_PARAM_LENGTH)
+  .regex(/^[A-Za-z0-9._-]+$/, "unsafe path parameter")
+  .refine((value) => value !== "." && value !== ".." && !value.includes(".."), {
+    message: "path traversal rejected",
+  });
 
-const subscriptionId = z.string().min(1).describe("The Azure subscription id");
-const resourceGroupName = z.string().min(1).describe("The resource group name");
+const apiVersion: z.ZodTypeAny = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^[0-9A-Za-z.-]+$/, "unsafe api-version")
+  .optional();
+
+function isSafeJson(value: unknown, depth = 0): boolean {
+  if (depth > MAX_JSON_DEPTH) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.every((entry) => isSafeJson(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        return false;
+      }
+      if (!isSafeJson(entry, depth + 1)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+const safeJson = z
+  .unknown()
+  .refine((value) => isSafeJson(value), { message: "unsafe JSON payload" });
 
 const resourceSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    etag: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    properties: z.record(z.unknown()).optional(),
+    id: z.string().max(1024).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().max(256).optional(),
+    etag: z.string().max(256).optional(),
+    tags: z.record(z.string().max(1024)).optional(),
+    properties: z.record(safeJson).optional(),
   })
   .passthrough()
+  .refine((value) => isSafeJson(value), { message: "unsafe resource payload" })
   .describe("Azure resource payload");
 
 const tagsObjectSchema = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags") })
+  .object({ tags: z.record(z.string().max(1024)).optional().describe("Resource tags") })
   .strict()
+  .refine((value) => isSafeJson(value), { message: "unsafe tags payload" })
   .describe("Tags object for patch operations");
 
 const vpnProfileParametersSchema = z
@@ -79,22 +115,95 @@ const vpnProfileParametersSchema = z
 
 const vpnSitesConfigurationRequestSchema = z
   .object({
-    vpnSites: z.array(z.string()).optional().describe("Resource ids of the vpn-sites"),
-    outputBlobSasUrl: z.string().optional().describe("Sas-url to download the configurations"),
+    vpnSites: z.array(z.string().max(1024)).max(64).optional().describe("Resource ids of vpn-sites"),
+    outputBlobSasUrl: z.string().max(2048).optional().describe("Sas-url to download the configurations"),
   })
   .strict()
   .describe("List of Vpn-Sites to download configuration for");
 
-const subBase = z.object({ subscriptionId, apiVersion });
-const rgBase = subBase.extend({ resourceGroupName });
+const DESCRIPTION_BY_ID: Readonly<Record<string, string>> = {
+  P2sVpnGateways_List: "Lists all the P2SVpnGateways in a subscription.",
+  VirtualHubs_List: "Lists all the VirtualHubs in a subscription.",
+  VirtualWans_List: "Lists all the VirtualWANs in a subscription.",
+  VpnGateways_List: "Lists all the VpnGateways in a subscription.",
+  VpnSites_List: "Lists all the VpnSites in a subscription.",
+  P2sVpnGateways_ListByResourceGroup: "Lists all the P2SVpnGateways in a resource group.",
+  P2sVpnGateways_Delete: "Deletes a virtual wan p2s vpn gateway.",
+  P2sVpnGateways_Get: "Retrieves the details of a virtual wan p2s vpn gateway.",
+  P2sVpnGateways_UpdateTags: "Updates virtual wan p2s vpn gateway tags.",
+  P2sVpnGateways_CreateOrUpdate: "Creates a p2s vpn gateway if it does not exist else updates it.",
+  P2sVpnGateways_GenerateVpnProfile: "Generates a VPN profile for P2S clients.",
+  VirtualHubs_ListByResourceGroup: "Lists all the VirtualHubs in a resource group.",
+  VirtualHubs_Delete: "Deletes a VirtualHub.",
+  VirtualHubs_Get: "Retrieves the details of a VirtualHub.",
+  VirtualHubs_UpdateTags: "Updates VirtualHub tags.",
+  VirtualHubs_CreateOrUpdate: "Creates a VirtualHub if it does not exist else updates it.",
+  HubVirtualNetworkConnections_List: "Lists all HubVirtualNetworkConnections of a VirtualHub.",
+  HubVirtualNetworkConnections_Get: "Retrieves the details of a HubVirtualNetworkConnection.",
+  VirtualWans_ListByResourceGroup: "Lists all the VirtualWANs in a resource group.",
+  VirtualWans_Delete: "Deletes a VirtualWAN.",
+  VirtualWans_Get: "Retrieves the details of a VirtualWAN.",
+  VirtualWans_UpdateTags: "Updates VirtualWAN tags.",
+  VirtualWans_CreateOrUpdate: "Creates a VirtualWAN if it does not exist else updates it.",
+  SupportedSecurityProviders: "Gives the supported security providers for the virtual wan.",
+  VpnSitesConfiguration_Download: "Gives the sas-url to download the configurations for vpn-sites.",
+  P2sVpnServerConfigurations_ListByVirtualWan: "Retrieves all P2SVpnServerConfigurations of a VirtualWan.",
+  P2sVpnServerConfigurations_Delete: "Deletes a P2SVpnServerConfiguration.",
+  P2sVpnServerConfigurations_Get: "Retrieves the details of a P2SVpnServerConfiguration.",
+  P2sVpnServerConfigurations_CreateOrUpdate: "Creates or updates a P2SVpnServerConfiguration.",
+  VpnGateways_ListByResourceGroup: "Lists all the VpnGateways in a resource group.",
+  VpnGateways_Delete: "Deletes a virtual wan vpn gateway.",
+  VpnGateways_Get: "Retrieves the details of a virtual wan vpn gateway.",
+  VpnGateways_UpdateTags: "Updates virtual wan vpn gateway tags.",
+  VpnGateways_CreateOrUpdate: "Creates a vpn gateway if it does not exist else updates it.",
+  VpnConnections_ListByVpnGateway: "Retrieves all vpn connections for a vpn gateway.",
+  VpnConnections_Delete: "Deletes a vpn connection.",
+  VpnConnections_Get: "Retrieves the details of a vpn connection.",
+  VpnConnections_CreateOrUpdate: "Creates a vpn connection if it does not exist else updates it.",
+  VpnSites_ListByResourceGroup: "Lists all the vpnSites in a resource group.",
+  VpnSites_Delete: "Deletes a VpnSite.",
+  VpnSites_Get: "Retrieves the details of a VPN site.",
+  VpnSites_UpdateTags: "Updates VpnSite tags.",
+  VpnSites_CreateOrUpdate: "Creates a VpnSite if it does not exist else updates it.",
+};
+
+function toolName(operationId: string): string {
+  return operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-zA-Z])([0-9])/g, "$1_$2")
+    .toLowerCase();
+}
+
+function canonicalParam(name: string): string {
+  return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+function bodySchemaFor(operationId: string): z.ZodTypeAny | undefined {
+  if (operationId.endsWith("UpdateTags")) {
+    return tagsObjectSchema;
+  }
+  if (operationId.endsWith("CreateOrUpdate")) {
+    return resourceSchema;
+  }
+  if (operationId === "P2sVpnGateways_GenerateVpnProfile") {
+    return vpnProfileParametersSchema;
+  }
+  if (operationId === "VpnSitesConfiguration_Download") {
+    return vpnSitesConfigurationRequestSchema;
+  }
+  return undefined;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
+/** Error text never carries a credential, even when the cause does. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = raw.replace(/Bearer\s+\S+/gi, `Bearer ${REDACTED}`);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -102,421 +211,66 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
+async function run(
+  schema: z.ZodTypeAny,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: Record<string, unknown>) => Promise<unknown>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  if (!isSafeJson(input)) {
+    return errorResult(new Error("Unsafe input payload rejected"));
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data as Record<string, unknown>));
   } catch (error) {
     return errorResult(error);
   }
 }
 
-interface ToolDefinition<Schema extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly operationId: OperationId;
-  readonly inputSchema: Schema;
-  readonly run: (client: OrchidClient, input: z.infer<Schema>) => Promise<unknown>;
-}
-
-function defineTool<Schema extends z.ZodTypeAny>(
-  client: OrchidClient,
-  definition: ToolDefinition<Schema>
-): McpTool<Schema> {
-  const endpoint = ENDPOINT_BY_ID.get(definition.operationId);
-  if (!endpoint) {
-    throw new Error(`Unknown operation id: ${definition.operationId}`);
+function buildTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
+  const names: string[] = [];
+  for (const match of endpoint.path.matchAll(/\{([^}]+)\}/g)) {
+    names.push(canonicalParam(match[1] ?? ""));
   }
+  const shape: Record<string, z.ZodTypeAny> = { subscriptionId: pathParam, apiVersion };
+  for (const name of names) {
+    shape[name] = pathParam;
+  }
+  const bodySchema = bodySchemaFor(endpoint.operationId);
+  if (bodySchema !== undefined) {
+    shape.body = bodySchema;
+  }
+  const inputSchema = z.object(shape).strict();
+  const operationId = endpoint.operationId as OperationId;
   return {
-    name: definition.name,
-    description: definition.description,
+    name: toolName(endpoint.operationId),
+    description: DESCRIPTION_BY_ID[endpoint.operationId] ?? endpoint.operationId,
     method: endpoint.method,
     path: endpoint.path,
-    operationId: definition.operationId,
-    inputSchema: definition.inputSchema,
+    operationId: endpoint.operationId,
+    inputSchema,
     handler: (input) =>
-      run(definition.inputSchema, input, (parsed) => definition.run(client, parsed)),
+      run(inputSchema, input, async (parsed) => {
+        const path: Record<string, string> = {};
+        for (const name of names) {
+          path[name] = String(parsed[name]);
+        }
+        const version = parsed.apiVersion;
+        return client.invoke(operationId, {
+          path,
+          query: { "api-version": typeof version === "string" ? version : undefined },
+          body: parsed.body,
+        });
+      }),
   };
 }
 
-/** Build the MCP tool catalogue bound to a specific SDK client. */
+/** Build the MCP tool catalogue bound to a specific SDK client (100% parity). */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    defineTool(client, {
-      name: "p2s_vpn_gateways_list",
-      description:
-        "Lists all the P2SVpnGateways in a subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/p2svpnGateways).",
-      operationId: "P2sVpnGateways_List",
-      inputSchema: subBase.strict(),
-      run: (c, input) => c.p2sVpnGatewaysList(input),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_list",
-      description:
-        "Lists all the VirtualHubs in a subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualHubs).",
-      operationId: "VirtualHubs_List",
-      inputSchema: subBase.strict(),
-      run: (c, input) => c.virtualHubsList(input),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_list",
-      description:
-        "Lists all the VirtualWANs in a subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualWans).",
-      operationId: "VirtualWans_List",
-      inputSchema: subBase.strict(),
-      run: (c, input) => c.virtualWansList(input),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_list",
-      description:
-        "Lists all the VpnGateways in a subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnGateways).",
-      operationId: "VpnGateways_List",
-      inputSchema: subBase.strict(),
-      run: (c, input) => c.vpnGatewaysList(input),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_list",
-      description:
-        "Lists all the VpnSites in a subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnSites).",
-      operationId: "VpnSites_List",
-      inputSchema: subBase.strict(),
-      run: (c, input) => c.vpnSitesList(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_list_by_resource_group",
-      description: "Lists all the P2SVpnGateways in a resource group.",
-      operationId: "P2sVpnGateways_ListByResourceGroup",
-      inputSchema: rgBase.strict(),
-      run: (c, input) => c.p2sVpnGatewaysListByResourceGroup(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_delete",
-      description: "Deletes a virtual wan p2s vpn gateway.",
-      operationId: "P2sVpnGateways_Delete",
-      inputSchema: rgBase.extend({ gatewayName: z.string().min(1) }).strict(),
-      run: (c, input) => c.p2sVpnGatewaysDelete(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_get",
-      description: "Retrieves the details of a virtual wan p2s vpn gateway.",
-      operationId: "P2sVpnGateways_Get",
-      inputSchema: rgBase.extend({ gatewayName: z.string().min(1) }).strict(),
-      run: (c, input) => c.p2sVpnGatewaysGet(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_update_tags",
-      description: "Updates virtual wan p2s vpn gateway tags.",
-      operationId: "P2sVpnGateways_UpdateTags",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), body: tagsObjectSchema })
-        .strict(),
-      run: (c, input) => c.p2sVpnGatewaysUpdateTags(input, input.body),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_create_or_update",
-      description: "Creates a virtual wan p2s vpn gateway if it does not exist else updates it.",
-      operationId: "P2sVpnGateways_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), body: resourceSchema })
-        .strict(),
-      run: (c, input) => c.p2sVpnGatewaysCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_gateways_generate_vpn_profile",
-      description:
-        "Generates a VPN profile for P2S clients of the P2SVpnGateway in the specified resource group.",
-      operationId: "P2sVpnGateways_GenerateVpnProfile",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), body: vpnProfileParametersSchema })
-        .strict(),
-      run: (c, input) => c.p2sVpnGatewaysGenerateVpnProfile(input, input.body),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_list_by_resource_group",
-      description: "Lists all the VirtualHubs in a resource group.",
-      operationId: "VirtualHubs_ListByResourceGroup",
-      inputSchema: rgBase.strict(),
-      run: (c, input) => c.virtualHubsListByResourceGroup(input),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_delete",
-      description: "Deletes a VirtualHub.",
-      operationId: "VirtualHubs_Delete",
-      inputSchema: rgBase.extend({ virtualHubName: z.string().min(1) }).strict(),
-      run: (c, input) => c.virtualHubsDelete(input),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_get",
-      description: "Retrieves the details of a VirtualHub.",
-      operationId: "VirtualHubs_Get",
-      inputSchema: rgBase.extend({ virtualHubName: z.string().min(1) }).strict(),
-      run: (c, input) => c.virtualHubsGet(input),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_update_tags",
-      description: "Updates VirtualHub tags.",
-      operationId: "VirtualHubs_UpdateTags",
-      inputSchema: rgBase
-        .extend({ virtualHubName: z.string().min(1), body: tagsObjectSchema })
-        .strict(),
-      run: (c, input) => c.virtualHubsUpdateTags(input, input.body),
-    }),
-    defineTool(client, {
-      name: "virtual_hubs_create_or_update",
-      description: "Creates a VirtualHub resource if it does not exist else updates it.",
-      operationId: "VirtualHubs_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({ virtualHubName: z.string().min(1), body: resourceSchema })
-        .strict(),
-      run: (c, input) => c.virtualHubsCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "hub_virtual_network_connections_list",
-      description: "Retrieves the details of all HubVirtualNetworkConnections.",
-      operationId: "HubVirtualNetworkConnections_List",
-      inputSchema: rgBase.extend({ virtualHubName: z.string().min(1) }).strict(),
-      run: (c, input) => c.hubVirtualNetworkConnectionsList(input),
-    }),
-    defineTool(client, {
-      name: "hub_virtual_network_connections_get",
-      description: "Retrieves the details of a HubVirtualNetworkConnection.",
-      operationId: "HubVirtualNetworkConnections_Get",
-      inputSchema: rgBase
-        .extend({ virtualHubName: z.string().min(1), connectionName: z.string().min(1) })
-        .strict(),
-      run: (c, input) => c.hubVirtualNetworkConnectionsGet(input),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_list_by_resource_group",
-      description: "Lists all the VirtualWANs in a resource group.",
-      operationId: "VirtualWans_ListByResourceGroup",
-      inputSchema: rgBase.strict(),
-      run: (c, input) => c.virtualWansListByResourceGroup(input),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_delete",
-      description: "Deletes a VirtualWAN.",
-      operationId: "VirtualWans_Delete",
-      inputSchema: rgBase.extend({ virtualWANName: z.string().min(1) }).strict(),
-      run: (c, input) => c.virtualWansDelete(input),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_get",
-      description: "Retrieves the details of a VirtualWAN.",
-      operationId: "VirtualWans_Get",
-      inputSchema: rgBase.extend({ virtualWANName: z.string().min(1) }).strict(),
-      run: (c, input) => c.virtualWansGet(input),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_update_tags",
-      description: "Updates VirtualWAN tags.",
-      operationId: "VirtualWans_UpdateTags",
-      inputSchema: rgBase
-        .extend({ virtualWANName: z.string().min(1), body: tagsObjectSchema })
-        .strict(),
-      run: (c, input) => c.virtualWansUpdateTags(input, input.body),
-    }),
-    defineTool(client, {
-      name: "virtual_wans_create_or_update",
-      description: "Creates a VirtualWAN resource if it does not exist else updates it.",
-      operationId: "VirtualWans_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({ virtualWANName: z.string().min(1), body: resourceSchema })
-        .strict(),
-      run: (c, input) => c.virtualWansCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "supported_security_providers",
-      description: "Gives the supported security providers for the virtual wan.",
-      operationId: "SupportedSecurityProviders",
-      inputSchema: rgBase.extend({ virtualWANName: z.string().min(1) }).strict(),
-      run: (c, input) => c.supportedSecurityProviders(input),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_configuration_download",
-      description:
-        "Gives the sas-url to download the configurations for vpn-sites in a resource group.",
-      operationId: "VpnSitesConfiguration_Download",
-      inputSchema: rgBase
-        .extend({
-          virtualWANName: z.string().min(1),
-          body: vpnSitesConfigurationRequestSchema,
-        })
-        .strict(),
-      run: (c, input) => c.vpnSitesConfigurationDownload(input, input.body),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_server_configurations_list_by_virtual_wan",
-      description: "Retrieves all P2SVpnServerConfigurations for a particular VirtualWan.",
-      operationId: "P2sVpnServerConfigurations_ListByVirtualWan",
-      inputSchema: rgBase.extend({ virtualWanName: z.string().min(1) }).strict(),
-      run: (c, input) => c.p2sVpnServerConfigurationsListByVirtualWan(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_server_configurations_delete",
-      description: "Deletes a P2SVpnServerConfiguration.",
-      operationId: "P2sVpnServerConfigurations_Delete",
-      inputSchema: rgBase
-        .extend({
-          virtualWanName: z.string().min(1),
-          p2SVpnServerConfigurationName: z.string().min(1),
-        })
-        .strict(),
-      run: (c, input) => c.p2sVpnServerConfigurationsDelete(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_server_configurations_get",
-      description: "Retrieves the details of a P2SVpnServerConfiguration.",
-      operationId: "P2sVpnServerConfigurations_Get",
-      inputSchema: rgBase
-        .extend({
-          virtualWanName: z.string().min(1),
-          p2SVpnServerConfigurationName: z.string().min(1),
-        })
-        .strict(),
-      run: (c, input) => c.p2sVpnServerConfigurationsGet(input),
-    }),
-    defineTool(client, {
-      name: "p2s_vpn_server_configurations_create_or_update",
-      description:
-        "Creates a P2SVpnServerConfiguration to associate with a VirtualWan if it does not exist else updates it.",
-      operationId: "P2sVpnServerConfigurations_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({
-          virtualWanName: z.string().min(1),
-          p2SVpnServerConfigurationName: z.string().min(1),
-          body: resourceSchema,
-        })
-        .strict(),
-      run: (c, input) => c.p2sVpnServerConfigurationsCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_list_by_resource_group",
-      description: "Lists all the VpnGateways in a resource group.",
-      operationId: "VpnGateways_ListByResourceGroup",
-      inputSchema: rgBase.strict(),
-      run: (c, input) => c.vpnGatewaysListByResourceGroup(input),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_delete",
-      description: "Deletes a virtual wan vpn gateway.",
-      operationId: "VpnGateways_Delete",
-      inputSchema: rgBase.extend({ gatewayName: z.string().min(1) }).strict(),
-      run: (c, input) => c.vpnGatewaysDelete(input),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_get",
-      description: "Retrieves the details of a virtual wan vpn gateway.",
-      operationId: "VpnGateways_Get",
-      inputSchema: rgBase.extend({ gatewayName: z.string().min(1) }).strict(),
-      run: (c, input) => c.vpnGatewaysGet(input),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_update_tags",
-      description: "Updates virtual wan vpn gateway tags.",
-      operationId: "VpnGateways_UpdateTags",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), body: tagsObjectSchema })
-        .strict(),
-      run: (c, input) => c.vpnGatewaysUpdateTags(input, input.body),
-    }),
-    defineTool(client, {
-      name: "vpn_gateways_create_or_update",
-      description: "Creates a virtual wan vpn gateway if it does not exist else updates it.",
-      operationId: "VpnGateways_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), body: resourceSchema })
-        .strict(),
-      run: (c, input) => c.vpnGatewaysCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "vpn_connections_list_by_vpn_gateway",
-      description: "Retrieves all vpn connections for a particular virtual wan vpn gateway.",
-      operationId: "VpnConnections_ListByVpnGateway",
-      inputSchema: rgBase.extend({ gatewayName: z.string().min(1) }).strict(),
-      run: (c, input) => c.vpnConnectionsListByVpnGateway(input),
-    }),
-    defineTool(client, {
-      name: "vpn_connections_delete",
-      description: "Deletes a vpn connection.",
-      operationId: "VpnConnections_Delete",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), connectionName: z.string().min(1) })
-        .strict(),
-      run: (c, input) => c.vpnConnectionsDelete(input),
-    }),
-    defineTool(client, {
-      name: "vpn_connections_get",
-      description: "Retrieves the details of a vpn connection.",
-      operationId: "VpnConnections_Get",
-      inputSchema: rgBase
-        .extend({ gatewayName: z.string().min(1), connectionName: z.string().min(1) })
-        .strict(),
-      run: (c, input) => c.vpnConnectionsGet(input),
-    }),
-    defineTool(client, {
-      name: "vpn_connections_create_or_update",
-      description:
-        "Creates a vpn connection to a scalable vpn gateway if it does not exist else updates it.",
-      operationId: "VpnConnections_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({
-          gatewayName: z.string().min(1),
-          connectionName: z.string().min(1),
-          body: resourceSchema,
-        })
-        .strict(),
-      run: (c, input) => c.vpnConnectionsCreateOrUpdate(input, input.body),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_list_by_resource_group",
-      description: "Lists all the vpnSites in a resource group.",
-      operationId: "VpnSites_ListByResourceGroup",
-      inputSchema: rgBase.strict(),
-      run: (c, input) => c.vpnSitesListByResourceGroup(input),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_delete",
-      description: "Deletes a VpnSite.",
-      operationId: "VpnSites_Delete",
-      inputSchema: rgBase.extend({ vpnSiteName: z.string().min(1) }).strict(),
-      run: (c, input) => c.vpnSitesDelete(input),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_get",
-      description: "Retrieves the details of a VPN site.",
-      operationId: "VpnSites_Get",
-      inputSchema: rgBase.extend({ vpnSiteName: z.string().min(1) }).strict(),
-      run: (c, input) => c.vpnSitesGet(input),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_update_tags",
-      description: "Updates VpnSite tags.",
-      operationId: "VpnSites_UpdateTags",
-      inputSchema: rgBase
-        .extend({ vpnSiteName: z.string().min(1), body: tagsObjectSchema })
-        .strict(),
-      run: (c, input) => c.vpnSitesUpdateTags(input, input.body),
-    }),
-    defineTool(client, {
-      name: "vpn_sites_create_or_update",
-      description: "Creates a VpnSite resource if it does not exist else updates it.",
-      operationId: "VpnSites_CreateOrUpdate",
-      inputSchema: rgBase
-        .extend({ vpnSiteName: z.string().min(1), body: resourceSchema })
-        .strict(),
-      run: (c, input) => c.vpnSitesCreateOrUpdate(input, input.body),
-    }),
-  ];
+  return SDK_ENDPOINTS.map((endpoint) => buildTool(client, endpoint));
 }
 
 /** Build a semantic MCP server over an SDK client. */
