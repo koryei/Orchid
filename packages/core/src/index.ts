@@ -302,3 +302,25 @@ export function appendQuery(
 }
 
 export * from "./customer-insights";
+
+/**
+ * Appends the named pagination fields of `body` to `path`, dropping fields that
+ * are absent or not scalar. Shared by every table-driven SDK client.
+ */
+export function appendPaging(
+  path: string,
+  body: Readonly<Record<string, unknown>>,
+  keys: readonly string[]
+): string {
+  const params: Record<string, string | number | boolean | undefined> = {};
+  for (const key of keys) {
+    const value = body[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      params[key] = value;
+    }
+  }
+  return appendQuery(path, params);
+}
+
+export * from "./codebuild-models";
+export * from "./codebuild-requests";

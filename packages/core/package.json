@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./mcp": "./src/mcp.ts"
+    "./mcp": "./src/mcp.ts",
+    "./codebuild-models": "./src/codebuild-models.ts",
+    "./codebuild-requests": "./src/codebuild-requests.ts",
+    "./codebuild-mcp": "./src/codebuild-mcp.ts"
   }
 }
