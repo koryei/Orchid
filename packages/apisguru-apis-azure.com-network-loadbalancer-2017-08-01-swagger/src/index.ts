@@ -5,6 +5,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  SecurityError,
   TimeoutError,
   createClient,
   type BackendAddressPool,

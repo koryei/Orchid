@@ -42,25 +42,46 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-loadbalancer-2017-08-01-swagger";
 const SERVER_VERSION = "2017-08-01";
 
+/** Upper bounds keep every schema linear-time and memory-bounded under hostile input. */
+const MAX_NAME = 256;
+const MAX_ID = 2_048;
+const MAX_TEXT = 4_096;
+const MAX_ITEMS = 256;
+const MAX_TAGS = 64;
+
+/** Bounded identifier string (linear validation, no backtracking regex). */
+const boundedName = z.string().min(1).max(MAX_NAME);
+/** Optional bounded text field. */
+const optionalText = z.string().max(MAX_TEXT).optional();
+/** Optional bounded identifier field. */
+const optionalId = z.string().max(MAX_ID).optional();
+
 const subscriptionId = z
   .string()
   .min(1)
+  .max(MAX_NAME)
   .optional()
   .describe("Azure subscription id; defaults to the client subscription");
 const apiVersion = z
   .string()
   .min(1)
+  .max(MAX_NAME)
   .optional()
   .describe("Client API version; defaults to 2017-08-01");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group");
-const loadBalancerName = z.string().min(1).describe("The name of the load balancer");
-const expand = z.string().min(1).optional().describe("Expands referenced resources");
+const resourceGroupName = boundedName.describe("The name of the resource group");
+const loadBalancerName = boundedName.describe("The name of the load balancer");
+const expand = z
+  .string()
+  .min(1)
+  .max(MAX_TEXT)
+  .optional()
+  .describe("Expands referenced resources");
 
 const base = { subscriptionId, apiVersion };
 const resourceGroup = { ...base, resourceGroupName };
 const loadBalancer = { ...resourceGroup, loadBalancerName };
 
-const subResourceSchema = z.object({ id: z.string().optional() }).strict();
+const subResourceSchema = z.object({ id: optionalId }).strict();
 
 const loadBalancerSkuSchema = z
   .object({ name: z.enum(["Basic", "Standard"]).optional() })
@@ -68,21 +89,21 @@ const loadBalancerSkuSchema = z
 
 const frontendIPConfigurationSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
-    zones: z.array(z.string()).optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
+    zones: z.array(z.string().max(MAX_NAME)).max(MAX_ITEMS).optional(),
     properties: z
       .object({
-        privateIPAddress: z.string().optional(),
+        privateIPAddress: optionalText,
         privateIPAllocationMethod: z.enum(["Static", "Dynamic"]).optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
         subnet: subResourceSchema.optional(),
         publicIPAddress: subResourceSchema.optional(),
-        inboundNatPools: z.array(subResourceSchema).optional(),
-        inboundNatRules: z.array(subResourceSchema).optional(),
-        loadBalancingRules: z.array(subResourceSchema).optional(),
-        outboundNatRules: z.array(subResourceSchema).optional(),
+        inboundNatPools: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
+        inboundNatRules: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
+        loadBalancingRules: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
+        outboundNatRules: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
       })
       .strict()
       .optional(),
@@ -91,15 +112,15 @@ const frontendIPConfigurationSchema = z
 
 const backendAddressPoolSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
-        backendIPConfigurations: z.array(subResourceSchema).optional(),
-        loadBalancingRules: z.array(subResourceSchema).optional(),
+        backendIPConfigurations: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
+        loadBalancingRules: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
         outboundNatRule: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -108,9 +129,9 @@ const backendAddressPoolSchema = z
 
 const inboundNatRuleSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
         frontendIPConfiguration: subResourceSchema.optional(),
@@ -120,7 +141,7 @@ const inboundNatRuleSchema = z
         backendPort: z.number().int().min(1).max(65535).optional(),
         idleTimeoutInMinutes: z.number().int().min(4).max(30).optional(),
         enableFloatingIP: z.boolean().optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -129,9 +150,9 @@ const inboundNatRuleSchema = z
 
 const inboundNatPoolSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
         protocol: z.enum(["Udp", "Tcp"]).optional(),
@@ -139,7 +160,7 @@ const inboundNatPoolSchema = z
         frontendPortRangeEnd: z.number().int().min(1).max(65535).optional(),
         backendPort: z.number().int().min(1).max(65535).optional(),
         frontendIPConfiguration: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -148,9 +169,9 @@ const inboundNatPoolSchema = z
 
 const loadBalancingRuleSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
         frontendIPConfiguration: subResourceSchema.optional(),
@@ -163,7 +184,7 @@ const loadBalancingRuleSchema = z
         idleTimeoutInMinutes: z.number().int().min(4).max(30).optional(),
         enableFloatingIP: z.boolean().optional(),
         disableOutboundSnat: z.boolean().optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -172,15 +193,15 @@ const loadBalancingRuleSchema = z
 
 const outboundNatRuleSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
-        allocatedOutboundPorts: z.number().int().optional(),
-        frontendIPConfigurations: z.array(subResourceSchema).optional(),
+        allocatedOutboundPorts: z.number().int().min(0).max(65535).optional(),
+        frontendIPConfigurations: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
         backendAddressPool: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -189,44 +210,50 @@ const outboundNatRuleSchema = z
 
 const probeSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    etag: optionalText,
     properties: z
       .object({
         protocol: z.enum(["Http", "Tcp"]).optional(),
         port: z.number().int().min(1).max(65535).optional(),
-        intervalInSeconds: z.number().int().optional(),
-        numberOfProbes: z.number().int().optional(),
-        requestPath: z.string().optional(),
-        loadBalancingRules: z.array(subResourceSchema).optional(),
-        provisioningState: z.string().optional(),
+        intervalInSeconds: z.number().int().min(0).max(86_400).optional(),
+        numberOfProbes: z.number().int().min(0).max(1_000).optional(),
+        requestPath: optionalText,
+        loadBalancingRules: z.array(subResourceSchema).max(MAX_ITEMS).optional(),
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
   })
   .strict();
 
+const tagsSchema = z
+  .record(z.string().max(MAX_TEXT))
+  .refine((tags) => Object.keys(tags).length <= MAX_TAGS, {
+    message: `tags must contain at most ${MAX_TAGS} entries`,
+  });
+
 const loadBalancerSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    etag: z.string().optional(),
+    id: optionalId,
+    name: optionalText,
+    type: optionalText,
+    location: optionalText,
+    tags: tagsSchema.optional(),
+    etag: optionalText,
     sku: loadBalancerSkuSchema.optional(),
     properties: z
       .object({
-        frontendIPConfigurations: z.array(frontendIPConfigurationSchema).optional(),
-        backendAddressPools: z.array(backendAddressPoolSchema).optional(),
-        loadBalancingRules: z.array(loadBalancingRuleSchema).optional(),
-        probes: z.array(probeSchema).optional(),
-        inboundNatRules: z.array(inboundNatRuleSchema).optional(),
-        inboundNatPools: z.array(inboundNatPoolSchema).optional(),
-        outboundNatRules: z.array(outboundNatRuleSchema).optional(),
-        resourceGuid: z.string().optional(),
-        provisioningState: z.string().optional(),
+        frontendIPConfigurations: z.array(frontendIPConfigurationSchema).max(MAX_ITEMS).optional(),
+        backendAddressPools: z.array(backendAddressPoolSchema).max(MAX_ITEMS).optional(),
+        loadBalancingRules: z.array(loadBalancingRuleSchema).max(MAX_ITEMS).optional(),
+        probes: z.array(probeSchema).max(MAX_ITEMS).optional(),
+        inboundNatRules: z.array(inboundNatRuleSchema).max(MAX_ITEMS).optional(),
+        inboundNatPools: z.array(inboundNatPoolSchema).max(MAX_ITEMS).optional(),
+        outboundNatRules: z.array(outboundNatRuleSchema).max(MAX_ITEMS).optional(),
+        resourceGuid: optionalText,
+        provisioningState: optionalText,
       })
       .strict()
       .optional(),
@@ -242,29 +269,29 @@ const createLoadBalancerBodySchema = z
   .strict();
 const backendPoolListSchema = z.object({ ...loadBalancer }).strict();
 const backendPoolGetSchema = z
-  .object({ ...loadBalancer, backendAddressPoolName: z.string().min(1) })
+  .object({ ...loadBalancer, backendAddressPoolName: boundedName })
   .strict();
 const frontendListSchema = z.object({ ...loadBalancer }).strict();
 const frontendGetSchema = z
-  .object({ ...loadBalancer, frontendIPConfigurationName: z.string().min(1) })
+  .object({ ...loadBalancer, frontendIPConfigurationName: boundedName })
   .strict();
 const inboundNatRuleListSchema = z.object({ ...loadBalancer }).strict();
 const inboundNatRuleGetSchema = z
-  .object({ ...loadBalancer, inboundNatRuleName: z.string().min(1), expand })
+  .object({ ...loadBalancer, inboundNatRuleName: boundedName, expand })
   .strict();
 const inboundNatRuleDeleteSchema = z
-  .object({ ...loadBalancer, inboundNatRuleName: z.string().min(1) })
+  .object({ ...loadBalancer, inboundNatRuleName: boundedName })
   .strict();
 const inboundNatRuleCreateSchema = z
-  .object({ ...loadBalancer, inboundNatRuleName: z.string().min(1), body: inboundNatRuleSchema })
+  .object({ ...loadBalancer, inboundNatRuleName: boundedName, body: inboundNatRuleSchema })
   .strict();
 const loadBalancingRuleListSchema = z.object({ ...loadBalancer }).strict();
 const loadBalancingRuleGetSchema = z
-  .object({ ...loadBalancer, loadBalancingRuleName: z.string().min(1) })
+  .object({ ...loadBalancer, loadBalancingRuleName: boundedName })
   .strict();
 const networkInterfaceListSchema = z.object({ ...loadBalancer }).strict();
 const probeListSchema = z.object({ ...loadBalancer }).strict();
-const probeGetSchema = z.object({ ...loadBalancer, probeName: z.string().min(1) }).strict();
+const probeGetSchema = z.object({ ...loadBalancer, probeName: boundedName }).strict();
 
 function textResult(data: unknown): McpToolResult {
   const text =
@@ -286,14 +313,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
