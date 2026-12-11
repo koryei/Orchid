@@ -195,6 +195,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single retry delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -215,6 +217,12 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://engine.anchore.io/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -228,6 +236,29 @@ function sanitizePathParam(value: string | number | boolean): string {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+/**
+ * Parse a `Retry-After` header, which is either delta-seconds or an HTTP date.
+ * Returns milliseconds, or `null` when the header is absent or unparseable.
+ */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds * 1000;
+  }
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) {
+    return null;
+  }
+  return Math.max(0, timestamp - Date.now());
 }
 
 function sleep(ms: number): Promise<void> {
@@ -263,6 +294,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -275,6 +307,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -318,6 +351,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (params.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -362,6 +398,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (params.signal?.aborted) {
+          throw error;
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
@@ -381,9 +420,9 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfterMs !== null && retryAfterMs > 0) {
+      return Math.min(retryAfterMs, this.maxDelayMs);
     }
     return this.baseDelayMs * (attempt + 1);
   }
