@@ -92,7 +92,7 @@ describe("chaos: transient HTTP failures", () => {
       },
       async (server) => {
         const client = clientFor(server);
-        const track = await client.tracksGet({ packageName: "com.example.app", editId: "e1", track: "production" });
+        const track = await client.editsTracksGet({ packageName: "com.example.app", editId: "e1", track: "production" });
         expect(track.track).toBe("production");
         expect(hits).toBe(2);
       }
@@ -128,7 +128,7 @@ describe("chaos: transient HTTP failures", () => {
       },
       async (server) => {
         const client = clientFor(server, { maxRetries: 3 });
-        await expect(client.bundlesList("com.example.app", "e1")).rejects.toThrow("HTTP 504");
+        await expect(client.editsBundlesList("com.example.app", "e1")).rejects.toThrow("HTTP 504");
         expect(hits).toBe(4);
       }
     );
@@ -186,7 +186,7 @@ describe("chaos: payload and transport edge cases", () => {
       () => new Response("{not-json", { status: 200 }),
       async (server) => {
         const client = clientFor(server, { maxRetries: 0 });
-        const error = await client.listingsList("com.example.app", "e1").catch((err: unknown) => err);
+        const error = await client.editsListingsList("com.example.app", "e1").catch((err: unknown) => err);
         expect(error instanceof ApiError).toBe(true);
         if (error instanceof ApiError) {
           expect(error.message).toBe("Malformed JSON response");
@@ -201,7 +201,7 @@ describe("chaos: payload and transport edge cases", () => {
       () => new Response("<html>broken</html>", { status: 500 }),
       async (server) => {
         const client = clientFor(server, { maxRetries: 0 });
-        const error = await client.listingsList("com.example.app", "e1").catch((err: unknown) => err);
+        const error = await client.editsListingsList("com.example.app", "e1").catch((err: unknown) => err);
         expect(error instanceof ApiError).toBe(true);
         if (error instanceof ApiError) {
           expect(error.status).toBe(500);
@@ -231,7 +231,7 @@ describe("chaos: payload and transport edge cases", () => {
       async (server) => {
         const client = clientFor(server, { timeoutMs: 40, maxRetries: 0 });
         const started = performance.now();
-        const error = await client.tracksList("com.example.app", "e1").catch((err: unknown) => err);
+        const error = await client.editsTracksList("com.example.app", "e1").catch((err: unknown) => err);
         expect(error instanceof Error).toBe(true);
         expect(performance.now() - started).toBeLessThan(350);
       }
@@ -247,7 +247,7 @@ describe("chaos: payload and transport edge cases", () => {
       async (server) => {
         const controller = new AbortController();
         const client = clientFor(server, { maxRetries: 0, timeoutMs: 5_000 });
-        const pending = client.tracksList("com.example.app", "e1", { signal: controller.signal });
+        const pending = client.editsTracksList("com.example.app", "e1", { signal: controller.signal });
         setTimeout(() => controller.abort(), 20);
         const error = await pending.catch((err: unknown) => err);
         expect(error instanceof Error).toBe(true);
@@ -286,7 +286,7 @@ describe("chaos: payload and transport edge cases", () => {
       },
       async (server) => {
         const client = clientFor(server);
-        await client.apksUpload("com.example.app", "e1", "raw-apk-bytes");
+        await client.editsApksUpload("com.example.app", "e1", "raw-apk-bytes");
         expect(received).toBe("raw-apk-bytes");
       }
     );

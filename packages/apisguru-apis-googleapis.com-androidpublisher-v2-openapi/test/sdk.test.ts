@@ -87,10 +87,10 @@ describe("AndroidPublisherClient", () => {
       apkVersionCode: 12,
       expansionFileType: "main" as const,
     };
-    await client.expansionFilesGet(params);
-    await client.expansionFilesPatch(params, { referencesVersion: 3 });
-    await client.expansionFilesUpdate(params, { referencesVersion: 4 });
-    await client.expansionFilesUpload(params, "binary");
+    await client.editsExpansionfilesGet(params);
+    await client.editsExpansionfilesPatch(params, { referencesVersion: 3 });
+    await client.editsExpansionfilesUpdate(params, { referencesVersion: 4 });
+    await client.editsExpansionfilesUpload(params, "binary");
     expect(calls.map((call) => call.method)).toEqual(["GET", "PATCH", "PUT", "POST"]);
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
       "/androidpublisher/v2/applications/com.example.app/edits/e1/apks/12/expansionFiles/main"
@@ -164,7 +164,7 @@ describe("AndroidPublisherClient", () => {
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new AndroidPublisherClient({ fetch, maxRetries: 0 });
-    await expect(client.bundlesList("com.example.app", "e1")).rejects.toThrow("Malformed JSON response");
+    await expect(client.editsBundlesList("com.example.app", "e1")).rejects.toThrow("Malformed JSON response");
   });
 
   test("forwards custom headers and aborts through the caller signal", async () => {
@@ -178,7 +178,9 @@ describe("AndroidPublisherClient", () => {
       });
     };
     const client = new AndroidPublisherClient({ fetch: fetchImpl, headers: { "X-Trace": "abc" }, maxRetries: 0 });
-    await expect(client.tracksList("com.example.app", "e1", { signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.editsTracksList("com.example.app", "e1", { signal: controller.signal })).rejects.toThrow(
+      "aborted"
+    );
     expect(seen[0]?.get("X-Trace")).toBe("abc");
   });
 
@@ -188,7 +190,7 @@ describe("AndroidPublisherClient", () => {
       headers: { "X-Bad": "a\r\nInjected: 1" },
       maxRetries: 0,
     });
-    await expect(client.listingsList("com.example.app", "e1")).rejects.toThrow(
+    await expect(client.editsListingsList("com.example.app", "e1")).rejects.toThrow(
       "Invalid CRLF sequence in header value"
     );
   });

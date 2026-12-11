@@ -1,15 +1,10 @@
 /**
- * Zero-dependency TypeScript SDK for the Google Play Developer API
- * (`apisguru-apis-googleapis.com-androidpublisher-v2-openapi`).
+ * Zero-dependency TypeScript SDK for the Google Play Developer API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
- * `AbortController`. Every route is described once in a compact table and the
- * typed operation methods are generated from it, which keeps the minified
- * bundle small while preserving 100% endpoint parity.
- *
- * Every value that reaches a URL, a header or a JSON payload passes through a
- * guard that blocks SSRF origin overrides, path traversal, prototype pollution,
- * header injection and unbounded payloads.
+ * Every route lives in one compact table and all typed operation methods are
+ * generated from it, which keeps the minified bundle small while preserving
+ * 100% endpoint parity. Only Web Standards are used: `fetch`, `URL`, `Headers`
+ * and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -18,99 +13,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-const API_PREFIX = "/{packageName}";
-const OPERATION_PREFIX = "androidpublisher.";
-const PATH_PARAM = /\{([^}]+)\}/g;
-
-/** Route table: `[METHOD, path suffix after /{packageName}, operationId suffix]`. */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["POST", "/edits", "edits.insert"],
-  ["DELETE", "/edits/{editId}", "edits.delete"],
-  ["GET", "/edits/{editId}", "edits.get"],
-  ["GET", "/edits/{editId}/apks", "edits.apks.list"],
-  ["POST", "/edits/{editId}/apks", "edits.apks.upload"],
-  ["POST", "/edits/{editId}/apks/externallyHosted", "edits.apks.addexternallyhosted"],
-  ["POST", "/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}", "edits.deobfuscationfiles.upload"],
-  ["GET", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.get"],
-  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.patch"],
-  ["POST", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.upload"],
-  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.update"],
-  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.deleteall"],
-  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.list"],
-  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.delete"],
-  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.get"],
-  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.patch"],
-  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.update"],
-  ["GET", "/edits/{editId}/bundles", "edits.bundles.list"],
-  ["POST", "/edits/{editId}/bundles", "edits.bundles.upload"],
-  ["GET", "/edits/{editId}/details", "edits.details.get"],
-  ["PATCH", "/edits/{editId}/details", "edits.details.patch"],
-  ["PUT", "/edits/{editId}/details", "edits.details.update"],
-  ["DELETE", "/edits/{editId}/listings", "edits.listings.deleteall"],
-  ["GET", "/edits/{editId}/listings", "edits.listings.list"],
-  ["DELETE", "/edits/{editId}/listings/{language}", "edits.listings.delete"],
-  ["GET", "/edits/{editId}/listings/{language}", "edits.listings.get"],
-  ["PATCH", "/edits/{editId}/listings/{language}", "edits.listings.patch"],
-  ["PUT", "/edits/{editId}/listings/{language}", "edits.listings.update"],
-  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.deleteall"],
-  ["GET", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.list"],
-  ["POST", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.upload"],
-  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}/{imageId}", "edits.images.delete"],
-  ["GET", "/edits/{editId}/testers/{track}", "edits.testers.get"],
-  ["PATCH", "/edits/{editId}/testers/{track}", "edits.testers.patch"],
-  ["PUT", "/edits/{editId}/testers/{track}", "edits.testers.update"],
-  ["GET", "/edits/{editId}/tracks", "edits.tracks.list"],
-  ["GET", "/edits/{editId}/tracks/{track}", "edits.tracks.get"],
-  ["PATCH", "/edits/{editId}/tracks/{track}", "edits.tracks.patch"],
-  ["PUT", "/edits/{editId}/tracks/{track}", "edits.tracks.update"],
-  ["POST", "/edits/{editId}:commit", "edits.commit"],
-  ["POST", "/edits/{editId}:validate", "edits.validate"],
-  ["GET", "/inappproducts", "inappproducts.list"],
-  ["POST", "/inappproducts", "inappproducts.insert"],
-  ["DELETE", "/inappproducts/{sku}", "inappproducts.delete"],
-  ["GET", "/inappproducts/{sku}", "inappproducts.get"],
-  ["PATCH", "/inappproducts/{sku}", "inappproducts.patch"],
-  ["PUT", "/inappproducts/{sku}", "inappproducts.update"],
-  ["POST", "/orders/{orderId}:refund", "orders.refund"],
-  ["GET", "/purchases/products/{productId}/tokens/{token}", "purchases.products.get"],
-  ["GET", "/purchases/subscriptions/{subscriptionId}/tokens/{token}", "purchases.subscriptions.get"],
-  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel", "purchases.subscriptions.cancel"],
-  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer", "purchases.subscriptions.defer"],
-  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund", "purchases.subscriptions.refund"],
-  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke", "purchases.subscriptions.revoke"],
-  ["GET", "/purchases/voidedpurchases", "purchases.voidedpurchases.list"],
-  ["GET", "/reviews", "reviews.list"],
-  ["GET", "/reviews/{reviewId}", "reviews.get"],
-  ["POST", "/reviews/{reviewId}:reply", "reviews.reply"],
-];
-
-/** Method names, aligned with {@link ROUTES}. */
-const NAMES =
-  "editsInsert editsDelete editsGet apksList apksUpload apksAddExternallyHosted deobfuscationFilesUpload expansionFilesGet expansionFilesPatch expansionFilesUpload expansionFilesUpdate apkListingsDeleteAll apkListingsList apkListingsDelete apkListingsGet apkListingsPatch apkListingsUpdate bundlesList bundlesUpload detailsGet detailsPatch detailsUpdate listingsDeleteAll listingsList listingsDelete listingsGet listingsPatch listingsUpdate imagesDeleteAll imagesList imagesUpload imagesDelete testersGet testersPatch testersUpdate tracksList tracksGet tracksPatch tracksUpdate editsCommit editsValidate inappproductsList inappproductsInsert inappproductsDelete inappproductsGet inappproductsPatch inappproductsUpdate ordersRefund purchasesProductsGet purchasesSubscriptionsGet purchasesSubscriptionsCancel purchasesSubscriptionsDefer purchasesSubscriptionsRefund purchasesSubscriptionsRevoke purchasesVoidedpurchasesList reviewsList reviewsGet reviewsReply".split(
-    " "
-  );
-
-/**
- * Trailing argument shape per route, aligned with {@link ROUTES}:
- * `1` = JSON body, `2` = query object, `3` = query object + body,
- * `4` = single query field, `0` = path parameters only.
- */
-const FLAGS = [
-  "1000111011",
-  "1000011030",
-  "1100001100",
-  "1001100110",
-  "0230033200",
-  "01002241",
-].join("");
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
-  method,
-  path: API_PREFIX + path,
-  operationId: OPERATION_PREFIX + operationId,
-}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -123,6 +25,11 @@ export type PathValue = string | number;
 
 /** JSON object payload accepted by write operations. */
 export type JsonBody = Record<string, unknown>;
+
+/** Per-call options. */
+export interface RequestOptions {
+  readonly signal?: AbortSignal;
+}
 
 /** Path parameters shared by the edit-scoped operations. */
 export interface EditPath {
@@ -384,11 +291,6 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Per-call options. */
-export interface RequestOptions {
-  readonly signal?: AbortSignal;
-}
-
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -402,20 +304,99 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://www.googleapis.com/androidpublisher/v2/applications";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_PATH = /\.\.|\/|\\|%2e|%2f/i;
+const PREFIX = "/{packageName}";
+const OP = "androidpublisher.";
+const ROOT = "https://www.googleapis.com/androidpublisher/v2/applications";
+const PARAM = /\{([^}]+)\}/g;
+const RETRY = new Set([429, 502, 503, 504]);
+const UNSAFE = /\.\.|\/|\\|%2e|%2f/i;
 const CRLF = /[\r\n]/;
-const POLLUTED_KEY = /^(?:__proto__|constructor|prototype)$/;
+const BAD_KEY = /^(?:__proto__|constructor|prototype)$/;
 const MAX_DEPTH = 32;
-const MAX_NODES = 20_000;
-const MAX_BODY_CHARS = 1_048_576;
-const MAX_VALUE_CHARS = 8_192;
+const MAX_NODES = 2e4;
+const MAX_BODY = 1048576;
+const MAX_VALUE = 8192;
+
+/** Route table: `[METHOD, path after /{packageName}, operationId after androidpublisher.]`. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", "/edits", "edits.insert"],
+  ["DELETE", "/edits/{editId}", "edits.delete"],
+  ["GET", "/edits/{editId}", "edits.get"],
+  ["GET", "/edits/{editId}/apks", "edits.apks.list"],
+  ["POST", "/edits/{editId}/apks", "edits.apks.upload"],
+  ["POST", "/edits/{editId}/apks/externallyHosted", "edits.apks.addexternallyhosted"],
+  ["POST", "/edits/{editId}/apks/{apkVersionCode}/deobfuscationFiles/{deobfuscationFileType}", "edits.deobfuscationfiles.upload"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.get"],
+  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.patch"],
+  ["POST", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.upload"],
+  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/expansionFiles/{expansionFileType}", "edits.expansionfiles.update"],
+  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.deleteall"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings", "edits.apklistings.list"],
+  ["DELETE", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.delete"],
+  ["GET", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.get"],
+  ["PATCH", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.patch"],
+  ["PUT", "/edits/{editId}/apks/{apkVersionCode}/listings/{language}", "edits.apklistings.update"],
+  ["GET", "/edits/{editId}/bundles", "edits.bundles.list"],
+  ["POST", "/edits/{editId}/bundles", "edits.bundles.upload"],
+  ["GET", "/edits/{editId}/details", "edits.details.get"],
+  ["PATCH", "/edits/{editId}/details", "edits.details.patch"],
+  ["PUT", "/edits/{editId}/details", "edits.details.update"],
+  ["DELETE", "/edits/{editId}/listings", "edits.listings.deleteall"],
+  ["GET", "/edits/{editId}/listings", "edits.listings.list"],
+  ["DELETE", "/edits/{editId}/listings/{language}", "edits.listings.delete"],
+  ["GET", "/edits/{editId}/listings/{language}", "edits.listings.get"],
+  ["PATCH", "/edits/{editId}/listings/{language}", "edits.listings.patch"],
+  ["PUT", "/edits/{editId}/listings/{language}", "edits.listings.update"],
+  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.deleteall"],
+  ["GET", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.list"],
+  ["POST", "/edits/{editId}/listings/{language}/{imageType}", "edits.images.upload"],
+  ["DELETE", "/edits/{editId}/listings/{language}/{imageType}/{imageId}", "edits.images.delete"],
+  ["GET", "/edits/{editId}/testers/{track}", "edits.testers.get"],
+  ["PATCH", "/edits/{editId}/testers/{track}", "edits.testers.patch"],
+  ["PUT", "/edits/{editId}/testers/{track}", "edits.testers.update"],
+  ["GET", "/edits/{editId}/tracks", "edits.tracks.list"],
+  ["GET", "/edits/{editId}/tracks/{track}", "edits.tracks.get"],
+  ["PATCH", "/edits/{editId}/tracks/{track}", "edits.tracks.patch"],
+  ["PUT", "/edits/{editId}/tracks/{track}", "edits.tracks.update"],
+  ["POST", "/edits/{editId}:commit", "edits.commit"],
+  ["POST", "/edits/{editId}:validate", "edits.validate"],
+  ["GET", "/inappproducts", "inappproducts.list"],
+  ["POST", "/inappproducts", "inappproducts.insert"],
+  ["DELETE", "/inappproducts/{sku}", "inappproducts.delete"],
+  ["GET", "/inappproducts/{sku}", "inappproducts.get"],
+  ["PATCH", "/inappproducts/{sku}", "inappproducts.patch"],
+  ["PUT", "/inappproducts/{sku}", "inappproducts.update"],
+  ["POST", "/orders/{orderId}:refund", "orders.refund"],
+  ["GET", "/purchases/products/{productId}/tokens/{token}", "purchases.products.get"],
+  ["GET", "/purchases/subscriptions/{subscriptionId}/tokens/{token}", "purchases.subscriptions.get"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:cancel", "purchases.subscriptions.cancel"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:defer", "purchases.subscriptions.defer"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:refund", "purchases.subscriptions.refund"],
+  ["POST", "/purchases/subscriptions/{subscriptionId}/tokens/{token}:revoke", "purchases.subscriptions.revoke"],
+  ["GET", "/purchases/voidedpurchases", "purchases.voidedpurchases.list"],
+  ["GET", "/reviews", "reviews.list"],
+  ["GET", "/reviews/{reviewId}", "reviews.get"],
+  ["POST", "/reviews/{reviewId}:reply", "reviews.reply"],
+];
 
 /**
- * Rejects CRLF and control characters so a value can never open a second
- * header line or split a request.
+ * Trailing argument shape per route, aligned with {@link ROUTES}:
+ * `1` = JSON body, `2` = query object, `3` = query object + body,
+ * `4` = single query field, `0` = path parameters only.
  */
+const FLAGS = "1000111011100001103011000011001001100110023003320001002241";
+
+/** Method name of a route: `edits.expansionfiles.get` becomes `editsExpansionfilesGet`. */
+const methodName = (id: string): string => id.replace(/\.(\w)/g, (_match: string, next: string) => next.toUpperCase());
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path: PREFIX + path,
+  operationId: OP + operationId,
+}));
+
+/** Rejects CRLF and control characters so a value can never open a second header line. */
 export function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -429,16 +410,13 @@ export function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-/**
- * Percent-encodes a path parameter exactly once, refusing traversal sequences,
- * encoded separators and control characters.
- */
+/** Percent-encodes a path parameter once, refusing traversal, separators and control characters. */
 export function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (UNSAFE_PATH.test(raw)) {
+  if (UNSAFE.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   if (CRLF.test(raw)) {
@@ -447,11 +425,7 @@ export function sanitizePathParam(value: PathValue): string {
   return encodeURIComponent(raw);
 }
 
-/**
- * Rejects `__proto__`, `constructor` and `prototype` keys anywhere in a payload
- * and bounds depth, node count and string length so a hostile body cannot cause
- * a stack overflow or an unbounded allocation.
- */
+/** Rejects polluting keys and bounds depth, node count and string length of a payload. */
 export function assertSafePayload(value: unknown): void {
   let nodes = 0;
   const walk = (node: unknown, depth: number): void => {
@@ -463,7 +437,7 @@ export function assertSafePayload(value: unknown): void {
       throw new Error("Payload exceeds the maximum nesting depth");
     }
     if (typeof node === "string") {
-      if (node.length > MAX_VALUE_CHARS) {
+      if (node.length > MAX_VALUE) {
         throw new Error("Payload string exceeds the maximum length");
       }
       return;
@@ -478,7 +452,7 @@ export function assertSafePayload(value: unknown): void {
       return;
     }
     for (const [key, entry] of Object.entries(node)) {
-      if (POLLUTED_KEY.test(key)) {
+      if (BAD_KEY.test(key)) {
         throw new Error(`Unsafe payload key: ${key}`);
       }
       walk(entry, depth + 1);
@@ -487,41 +461,7 @@ export function assertSafePayload(value: unknown): void {
   walk(value, 0);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-function toQuery(source: object | undefined): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  if (!source) {
-    return out;
-  }
-  for (const [key, value] of Object.entries(source)) {
-    if (POLLUTED_KEY.test(key)) {
-      throw new Error(`Unsafe query key: ${key}`);
-    }
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      out[key] = value;
-    }
-  }
-  return out;
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Typed client for the Google Play Developer API.
@@ -532,54 +472,53 @@ function toQuery(source: object | undefined): Record<string, QueryValue> {
  */
 export class AndroidPublisherClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
-  private readonly apiKey: string | undefined;
+  private readonly token: string | undefined;
+  private readonly key: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.accessToken = options.accessToken;
-    this.apiKey = options.apiKey;
+    this.baseUrl = options.baseUrl ?? ROOT;
+    this.token = options.accessToken;
+    this.key = options.apiKey;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs ?? 15000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, pathParams: Record<string, PathValue> = {}, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, params: Record<string, PathValue> = {}, query?: Record<string, QueryValue>): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = path.replace(PATH_PARAM, (_match, key: string) => {
-      const value = pathParams[key];
+    const resolved = path.replace(PARAM, (_match: string, param: string) => {
+      const value = params[param];
       if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw new Error(`Missing required path parameter: ${param}`);
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const tail = resolved.startsWith("/") ? resolved : `/${resolved}`;
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${tail}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (POLLUTED_KEY.test(key)) {
-        throw new Error(`Unsafe query key: ${key}`);
+    for (const [param, value] of Object.entries(query ?? {})) {
+      if (BAD_KEY.test(param)) {
+        throw new Error(`Unsafe query key: ${param}`);
       }
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if ((typeof value === "string" || typeof value === "number" || typeof value === "boolean") && value !== "") {
+        url.searchParams.set(param, String(value));
       }
     }
-    if (this.apiKey !== undefined && !url.searchParams.has("key")) {
-      url.searchParams.set("key", this.apiKey);
+    if (this.key !== undefined && !url.searchParams.has("key")) {
+      url.searchParams.set("key", this.key);
     }
     return url;
   }
@@ -588,23 +527,13 @@ export class AndroidPublisherClient {
   async call<T = unknown>(
     method: string,
     path: string,
-    pathParams: Record<string, PathValue> = {},
+    params: Record<string, PathValue> = {},
     body?: unknown,
     query?: Record<string, QueryValue>,
     options: RequestOptions = {}
   ): Promise<T> {
-    return this.request<T>(method.toUpperCase(), path, pathParams, query, body, options);
-  }
-
-  private async request<T>(
-    method: string,
-    path: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue> | undefined,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, pathParams, query);
+    const url = this.buildUrl(path, params, query);
+    const verb = method.toUpperCase();
     let payload: string | undefined;
     if (body !== undefined) {
       if (typeof body === "string") {
@@ -613,72 +542,62 @@ export class AndroidPublisherClient {
         assertSafePayload(body);
         payload = JSON.stringify(body);
       }
-      if (payload !== undefined && payload.length > MAX_BODY_CHARS) {
+      if (payload.length > MAX_BODY) {
         throw new Error("Request body exceeds the maximum size");
       }
     }
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
+        for (const [header, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderValue(header), sanitizeHeaderValue(value));
         }
         if (!headers.has("Accept")) {
           headers.set("Accept", "application/json");
         }
-        if (this.accessToken !== undefined && !headers.has("Authorization")) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token !== undefined && !headers.has("Authorization")) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const response = await this.fetchFn(url, { method: verb, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        let parsed: unknown;
+        if (text.length > 0) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+            parsed = text;
+          }
+        }
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRY.has(response.status) && attempt < this.retries) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 2000) : this.delay * (attempt + 1);
+          await sleep(wait);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${verb} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.retries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
@@ -687,42 +606,42 @@ export interface AndroidPublisherClient {
   editsInsert(packageName: string, body?: AppEdit, options?: RequestOptions): Promise<AppEdit>;
   editsDelete(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
   editsGet(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
-  apksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
-  apksUpload(packageName: string, editId: string, body?: unknown, options?: RequestOptions): Promise<unknown>;
-  apksAddExternallyHosted(packageName: string, editId: string, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
-  deobfuscationFilesUpload(params: DeobfuscationFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
-  expansionFilesGet(params: ExpansionFilePath, options?: RequestOptions): Promise<unknown>;
-  expansionFilesPatch(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
-  expansionFilesUpload(params: ExpansionFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
-  expansionFilesUpdate(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
-  apkListingsDeleteAll(params: ApkPath, options?: RequestOptions): Promise<void>;
-  apkListingsList(params: ApkPath, options?: RequestOptions): Promise<unknown>;
-  apkListingsDelete(params: ApkListingPath, options?: RequestOptions): Promise<void>;
-  apkListingsGet(params: ApkListingPath, options?: RequestOptions): Promise<ApkListing>;
-  apkListingsPatch(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
-  apkListingsUpdate(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
-  bundlesList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
-  bundlesUpload(packageName: string, editId: string, query?: BundleUploadQuery, body?: unknown, options?: RequestOptions): Promise<unknown>;
-  detailsGet(packageName: string, editId: string, options?: RequestOptions): Promise<AppDetails>;
-  detailsPatch(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
-  detailsUpdate(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
-  listingsDeleteAll(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
-  listingsList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
-  listingsDelete(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<void>;
-  listingsGet(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<AppDetails>;
-  listingsPatch(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
-  listingsUpdate(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
-  imagesDeleteAll(params: ImagePath, options?: RequestOptions): Promise<unknown>;
-  imagesList(params: ImagePath, options?: RequestOptions): Promise<unknown>;
-  imagesUpload(params: ImagePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
-  imagesDelete(params: ImageIdPath, options?: RequestOptions): Promise<void>;
-  testersGet(params: TrackPath, options?: RequestOptions): Promise<Testers>;
-  testersPatch(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
-  testersUpdate(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
-  tracksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
-  tracksGet(params: TrackPath, options?: RequestOptions): Promise<Track>;
-  tracksPatch(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
-  tracksUpdate(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
+  editsApksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  editsApksUpload(packageName: string, editId: string, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  editsApksAddexternallyhosted(packageName: string, editId: string, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  editsDeobfuscationfilesUpload(params: DeobfuscationFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  editsExpansionfilesGet(params: ExpansionFilePath, options?: RequestOptions): Promise<unknown>;
+  editsExpansionfilesPatch(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  editsExpansionfilesUpload(params: ExpansionFilePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  editsExpansionfilesUpdate(params: ExpansionFilePath, body?: JsonBody, options?: RequestOptions): Promise<unknown>;
+  editsApklistingsDeleteall(params: ApkPath, options?: RequestOptions): Promise<void>;
+  editsApklistingsList(params: ApkPath, options?: RequestOptions): Promise<unknown>;
+  editsApklistingsDelete(params: ApkListingPath, options?: RequestOptions): Promise<void>;
+  editsApklistingsGet(params: ApkListingPath, options?: RequestOptions): Promise<ApkListing>;
+  editsApklistingsPatch(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
+  editsApklistingsUpdate(params: ApkListingPath, body?: ApkListing, options?: RequestOptions): Promise<ApkListing>;
+  editsBundlesList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  editsBundlesUpload(packageName: string, editId: string, query?: BundleUploadQuery, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  editsDetailsGet(packageName: string, editId: string, options?: RequestOptions): Promise<AppDetails>;
+  editsDetailsPatch(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
+  editsDetailsUpdate(packageName: string, editId: string, body?: AppDetails, options?: RequestOptions): Promise<AppDetails>;
+  editsListingsDeleteall(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
+  editsListingsList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  editsListingsDelete(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<void>;
+  editsListingsGet(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<AppDetails>;
+  editsListingsPatch(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
+  editsListingsUpdate(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
+  editsImagesDeleteall(params: ImagePath, options?: RequestOptions): Promise<unknown>;
+  editsImagesList(params: ImagePath, options?: RequestOptions): Promise<unknown>;
+  editsImagesUpload(params: ImagePath, body?: unknown, options?: RequestOptions): Promise<unknown>;
+  editsImagesDelete(params: ImageIdPath, options?: RequestOptions): Promise<void>;
+  editsTestersGet(params: TrackPath, options?: RequestOptions): Promise<Testers>;
+  editsTestersPatch(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
+  editsTestersUpdate(params: TrackPath, body?: Testers, options?: RequestOptions): Promise<Testers>;
+  editsTracksList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
+  editsTracksGet(params: TrackPath, options?: RequestOptions): Promise<Track>;
+  editsTracksPatch(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
+  editsTracksUpdate(params: TrackPath, body?: Track, options?: RequestOptions): Promise<Track>;
   editsCommit(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
   editsValidate(packageName: string, editId: string, options?: RequestOptions): Promise<AppEdit>;
   inappproductsList(packageName: string, query?: InappproductsListQuery, options?: RequestOptions): Promise<unknown>;
@@ -746,31 +665,27 @@ export interface AndroidPublisherClient {
 
 type MethodMap = Record<string, (this: AndroidPublisherClient, ...args: unknown[]) => unknown>;
 
-/**
- * Translate the positional arguments of a generated method into path
- * parameters, query values, body and options, then dispatch through
- * {@link AndroidPublisherClient.call}.
- */
+/** Translate positional arguments of a generated method and dispatch through {@link AndroidPublisherClient.call}. */
 function invoke(client: AndroidPublisherClient, index: number, args: unknown[]): Promise<unknown> {
   const entry = ROUTES[index];
   if (entry === undefined) {
     throw new Error(`Unknown route index: ${index}`);
   }
-  const flags = Number(FLAGS[index] ?? "0");
+  const flags = Number(FLAGS[index] ?? 0);
   const rest = args.slice();
-  const path = API_PREFIX + entry[1];
+  const path = PREFIX + entry[1];
   const params: Record<string, PathValue> = {};
   const head = rest[0];
   if (head !== null && typeof head === "object") {
     Object.assign(params, rest.shift() as Record<string, PathValue>);
   } else {
-    for (const match of path.matchAll(PATH_PARAM)) {
-      const key = match[1] ?? "";
+    for (const match of path.matchAll(PARAM)) {
+      const param = match[1] ?? "";
       const value = rest.shift();
       if (typeof value === "string" || typeof value === "number") {
-        params[key] = value;
+        params[param] = value;
       } else {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw new Error(`Missing required path parameter: ${param}`);
       }
     }
   }
@@ -779,19 +694,23 @@ function invoke(client: AndroidPublisherClient, index: number, args: unknown[]):
     const value = rest.shift() as QueryValue;
     query = value === undefined ? undefined : { translationLanguage: value };
   } else if (flags & 2) {
-    query = toQuery(rest.shift() as object | undefined);
+    query = {};
+    for (const [key, value] of Object.entries((rest.shift() as object | undefined) ?? {})) {
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        query[key] = value;
+      }
+    }
   }
   const body = flags & 1 ? rest.shift() : undefined;
-  const options = (rest.shift() as RequestOptions | undefined) ?? {};
-  return client.call(entry[0], path, params, body, query, options);
+  return client.call(entry[0], path, params, body, query, (rest.shift() as RequestOptions | undefined) ?? {});
 }
 
 const proto = AndroidPublisherClient.prototype as unknown as MethodMap;
-for (let i = 0; i < NAMES.length; i += 1) {
-  const name = NAMES[i];
-  if (name !== undefined) {
-    proto[name] = function (this: AndroidPublisherClient, ...args: unknown[]): unknown {
-      return invoke(this, i, args);
+for (let index = 0; index < ROUTES.length; index += 1) {
+  const entry = ROUTES[index];
+  if (entry !== undefined) {
+    proto[methodName(entry[2])] = function (this: AndroidPublisherClient, ...args: unknown[]): unknown {
+      return invoke(this, index, args);
     };
   }
 }
