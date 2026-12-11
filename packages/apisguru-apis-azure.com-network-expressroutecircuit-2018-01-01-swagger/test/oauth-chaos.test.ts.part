@@ -1,0 +1,10 @@
+  test("32 concurrent callers trigger exactly one token endpoint hit", async () => {
+    server.scriptScenarios([{ kind: "oauth", token: "token-a", delayMs: 25 }]);
+    const tokenProvider = provider(25);
+    const tokens = await Promise.all(Array.from({ length: 32 }, () => tokenProvider.getToken()));
+    expect(new Set(tokens).size).toBe(1);
+    expect(tokens[0]).toBe("token-a");
+    expect(server.refreshHits).toBe(1);
+    expect(server.maxActiveRefreshes).toBe(1);
+    expect(tokenProvider.refreshes).toBe(1);
+  });

@@ -30,6 +30,13 @@ const TRAVERSAL = /(^|[\\/])\.\.([\\/]|$)/;
 const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%252e|%c0%ae|%e0%80%ae/i;
 const MAX_PATH_LENGTH = 2048;
 
+/** Abort error raised before any network attempt when the signal is already aborted. */
+function abortError(method: string, path: string): Error {
+  const error = new Error(`Request aborted before dispatch: ${method} ${path}`);
+  error.name = "AbortError";
+  return error;
+}
+
 /** SDK client with all red-team hardening enabled. */
 export class HardenedExpressRouteCircuitClient extends ExpressRouteCircuitClient {
   private readonly token: string | undefined;
@@ -86,6 +93,9 @@ export class HardenedExpressRouteCircuitClient extends ExpressRouteCircuitClient
     if (body !== undefined) {
       assertSafeInput(body);
     }
+    if (options.signal?.aborted === true) {
+      throw abortError(method, path);
+    }
     try {
       return await super.send<T>(method, path, query, body, options);
     } catch (error) {
@@ -117,12 +127,16 @@ export interface TokenProviderOptions {
  *
  * Concurrent callers share exactly one in-flight refresh, so a burst of
  * parallel requests can never race two refreshes and invalidate each other's
- * token. Failures clear the in-flight slot so the next caller can retry.
+ * token. Failures clear the in-flight slot so the next caller can retry, and
+ * {@link TokenProvider.invalidate} abandons any refresh that is still in
+ * flight so a late response can never resurrect a token that was just
+ * discarded after a 401.
  */
 export class TokenProvider {
   private readonly refreshFn: () => Promise<string>;
   private current: string | undefined;
   private inFlight: Promise<string> | null = null;
+  private generation = 0;
   private refreshCount = 0;
 
   constructor(options: TokenProviderOptions) {
@@ -134,37 +148,53 @@ export class TokenProvider {
     return this.refreshCount;
   }
 
+  /** The cached token, if any (never triggers a refresh). */
+  get cached(): string | undefined {
+    return this.current;
+  }
+
   /** Return a cached token, or join/start the single in-flight refresh. */
   async getToken(): Promise<string> {
     if (this.current !== undefined) {
       return this.current;
     }
-    let pending = this.inFlight;
-    if (pending === null) {
-      pending = this.startRefresh();
-      this.inFlight = pending;
+    const pending = this.inFlight;
+    if (pending !== null) {
+      return pending;
     }
-    return pending;
+    const started = this.startRefresh();
+    this.inFlight = started;
+    return started;
   }
 
-  /** Drop the cached token (for example after a 401). */
+  /** Drop the cached token and abandon any refresh that is in flight. */
   invalidate(): void {
     this.current = undefined;
+    this.inFlight = null;
+    this.generation += 1;
   }
 
   private startRefresh(): Promise<string> {
+    const generation = this.generation;
     this.refreshCount += 1;
-    return this.refreshFn().then(
+    const pending: Promise<string> = this.refreshFn().then(
       (token) => {
-        this.current = token;
-        this.inFlight = null;
+        if (generation === this.generation) {
+          this.current = token;
+          if (this.inFlight === pending) {
+            this.inFlight = null;
+          }
+        }
         return token;
       },
       (error: unknown) => {
-        this.inFlight = null;
+        if (generation === this.generation && this.inFlight === pending) {
+          this.inFlight = null;
+        }
         throw error;
       }
     );
+    return pending;
   }
 }
 
