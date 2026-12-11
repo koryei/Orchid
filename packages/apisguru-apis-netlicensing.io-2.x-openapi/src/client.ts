@@ -4,8 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
  * `AbortController`. Authentication is HTTP Basic (username/password or
- * apiKey/token).
+ * apiKey/token). Hostile input is rejected by the guards in `./security`.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafePayload,
+  redactSecrets,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -95,23 +102,14 @@ export interface NetLicensingEnvelope {
 
 /** Constructor options for {@link NetLicensingClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the server of the OpenAPI document. */
   baseUrl?: string;
-  /** Basic-auth user name (use with {@link ClientOptions.password}). */
   username?: string;
-  /** Basic-auth password. */
   password?: string;
-  /** API key used as the Basic-auth password with user name `apiKey`. */
   apiKey?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -172,9 +170,7 @@ export type LicenseeUpdateParams = {
 };
 
 /** Parameters of `POST /licensee/{licenseeNumber}/transfer`. */
-export type LicenseeTransferParams = {
-  sourceLicenseeNumber: string;
-};
+export type LicenseeTransferParams = { sourceLicenseeNumber: string };
 
 /** Parameters of `POST /licensee/{licenseeNumber}/validate`. */
 export type LicenseeValidateParams = {
@@ -224,10 +220,7 @@ export type LicenseTemplateUpdateParams = {
 };
 
 /** Parameters of `POST /paymentmethod/{paymentMethodNumber}`. */
-export type PaymentMethodUpdateParams = {
-  active?: boolean;
-  "paypal.subject"?: string;
-};
+export type PaymentMethodUpdateParams = { active?: boolean; "paypal.subject"?: string };
 
 /** Parameters of `POST /product`. */
 export type ProductCreateParams = {
@@ -341,11 +334,10 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://go.netlicensing.io/core/v2/rest";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+interface RequestInit2 {
+  path?: PathParams;
+  query?: Readonly<Record<string, QueryValue>>;
+  form?: FormBody;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -358,6 +350,7 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  assertSafePayload(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -369,12 +362,12 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function fillPath(path: string, params: PathParams): string {
-  return path.replace(/\{([A-Za-z0-9_]+)\}/g, (match, key: string) => {
+  return path.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
 }
 
@@ -413,24 +406,36 @@ export class NetLicensingClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly secrets: readonly string[];
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.headers)) {
+      assertSafeHeader(name, value);
+    }
 
     const user = options.apiKey !== undefined ? "apiKey" : options.username;
     const secret = options.apiKey !== undefined ? options.apiKey : options.password;
+    this.secrets = [options.apiKey, options.password, secret].filter(
+      (entry): entry is string => entry !== undefined && entry.length > 0
+    );
+    for (const part of [user, secret]) {
+      if (part !== undefined) {
+        assertSafeHeader("Authorization", part);
+      }
+    }
     this.authorization =
-      user !== undefined ? `Basic ${btoa(`${sanitizeHeaderValue(user)}:${sanitizeHeaderValue(secret ?? "")}`)}` : undefined;
+      user !== undefined ? `Basic ${btoa(`${user}:${secret ?? ""}`)}` : undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = assertSafeBaseUrl(this.baseUrl).replace(/\/$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -776,14 +781,16 @@ export class NetLicensingClient {
     return this.request("GET", "/utility/licensingModels", {}, options);
   }
 
+  private sanitize(error: unknown, method: string, resolvedPath: string): Error {
+    const fallback = `Request failed: ${method} ${resolvedPath}`;
+    const raw = error instanceof Error ? error.message : fallback;
+    return new ApiError(redactSecrets(raw, this.secrets), error instanceof ApiError ? error.status : 0, undefined);
+  }
+
   private async request<T>(
     method: string,
     path: string,
-    init: {
-      path?: PathParams;
-      query?: Readonly<Record<string, QueryValue>>;
-      form?: FormBody;
-    },
+    init: RequestInit2,
     options: RequestOptions
   ): Promise<T> {
     const resolvedPath = fillPath(path, init.path ?? {});
@@ -799,7 +806,7 @@ export class NetLicensingClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeader(key, key), assertSafeHeader(key, value));
         }
         headers.set("Accept", "application/json");
         if (this.authorization !== undefined) {
@@ -830,7 +837,7 @@ export class NetLicensingClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.sanitize(error, method, resolvedPath);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -838,7 +845,7 @@ export class NetLicensingClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.sanitize(lastError, method, resolvedPath);
     }
     throw new Error(`Request failed: ${method} ${resolvedPath}`);
   }

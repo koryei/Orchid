@@ -33,6 +33,18 @@ export {
 } from "./client";
 
 export {
+  MAX_PATH_VALUE_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_LENGTH,
+  assertNoPrototypePollution,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafePayload,
+  redactSecrets,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

@@ -1,10 +1,37 @@
 import { z } from "zod";
+import { ApiError, NetLicensingClient, type ClientOptions, type NetLicensingEnvelope } from "./client";
+import { assertNoPrototypePollution, assertSafePayload } from "./security";
 import {
-  ApiError,
-  NetLicensingClient,
-  type ClientOptions,
-  type NetLicensingEnvelope,
-} from "./client";
+  emptySchema,
+  licenseCreateSchema,
+  licenseNumberSchema,
+  licenseTemplateCascadeSchema,
+  licenseTemplateCreateSchema,
+  licenseTemplateNumberSchema,
+  licenseTemplateUpdateSchema,
+  licenseUpdateSchema,
+  licenseeCascadeSchema,
+  licenseeCreateSchema,
+  licenseeNumberSchema,
+  licenseeTransferSchema,
+  licenseeUpdateSchema,
+  licenseeValidateSchema,
+  paymentMethodNumberSchema,
+  paymentMethodUpdateSchema,
+  productCascadeSchema,
+  productCreateSchema,
+  productModuleCascadeSchema,
+  productModuleCreateSchema,
+  productModuleNumberSchema,
+  productModuleUpdateSchema,
+  productNumberSchema,
+  productUpdateSchema,
+  tokenCreateSchema,
+  tokenNumberSchema,
+  transactionCreateSchema,
+  transactionNumberSchema,
+  transactionUpdateSchema,
+} from "./mcp-schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -40,259 +67,24 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-netlicensing.io-2.x-openapi";
 const SERVER_VERSION = "0.0.1";
-
-const emptySchema = z.object({}).strict();
-
-const licenseNumberSchema = z.object({ licenseNumber: z.string().min(1) }).strict();
-const licenseeNumberSchema = z.object({ licenseeNumber: z.string().min(1) }).strict();
-const licenseTemplateNumberSchema = z.object({ licenseTemplateNumber: z.string().min(1) }).strict();
-const paymentMethodNumberSchema = z.object({ paymentMethodNumber: z.string().min(1) }).strict();
-const productNumberSchema = z.object({ productNumber: z.string().min(1) }).strict();
-const productModuleNumberSchema = z.object({ productModuleNumber: z.string().min(1) }).strict();
-const tokenNumberSchema = z.object({ tokenNumber: z.string().min(1) }).strict();
-const transactionNumberSchema = z.object({ transactionNumber: z.string().min(1) }).strict();
-
-const forceCascadeSchema = z.boolean().optional();
-
-const licenseeCascadeSchema = licenseeNumberSchema.extend({ forceCascade: forceCascadeSchema }).strict();
-const licenseTemplateCascadeSchema = licenseTemplateNumberSchema
-  .extend({ forceCascade: forceCascadeSchema })
-  .strict();
-const productCascadeSchema = productNumberSchema.extend({ forceCascade: forceCascadeSchema }).strict();
-const productModuleCascadeSchema = productModuleNumberSchema.extend({ forceCascade: forceCascadeSchema }).strict();
-
-const licenseCreateSchema = z
-  .object({
-    licenseeNumber: z.string().min(1),
-    licenseTemplateNumber: z.string().min(1),
-    active: z.boolean(),
-    number: z.string().optional(),
-    name: z.string().optional(),
-    parentfeature: z.string().optional(),
-    quantity: z.string().optional(),
-    usedQuantity: z.string().optional(),
-    startDate: z.string().optional(),
-    timeVolume: z.string().optional(),
-    timeVolumePeriod: z.string().optional(),
-    price: z.number().optional(),
-    currency: z.string().optional(),
-    hidden: z.boolean().optional(),
-  })
-  .strict();
-
-const licenseUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    number: z.string().optional(),
-    name: z.string().optional(),
-    parentfeature: z.string().optional(),
-    quantity: z.string().optional(),
-    usedQuantity: z.string().optional(),
-    startDate: z.string().optional(),
-    timeVolume: z.string().optional(),
-    timeVolumePeriod: z.string().optional(),
-    price: z.number().optional(),
-    currency: z.string().optional(),
-    hidden: z.boolean().optional(),
-  })
-  .strict();
-
-const licenseeCreateSchema = z
-  .object({
-    productNumber: z.string().min(1),
-    active: z.boolean(),
-    number: z.string().optional(),
-    name: z.string().optional(),
-    markedForTransfer: z.boolean().optional(),
-  })
-  .strict();
-
-const licenseeUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    number: z.string().optional(),
-    name: z.string().optional(),
-    markedForTransfer: z.boolean().optional(),
-  })
-  .strict();
-
-const licenseeTransferSchema = z.object({ sourceLicenseeNumber: z.string().min(1) }).strict();
-
-const licenseeValidateSchema = z
-  .object({
-    action: z.enum(["checkOut", "checkIn"]).optional(),
-    licenseeName: z.string().optional(),
-    nodeSecret: z.string().optional(),
-    productModuleNumber: z.string().optional(),
-    productNumber: z.string().optional(),
-    sessionId: z.string().optional(),
-  })
-  .strict();
-
-const licenseTemplateCreateSchema = z
-  .object({
-    productModuleNumber: z.string().min(1),
-    name: z.string().min(1),
-    active: z.boolean(),
-    licenseType: z.string().min(1),
-    automatic: z.boolean().optional(),
-    currency: z.string().optional(),
-    hidden: z.boolean().optional(),
-    hideLicenses: z.boolean().optional(),
-    maxSessions: z.string().optional(),
-    number: z.string().optional(),
-    price: z.number().optional(),
-    quantity: z.string().optional(),
-    quota: z.string().optional(),
-    timeVolume: z.string().optional(),
-    timeVolumePeriod: z.string().optional(),
-  })
-  .strict();
-
-const licenseTemplateUpdateSchema = z
-  .object({
-    name: z.string().optional(),
-    active: z.boolean().optional(),
-    licenseType: z.string().optional(),
-    automatic: z.boolean().optional(),
-    currency: z.string().optional(),
-    hidden: z.boolean().optional(),
-    hideLicenses: z.boolean().optional(),
-    maxSessions: z.string().optional(),
-    number: z.string().optional(),
-    price: z.number().optional(),
-    quantity: z.string().optional(),
-    quota: z.string().optional(),
-    timeVolume: z.string().optional(),
-    timeVolumePeriod: z.string().optional(),
-  })
-  .strict();
-
-const paymentMethodUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    "paypal.subject": z.string().optional(),
-  })
-  .strict();
-
-const productCreateSchema = z
-  .object({
-    active: z.boolean(),
-    name: z.string().min(1),
-    version: z.string().min(1),
-    number: z.string().optional(),
-    description: z.string().optional(),
-    licenseeAutoCreate: z.boolean().optional(),
-    licensingInfo: z.string().optional(),
-    vatMode: z.enum(["GROSS", "NET"]).optional(),
-  })
-  .strict();
-
-const productUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    name: z.string().optional(),
-    version: z.string().optional(),
-    number: z.string().optional(),
-    description: z.string().optional(),
-    licenseeAutoCreate: z.boolean().optional(),
-    licensingInfo: z.string().optional(),
-    vatMode: z.enum(["GROSS", "NET"]).optional(),
-  })
-  .strict();
-
-const productModuleCreateSchema = z
-  .object({
-    productNumber: z.string().min(1),
-    active: z.boolean(),
-    name: z.string().min(1),
-    licensingModel: z.string().min(1),
-    number: z.string().optional(),
-    licenseTemplate: z.array(z.string()).optional(),
-    nodeSecretMode: z.array(z.string()).optional(),
-    maxCheckoutValidity: z.number().int().optional(),
-    redThreshold: z.number().int().optional(),
-    yellowThreshold: z.number().int().optional(),
-  })
-  .strict();
-
-const productModuleUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    name: z.string().optional(),
-    licensingModel: z.string().optional(),
-    number: z.string().optional(),
-    licenseTemplate: z.array(z.string()).optional(),
-    nodeSecretMode: z.array(z.string()).optional(),
-    maxCheckoutValidity: z.number().int().optional(),
-    redThreshold: z.number().int().optional(),
-    yellowThreshold: z.number().int().optional(),
-  })
-  .strict();
-
-const tokenCreateSchema = z
-  .object({
-    tokenType: z.enum(["DEFAULT", "SHOP", "APIKEY"]),
-    action: z.enum(["licenseeLogin"]).optional(),
-    apiKeyRole: z
-      .enum([
-        "ROLE_APIKEY_LICENSEE",
-        "ROLE_APIKEY_ANALYTICS",
-        "ROLE_APIKEY_OPERATION",
-        "ROLE_APIKEY_MAINTENANCE",
-        "ROLE_APIKEY_ADMIN",
-      ])
-      .optional(),
-    cancelURL: z.string().optional(),
-    cancelURLTitle: z.string().optional(),
-    licenseTemplateNumber: z.string().optional(),
-    licenseeNumber: z.string().optional(),
-    predefinedShoppingItem: z.string().optional(),
-    privateKey: z.string().optional(),
-    productNumber: z.string().optional(),
-    successURL: z.string().optional(),
-    successURLTitle: z.string().optional(),
-    type: z.enum(["ACTION"]).optional(),
-  })
-  .strict();
-
-const transactionCreateSchema = z
-  .object({
-    active: z.boolean(),
-    status: z.enum(["CANCELLED", "CLOSED", "PENDING"]),
-    source: z.enum(["SHOP"]),
-    dateClosed: z.string().optional(),
-    dateCreated: z.string().optional(),
-    licenseeNumber: z.string().optional(),
-    number: z.string().optional(),
-    paymentMethod: z.string().optional(),
-  })
-  .strict();
-
-const transactionUpdateSchema = z
-  .object({
-    active: z.boolean().optional(),
-    status: z.enum(["CANCELLED", "CLOSED", "PENDING"]).optional(),
-    source: z.enum(["SHOP"]).optional(),
-    dateClosed: z.string().optional(),
-    dateCreated: z.string().optional(),
-    number: z.string().optional(),
-    paymentMethod: z.string().optional(),
-  })
-  .strict();
+const MAX_ERROR_TEXT = 512;
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/** Tool errors are bounded and secret-free: status plus a short reason. */
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  let message = raw.slice(0, MAX_ERROR_TEXT);
+  for (const secret of secrets) {
+    if (secret.length > 0) {
+      message = message.split(secret).join("[REDACTED]");
+    }
+  }
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -300,9 +92,16 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafePayload(input);
+    assertNoPrototypePollution(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
+    return errorResult(new Error(issues));
   }
   try {
     return textResult(await execute(parsed.data as z.infer<Schema>));
@@ -482,8 +281,7 @@ export function createMcpTools(client: NetLicensingClient): readonly McpTool[] {
     }),
     defineTool({
       name: "delete_license_template",
-      description:
-        "Delete a License Template, optionally cascading to descendants (DELETE /licensetemplate/{licenseTemplateNumber}).",
+      description: "Delete a License Template, optionally cascading (DELETE /licensetemplate/{licenseTemplateNumber}).",
       method: "DELETE",
       path: "/licensetemplate/{licenseTemplateNumber}",
       operationId: "deleteLicenseTemplate",
@@ -600,8 +398,7 @@ export function createMcpTools(client: NetLicensingClient): readonly McpTool[] {
     }),
     defineTool({
       name: "delete_product_module",
-      description:
-        "Delete a Product Module, optionally cascading to descendants (DELETE /productmodule/{productModuleNumber}).",
+      description: "Delete a Product Module, optionally cascading (DELETE /productmodule/{productModuleNumber}).",
       method: "DELETE",
       path: "/productmodule/{productModuleNumber}",
       operationId: "deleteProductModule",
@@ -709,15 +506,11 @@ export function createMcpServer(client: NetLicensingClient): McpServer {
     version: SERVER_VERSION,
     tools,
     listTools: () =>
-      tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
+      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
