@@ -5,6 +5,10 @@
  * AbortController. Every operation of the OpenAPI document at
  * `specs/valid/apisguru-apis-amazonaws.com-robomaker-2018-06-29-openapi.json`
  * is exposed as one typed method and listed in {@link SDK_ENDPOINTS}.
+ *
+ * The endpoint table is stored as a compact list of operation ids: the path of
+ * an operation is its decapitalised id (`CreateFleet` -> `/createFleet`) and
+ * only the tagging operations deviate from that rule.
  */
 import { appendQuery, fillPath, resolveSameOrigin } from "./url";
 
@@ -175,73 +179,112 @@ export type RequestOf<K extends keyof ApiTypes> = ApiTypes[K]["request"];
 /** Response type of the operation `K`. */
 export type ResponseOf<K extends keyof ApiTypes> = ApiTypes[K]["response"];
 
+/** Every operation exposed by this SDK, in OpenAPI document order. */
+const OPERATIONS = [
+  "BatchDeleteWorlds",
+  "BatchDescribeSimulationJob",
+  "CancelDeploymentJob",
+  "CancelSimulationJob",
+  "CancelSimulationJobBatch",
+  "CancelWorldExportJob",
+  "CancelWorldGenerationJob",
+  "CreateDeploymentJob",
+  "CreateFleet",
+  "CreateRobot",
+  "CreateRobotApplication",
+  "CreateRobotApplicationVersion",
+  "CreateSimulationApplication",
+  "CreateSimulationApplicationVersion",
+  "CreateSimulationJob",
+  "CreateWorldExportJob",
+  "CreateWorldGenerationJob",
+  "CreateWorldTemplate",
+  "DeleteFleet",
+  "DeleteRobot",
+  "DeleteRobotApplication",
+  "DeleteSimulationApplication",
+  "DeleteWorldTemplate",
+  "DeregisterRobot",
+  "DescribeDeploymentJob",
+  "DescribeFleet",
+  "DescribeRobot",
+  "DescribeRobotApplication",
+  "DescribeSimulationApplication",
+  "DescribeSimulationJob",
+  "DescribeSimulationJobBatch",
+  "DescribeWorld",
+  "DescribeWorldExportJob",
+  "DescribeWorldGenerationJob",
+  "DescribeWorldTemplate",
+  "GetWorldTemplateBody",
+  "ListDeploymentJobs",
+  "ListFleets",
+  "ListRobotApplications",
+  "ListRobots",
+  "ListSimulationApplications",
+  "ListSimulationJobBatches",
+  "ListSimulationJobs",
+  "ListTagsForResource",
+  "TagResource",
+  "ListWorldExportJobs",
+  "ListWorldGenerationJobs",
+  "ListWorldTemplates",
+  "ListWorlds",
+  "RegisterRobot",
+  "RestartSimulationJob",
+  "StartSimulationJobBatch",
+  "SyncDeploymentJob",
+  "UntagResource",
+  "UpdateRobotApplication",
+  "UpdateSimulationApplication",
+  "UpdateWorldTemplate",
+] as const;
+
+/** Operation id of every endpoint. */
+type OperationId = (typeof OPERATIONS)[number];
+
+/**
+ * Calling convention of an operation:
+ * 0 = `(body, options)`, 1 = `(body, query, options)`,
+ * 2 = `(pathParam, options)`, 3 = `(pathParam, body, options)`,
+ * 4 = `(pathParam, queryValues, options)`.
+ */
+interface Route {
+  readonly method: string;
+  readonly path: string;
+  readonly kind: number;
+}
+
+const TAG_PATH = "/tags/{resourceArn}";
+
+/** Operations that deviate from the `/<decapitalised id>` rule. */
+const SPECIAL_ROUTES: Readonly<Record<string, Route>> = {
+  ListTagsForResource: { method: "GET", path: TAG_PATH, kind: 2 },
+  TagResource: { method: "POST", path: TAG_PATH, kind: 3 },
+  UntagResource: { method: "DELETE", path: `${TAG_PATH}#tagKeys`, kind: 4 },
+};
+
+function route(operationId: string): Route {
+  const special = SPECIAL_ROUTES[operationId];
+  if (special !== undefined) {
+    return special;
+  }
+  const tail = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+  return {
+    method: "POST",
+    path: `/${tail}`,
+    kind: operationId.startsWith("List") ? 1 : 0,
+  };
+}
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/batchDeleteWorlds", operationId: "BatchDeleteWorlds" },
-  { method: "POST", path: "/batchDescribeSimulationJob", operationId: "BatchDescribeSimulationJob" },
-  { method: "POST", path: "/cancelDeploymentJob", operationId: "CancelDeploymentJob" },
-  { method: "POST", path: "/cancelSimulationJob", operationId: "CancelSimulationJob" },
-  { method: "POST", path: "/cancelSimulationJobBatch", operationId: "CancelSimulationJobBatch" },
-  { method: "POST", path: "/cancelWorldExportJob", operationId: "CancelWorldExportJob" },
-  { method: "POST", path: "/cancelWorldGenerationJob", operationId: "CancelWorldGenerationJob" },
-  { method: "POST", path: "/createDeploymentJob", operationId: "CreateDeploymentJob" },
-  { method: "POST", path: "/createFleet", operationId: "CreateFleet" },
-  { method: "POST", path: "/createRobot", operationId: "CreateRobot" },
-  { method: "POST", path: "/createRobotApplication", operationId: "CreateRobotApplication" },
-  { method: "POST", path: "/createRobotApplicationVersion", operationId: "CreateRobotApplicationVersion" },
-  { method: "POST", path: "/createSimulationApplication", operationId: "CreateSimulationApplication" },
-  { method: "POST", path: "/createSimulationApplicationVersion", operationId: "CreateSimulationApplicationVersion" },
-  { method: "POST", path: "/createSimulationJob", operationId: "CreateSimulationJob" },
-  { method: "POST", path: "/createWorldExportJob", operationId: "CreateWorldExportJob" },
-  { method: "POST", path: "/createWorldGenerationJob", operationId: "CreateWorldGenerationJob" },
-  { method: "POST", path: "/createWorldTemplate", operationId: "CreateWorldTemplate" },
-  { method: "POST", path: "/deleteFleet", operationId: "DeleteFleet" },
-  { method: "POST", path: "/deleteRobot", operationId: "DeleteRobot" },
-  { method: "POST", path: "/deleteRobotApplication", operationId: "DeleteRobotApplication" },
-  { method: "POST", path: "/deleteSimulationApplication", operationId: "DeleteSimulationApplication" },
-  { method: "POST", path: "/deleteWorldTemplate", operationId: "DeleteWorldTemplate" },
-  { method: "POST", path: "/deregisterRobot", operationId: "DeregisterRobot" },
-  { method: "POST", path: "/describeDeploymentJob", operationId: "DescribeDeploymentJob" },
-  { method: "POST", path: "/describeFleet", operationId: "DescribeFleet" },
-  { method: "POST", path: "/describeRobot", operationId: "DescribeRobot" },
-  { method: "POST", path: "/describeRobotApplication", operationId: "DescribeRobotApplication" },
-  { method: "POST", path: "/describeSimulationApplication", operationId: "DescribeSimulationApplication" },
-  { method: "POST", path: "/describeSimulationJob", operationId: "DescribeSimulationJob" },
-  { method: "POST", path: "/describeSimulationJobBatch", operationId: "DescribeSimulationJobBatch" },
-  { method: "POST", path: "/describeWorld", operationId: "DescribeWorld" },
-  { method: "POST", path: "/describeWorldExportJob", operationId: "DescribeWorldExportJob" },
-  { method: "POST", path: "/describeWorldGenerationJob", operationId: "DescribeWorldGenerationJob" },
-  { method: "POST", path: "/describeWorldTemplate", operationId: "DescribeWorldTemplate" },
-  { method: "POST", path: "/getWorldTemplateBody", operationId: "GetWorldTemplateBody" },
-  { method: "POST", path: "/listDeploymentJobs", operationId: "ListDeploymentJobs" },
-  { method: "POST", path: "/listFleets", operationId: "ListFleets" },
-  { method: "POST", path: "/listRobotApplications", operationId: "ListRobotApplications" },
-  { method: "POST", path: "/listRobots", operationId: "ListRobots" },
-  { method: "POST", path: "/listSimulationApplications", operationId: "ListSimulationApplications" },
-  { method: "POST", path: "/listSimulationJobBatches", operationId: "ListSimulationJobBatches" },
-  { method: "POST", path: "/listSimulationJobs", operationId: "ListSimulationJobs" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "POST", path: "/listWorldExportJobs", operationId: "ListWorldExportJobs" },
-  { method: "POST", path: "/listWorldGenerationJobs", operationId: "ListWorldGenerationJobs" },
-  { method: "POST", path: "/listWorldTemplates", operationId: "ListWorldTemplates" },
-  { method: "POST", path: "/listWorlds", operationId: "ListWorlds" },
-  { method: "POST", path: "/registerRobot", operationId: "RegisterRobot" },
-  { method: "POST", path: "/restartSimulationJob", operationId: "RestartSimulationJob" },
-  { method: "POST", path: "/startSimulationJobBatch", operationId: "StartSimulationJobBatch" },
-  { method: "POST", path: "/syncDeploymentJob", operationId: "SyncDeploymentJob" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/updateRobotApplication", operationId: "UpdateRobotApplication" },
-  { method: "POST", path: "/updateSimulationApplication", operationId: "UpdateSimulationApplication" },
-  { method: "POST", path: "/updateWorldTemplate", operationId: "UpdateWorldTemplate" },
-] as const satisfies readonly EndpointSpec[];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operationId) => {
+  const entry = route(operationId);
+  return { method: entry.method, path: entry.path, operationId };
+});
 
-/** Union of the declared endpoint entries. */
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-const ENDPOINT_BY_ID: Readonly<Record<string, EndpointSpec>> = Object.fromEntries(
-  SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
-);
+/** One declared endpoint entry. */
+export type SdkEndpoint = EndpointSpec;
 
 type QueryValue = string | number | readonly string[] | undefined;
 
@@ -251,6 +294,8 @@ interface RequestDescriptor {
   body?: unknown;
   options?: RequestOptions;
 }
+
+type MethodArgs = readonly unknown[];
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -281,7 +326,8 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * Client for the AWS RoboMaker API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place; each endpoint method is a thin typed wrapper created from
+ * {@link OPERATIONS}.
  */
 export class RoboMakerClient {
   private readonly baseUrl: string;
@@ -303,6 +349,11 @@ export class RoboMakerClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    const target = this as unknown as Record<string, (...args: MethodArgs) => Promise<unknown>>;
+    for (const operationId of OPERATIONS) {
+      const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+      target[name] = (...args: MethodArgs): Promise<unknown> => this.dispatch(operationId, args);
+    }
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -321,11 +372,33 @@ export class RoboMakerClient {
     return this.buildUrl(withQuery);
   }
 
-  private async invoke<T>(operationId: string, spec: RequestDescriptor): Promise<T> {
-    const endpoint = ENDPOINT_BY_ID[operationId];
-    if (endpoint === undefined) {
-      throw new Error(`Unknown operation: ${operationId}`);
+  private dispatch(operationId: string, args: MethodArgs): Promise<unknown> {
+    const kind = route(operationId).kind;
+    const descriptor: RequestDescriptor = {};
+    if (kind === 0) {
+      descriptor.body = args[0];
+      descriptor.options = args[1] as RequestOptions | undefined;
+    } else if (kind === 1) {
+      descriptor.body = args[0];
+      descriptor.query = args[1] as Record<string, QueryValue> | undefined;
+      descriptor.options = args[2] as RequestOptions | undefined;
+    } else if (kind === 2) {
+      descriptor.pathParams = { resourceArn: String(args[0]) };
+      descriptor.options = args[1] as RequestOptions | undefined;
+    } else if (kind === 3) {
+      descriptor.pathParams = { resourceArn: String(args[0]) };
+      descriptor.body = args[1];
+      descriptor.options = args[2] as RequestOptions | undefined;
+    } else {
+      descriptor.pathParams = { resourceArn: String(args[0]) };
+      descriptor.query = { tagKeys: args[1] as readonly string[] };
+      descriptor.options = args[2] as RequestOptions | undefined;
     }
+    return this.invoke(operationId, descriptor);
+  }
+
+  private async invoke<T>(operationId: string, spec: RequestDescriptor): Promise<T> {
+    const endpoint = route(operationId);
     const url = this.buildRequestUrl({
       path: endpoint.path,
       pathParams: spec.pathParams,
@@ -354,8 +427,7 @@ export class RoboMakerClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
@@ -385,291 +457,72 @@ export class RoboMakerClient {
     }
     throw lastError;
   }
+}
 
-  /** Deletes one or more worlds in a batch operation. */
-  batchDeleteWorlds(body: RequestOf<"BatchDeleteWorlds">, options?: RequestOptions): Promise<ResponseOf<"BatchDeleteWorlds">> {
-    return this.invoke("BatchDeleteWorlds", { body, options });
-  }
-
-  /** Describes one or more simulation jobs. */
-  batchDescribeSimulationJob(body: RequestOf<"BatchDescribeSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"BatchDescribeSimulationJob">> {
-    return this.invoke("BatchDescribeSimulationJob", { body, options });
-  }
-
-  /** Cancels the specified deployment job. */
-  cancelDeploymentJob(body: RequestOf<"CancelDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"CancelDeploymentJob">> {
-    return this.invoke("CancelDeploymentJob", { body, options });
-  }
-
-  /** Cancels the specified simulation job. */
-  cancelSimulationJob(body: RequestOf<"CancelSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"CancelSimulationJob">> {
-    return this.invoke("CancelSimulationJob", { body, options });
-  }
-
-  /** Cancels a simulation job batch. */
-  cancelSimulationJobBatch(body: RequestOf<"CancelSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"CancelSimulationJobBatch">> {
-    return this.invoke("CancelSimulationJobBatch", { body, options });
-  }
-
-  /** Cancels the specified world export job. */
-  cancelWorldExportJob(body: RequestOf<"CancelWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"CancelWorldExportJob">> {
-    return this.invoke("CancelWorldExportJob", { body, options });
-  }
-
-  /** Cancels the specified world generator job. */
-  cancelWorldGenerationJob(body: RequestOf<"CancelWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"CancelWorldGenerationJob">> {
-    return this.invoke("CancelWorldGenerationJob", { body, options });
-  }
-
-  /** Deploys a specific version of a robot application to robots in a fleet. */
-  createDeploymentJob(body: RequestOf<"CreateDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"CreateDeploymentJob">> {
-    return this.invoke("CreateDeploymentJob", { body, options });
-  }
-
-  /** Creates a fleet, a logical group of robots running the same robot application. */
-  createFleet(body: RequestOf<"CreateFleet">, options?: RequestOptions): Promise<ResponseOf<"CreateFleet">> {
-    return this.invoke("CreateFleet", { body, options });
-  }
-
-  /** Creates a robot. */
-  createRobot(body: RequestOf<"CreateRobot">, options?: RequestOptions): Promise<ResponseOf<"CreateRobot">> {
-    return this.invoke("CreateRobot", { body, options });
-  }
-
-  /** Creates a robot application. */
-  createRobotApplication(body: RequestOf<"CreateRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"CreateRobotApplication">> {
-    return this.invoke("CreateRobotApplication", { body, options });
-  }
-
-  /** Creates a version of a robot application. */
-  createRobotApplicationVersion(body: RequestOf<"CreateRobotApplicationVersion">, options?: RequestOptions): Promise<ResponseOf<"CreateRobotApplicationVersion">> {
-    return this.invoke("CreateRobotApplicationVersion", { body, options });
-  }
-
-  /** Creates a simulation application. */
-  createSimulationApplication(body: RequestOf<"CreateSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationApplication">> {
-    return this.invoke("CreateSimulationApplication", { body, options });
-  }
-
-  /** Creates a simulation application with a specific revision id. */
-  createSimulationApplicationVersion(body: RequestOf<"CreateSimulationApplicationVersion">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationApplicationVersion">> {
-    return this.invoke("CreateSimulationApplicationVersion", { body, options });
-  }
-
-  /** Creates a simulation job. */
-  createSimulationJob(body: RequestOf<"CreateSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationJob">> {
-    return this.invoke("CreateSimulationJob", { body, options });
-  }
-
-  /** Creates a world export job. */
-  createWorldExportJob(body: RequestOf<"CreateWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldExportJob">> {
-    return this.invoke("CreateWorldExportJob", { body, options });
-  }
-
-  /** Creates worlds using the specified template. */
-  createWorldGenerationJob(body: RequestOf<"CreateWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldGenerationJob">> {
-    return this.invoke("CreateWorldGenerationJob", { body, options });
-  }
-
-  /** Creates a world template. */
-  createWorldTemplate(body: RequestOf<"CreateWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldTemplate">> {
-    return this.invoke("CreateWorldTemplate", { body, options });
-  }
-
-  /** Deletes a fleet. */
-  deleteFleet(body: RequestOf<"DeleteFleet">, options?: RequestOptions): Promise<ResponseOf<"DeleteFleet">> {
-    return this.invoke("DeleteFleet", { body, options });
-  }
-
-  /** Deletes a robot. */
-  deleteRobot(body: RequestOf<"DeleteRobot">, options?: RequestOptions): Promise<ResponseOf<"DeleteRobot">> {
-    return this.invoke("DeleteRobot", { body, options });
-  }
-
-  /** Deletes a robot application. */
-  deleteRobotApplication(body: RequestOf<"DeleteRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"DeleteRobotApplication">> {
-    return this.invoke("DeleteRobotApplication", { body, options });
-  }
-
-  /** Deletes a simulation application. */
-  deleteSimulationApplication(body: RequestOf<"DeleteSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"DeleteSimulationApplication">> {
-    return this.invoke("DeleteSimulationApplication", { body, options });
-  }
-
-  /** Deletes a world template. */
-  deleteWorldTemplate(body: RequestOf<"DeleteWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"DeleteWorldTemplate">> {
-    return this.invoke("DeleteWorldTemplate", { body, options });
-  }
-
-  /** Deregisters a robot. */
-  deregisterRobot(body: RequestOf<"DeregisterRobot">, options?: RequestOptions): Promise<ResponseOf<"DeregisterRobot">> {
-    return this.invoke("DeregisterRobot", { body, options });
-  }
-
-  /** Describes a deployment job. */
-  describeDeploymentJob(body: RequestOf<"DescribeDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeDeploymentJob">> {
-    return this.invoke("DescribeDeploymentJob", { body, options });
-  }
-
-  /** Describes a fleet. */
-  describeFleet(body: RequestOf<"DescribeFleet">, options?: RequestOptions): Promise<ResponseOf<"DescribeFleet">> {
-    return this.invoke("DescribeFleet", { body, options });
-  }
-
-  /** Describes a robot. */
-  describeRobot(body: RequestOf<"DescribeRobot">, options?: RequestOptions): Promise<ResponseOf<"DescribeRobot">> {
-    return this.invoke("DescribeRobot", { body, options });
-  }
-
-  /** Describes a robot application. */
-  describeRobotApplication(body: RequestOf<"DescribeRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"DescribeRobotApplication">> {
-    return this.invoke("DescribeRobotApplication", { body, options });
-  }
-
-  /** Describes a simulation application. */
-  describeSimulationApplication(body: RequestOf<"DescribeSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationApplication">> {
-    return this.invoke("DescribeSimulationApplication", { body, options });
-  }
-
-  /** Describes a simulation job. */
-  describeSimulationJob(body: RequestOf<"DescribeSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationJob">> {
-    return this.invoke("DescribeSimulationJob", { body, options });
-  }
-
-  /** Describes a simulation job batch. */
-  describeSimulationJobBatch(body: RequestOf<"DescribeSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationJobBatch">> {
-    return this.invoke("DescribeSimulationJobBatch", { body, options });
-  }
-
-  /** Describes a world. */
-  describeWorld(body: RequestOf<"DescribeWorld">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorld">> {
-    return this.invoke("DescribeWorld", { body, options });
-  }
-
-  /** Describes a world export job. */
-  describeWorldExportJob(body: RequestOf<"DescribeWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldExportJob">> {
-    return this.invoke("DescribeWorldExportJob", { body, options });
-  }
-
-  /** Describes a world generation job. */
-  describeWorldGenerationJob(body: RequestOf<"DescribeWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldGenerationJob">> {
-    return this.invoke("DescribeWorldGenerationJob", { body, options });
-  }
-
-  /** Describes a world template. */
-  describeWorldTemplate(body: RequestOf<"DescribeWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldTemplate">> {
-    return this.invoke("DescribeWorldTemplate", { body, options });
-  }
-
-  /** Gets the world template body. */
-  getWorldTemplateBody(body: RequestOf<"GetWorldTemplateBody">, options?: RequestOptions): Promise<ResponseOf<"GetWorldTemplateBody">> {
-    return this.invoke("GetWorldTemplateBody", { body, options });
-  }
-
-  /** Returns a list of deployment jobs for a fleet. */
-  listDeploymentJobs(body: RequestOf<"ListDeploymentJobs">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListDeploymentJobs">> {
-    return this.invoke("ListDeploymentJobs", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of fleets. */
-  listFleets(body: RequestOf<"ListFleets">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListFleets">> {
-    return this.invoke("ListFleets", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of robot applications. */
-  listRobotApplications(body: RequestOf<"ListRobotApplications">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListRobotApplications">> {
-    return this.invoke("ListRobotApplications", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of robots. */
-  listRobots(body: RequestOf<"ListRobots">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListRobots">> {
-    return this.invoke("ListRobots", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of simulation applications. */
-  listSimulationApplications(body: RequestOf<"ListSimulationApplications">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListSimulationApplications">> {
-    return this.invoke("ListSimulationApplications", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of simulation job batches. */
-  listSimulationJobBatches(body: RequestOf<"ListSimulationJobBatches">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListSimulationJobBatches">> {
-    return this.invoke("ListSimulationJobBatches", { body, query: { ...query }, options });
-  }
-
-  /** Returns a list of simulation jobs. */
-  listSimulationJobs(body: RequestOf<"ListSimulationJobs">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListSimulationJobs">> {
-    return this.invoke("ListSimulationJobs", { body, query: { ...query }, options });
-  }
-
-  /** Lists all tags on a RoboMaker resource. */
-  listTagsForResource(resourceArn: Arn, options?: RequestOptions): Promise<ResponseOf<"ListTagsForResource">> {
-    return this.invoke("ListTagsForResource", { pathParams: { resourceArn }, options });
-  }
-
-  /** Adds or edits tags for a RoboMaker resource. */
-  tagResource(resourceArn: Arn, body: RequestOf<"TagResource">, options?: RequestOptions): Promise<ResponseOf<"TagResource">> {
-    return this.invoke("TagResource", { pathParams: { resourceArn }, body, options });
-  }
-
-  /** Lists world export jobs. */
-  listWorldExportJobs(body: RequestOf<"ListWorldExportJobs">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListWorldExportJobs">> {
-    return this.invoke("ListWorldExportJobs", { body, query: { ...query }, options });
-  }
-
-  /** Lists world generator jobs. */
-  listWorldGenerationJobs(body: RequestOf<"ListWorldGenerationJobs">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListWorldGenerationJobs">> {
-    return this.invoke("ListWorldGenerationJobs", { body, query: { ...query }, options });
-  }
-
-  /** Lists world templates. */
-  listWorldTemplates(body: RequestOf<"ListWorldTemplates">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListWorldTemplates">> {
-    return this.invoke("ListWorldTemplates", { body, query: { ...query }, options });
-  }
-
-  /** Lists worlds. */
-  listWorlds(body: RequestOf<"ListWorlds">, query: PageQuery = {}, options?: RequestOptions): Promise<ResponseOf<"ListWorlds">> {
-    return this.invoke("ListWorlds", { body, query: { ...query }, options });
-  }
-
-  /** Registers a robot with a fleet. */
-  registerRobot(body: RequestOf<"RegisterRobot">, options?: RequestOptions): Promise<ResponseOf<"RegisterRobot">> {
-    return this.invoke("RegisterRobot", { body, options });
-  }
-
-  /** Restarts a running simulation job. */
-  restartSimulationJob(body: RequestOf<"RestartSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"RestartSimulationJob">> {
-    return this.invoke("RestartSimulationJob", { body, options });
-  }
-
-  /** Starts a new simulation job batch. */
-  startSimulationJobBatch(body: RequestOf<"StartSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"StartSimulationJobBatch">> {
-    return this.invoke("StartSimulationJobBatch", { body, options });
-  }
-
-  /** Synchronizes robots in a fleet to the latest deployment. */
-  syncDeploymentJob(body: RequestOf<"SyncDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"SyncDeploymentJob">> {
-    return this.invoke("SyncDeploymentJob", { body, options });
-  }
-
-  /** Removes the specified tags from a RoboMaker resource. */
-  untagResource(resourceArn: Arn, tagKeys: readonly TagKey[], options?: RequestOptions): Promise<ResponseOf<"UntagResource">> {
-    return this.invoke("UntagResource", { pathParams: { resourceArn }, query: { tagKeys }, options });
-  }
-
-  /** Updates a robot application. */
-  updateRobotApplication(body: RequestOf<"UpdateRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"UpdateRobotApplication">> {
-    return this.invoke("UpdateRobotApplication", { body, options });
-  }
-
-  /** Updates a simulation application. */
-  updateSimulationApplication(body: RequestOf<"UpdateSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"UpdateSimulationApplication">> {
-    return this.invoke("UpdateSimulationApplication", { body, options });
-  }
-
-  /** Updates a world template. */
-  updateWorldTemplate(body: RequestOf<"UpdateWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"UpdateWorldTemplate">> {
-    return this.invoke("UpdateWorldTemplate", { body, options });
-  }
+/**
+ * Typed surface of {@link RoboMakerClient}: one method per OpenAPI operation.
+ *
+ * The methods are installed by the constructor, so the declarations live in a
+ * merged interface and cost nothing at runtime.
+ */
+export interface RoboMakerClient {
+  batchDeleteWorlds(body: RequestOf<"BatchDeleteWorlds">, options?: RequestOptions): Promise<ResponseOf<"BatchDeleteWorlds">>;
+  batchDescribeSimulationJob(body: RequestOf<"BatchDescribeSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"BatchDescribeSimulationJob">>;
+  cancelDeploymentJob(body: RequestOf<"CancelDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"CancelDeploymentJob">>;
+  cancelSimulationJob(body: RequestOf<"CancelSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"CancelSimulationJob">>;
+  cancelSimulationJobBatch(body: RequestOf<"CancelSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"CancelSimulationJobBatch">>;
+  cancelWorldExportJob(body: RequestOf<"CancelWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"CancelWorldExportJob">>;
+  cancelWorldGenerationJob(body: RequestOf<"CancelWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"CancelWorldGenerationJob">>;
+  createDeploymentJob(body: RequestOf<"CreateDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"CreateDeploymentJob">>;
+  createFleet(body: RequestOf<"CreateFleet">, options?: RequestOptions): Promise<ResponseOf<"CreateFleet">>;
+  createRobot(body: RequestOf<"CreateRobot">, options?: RequestOptions): Promise<ResponseOf<"CreateRobot">>;
+  createRobotApplication(body: RequestOf<"CreateRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"CreateRobotApplication">>;
+  createRobotApplicationVersion(body: RequestOf<"CreateRobotApplicationVersion">, options?: RequestOptions): Promise<ResponseOf<"CreateRobotApplicationVersion">>;
+  createSimulationApplication(body: RequestOf<"CreateSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationApplication">>;
+  createSimulationApplicationVersion(body: RequestOf<"CreateSimulationApplicationVersion">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationApplicationVersion">>;
+  createSimulationJob(body: RequestOf<"CreateSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"CreateSimulationJob">>;
+  createWorldExportJob(body: RequestOf<"CreateWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldExportJob">>;
+  createWorldGenerationJob(body: RequestOf<"CreateWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldGenerationJob">>;
+  createWorldTemplate(body: RequestOf<"CreateWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"CreateWorldTemplate">>;
+  deleteFleet(body: RequestOf<"DeleteFleet">, options?: RequestOptions): Promise<ResponseOf<"DeleteFleet">>;
+  deleteRobot(body: RequestOf<"DeleteRobot">, options?: RequestOptions): Promise<ResponseOf<"DeleteRobot">>;
+  deleteRobotApplication(body: RequestOf<"DeleteRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"DeleteRobotApplication">>;
+  deleteSimulationApplication(body: RequestOf<"DeleteSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"DeleteSimulationApplication">>;
+  deleteWorldTemplate(body: RequestOf<"DeleteWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"DeleteWorldTemplate">>;
+  deregisterRobot(body: RequestOf<"DeregisterRobot">, options?: RequestOptions): Promise<ResponseOf<"DeregisterRobot">>;
+  describeDeploymentJob(body: RequestOf<"DescribeDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeDeploymentJob">>;
+  describeFleet(body: RequestOf<"DescribeFleet">, options?: RequestOptions): Promise<ResponseOf<"DescribeFleet">>;
+  describeRobot(body: RequestOf<"DescribeRobot">, options?: RequestOptions): Promise<ResponseOf<"DescribeRobot">>;
+  describeRobotApplication(body: RequestOf<"DescribeRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"DescribeRobotApplication">>;
+  describeSimulationApplication(body: RequestOf<"DescribeSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationApplication">>;
+  describeSimulationJob(body: RequestOf<"DescribeSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationJob">>;
+  describeSimulationJobBatch(body: RequestOf<"DescribeSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"DescribeSimulationJobBatch">>;
+  describeWorld(body: RequestOf<"DescribeWorld">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorld">>;
+  describeWorldExportJob(body: RequestOf<"DescribeWorldExportJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldExportJob">>;
+  describeWorldGenerationJob(body: RequestOf<"DescribeWorldGenerationJob">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldGenerationJob">>;
+  describeWorldTemplate(body: RequestOf<"DescribeWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"DescribeWorldTemplate">>;
+  getWorldTemplateBody(body: RequestOf<"GetWorldTemplateBody">, options?: RequestOptions): Promise<ResponseOf<"GetWorldTemplateBody">>;
+  listDeploymentJobs(body: RequestOf<"ListDeploymentJobs">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListDeploymentJobs">>;
+  listFleets(body: RequestOf<"ListFleets">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListFleets">>;
+  listRobotApplications(body: RequestOf<"ListRobotApplications">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListRobotApplications">>;
+  listRobots(body: RequestOf<"ListRobots">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListRobots">>;
+  listSimulationApplications(body: RequestOf<"ListSimulationApplications">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListSimulationApplications">>;
+  listSimulationJobBatches(body: RequestOf<"ListSimulationJobBatches">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListSimulationJobBatches">>;
+  listSimulationJobs(body: RequestOf<"ListSimulationJobs">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListSimulationJobs">>;
+  listTagsForResource(resourceArn: Arn, options?: RequestOptions): Promise<ResponseOf<"ListTagsForResource">>;
+  tagResource(resourceArn: Arn, body: RequestOf<"TagResource">, options?: RequestOptions): Promise<ResponseOf<"TagResource">>;
+  listWorldExportJobs(body: RequestOf<"ListWorldExportJobs">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListWorldExportJobs">>;
+  listWorldGenerationJobs(body: RequestOf<"ListWorldGenerationJobs">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListWorldGenerationJobs">>;
+  listWorldTemplates(body: RequestOf<"ListWorldTemplates">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListWorldTemplates">>;
+  listWorlds(body: RequestOf<"ListWorlds">, query?: PageQuery, options?: RequestOptions): Promise<ResponseOf<"ListWorlds">>;
+  registerRobot(body: RequestOf<"RegisterRobot">, options?: RequestOptions): Promise<ResponseOf<"RegisterRobot">>;
+  restartSimulationJob(body: RequestOf<"RestartSimulationJob">, options?: RequestOptions): Promise<ResponseOf<"RestartSimulationJob">>;
+  startSimulationJobBatch(body: RequestOf<"StartSimulationJobBatch">, options?: RequestOptions): Promise<ResponseOf<"StartSimulationJobBatch">>;
+  syncDeploymentJob(body: RequestOf<"SyncDeploymentJob">, options?: RequestOptions): Promise<ResponseOf<"SyncDeploymentJob">>;
+  untagResource(resourceArn: Arn, tagKeys: readonly TagKey[], options?: RequestOptions): Promise<ResponseOf<"UntagResource">>;
+  updateRobotApplication(body: RequestOf<"UpdateRobotApplication">, options?: RequestOptions): Promise<ResponseOf<"UpdateRobotApplication">>;
+  updateSimulationApplication(body: RequestOf<"UpdateSimulationApplication">, options?: RequestOptions): Promise<ResponseOf<"UpdateSimulationApplication">>;
+  updateWorldTemplate(body: RequestOf<"UpdateWorldTemplate">, options?: RequestOptions): Promise<ResponseOf<"UpdateWorldTemplate">>;
 }
 
 /** Creates a client with the given configuration. */
