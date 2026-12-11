@@ -458,6 +458,11 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Supplies a bearer token for a request. */
+export interface TokenSource {
+  getToken(): Promise<string>;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the server of the OpenAPI document. */
@@ -476,6 +481,12 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+}
+
+/** Constructor options for {@link OAuthClient}: client options plus a token source. */
+export interface OAuthClientOptions extends ClientOptions {
+  /** Bearer-token source. Refreshes are single-flight across concurrent requests. */
+  auth: TokenSource;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -992,4 +1003,38 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Attach a bearer token to a request, keeping CRLF injection protection. */
+function withBearer(init: RequestInit | undefined, token: string): RequestInit {
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+  return { ...init, headers };
+}
+
+/**
+ * Client that resolves its bearer token per request through a
+ * {@link TokenSource} and refreshes exactly once on a `401 Unauthorized`.
+ *
+ * Concurrent requests share one in-flight refresh, so a burst of calls never
+ * mints duplicate tokens.
+ */
+export class OAuthClient extends OrchidClient {
+  readonly auth: TokenSource;
+
+  constructor(options: OAuthClientOptions) {
+    const auth = options.auth;
+    const inner: FetchLike = options.fetch ?? globalThis.fetch;
+    const authorized: FetchLike = async (input, init) => {
+      const response = await inner(input, withBearer(init, await auth.getToken()));
+      if (response.status !== 401) {
+        return response;
+      }
+      const invalidatable = auth as TokenSource & { invalidate?: () => void };
+      invalidatable.invalidate?.();
+      return inner(input, withBearer(init, await auth.getToken()));
+    };
+    super({ ...options, fetch: authorized });
+    this.auth = auth;
+  }
 }

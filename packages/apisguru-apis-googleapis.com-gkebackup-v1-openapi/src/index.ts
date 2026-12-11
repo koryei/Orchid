@@ -1,5 +1,6 @@
 export {
   ApiError,
+  OAuthClient,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
@@ -33,6 +34,7 @@ export {
   type NamespacedName,
   type NamespacedNames,
   type Namespaces,
+  type OAuthClientOptions,
   type Operation,
   type PageParams,
   type PatchRestoreParams,
@@ -55,6 +57,13 @@ export {
   type VolumeBackup,
   type VolumeRestore,
 } from "./client";
+
+export {
+  OAuthTokenProvider,
+  staticTokenProvider,
+  type OAuthProviderOptions,
+  type TokenProvider,
+} from "./auth";
 
 export {
   MCP_SERVER,
