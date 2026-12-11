@@ -4,8 +4,13 @@ export {
   IvsApiError,
   IvsClient,
   SDK_ENDPOINTS,
+  backoffMs,
   createClient,
+  parseBody,
+  parseRetryAfter,
 } from "./client";
+
+export type { IvsClientOptions, TokenProvider } from "./client";
 
 export { appendQuery, resolveSameOrigin } from "./url";
 
