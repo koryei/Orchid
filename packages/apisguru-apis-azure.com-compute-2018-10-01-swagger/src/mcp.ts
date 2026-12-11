@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, SDK_ENDPOINTS } from "./client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, assertSafePath } from "./client";
+import { assertSafeQueryKey, isBlockedKey, redact } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,14 +37,31 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-compute-2018-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest accepted path parameter (Azure resource names are far shorter). */
+export const MAX_PATH_PARAM_LENGTH = 256;
+/** Longest accepted query string value. */
+export const MAX_QUERY_VALUE_LENGTH = 1024;
+/** Longest accepted api-version value. */
+export const MAX_API_VERSION_LENGTH = 32;
+/** Maximum number of query parameters accepted per call. */
+export const MAX_QUERY_PARAMS = 32;
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(MAX_API_VERSION_LENGTH)
+  .regex(/^[0-9A-Za-z._-]+$/, "api-version must be alphanumeric")
   .optional()
   .describe("Client API version query parameter, e.g. 2018-10-01");
 
+const queryKeySchema = z
+  .string()
+  .max(128)
+  .refine((key) => !isBlockedKey(key), "forbidden query parameter");
+
 const querySchema = z
-  .record(z.union([z.string(), z.number(), z.boolean()]))
+  .record(queryKeySchema, z.union([z.string().max(MAX_QUERY_VALUE_LENGTH), z.number(), z.boolean()]))
+  .refine((value) => Object.keys(value).length <= MAX_QUERY_PARAMS, "too many query parameters")
   .optional()
   .describe("Additional query-string parameters such as $filter, $top or $expand");
 
@@ -65,10 +83,22 @@ export function toolName(operationId: string): string {
     .toLowerCase();
 }
 
-function pathSchema(template: string): z.ZodObject<Record<string, z.ZodString>> {
-  const shape: Record<string, z.ZodString> = {};
+function pathSchema(template: string): z.ZodObject<Record<string, z.ZodTypeAny>> {
+  const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(template)) {
-    shape[name] = z.string().min(1).describe(`Path parameter {${name}} of ${template}`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(MAX_PATH_PARAM_LENGTH)
+      .refine((value) => {
+        try {
+          assertSafePath(value);
+          return true;
+        } catch {
+          return false;
+        }
+      }, "path parameter must not contain traversal sequences")
+      .describe(`Path parameter {${name}} of ${template}`);
   }
   return z.object(shape);
 }
@@ -95,12 +125,13 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, secrets: readonly (string | null)[] = []): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw, secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -115,8 +146,20 @@ interface ParsedInput {
   [key: string]: unknown;
 }
 
+/** Copy the validated query record, dropping forbidden keys and empty values. */
+function safeQuery(source: Record<string, string | number | boolean>): Record<string, string | number | boolean> {
+  const query: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(source)) {
+    assertSafeQueryKey(key);
+    if (value !== undefined) {
+      query[key] = value;
+    }
+  }
+  return query;
+}
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+export function createMcpTools(client: OrchidClient, secrets: readonly (string | null)[] = []): readonly McpTool[] {
   return SDK_ENDPOINTS.map((endpoint) => {
     const schema = inputSchemaFor(endpoint.path);
     const paramNames = pathParamNames(endpoint.path);
@@ -134,13 +177,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         try {
           parsed = schema.parse(input) as ParsedInput;
         } catch (error) {
-          return errorResult(error);
+          return errorResult(error, secrets);
         }
         const pathParams: Record<string, string> = {};
         for (const param of paramNames) {
           pathParams[param] = String(parsed[param]);
         }
-        const query: Record<string, string | number | boolean> = { ...(parsed.query ?? {}) };
+        const query = safeQuery(parsed.query ?? {});
         if (parsed.apiVersion !== undefined) {
           query["api-version"] = parsed.apiVersion;
         }
@@ -151,7 +194,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           });
           return textResult(data);
         } catch (error) {
-          return errorResult(error);
+          return errorResult(error, secrets);
         }
       },
     };
@@ -159,8 +202,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 }
 
 /** Build a semantic MCP server over an SDK client. */
-export function createMcpServer(client: OrchidClient): McpServer {
-  const tools = createMcpTools(client);
+export function createMcpServer(client: OrchidClient, secrets: readonly (string | null)[] = []): McpServer {
+  const tools = createMcpTools(client, secrets);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,

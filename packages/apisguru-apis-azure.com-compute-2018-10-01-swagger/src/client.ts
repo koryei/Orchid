@@ -1,14 +1,7 @@
-/**
- * Zero-dependency TypeScript SDK for the Azure Compute Management API
- * (`apisguru-apis-azure.com-compute-2018-10-01-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `AbortController` and plain
- * header records. Every operation is one compact table row
- * (`METHOD path operationId`), so the surface is data, not hand-written code.
- */
 import { PART_1 } from "./endpoints/part-1";
 import { PART_2 } from "./endpoints/part-2";
 import { PART_3 } from "./endpoints/part-3";
+import { assertSafeJson, assertSafeQueryKey, redact } from "./guard";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -79,6 +72,31 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = PART_1.concat(PART_2, PART
 
 const RETRYABLE = [429, 502, 503, 504];
 const SSRF = "SSRF blocked";
+const TRAVERSAL = "Path traversal blocked";
+
+/**
+ * Refuse path segments that try to escape the endpoint via dot segments or
+ * encoded separators. Percent-decoding is repeated so double encoding
+ * (`%252e%252e`) cannot smuggle a traversal past the check.
+ */
+export function assertSafePath(value: string): void {
+  let decoded = value;
+  for (let round = 0; round < 3; round += 1) {
+    if (/\.\.|\/|\\|%2f|%5c/i.test(decoded)) {
+      throw new Error(TRAVERSAL);
+    }
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return;
+    }
+    if (next === decoded) {
+      return;
+    }
+    decoded = next;
+  }
+}
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -141,7 +159,8 @@ export class OrchidClient {
     if (url.origin !== this.origin) {
       throw new Error(SSRF);
     }
-    for (const key in query) {
+    for (const key of Object.keys(query)) {
+      assertSafeQueryKey(key);
       const value = query[key];
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -157,6 +176,7 @@ export class OrchidClient {
       if (!value) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
+      assertSafePath(value);
       return encodeURIComponent(value);
     });
   }
@@ -195,6 +215,11 @@ export class OrchidClient {
     this.refresh = null;
   }
 
+  /** Secrets that must never surface in an error message. */
+  private secrets(): readonly (string | null)[] {
+    return [this.token, typeof this.cfg.accessToken === "string" ? this.cfg.accessToken : null];
+  }
+
   /**
    * Execute any operation of {@link SDK_ENDPOINTS} by method and path template.
    * `api-version` is added automatically unless already provided.
@@ -205,6 +230,9 @@ export class OrchidClient {
     pathParams: Record<string, string> = {},
     options: RequestOptions = {}
   ): Promise<unknown> {
+    if (options.body !== undefined) {
+      assertSafeJson(options.body);
+    }
     const url = this.buildUrl(this.expandPath(pathTemplate, pathParams), {
       "api-version": this.cfg.apiVersion ?? "2018-10-01",
       ...options.query,
@@ -270,6 +298,12 @@ export class OrchidClient {
           throw error;
         }
         if (attempt >= maxRetries) {
+          if (error instanceof Error) {
+            const message = redact(error.message, this.secrets());
+            if (message !== error.message) {
+              throw new Error(message);
+            }
+          }
           throw error;
         }
         await wait(baseDelayMs * (attempt + 1));
