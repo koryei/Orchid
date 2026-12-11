@@ -12,48 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}";
-const CAPTURES = `${WATCHERS}/packetCaptures/{packetCaptureName}`;
-
-/** 100% of the operations defined in the Network Watcher OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
-    operationId: "NetworkWatchers_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers",
-    operationId: "NetworkWatchers_List",
-  },
-  { method: "DELETE", path: WATCHERS, operationId: "NetworkWatchers_Delete" },
-  { method: "GET", path: WATCHERS, operationId: "NetworkWatchers_Get" },
-  { method: "PUT", path: WATCHERS, operationId: "NetworkWatchers_CreateOrUpdate" },
-  { method: "POST", path: `${WATCHERS}/configureFlowLog`, operationId: "NetworkWatchers_SetFlowLogConfiguration" },
-  { method: "POST", path: `${WATCHERS}/ipFlowVerify`, operationId: "NetworkWatchers_VerifyIPFlow" },
-  { method: "POST", path: `${WATCHERS}/nextHop`, operationId: "NetworkWatchers_GetNextHop" },
-  {
-    method: "GET",
-    path: `${WATCHERS}/packetCaptures`,
-    operationId: "PacketCaptures_List",
-  },
-  { method: "DELETE", path: CAPTURES, operationId: "PacketCaptures_Delete" },
-  { method: "GET", path: CAPTURES, operationId: "PacketCaptures_Get" },
-  { method: "PUT", path: CAPTURES, operationId: "PacketCaptures_Create" },
-  { method: "POST", path: `${CAPTURES}/queryStatus`, operationId: "PacketCaptures_GetStatus" },
-  { method: "POST", path: `${CAPTURES}/stop`, operationId: "PacketCaptures_Stop" },
-  { method: "POST", path: `${WATCHERS}/queryFlowLogStatus`, operationId: "NetworkWatchers_GetFlowLogStatus" },
-  {
-    method: "POST",
-    path: `${WATCHERS}/queryTroubleshootResult`,
-    operationId: "NetworkWatchers_GetTroubleshootingResult",
-  },
-  { method: "POST", path: `${WATCHERS}/securityGroupView`, operationId: "NetworkWatchers_GetVMSecurityRules" },
-  { method: "POST", path: `${WATCHERS}/topology`, operationId: "NetworkWatchers_GetTopology" },
-  { method: "POST", path: `${WATCHERS}/troubleshoot`, operationId: "NetworkWatchers_GetTroubleshooting" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -389,6 +347,63 @@ export class ApiError extends Error {
   }
 }
 
+const A = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers";
+const W = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
+const N = `${W}/{networkWatcherName}`;
+const C = `${N}/packetCaptures/{packetCaptureName}`;
+
+/** Every operation of the document as one compact `METHOD path` string. */
+const ROUTES: readonly string[] = [
+  `GET ${A}`,
+  `GET ${W}`,
+  `DELETE ${N}`,
+  `GET ${N}`,
+  `PUT ${N}`,
+  `POST ${N}/configureFlowLog`,
+  `POST ${N}/ipFlowVerify`,
+  `POST ${N}/nextHop`,
+  `GET ${N}/packetCaptures`,
+  `DELETE ${C}`,
+  `GET ${C}`,
+  `PUT ${C}`,
+  `POST ${C}/queryStatus`,
+  `POST ${C}/stop`,
+  `POST ${N}/queryFlowLogStatus`,
+  `POST ${N}/queryTroubleshootResult`,
+  `POST ${N}/securityGroupView`,
+  `POST ${N}/topology`,
+  `POST ${N}/troubleshoot`,
+];
+
+/** Operation ids, in `ROUTES` order. */
+const OPERATIONS: readonly string[] = [
+  "NetworkWatchers_ListAll",
+  "NetworkWatchers_List",
+  "NetworkWatchers_Delete",
+  "NetworkWatchers_Get",
+  "NetworkWatchers_CreateOrUpdate",
+  "NetworkWatchers_SetFlowLogConfiguration",
+  "NetworkWatchers_VerifyIPFlow",
+  "NetworkWatchers_GetNextHop",
+  "PacketCaptures_List",
+  "PacketCaptures_Delete",
+  "PacketCaptures_Get",
+  "PacketCaptures_Create",
+  "PacketCaptures_GetStatus",
+  "PacketCaptures_Stop",
+  "NetworkWatchers_GetFlowLogStatus",
+  "NetworkWatchers_GetTroubleshootingResult",
+  "NetworkWatchers_GetVMSecurityRules",
+  "NetworkWatchers_GetTopology",
+  "NetworkWatchers_GetTroubleshooting",
+];
+
+/** 100% of the operations defined in the Network Watcher OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route, index) => {
+  const space = route.indexOf(" ");
+  return { method: route.slice(0, space), path: route.slice(space + 1), operationId: OPERATIONS[index] ?? "" };
+});
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-12-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
@@ -398,13 +413,8 @@ const MAX_DEPTH = 32;
 const MAX_NODES = 20_000;
 /** Cap on header values so a hostile header cannot bloat the request. */
 const MAX_HEADER_LENGTH = 8_192;
-
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
+/** Keys that would rewrite an object prototype when merged into one. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Extra request settings used by the internal transport. */
 interface SendOptions {
@@ -413,20 +423,32 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Keys that would rewrite an object prototype when merged into one. */
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+/** Raw response returned by the internal transport. */
+interface RawResult {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly data: unknown;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Deep-copy a value into null-prototype containers, dropping `__proto__`,
- * `constructor` and `prototype` keys so JSON input can never pollute a prototype.
- */
-export function sanitizeJson(value: unknown): unknown {
+/** Node budget shared by one traversal of a payload. */
+interface Budget {
+  nodes: number;
+}
+
+function walk(value: unknown, depth: number, budget: Budget): unknown {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new Error("Response payload too large");
+  }
+  if (depth > MAX_DEPTH) {
+    throw new Error("Response payload nested too deeply");
+  }
   if (Array.isArray(value)) {
-    return value.map((entry) => sanitizeJson(entry));
+    return value.map((entry) => walk(entry, depth + 1, budget));
   }
   if (!isPlainObject(value)) {
     return value;
@@ -434,10 +456,19 @@ export function sanitizeJson(value: unknown): unknown {
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, entry] of Object.entries(value)) {
     if (!UNSAFE_KEYS.has(key)) {
-      out[key] = sanitizeJson(entry);
+      out[key] = walk(entry, depth + 1, budget);
     }
   }
   return out;
+}
+
+/**
+ * Deep-copy a value into null-prototype containers, dropping `__proto__`,
+ * `constructor` and `prototype` keys so JSON input can never pollute a prototype.
+ * Also bounds depth and node count, so one traversal guards both attacks.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  return walk(value, 0, { nodes: 0 });
 }
 
 /** Reject CR/LF (and NUL) in a header value; header values can never smuggle a second line. */
@@ -485,44 +516,12 @@ function checkSegment(key: string, value: string): string {
   return value;
 }
 
-function encodeSegment(key: string, value: string): string {
-  return encodeURIComponent(checkSegment(key, value));
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, rawKey: string) => {
-    const key = rawKey.trim();
-    return encodeSegment(key, params[key] ?? "");
-  });
-}
-
-/** Bound the depth and size of parsed JSON so a hostile payload cannot exhaust the stack. */
-function assertBounded(value: unknown): void {
-  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
-  let nodes = 0;
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === undefined) {
-      break;
-    }
-    nodes += 1;
-    if (nodes > MAX_NODES) {
-      throw new Error("Response payload too large");
-    }
-    if (current.depth > MAX_DEPTH) {
-      throw new Error("Response payload nested too deeply");
-    }
-    const node = current.node;
-    if (Array.isArray(node)) {
-      for (const entry of node) {
-        stack.push({ node: entry, depth: current.depth + 1 });
-      }
-    } else if (isPlainObject(node)) {
-      for (const entry of Object.values(node)) {
-        stack.push({ node: entry, depth: current.depth + 1 });
-      }
-    }
-  }
+/** Fill `{placeholder}` slots positionally, validating every segment. */
+function fillPath(template: string, values: readonly string[]): string {
+  let index = 0;
+  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) =>
+    encodeURIComponent(checkSegment(key, values[index++] ?? ""))
+  );
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -538,7 +537,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-  assertBounded(parsed);
   return sanitizeJson(parsed);
 }
 
@@ -587,7 +585,7 @@ export class NetworkWatcherClient {
    */
   refreshToken(provider: () => Promise<string>): Promise<string> {
     if (this.refreshInFlight === null) {
-      const pending = provider()
+      this.refreshInFlight = provider()
         .then((token) => {
           this.token = token;
           return token;
@@ -595,7 +593,6 @@ export class NetworkWatcherClient {
         .finally(() => {
           this.refreshInFlight = null;
         });
-      this.refreshInFlight = pending;
     }
     return this.refreshInFlight;
   }
@@ -607,16 +604,12 @@ export class NetworkWatcherClient {
     if (baseUrl.username !== "" || baseUrl.password !== "") {
       throw new Error("Credentials in base URL are not allowed");
     }
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (url.hostname !== baseUrl.hostname || url.port !== baseUrl.port) {
-      throw new Error("URL host override blocked (SSRF)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (!/^[A-Za-z0-9_.-]+$/.test(key)) {
@@ -629,28 +622,33 @@ export class NetworkWatcherClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers` - all watchers by subscription. */
-  async listAllNetworkWatchers(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkWatcherListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers", {
-      subscriptionId,
+  /** Dispatch one operation by its compact `METHOD path` route string. */
+  private async call<T>(
+    route: string,
+    values: readonly string[],
+    options: RequestOptions = {},
+    body?: unknown
+  ): Promise<T> {
+    const space = route.indexOf(" ");
+    const result = await this.sendRaw(route.slice(0, space), fillPath(route.slice(space + 1), values), {
+      body,
+      signal: options.signal,
     });
-    return this.send<NetworkWatcherListResult>("GET", path, { signal: options.signal });
+    return result.data as T;
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers` - all watchers by resource group. */
-  async listNetworkWatchers(
+  /** `GET /subscriptions/{subscriptionId}/providers/.../networkWatchers` - all watchers by subscription. */
+  listAllNetworkWatchers(subscriptionId: string, options: RequestOptions = {}): Promise<NetworkWatcherListResult> {
+    return this.call(ROUTES[0] ?? "", [subscriptionId], options);
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/.../networkWatchers` - all watchers by resource group. */
+  listNetworkWatchers(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<NetworkWatcherListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<NetworkWatcherListResult>("GET", path, { signal: options.signal });
+    return this.call(ROUTES[1] ?? "", [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE .../networkWatchers/{networkWatcherName}` - deletes a network watcher. */
@@ -660,78 +658,71 @@ export class NetworkWatcherClient {
     networkWatcherName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(WATCHERS, { subscriptionId, resourceGroupName, networkWatcherName });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call(ROUTES[2] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options);
   }
 
   /** `GET .../networkWatchers/{networkWatcherName}` - gets a network watcher. */
-  async getNetworkWatcher(
+  getNetworkWatcher(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    const path = fillPath(WATCHERS, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<NetworkWatcher>("GET", path, { signal: options.signal });
+    return this.call(ROUTES[3] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options);
   }
 
   /** `PUT .../networkWatchers/{networkWatcherName}` - creates or updates a network watcher. */
-  async createOrUpdateNetworkWatcher(
+  createOrUpdateNetworkWatcher(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: NetworkWatcher,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    const path = fillPath(WATCHERS, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<NetworkWatcher>("PUT", path, { body, signal: options.signal });
+    return this.call(ROUTES[4] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../configureFlowLog` - configures flow logging on a resource. */
-  async setFlowLogConfiguration(
+  setFlowLogConfiguration(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: FlowLogInformation,
     options: RequestOptions = {}
   ): Promise<FlowLogInformation> {
-    const path = fillPath(`${WATCHERS}/configureFlowLog`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<FlowLogInformation>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[5] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../ipFlowVerify` - verifies the IP flow against the configured NSG rules. */
-  async verifyIpFlow(
+  verifyIpFlow(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: VerificationIPFlowParameters,
     options: RequestOptions = {}
   ): Promise<VerificationIPFlowResult> {
-    const path = fillPath(`${WATCHERS}/ipFlowVerify`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<VerificationIPFlowResult>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[6] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../nextHop` - gets the next hop from the specified VM. */
-  async getNextHop(
+  getNextHop(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: NextHopParameters,
     options: RequestOptions = {}
   ): Promise<NextHopResult> {
-    const path = fillPath(`${WATCHERS}/nextHop`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<NextHopResult>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[7] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `GET .../packetCaptures` - lists packet capture sessions. */
-  async listPacketCaptures(
+  listPacketCaptures(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     options: RequestOptions = {}
   ): Promise<PacketCaptureListResult> {
-    const path = fillPath(`${WATCHERS}/packetCaptures`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<PacketCaptureListResult>("GET", path, { signal: options.signal });
+    return this.call(ROUTES[8] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options);
   }
 
   /** `DELETE .../packetCaptures/{packetCaptureName}` - deletes a packet capture session. */
@@ -742,24 +733,30 @@ export class NetworkWatcherClient {
     packetCaptureName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(CAPTURES, { subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call(
+      ROUTES[9] ?? "",
+      [subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName],
+      options
+    );
   }
 
   /** `GET .../packetCaptures/{packetCaptureName}` - gets a packet capture session. */
-  async getPacketCapture(
+  getPacketCapture(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     options: RequestOptions = {}
   ): Promise<PacketCaptureResult> {
-    const path = fillPath(CAPTURES, { subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName });
-    return this.send<PacketCaptureResult>("GET", path, { signal: options.signal });
+    return this.call(
+      ROUTES[10] ?? "",
+      [subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName],
+      options
+    );
   }
 
   /** `PUT .../packetCaptures/{packetCaptureName}` - creates and starts a packet capture. */
-  async createPacketCapture(
+  createPacketCapture(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
@@ -767,25 +764,27 @@ export class NetworkWatcherClient {
     body: PacketCapture,
     options: RequestOptions = {}
   ): Promise<PacketCaptureResult> {
-    const path = fillPath(CAPTURES, { subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName });
-    return this.send<PacketCaptureResult>("PUT", path, { body, signal: options.signal });
+    return this.call(
+      ROUTES[11] ?? "",
+      [subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName],
+      options,
+      body
+    );
   }
 
   /** `POST .../packetCaptures/{packetCaptureName}/queryStatus` - queries the capture status. */
-  async getPacketCaptureStatus(
+  getPacketCaptureStatus(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     options: RequestOptions = {}
   ): Promise<PacketCaptureQueryStatusResult> {
-    const path = fillPath(`${CAPTURES}/queryStatus`, {
-      subscriptionId,
-      resourceGroupName,
-      networkWatcherName,
-      packetCaptureName,
-    });
-    return this.send<PacketCaptureQueryStatusResult>("POST", path, { signal: options.signal });
+    return this.call(
+      ROUTES[12] ?? "",
+      [subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName],
+      options
+    );
   }
 
   /** `POST .../packetCaptures/{packetCaptureName}/stop` - stops a packet capture session. */
@@ -796,95 +795,72 @@ export class NetworkWatcherClient {
     packetCaptureName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${CAPTURES}/stop`, {
-      subscriptionId,
-      resourceGroupName,
-      networkWatcherName,
-      packetCaptureName,
-    });
-    await this.sendRaw("POST", path, { signal: options.signal });
+    await this.call(
+      ROUTES[13] ?? "",
+      [subscriptionId, resourceGroupName, networkWatcherName, packetCaptureName],
+      options
+    );
   }
 
   /** `POST .../queryFlowLogStatus` - queries the flow log status of a resource. */
-  async getFlowLogStatus(
+  getFlowLogStatus(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: FlowLogStatusParameters,
     options: RequestOptions = {}
   ): Promise<FlowLogInformation> {
-    const path = fillPath(`${WATCHERS}/queryFlowLogStatus`, {
-      subscriptionId,
-      resourceGroupName,
-      networkWatcherName,
-    });
-    return this.send<FlowLogInformation>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[14] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../queryTroubleshootResult` - gets the last troubleshooting result. */
-  async getTroubleshootingResult(
+  getTroubleshootingResult(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: QueryTroubleshootingParameters,
     options: RequestOptions = {}
   ): Promise<TroubleshootingResult> {
-    const path = fillPath(`${WATCHERS}/queryTroubleshootResult`, {
-      subscriptionId,
-      resourceGroupName,
-      networkWatcherName,
-    });
-    return this.send<TroubleshootingResult>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[15] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../securityGroupView` - gets effective security group rules on a VM. */
-  async getVmSecurityRules(
+  getVmSecurityRules(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: SecurityGroupViewParameters,
     options: RequestOptions = {}
   ): Promise<SecurityGroupViewResult> {
-    const path = fillPath(`${WATCHERS}/securityGroupView`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<SecurityGroupViewResult>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[16] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../topology` - gets the network topology of a resource group. */
-  async getTopology(
+  getTopology(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: TopologyParameters,
     options: RequestOptions = {}
   ): Promise<Topology> {
-    const path = fillPath(`${WATCHERS}/topology`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<Topology>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[17] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** `POST .../troubleshoot` - initiates troubleshooting on a resource. */
-  async getTroubleshooting(
+  getTroubleshooting(
     subscriptionId: string,
     resourceGroupName: string,
     networkWatcherName: string,
     body: TroubleshootingParameters,
     options: RequestOptions = {}
   ): Promise<TroubleshootingResult> {
-    const path = fillPath(`${WATCHERS}/troubleshoot`, { subscriptionId, resourceGroupName, networkWatcherName });
-    return this.send<TroubleshootingResult>("POST", path, { body, signal: options.signal });
+    return this.call(ROUTES[18] ?? "", [subscriptionId, resourceGroupName, networkWatcherName], options, body);
   }
 
   /** Redact the bearer token from any text that may reach a caller or a log. */
   private redact(text: string): string {
     const token = this.token;
-    if (token === undefined || token.length === 0) {
-      return text;
-    }
-    return text.split(token).join("[REDACTED]");
-  }
-
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
+    return token === undefined || token.length === 0 ? text : text.split(token).join("[REDACTED]");
   }
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
@@ -911,14 +887,8 @@ export class NetworkWatcherClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
