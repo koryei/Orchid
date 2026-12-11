@@ -1,9 +1,11 @@
 export {
+  AbortError,
   ApiError,
   ComputeClient,
   OPERATIONS,
   OPERATION_INDEX,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type ApiResponse,
   type CallOptions,
@@ -18,7 +20,16 @@ export {
   type OperationOf,
   type PathParams,
   type QueryValue,
+  type TokenProvider,
 } from "./client";
+
+export {
+  OAuthError,
+  OAuthTokenManager,
+  type OAuthToken,
+  type OAuthTokenManagerOptions,
+  type TokenEndpointResponse,
+} from "./oauth";
 
 export {
   MCP_SERVER,

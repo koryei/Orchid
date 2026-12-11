@@ -156,14 +156,19 @@ export interface ApiResponse<T = unknown> {
   readonly requestUrl: string;
 }
 
+/** Resolves a bearer token for every attempt (OAuth refresh, single-flight, ...). */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Constructor options for {@link ComputeClient}. */
 export interface ClientOptions {
   /** API root, defaults to the OpenAPI server `https://management.azure.com`. */
   baseUrl?: string;
   /** `api-version` query value, defaults to `2016-04-30-preview`. */
   apiVersion?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
+  /** Static OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Dynamic bearer token source, resolved before every attempt. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -200,9 +205,40 @@ export class ApiError extends Error {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Error raised when the per-attempt or caller deadline elapses. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error raised when the caller aborted the request. */
+export class AbortError extends Error {
+  constructor() {
+    super("Request aborted by caller");
+    this.name = "AbortError";
+  }
+}
+
+/** Resolve after `ms`, rejecting as soon as `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new AbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new AbortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -225,7 +261,7 @@ function encodeSegment(key: string, value: string): string {
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
+  return template.replace(/\{([^}]+)\}/g, (_match: string, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
     if (value === undefined) {
@@ -262,6 +298,7 @@ export class ComputeClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -273,6 +310,7 @@ export class ComputeClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
@@ -324,6 +362,13 @@ export class ComputeClient {
     return response.data as T;
   }
 
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider !== undefined) {
+      return this.tokenProvider();
+    }
+    return this.token;
+  }
+
   private async send(
     method: string,
     path: string,
@@ -335,8 +380,15 @@ export class ComputeClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        throw new AbortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -348,8 +400,9 @@ export class ComputeClient {
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const bearer = await this.resolveToken();
+        if (bearer !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -364,20 +417,26 @@ export class ComputeClient {
           return { status: response.status, headers: response.headers, data: parsed, requestUrl: url.toString() };
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof AbortError) {
           throw error;
         }
+        if (signal?.aborted) {
+          throw new AbortError();
+        }
         lastError = error;
+        if (timedOut) {
+          lastError = new TimeoutError(this.timeoutMs);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), signal);
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
