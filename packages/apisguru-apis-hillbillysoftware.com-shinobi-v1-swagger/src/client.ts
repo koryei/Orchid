@@ -2,7 +2,19 @@
  * Zero-dependency TypeScript SDK for the Shinobi media metadata API
  * (api.hillbillysoftware.com). Built on Web Standards only:
  * fetch, URL, Headers and AbortController.
+ *
+ * Hostile input is neutralised by the guards in ./guard.ts before any
+ * request leaves the process.
  */
+
+import {
+  assertSafeBaseUrl,
+  encodePathSegment,
+  redactSecrets,
+  sanitizeHeader,
+  sanitizeQueryEntry,
+  serializeBody,
+} from "./guard.js";
 
 export interface SdkEndpoint {
   readonly method: string;
@@ -117,26 +129,9 @@ export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
 
 export const DEFAULT_BASE_URL = "https://api.hillbillysoftware.com";
 
-function assertSafeBaseUrl(baseUrl: string): URL {
-  const url = new URL(baseUrl);
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${url.protocol}`);
-  }
-  return url;
-}
-
-function encodePathSegment(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[/\\?#\u0000-\u001f\u007f]/.test(trimmed)) {
-    throw new Error("Path parameter contains forbidden characters");
-  }
-  if (trimmed === "." || trimmed === "..") {
-    throw new Error("Path parameter must not traverse directories");
-  }
-  return encodeURIComponent(trimmed);
+/** Redacts every secret value passed to a client from an error message. */
+function scrub(message: string, secrets: readonly string[]): string {
+  return redactSecrets(message, secrets);
 }
 
 function fillPath(template: string, names: readonly string[], values: Record<string, string>): string {
@@ -160,21 +155,15 @@ function buildUrl(
   const basePath = base.pathname.replace(/\/+$/, "");
   const rel = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(`${base.origin}${basePath}${rel}`);
-  if (url.origin !== base.origin) {
+  if (url.origin !== base.origin || url.host !== base.host) {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined) continue;
-    url.searchParams.set(key, String(value));
+    const [safeKey, safeValue] = sanitizeQueryEntry(key, String(value));
+    url.searchParams.set(safeKey, safeValue);
   }
   return url.toString();
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 function parseBody(text: string): unknown {
@@ -199,6 +188,7 @@ export class ShinobiClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly secrets: readonly string[];
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -207,28 +197,36 @@ export class ShinobiClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 20;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.secrets = Object.values(this.headers);
+  }
+
+  private buildHeaders(requestHeaders: Record<string, string>): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      const [safeName, safeValue] = sanitizeHeader(key, value);
+      headers.set(safeName, safeValue);
+    }
+    for (const [key, value] of Object.entries(requestHeaders)) {
+      const [safeName, safeValue] = sanitizeHeader(key, value);
+      headers.set(safeName, safeValue);
+    }
+    return headers;
   }
 
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, path, options.query);
+    const headers = this.buildHeaders(options.headers ?? {});
+    let payload: string | undefined;
+    if (options.body !== undefined) {
+      payload = serializeBody(options.body);
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+    }
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/json");
+    }
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(key, sanitizeHeaderValue(value));
-      }
-      for (const [key, value] of Object.entries(options.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
-      }
-      let payload: string | undefined;
-      if (options.body !== undefined) {
-        payload = JSON.stringify(options.body);
-        if (!headers.has("Content-Type")) {
-          headers.set("Content-Type", "application/json");
-        }
-      }
-      if (!headers.has("Accept")) {
-        headers.set("Accept", "application/json");
-      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onExternalAbort = (): void => controller.abort();
@@ -258,11 +256,13 @@ export class ShinobiClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        const message = error instanceof Error ? error.message : "Request failed";
+        const safeMessage = scrub(message, this.secrets);
         if (attempt < this.maxRetries) {
           await delay(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(safeMessage);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onExternalAbort);

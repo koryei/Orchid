@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ShinobiClient, type ClientOptions } from "./client.js";
+import { FORBIDDEN_KEYS, MAX_PATH_SEGMENT_LENGTH } from "./guard.js";
 
 /**
  * Semantic MCP server for the Shinobi media metadata API.
@@ -59,35 +60,61 @@ function bool(args: Record<string, unknown>, key: string): boolean | undefined {
 
 export const ActorPostInput = z
   .object({
-    AccessToken: z.string().optional().describe("API access token"),
-    Bio: z.string().optional().describe("Biography of the actor or actress"),
-    BirthYear: z.string().optional().describe("Year of birth"),
-    DeathYear: z.string().optional().describe("Year of death, when applicable"),
-    Gender: z.string().optional().describe("Gender of the person"),
-    Name: z.string().optional().describe("Full name"),
-    PopularityIndex: z.string().optional().describe("Popularity index used for ordering"),
-    ProfileImage: z.string().optional().describe("URL of a profile image"),
+    AccessToken: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("API access token"),
+    Bio: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Biography of the actor or actress"),
+    BirthYear: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Year of birth"),
+    DeathYear: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Year of death, when applicable"),
+    Gender: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Gender of the person"),
+    Name: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Full name"),
+    PopularityIndex: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Popularity index used for ordering"),
+    ProfileImage: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("URL of a profile image"),
   })
   .strict();
 
 export const TVInformationPostInput = z
   .object({
-    AccessToken: z.string().optional().describe("API access token"),
-    EpisodeCount: z.string().optional().describe("Number of episodes"),
-    EpisodeRuntime: z.string().optional().describe("Typical episode runtime"),
-    Genres: z.string().optional().describe("Comma separated genres"),
-    ImdbID: z.string().optional().describe("IMDB identifier of the show"),
-    PremierYear: z.string().optional().describe("Year the show premiered"),
-    Seasons: z.string().optional().describe("Number of seasons"),
-    ShowImage: z.string().optional().describe("URL of a show image"),
-    ShowStatus: z.string().optional().describe("Current show status"),
-    Synopsis: z.string().optional().describe("Short synopsis of the show"),
-    Title: z.string().optional().describe("Title of the show"),
+    AccessToken: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("API access token"),
+    EpisodeCount: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Number of episodes"),
+    EpisodeRuntime: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Typical episode runtime"),
+    Genres: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Comma separated genres"),
+    ImdbID: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("IMDB identifier of the show"),
+    PremierYear: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Year the show premiered"),
+    Seasons: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Number of seasons"),
+    ShowImage: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("URL of a show image"),
+    ShowStatus: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Current show status"),
+    Synopsis: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Short synopsis of the show"),
+    Title: z.string().max(MAX_PATH_SEGMENT_LENGTH).optional().describe("Title of the show"),
   })
   .strict();
 
+function collectUnsafeKeys(value: unknown, found: string[], depth = 0): void {
+  if (depth > 24 || found.length > 0) return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectUnsafeKeys(item, found, depth + 1);
+    return;
+  }
+  if (value === null || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      found.push(key);
+      return;
+    }
+    collectUnsafeKeys(record[key], found, depth + 1);
+  }
+}
+
 function buildSchema(shape: z.ZodRawShape): z.ZodType<Record<string, unknown>> {
-  const schema = z.object(shape).strict();
+  const schema = z
+    .object(shape)
+    .strict()
+    .superRefine((value, ctx) => {
+      const found: string[] = [];
+      collectUnsafeKeys(value, found);
+      if (found.length > 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Input contains a forbidden key" });
+      }
+    });
   return schema as z.ZodType<Record<string, unknown>>;
 }
 
@@ -99,7 +126,7 @@ function buildShape(def: ToolDefinition): z.ZodRawShape {
         ? z.boolean()
         : param.kind === "number"
           ? z.number()
-          : z.string().min(1);
+          : z.string().min(1).max(MAX_PATH_SEGMENT_LENGTH);
     shape[param.name] = param.optional ? base.optional().describe(param.description) : base.describe(param.description);
   }
   if (def.name === "add_actor") shape.body = ActorPostInput.describe("Actor record to add");
