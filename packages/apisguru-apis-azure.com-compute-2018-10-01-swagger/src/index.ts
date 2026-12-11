@@ -3,11 +3,13 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  retryDelay,
   type ClientOptions,
   type EndpointSpec,
   type FetchLike,
   type QueryValue,
   type RequestOptions,
+  type TokenProvider,
 } from "./client";
 
 export {

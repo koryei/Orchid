@@ -23,6 +23,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
+/** Async bearer token source; concurrent callers share one refresh. */
+export type TokenProvider = () => Promise<string>;
+
 /** Request options shared by every SDK method. */
 export interface RequestOptions {
   signal?: AbortSignal;
@@ -36,8 +39,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
-  accessToken?: string;
+  /** Static bearer token or a single-flight refresh provider. */
+  accessToken?: string | TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -46,6 +49,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff sleep in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -82,6 +87,27 @@ function wait(ms: number): Promise<void> {
 }
 
 /**
+ * Delay before the next attempt: `Retry-After` (seconds or HTTP date) capped
+ * by `capMs`, else linear exponential-ish backoff.
+ */
+export function retryDelay(header: string | null, attempt: number, baseMs: number, capMs: number): number {
+  const fallback = baseMs * (attempt + 1);
+  if (header === null || header.length === 0) {
+    return fallback;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, capMs);
+  }
+  const at = Date.parse(header);
+  if (!Number.isNaN(at)) {
+    const delta = at - Date.now();
+    return delta > 0 ? Math.min(delta, capMs) : 0;
+  }
+  return fallback;
+}
+
+/**
  * Typed client for the Azure Compute Management API.
  *
  * @example
@@ -93,6 +119,8 @@ export class OrchidClient {
   private readonly origin: string;
   private readonly cfg: ClientOptions;
   private readonly fetchFn: FetchLike;
+  private token: string | null = null;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.cfg = options;
@@ -134,6 +162,40 @@ export class OrchidClient {
   }
 
   /**
+   * Resolve the bearer token. Concurrent callers awaiting a refresh share the
+   * same in-flight promise, so an OAuth rotation happens exactly once.
+   */
+  private async authToken(): Promise<string | undefined> {
+    const source = this.cfg.accessToken;
+    if (source === undefined) {
+      return undefined;
+    }
+    if (typeof source === "string") {
+      return source;
+    }
+    if (this.token !== null) {
+      return this.token;
+    }
+    if (this.refresh === null) {
+      this.refresh = source()
+        .then((value) => {
+          this.token = value;
+          return value;
+        })
+        .finally(() => {
+          this.refresh = null;
+        });
+    }
+    return this.refresh;
+  }
+
+  /** Drop a cached token so the next request performs a fresh refresh. */
+  invalidateToken(): void {
+    this.token = null;
+    this.refresh = null;
+  }
+
+  /**
    * Execute any operation of {@link SDK_ENDPOINTS} by method and path template.
    * `api-version` is added automatically unless already provided.
    */
@@ -147,17 +209,21 @@ export class OrchidClient {
       "api-version": this.cfg.apiVersion ?? "2018-10-01",
       ...options.query,
     });
-    const { accessToken, headers: extra, timeoutMs = 15_000, maxRetries = 2, baseDelayMs = 50 } = this.cfg;
+    const { headers: extra, timeoutMs = 15_000, maxRetries = 2, baseDelayMs = 50, maxDelayMs = 2_000 } = this.cfg;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
+        const token = await this.authToken();
         const headers: Record<string, string> = { ...extra, Accept: "application/json" };
-        if (accessToken !== undefined) {
-          headers.Authorization = `Bearer ${accessToken}`;
+        if (token !== undefined) {
+          headers.Authorization = `Bearer ${token}`;
         }
         if (options.body !== undefined) {
           headers["Content-Type"] = "application/json";
@@ -188,14 +254,19 @@ export class OrchidClient {
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401) {
+          this.invalidateToken();
+        }
         if (attempt < maxRetries && RETRYABLE.includes(response.status)) {
-          const after = Number(response.headers.get("Retry-After") ?? 0);
-          await wait(after > 0 ? Math.min(after * 1000, 2_000) : baseDelayMs * (attempt + 1));
+          const delay = retryDelay(response.headers.get("Retry-After"), attempt, baseDelayMs, maxDelayMs);
+          if (delay > 0) {
+            await wait(delay);
+          }
           continue;
         }
         throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || options.signal?.aborted) {
           throw error;
         }
         if (attempt >= maxRetries) {
