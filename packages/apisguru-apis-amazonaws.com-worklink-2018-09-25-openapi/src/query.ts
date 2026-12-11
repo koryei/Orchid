@@ -20,24 +20,16 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
       continue;
     }
     assertSafeQueryPart("query parameter name", key);
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      const text = String(value);
-      assertSafeQueryPart("query parameter value", text);
-      entries.push([key, text]);
-    } else {
-      for (const item of value) {
-        assertSafeQueryPart("query parameter value", item);
-        entries.push([key, item]);
-      }
+    for (const item of typeof value === "object" ? value : [String(value)]) {
+      assertSafeQueryPart("query parameter value", item);
+      entries.push([key, item]);
     }
   }
   if (entries.length === 0) {
     return path;
   }
   const qs = new URLSearchParams(entries).toString();
-  const hashAt = path.indexOf("#");
-  const head = hashAt < 0 ? path : path.slice(0, hashAt);
-  const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  const at = path.indexOf("#");
+  const head = at < 0 ? path : path.slice(0, at);
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${at < 0 ? "" : path.slice(at)}`;
 }

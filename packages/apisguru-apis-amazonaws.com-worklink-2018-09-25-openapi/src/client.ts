@@ -10,7 +10,7 @@
  * URLs are locked to the configured origin, and error bodies/messages are
  * redacted before they can reach a log.
  */
-import { appendQuery } from "./query";
+import { appendQuery, type QueryValue } from "./query";
 import {
   UnsafeInputError,
   assertBounded,
@@ -475,30 +475,40 @@ export interface UpdateIdentityProviderConfigurationRequest extends JsonObject {
 }
 
 /**
- * Every operation of the OpenAPI document, in specification order.
+ * Every operation of the OpenAPI document as `[operationId, method, path]`,
+ * in specification order.
  *
  * The path of an operation is its operation id with a lower-cased first
- * letter and its method is POST; the exceptions are listed in
- * {@link OPERATION_OVERRIDES}.
+ * letter and its method is POST; the exceptions carry their method and path
+ * in the row.
  */
-const OPERATION_NAMES =
-  "AssociateDomain AssociateWebsiteAuthorizationProvider AssociateWebsiteCertificateAuthority CreateFleet DeleteFleet DescribeAuditStreamConfiguration DescribeCompanyNetworkConfiguration DescribeDevice DescribeDevicePolicyConfiguration DescribeDomain DescribeFleetMetadata DescribeIdentityProviderConfiguration DescribeWebsiteCertificateAuthority DisassociateDomain DisassociateWebsiteAuthorizationProvider DisassociateWebsiteCertificateAuthority ListDevices ListDomains ListFleets ListTagsForResource TagResource ListWebsiteAuthorizationProviders ListWebsiteCertificateAuthorities RestoreDomainAccess RevokeDomainAccess SignOutUser UntagResource UpdateAuditStreamConfiguration UpdateCompanyNetworkConfiguration UpdateDevicePolicyConfiguration UpdateDomainMetadata UpdateFleetMetadata UpdateIdentityProviderConfiguration".split(
-    " "
-  );
+const ROUTES: ReadonlyArray<readonly [string, string, string]> = (
+  "AssociateDomain AssociateWebsiteAuthorizationProvider AssociateWebsiteCertificateAuthority CreateFleet DeleteFleet DescribeAuditStreamConfiguration DescribeCompanyNetworkConfiguration DescribeDevice DescribeDevicePolicyConfiguration DescribeDomain DescribeFleetMetadata DescribeIdentityProviderConfiguration DescribeWebsiteCertificateAuthority DisassociateDomain DisassociateWebsiteAuthorizationProvider DisassociateWebsiteCertificateAuthority ListDevices ListDomains ListFleets ListTagsForResource TagResource ListWebsiteAuthorizationProviders ListWebsiteCertificateAuthorities RestoreDomainAccess RevokeDomainAccess SignOutUser UntagResource UpdateAuditStreamConfiguration UpdateCompanyNetworkConfiguration UpdateDevicePolicyConfiguration UpdateDomainMetadata UpdateFleetMetadata UpdateIdentityProviderConfiguration"
+    .split(" ")
+    .map((operationId): readonly [string, string, string] => {
+      if (operationId === "ListTagsForResource") {
+        return [operationId, "GET", "/tags/{ResourceArn}"];
+      }
+      if (operationId === "TagResource") {
+        return [operationId, "POST", "/tags/{ResourceArn}"];
+      }
+      if (operationId === "UntagResource") {
+        return [operationId, "DELETE", "/tags/{ResourceArn}#tagKeys"];
+      }
+      if (operationId === "UpdateFleetMetadata") {
+        return [operationId, "POST", "/UpdateFleetMetadata"];
+      }
+      return [operationId, "POST", `/${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`];
+    })
+);
 
-/** Operations whose method or path differs from the operation id convention. */
-const OPERATION_OVERRIDES: Record<string, readonly [string, string]> = {
-  ListTagsForResource: ["GET", "/tags/{ResourceArn}"],
-  TagResource: ["POST", "/tags/{ResourceArn}"],
-  UntagResource: ["DELETE", "/tags/{ResourceArn}#tagKeys"],
-  UpdateFleetMetadata: ["POST", "/UpdateFleetMetadata"],
-};
+const byOperationId = new Map(ROUTES.map((row) => [row[0], row]));
 
 /**
- * Operations whose first argument is a `{ResourceArn}` path parameter, mapped
- * to their argument shape: `"options"` (resource ARN, options), `"body"`
- * (resource ARN, body, options) or `"tagKeys"` (resource ARN, tag keys,
- * options).
+ * How the first arguments of an operation map onto the request:
+ * `"options"` (resource ARN, options), `"body"` (resource ARN, body, options)
+ * or `"tagKeys"` (resource ARN, tag keys, options). Every other operation
+ * takes `(body, options)`.
  */
 const RESOURCE_OPERATIONS: Record<string, "options" | "body" | "tagKeys"> = {
   ListTagsForResource: "options",
@@ -515,32 +525,29 @@ const PAGED_OPERATIONS = new Set([
   "ListWebsiteCertificateAuthorities",
 ]);
 
-function operationMethod(operationId: string): string {
-  return OPERATION_OVERRIDES[operationId]?.[0] ?? "POST";
-}
-
-function operationPathTemplate(operationId: string): string {
-  return (
-    OPERATION_OVERRIDES[operationId]?.[1] ??
-    `/${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`
-  );
+function route(operationId: string): readonly [string, string, string] {
+  const row = byOperationId.get(operationId);
+  if (row === undefined) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
+  return row;
 }
 
 /** Every operation identifier of the OpenAPI document, in specification order. */
-export const OPERATION_IDS: string[] = [...OPERATION_NAMES];
+export const OPERATION_IDS: string[] = ROUTES.map((row) => row[0]);
 
 /** Identifier of one operation. */
 export type OperationId = string;
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_NAMES.map((operationId) => ({
-  method: operationMethod(operationId),
-  path: operationPathTemplate(operationId),
+export const SDK_ENDPOINTS: EndpointSpec[] = ROUTES.map(([operationId, method, path]) => ({
+  method,
+  path,
   operationId,
 }));
 
 /** Operations that the upstream specification marks as deprecated. */
-export const DEPRECATED_OPERATION_IDS: string[] = [...OPERATION_NAMES];
+export const DEPRECATED_OPERATION_IDS: string[] = ROUTES.map((row) => row[0]);
 
 function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
@@ -582,11 +589,11 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
 /** Per-call knobs shared by every generated endpoint method. */
 export interface CallOptions extends RequestOptions {
   pathParams?: Record<string, string>;
-  query?: Record<string, string | number | boolean | readonly string[] | undefined>;
+  query?: Record<string, QueryValue>;
 }
 
 /** Pagination parameters echoed into the query string of list operations. */
-function pageQuery(body: JsonObject): Record<string, string | number | undefined> {
+function pageQuery(body: JsonObject): Record<string, QueryValue> {
   return {
     NextToken: body.NextToken as string | undefined,
     MaxResults: body.MaxResults as number | undefined,
@@ -612,7 +619,7 @@ export class WorklinkClient {
 
   static {
     const proto = WorklinkClient.prototype as unknown as Record<string, unknown>;
-    for (const operationId of OPERATION_NAMES) {
+    for (const [operationId] of ROUTES) {
       const kind = RESOURCE_OPERATIONS[operationId];
       proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
         this: WorklinkClient,
@@ -669,12 +676,10 @@ export class WorklinkClient {
   operationPath(
     operationId: string,
     pathParams: Record<string, string> = {},
-    query: Record<string, string | number | boolean | readonly string[] | undefined> = {}
+    query: Record<string, QueryValue> = {}
   ): string {
-    if (!OPERATION_NAMES.includes(operationId)) {
-      throw new Error(`Unknown operation: ${operationId}`);
-    }
-    return appendQuery(fillPath(operationPathTemplate(operationId), pathParams), query);
+    const [, , template] = route(operationId);
+    return appendQuery(fillPath(template, pathParams), query);
   }
 
   /** Sends one operation and resolves with its parsed response body. */
@@ -689,7 +694,7 @@ export class WorklinkClient {
     const url = this.buildUrl(this.operationPath(operationId, options?.pathParams, options?.query));
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
-    const method = operationMethod(operationId);
+    const method = route(operationId)[1];
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -703,11 +708,7 @@ export class WorklinkClient {
       }
       try {
         const headers = new Headers();
-        for (const [name, value] of Object.entries(this.defaultHeaders)) {
-          assertSafeHeader(name, value);
-          headers.set(name, value);
-        }
-        for (const [name, value] of Object.entries(options?.headers ?? {})) {
+        for (const [name, value] of Object.entries({ ...this.defaultHeaders, ...options?.headers })) {
           assertSafeHeader(name, value);
           headers.set(name, value);
         }

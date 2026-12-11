@@ -14,13 +14,13 @@ export const MAX_INPUT_KEYS = 4096;
 /** Maximum length accepted for one untrusted string. */
 export const MAX_STRING_LENGTH = 262144;
 
-const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const SENSITIVE_KEY =
-  /^(?:authorization|cookie|set-cookie|password|passwd|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|api[_-]?key|x-api-key|x-amz-security-token)$/i;
-const SECRET_SHAPED =
+const GADGETS = new Set(["__proto__", "constructor", "prototype"]);
+const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const SENSITIVE = /^(?:authorization|.*(?:cookie|secret|token|password|api[_-]?key))$/i;
+const SECRET =
   /\b(?:bearer\s+[A-Za-z0-9._~+/-]{8,}=*|aws4-hmac-sha256\s+[^\s,]+|AQoDYXdz[A-Za-z0-9+/=]{8,})/gi;
+const REDACTED = "[REDACTED]";
 
 /** Raised when untrusted input would be unsafe to forward. */
 export class UnsafeInputError extends Error {
@@ -32,7 +32,7 @@ export class UnsafeInputError extends Error {
 
 /** True when `key` is not a prototype-pollution gadget. */
 export function isSafeKey(key: string): boolean {
-  return !DANGEROUS_KEYS.has(key);
+  return !GADGETS.has(key);
 }
 
 /**
@@ -40,7 +40,7 @@ export function isSafeKey(key: string): boolean {
  * building blocks of prototype-pollution attacks.
  */
 export function assertSafeKey(key: string): void {
-  if (!isSafeKey(key)) {
+  if (GADGETS.has(key)) {
     throw new UnsafeInputError(`Refusing unsafe object key: ${key}`);
   }
 }
@@ -50,35 +50,29 @@ export function assertSafeKey(key: string): void {
  * contain CR, LF or NUL (header/response splitting).
  */
 export function assertSafeHeader(name: string, value: string): void {
-  if (!HEADER_TOKEN.test(name)) {
+  if (!TOKEN.test(name)) {
     throw new UnsafeInputError(`Refusing invalid header name: ${name}`);
   }
-  if (CONTROL_CHARS.test(value)) {
-    throw new UnsafeInputError(`Refusing header value with control characters: ${name}`);
+  if (CONTROL.test(value)) {
+    throw new UnsafeInputError(`Refusing unsafe header value: ${name}`);
   }
 }
 
 /** Rejects control characters in query parameter names or values. */
 export function assertSafeQueryPart(kind: string, value: string): void {
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new UnsafeInputError(`Refusing ${kind} with control characters`);
   }
 }
 
 /**
- * Walks an untrusted payload iteratively and rejects dangerous keys, excessive
- * nesting depth, too many keys or oversized strings before any schema or
- * recursive consumer sees it.
+ * Walks an untrusted payload and rejects dangerous keys, excessive nesting
+ * depth, too many keys or oversized strings before any schema or recursive
+ * consumer sees it. Recursion is bounded by {@link MAX_INPUT_DEPTH}.
  */
 export function assertBounded(value: unknown): void {
-  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
   let keys = 0;
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (frame === undefined) {
-      return;
-    }
-    const { node, depth } = frame;
+  const walk = (node: unknown, depth: number): void => {
     if (depth > MAX_INPUT_DEPTH) {
       throw new UnsafeInputError(`Payload exceeds maximum depth of ${MAX_INPUT_DEPTH}`);
     }
@@ -86,16 +80,10 @@ export function assertBounded(value: unknown): void {
       if (node.length > MAX_STRING_LENGTH) {
         throw new UnsafeInputError(`String exceeds maximum length of ${MAX_STRING_LENGTH}`);
       }
-      continue;
+      return;
     }
     if (node === null || typeof node !== "object") {
-      continue;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        stack.push({ node: item, depth: depth + 1 });
-      }
-      continue;
+      return;
     }
     for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
       assertSafeKey(key);
@@ -103,32 +91,10 @@ export function assertBounded(value: unknown): void {
       if (keys > MAX_INPUT_KEYS) {
         throw new UnsafeInputError(`Payload exceeds maximum key count of ${MAX_INPUT_KEYS}`);
       }
-      stack.push({ node: child, depth: depth + 1 });
+      walk(child, depth + 1);
     }
-  }
-}
-
-function sanitizeValue(value: unknown, depth: number): unknown {
-  if (depth > MAX_INPUT_DEPTH) {
-    throw new UnsafeInputError(`Payload exceeds maximum depth of ${MAX_INPUT_DEPTH}`);
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, depth + 1));
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  const copy: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    assertSafeKey(key);
-    Object.defineProperty(copy, key, {
-      value: sanitizeValue(child, depth + 1),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return copy;
+  };
+  walk(value, 0);
 }
 
 /**
@@ -136,15 +102,32 @@ function sanitizeValue(value: unknown, depth: number): unknown {
  * unbounded nesting, so the copy can be serialized or merged safely.
  */
 export function sanitizePayload<T>(value: T): T {
-  return sanitizeValue(value, 0) as T;
+  const copy = (node: unknown, depth: number): unknown => {
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new UnsafeInputError(`Payload exceeds maximum depth of ${MAX_INPUT_DEPTH}`);
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => copy(item, depth + 1));
+    }
+    if (node === null || typeof node !== "object") {
+      return node;
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+      assertSafeKey(key);
+      out[key] = copy(child, depth + 1);
+    }
+    return out;
+  };
+  return copy(value, 0) as T;
 }
 
 function redactValue(value: unknown, depth: number): unknown {
+  if (typeof value === "string") {
+    return value.replace(SECRET, REDACTED);
+  }
   if (depth > 64) {
     return "[TRUNCATED]";
-  }
-  if (typeof value === "string") {
-    return value.replace(SECRET_SHAPED, "[REDACTED]");
   }
   if (Array.isArray(value)) {
     return value.map((item) => redactValue(item, depth + 1));
@@ -152,11 +135,11 @@ function redactValue(value: unknown, depth: number): unknown {
   if (value === null || typeof value !== "object") {
     return value;
   }
-  const copy: Record<string, unknown> = {};
+  const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    copy[key] = SENSITIVE_KEY.test(key) ? "[REDACTED]" : redactValue(child, depth + 1);
+    out[key] = SENSITIVE.test(key) ? REDACTED : redactValue(child, depth + 1);
   }
-  return copy;
+  return out;
 }
 
 /** Removes credential-bearing fields and token-shaped substrings from a value. */
@@ -166,7 +149,7 @@ export function redactSecrets(value: unknown): unknown {
 
 /** Removes token-shaped substrings from a free-form message. */
 export function redactMessage(message: string): string {
-  return message.replace(SECRET_SHAPED, "[REDACTED]");
+  return message.replace(SECRET, REDACTED);
 }
 
 /** A source of short-lived credentials. */

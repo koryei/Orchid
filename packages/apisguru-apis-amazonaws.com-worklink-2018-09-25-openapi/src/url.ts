@@ -11,6 +11,7 @@ import { UnsafeInputError } from "./security";
 const DOT_SEGMENT = /(^|\/)(?:\.|%2e){1,2}(?:\/|$)/i;
 /** Matches an absolute URI with a scheme, e.g. `https://host` or `file:`. */
 const ABSOLUTE_URI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const FOREIGN = "Refusing foreign origin";
 
 /**
  * Substitutes `{name}` placeholders of an OpenAPI path template with
@@ -37,10 +38,10 @@ function assertTraversalFree(segment: string): void {
   try {
     decoded = decodeURIComponent(segment);
   } catch {
-    throw new UnsafeInputError("Refusing malformed percent-encoding in request path");
+    throw new UnsafeInputError("Refusing malformed percent-encoding");
   }
-  if (decoded === "." || decoded === ".." || decoded.includes("..") || decoded.includes("\\")) {
-    throw new UnsafeInputError("Refusing path traversal in request path");
+  if (decoded.includes("..") || decoded.includes("\\")) {
+    throw new UnsafeInputError("Refusing path traversal");
   }
 }
 
@@ -53,27 +54,20 @@ function assertTraversalFree(segment: string): void {
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  if (ABSOLUTE_URI.test(path)) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (ABSOLUTE_URI.test(path) || relative.startsWith("//") || relative.includes("\\")) {
+    throw new Error(FOREIGN);
   }
-  const withoutFragment = relative.split("#")[0] ?? "";
-  const withoutQuery = withoutFragment.split("?")[0] ?? "";
-  if (DOT_SEGMENT.test(withoutQuery)) {
-    throw new UnsafeInputError("Refusing path traversal in request path");
+  const bare = (relative.split("#")[0] ?? "").split("?")[0] ?? "";
+  if (DOT_SEGMENT.test(bare)) {
+    throw new UnsafeInputError("Refusing path traversal");
   }
-  for (const segment of withoutQuery.split("/")) {
+  for (const segment of bare.split("/")) {
     assertTraversalFree(segment);
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  for (const segment of url.pathname.split("/")) {
-    assertTraversalFree(segment);
+    throw new Error(FOREIGN);
   }
   return url.toString();
 }
