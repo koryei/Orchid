@@ -2,12 +2,48 @@
  * Zero-dependency TypeScript SDK for the Adyen Legal Entity Management API (v2).
  * Uses only Web Standards: fetch, URL, Headers, URLSearchParams, AbortController.
  */
+import {
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafePayload,
+  createSingleFlight,
+  redactSecrets,
+  safeHeader,
+  safePathParam,
+} from "./security";
+import type {
+  AcceptTermsOfServiceRequest,
+  AcceptTermsOfServiceResponse,
+  BusinessLine,
+  BusinessLineInfo,
+  BusinessLineInfoUpdate,
+  BusinessLines,
+  CalculateTermsOfServiceStatusResponse,
+  Document,
+  GeneratePciDescriptionRequest,
+  GeneratePciDescriptionResponse,
+  GetPciQuestionnaireInfosResponse,
+  GetPciQuestionnaireResponse,
+  GetTermsOfServiceAcceptanceInfosResponse,
+  GetTermsOfServiceDocumentRequest,
+  GetTermsOfServiceDocumentResponse,
+  LegalEntity,
+  LegalEntityInfo,
+  LegalEntityInfoRequiredType,
+  OnboardingLink,
+  OnboardingLinkInfo,
+  OnboardingTheme,
+  OnboardingThemes,
+  PciSigningRequest,
+  PciSigningResponse,
+  SDKConfig,
+  SDKEndpoint,
+  TransferInstrument,
+  TransferInstrumentInfo,
+} from "./types";
 
-export interface SDKEndpoint {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export * from "./types";
+export { SecurityError } from "./security";
 
 export const DEFAULT_BASE_URL = "https://kyc-test.adyen.com/lem/v2";
 
@@ -62,584 +98,6 @@ export const SDK_ENDPOINTS: readonly SDKEndpoint[] = [
   { method: "PATCH", path: "/transferInstruments/{id}", operationId: "patch-transferInstruments-id" },
 ];
 
-export type TermsOfServiceType =
-  | "adyenAccount"
-  | "adyenCapital"
-  | "adyenCard"
-  | "adyenForPlatformsAdvanced"
-  | "adyenForPlatformsManage"
-  | "adyenFranchisee"
-  | "adyenIssuing"
-  | "adyenPccr";
-
-export type LegalEntityType = "individual" | "organization" | "soleProprietorship" | "trust" | "unincorporatedPartnership";
-
-export interface Address {
-  city?: string;
-  country: string;
-  postalCode?: string;
-  stateOrProvince?: string;
-  street?: string;
-  street2?: string;
-}
-
-export interface Name {
-  firstName: string;
-  infix?: string;
-  lastName: string;
-}
-
-export interface PhoneNumber {
-  number: string;
-  type?: string;
-}
-
-export interface BirthData {
-  dateOfBirth?: string;
-}
-
-export interface IdentificationData {
-  cardNumber?: string;
-  expiryDate?: string;
-  issuerCountry?: string;
-  issuerState?: string;
-  nationalIdExempt?: boolean;
-  number?: string;
-  type: "nationalIdNumber";
-}
-
-export interface WebData {
-  webAddress?: string;
-  webAddressId?: string;
-}
-
-export interface TaxInformation {
-  country?: string;
-  number?: string;
-  type?: string;
-}
-
-export interface Individual {
-  birthData?: BirthData;
-  email?: string;
-  identificationData?: IdentificationData;
-  name: Name;
-  nationality?: string;
-  phone?: PhoneNumber;
-  residentialAddress: Address;
-  taxInformation?: TaxInformation[];
-  webData?: WebData;
-}
-
-export interface StockData {
-  marketIdentifier?: string;
-  stockNumber?: string;
-  tickerSymbol?: string;
-}
-
-export interface TaxReportingClassification {
-  businessType?:
-    | "other"
-    | "listedPublicCompany"
-    | "subsidiaryOfListedPublicCompany"
-    | "governmentalOrganization"
-    | "internationalOrganization"
-    | "financialInstitution";
-  financialInstitutionNumber?: string;
-  mainSourceOfIncome?: "businessOperation" | "realEstateSales" | "investmentInterestOrRoyalty" | "propertyRental" | "other";
-  type?: "nonFinancialNonReportable" | "financialNonReportable" | "nonFinancialActive" | "nonFinancialPassive";
-}
-
-export interface Organization {
-  dateOfIncorporation?: string;
-  description?: string;
-  doingBusinessAs?: string;
-  email?: string;
-  legalName: string;
-  phone?: PhoneNumber;
-  principalPlaceOfBusiness?: Address;
-  registeredAddress: Address;
-  registrationNumber?: string;
-  stockData?: StockData;
-  taxInformation?: TaxInformation[];
-  taxReportingClassification?: TaxReportingClassification;
-  type?:
-    | "associationIncorporated"
-    | "governmentalOrganization"
-    | "listedPublicCompany"
-    | "nonProfit"
-    | "partnershipIncorporated"
-    | "privateCompany";
-  vatAbsenceReason?: "industryExemption" | "belowTaxThreshold";
-  vatNumber?: string;
-  webData?: WebData;
-}
-
-export interface SoleProprietorship {
-  countryOfGoverningLaw: string;
-  dateOfIncorporation?: string;
-  doingBusinessAs?: string;
-  name: string;
-  principalPlaceOfBusiness?: Address;
-  registeredAddress: Address;
-  registrationNumber?: string;
-  taxInformation?: TaxInformation[];
-  vatAbsenceReason?: "industryExemption" | "belowTaxThreshold";
-  vatNumber?: string;
-}
-
-export interface UndefinedBeneficiary {
-  description?: string;
-  reference?: string;
-}
-
-export interface Trust {
-  countryOfGoverningLaw: string;
-  dateOfIncorporation?: string;
-  doingBusinessAs?: string;
-  name: string;
-  principalPlaceOfBusiness?: Address;
-  registeredAddress: Address;
-  registrationNumber?: string;
-  taxInformation?: TaxInformation[];
-  type:
-    | "cashManagementTrust"
-    | "corporateUnitTrust"
-    | "deceasedEstate"
-    | "discretionaryInvestmentTrust"
-    | "discretionaryServicesManagementTrust"
-    | "discretionaryTradingTrust"
-    | "firstHomeSaverAccountsTrust"
-    | "fixedTrust"
-    | "fixedUnitTrust"
-    | "hybridTrust"
-    | "listedPublicUnitTrust"
-    | "otherTrust"
-    | "pooledSuperannuationTrust"
-    | "publicTradingTrust"
-    | "unlistedPublicUnitTrust";
-  undefinedBeneficiaryInfo?: UndefinedBeneficiary[];
-  vatAbsenceReason?: "industryExemption" | "belowTaxThreshold";
-  vatNumber?: string;
-}
-
-export interface UnincorporatedPartnership {
-  countryOfGoverningLaw: string;
-  dateOfIncorporation?: string;
-  doingBusinessAs?: string;
-  name: string;
-  principalPlaceOfBusiness?: Address;
-  registeredAddress: Address;
-  registrationNumber?: string;
-  taxInformation?: TaxInformation[];
-  type: string;
-  vatAbsenceReason?: "industryExemption" | "belowTaxThreshold";
-  vatNumber?: string;
-}
-
-export type LegalEntityAssociationType =
-  | "definedBeneficiary"
-  | "director"
-  | "pciSignatory"
-  | "protector"
-  | "secondaryTrustee"
-  | "settlor"
-  | "signatory"
-  | "soleProprietorship"
-  | "trust"
-  | "uboThroughControl"
-  | "uboThroughOwnership"
-  | "ultimateParentCompany"
-  | "undefinedBeneficiary";
-
-export interface LegalEntityAssociation {
-  associatorId?: string;
-  entityType?: string;
-  jobTitle?: string;
-  legalEntityId: string;
-  name?: string;
-  settlorExemptionReason?: string[];
-  type: LegalEntityAssociationType;
-}
-
-export interface Amount {
-  currency?: string;
-  value?: number;
-}
-
-export interface CapabilitySettings {
-  amountPerIndustry?: Record<string, Amount>;
-  authorizedCardUsers?: boolean;
-  fundingSource?: ("credit" | "debit" | "prepaid")[];
-  interval?: "daily" | "monthly" | "weekly";
-  maxAmount?: Amount;
-}
-
-export interface RemediatingAction {
-  code?: string;
-  message?: string;
-}
-
-export interface VerificationErrorSummary {
-  capabilities?: string[];
-  code?: string;
-  message?: string;
-  remediatingActions?: RemediatingAction[];
-  subErrors?: VerificationErrorSummary[];
-  type?: "dataMissing" | "dataReview" | "invalidInput" | "pendingStatus" | "rejected";
-}
-
-export interface CapabilityProblemEntity {
-  documents?: string[];
-  id?: string;
-  owner?: { documents?: string[]; id?: string; type?: "BankAccount" | "Document" | "LegalEntity" | "product" };
-  type?: "BankAccount" | "Document" | "LegalEntity" | "product";
-}
-
-export interface CapabilityProblem {
-  entity?: CapabilityProblemEntity;
-  verificationErrors?: VerificationErrorSummary[];
-}
-
-export type CapabilityLevel = "high" | "low" | "medium" | "notApplicable";
-
-export interface SupportingEntityCapability {
-  allowed?: boolean;
-  id?: string;
-  requested?: boolean;
-  verificationStatus?: string;
-}
-
-export interface LegalEntityCapability {
-  allowed?: boolean;
-  allowedLevel?: CapabilityLevel;
-  allowedSettings?: CapabilitySettings;
-  problems?: CapabilityProblem[];
-  requested?: boolean;
-  requestedLevel?: CapabilityLevel;
-  requestedSettings?: CapabilitySettings;
-  transferInstruments?: SupportingEntityCapability[];
-  verificationStatus?: string;
-}
-
-export interface TransferInstrumentReference {
-  accountIdentifier: string;
-  id: string;
-  realLastFour?: string;
-  trustedSource?: boolean;
-}
-
-export interface EntityReference {
-  id?: string;
-}
-
-export interface DocumentPage {
-  pageName?: string;
-  pageNumber?: number;
-  type?: "BACK" | "FRONT" | "UNDEFINED";
-}
-
-export interface DocumentReference {
-  active?: boolean;
-  description?: string;
-  fileName?: string;
-  id?: string;
-  modificationDate?: string;
-  pages?: DocumentPage[];
-  type?: string;
-}
-
-export interface LegalEntity {
-  capabilities?: Record<string, LegalEntityCapability>;
-  documentDetails?: DocumentReference[];
-  documents?: EntityReference[];
-  entityAssociations?: LegalEntityAssociation[];
-  id: string;
-  individual?: Individual;
-  organization?: Organization;
-  reference?: string;
-  soleProprietorship?: SoleProprietorship;
-  transferInstruments?: TransferInstrumentReference[];
-  trust?: Trust;
-  type?: LegalEntityType;
-  unincorporatedPartnership?: UnincorporatedPartnership;
-  verificationPlan?: string;
-}
-
-export interface LegalEntityInfo {
-  capabilities?: Record<string, LegalEntityCapability>;
-  entityAssociations?: LegalEntityAssociation[];
-  individual?: Individual;
-  organization?: Organization;
-  reference?: string;
-  soleProprietorship?: SoleProprietorship;
-  trust?: Trust;
-  type?: LegalEntityType;
-  unincorporatedPartnership?: UnincorporatedPartnership;
-  verificationPlan?: string;
-}
-
-export interface LegalEntityInfoRequiredType extends LegalEntityInfo {
-  type: LegalEntityType;
-}
-
-export interface SourceOfFunds {
-  acquiringBusinessLineId?: string;
-  adyenProcessedFunds?: boolean;
-  description?: string;
-  type?: "business";
-}
-
-export interface WebDataExemption {
-  reason?: "noOnlinePresence" | "notCollectedDuringOnboarding";
-}
-
-export interface BusinessLine {
-  capability: "receivePayments" | "receiveFromPlatformPayments" | "issueBankAccount";
-  id: string;
-  industryCode: string;
-  legalEntityId: string;
-  salesChannels?: string[];
-  sourceOfFunds?: SourceOfFunds;
-  webData?: WebData[];
-  webDataExemption?: WebDataExemption;
-}
-
-export interface BusinessLineInfo {
-  capability: "receivePayments" | "receiveFromPlatformPayments" | "issueBankAccount";
-  industryCode: string;
-  legalEntityId: string;
-  salesChannels?: string[];
-  sourceOfFunds?: SourceOfFunds;
-  webData?: WebData[];
-  webDataExemption?: WebDataExemption;
-}
-
-export interface BusinessLineInfoUpdate {
-  capability?: "receivePayments" | "receiveFromPlatformPayments" | "issueBankAccount";
-  industryCode?: string;
-  legalEntityId?: string;
-  salesChannels?: string[];
-  sourceOfFunds?: SourceOfFunds;
-  webData?: WebData[];
-  webDataExemption?: WebDataExemption;
-}
-
-export interface BusinessLines {
-  businessLines: BusinessLine[];
-}
-
-export interface Attachment {
-  content: string;
-  contentType?: string;
-  filename?: string;
-  pageName?: string;
-  pageType?: string;
-}
-
-export interface OwnerEntity {
-  id: string;
-  type: string;
-}
-
-export type DocumentType =
-  | "bankStatement"
-  | "driversLicense"
-  | "identityCard"
-  | "nationalIdNumber"
-  | "passport"
-  | "proofOfAddress"
-  | "proofOfNationalIdNumber"
-  | "proofOfResidency"
-  | "registrationDocument"
-  | "vatDocument"
-  | "proofOfOrganizationTaxInfo"
-  | "proofOfIndividualTaxId"
-  | "proofOfOwnership"
-  | "proofOfSignatory"
-  | "liveSelfie"
-  | "proofOfIndustry"
-  | "constitutionalDocument"
-  | "proofOfFundingOrWealthSource";
-
-export interface Document {
-  attachment?: Attachment;
-  attachments?: Attachment[];
-  creationDate?: string;
-  description: string;
-  expiryDate?: string;
-  fileName?: string;
-  id?: string;
-  issuerCountry?: string;
-  issuerState?: string;
-  modificationDate?: string;
-  number?: string;
-  owner?: OwnerEntity;
-  type: DocumentType;
-}
-
-export interface BankAccountInfo {
-  accountNumber?: string;
-  accountType?: string;
-  bankBicSwift?: string;
-  bankCity?: string;
-  bankCode?: string;
-  bankName?: string;
-  branchCode?: string;
-  checkCode?: string;
-  countryCode?: string;
-  currencyCode: string;
-  iban?: string;
-  trustedSource?: boolean;
-}
-
-export interface TransferInstrument {
-  bankAccount: BankAccountInfo;
-  documentDetails?: DocumentReference[];
-  id: string;
-  legalEntityId: string;
-  type: "bankAccount" | "recurringDetail";
-}
-
-export interface TransferInstrumentInfo {
-  bankAccount: BankAccountInfo;
-  legalEntityId: string;
-  type: "bankAccount" | "recurringDetail";
-}
-
-export interface OnboardingLink {
-  url?: string;
-}
-
-export interface OnboardingLinkInfo {
-  locale?: string;
-  redirectUrl?: string;
-  settings?: Record<string, boolean>;
-  themeId?: string;
-}
-
-export interface OnboardingTheme {
-  createdAt: string;
-  description?: string;
-  id: string;
-  properties: Record<string, string>;
-  updatedAt?: string;
-}
-
-export interface OnboardingThemes {
-  next?: string;
-  previous?: string;
-  themes: OnboardingTheme[];
-}
-
-export interface GeneratePciDescriptionRequest {
-  additionalSalesChannels?: ("eCommerce" | "ecomMoto" | "pos" | "posMoto")[];
-  language?: string;
-}
-
-export interface GeneratePciDescriptionResponse {
-  content?: string;
-  language?: string;
-  pciTemplateReferences?: string[];
-}
-
-export interface PciDocumentInfo {
-  createdAt?: string;
-  id?: string;
-  validUntil?: string;
-}
-
-export interface GetPciQuestionnaireInfosResponse {
-  data?: PciDocumentInfo[];
-}
-
-export interface GetPciQuestionnaireResponse {
-  content?: string;
-  createdAt?: string;
-  id?: string;
-  validUntil?: string;
-}
-
-export interface PciSigningRequest {
-  pciTemplateReferences: string[];
-  signedBy: string;
-}
-
-export interface PciSigningResponse {
-  pciQuestionnaireIds?: string[];
-  signedBy?: string;
-}
-
-export interface GetTermsOfServiceDocumentRequest {
-  language: string;
-  type: TermsOfServiceType;
-}
-
-export interface GetTermsOfServiceDocumentResponse {
-  document?: string;
-  id?: string;
-  language?: string;
-  termsOfServiceDocumentId?: string;
-  type?: TermsOfServiceType;
-}
-
-export interface AcceptTermsOfServiceRequest {
-  acceptedBy: string;
-  ipAddress?: string;
-}
-
-export interface AcceptTermsOfServiceResponse {
-  acceptedBy?: string;
-  id?: string;
-  ipAddress?: string;
-  language?: string;
-  termsOfServiceDocumentId?: string;
-  type?: TermsOfServiceType;
-}
-
-export interface TermsOfServiceAcceptanceInfo {
-  acceptedBy?: string;
-  acceptedFor?: string;
-  createdAt?: string;
-  id?: string;
-  type?: TermsOfServiceType;
-}
-
-export interface GetTermsOfServiceAcceptanceInfosResponse {
-  data?: TermsOfServiceAcceptanceInfo[];
-}
-
-export interface CalculateTermsOfServiceStatusResponse {
-  termsOfServiceTypes?: TermsOfServiceType[];
-}
-
-export interface ServiceError {
-  errorCode?: string;
-  errorType?: string;
-  message?: string;
-  pspReference?: string;
-  status?: number;
-}
-
-export interface SDKConfig {
-  /** Base URL of the service, defaults to the Adyen test endpoint. */
-  baseUrl?: string;
-  /** API key sent as the `X-API-Key` header. */
-  apiKey?: string;
-  /** Basic authentication credentials (`user:password`). */
-  basicAuth?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-request timeout in milliseconds. */
-  timeoutMs?: number;
-  /** Retries for retryable status codes (429/502/503/504). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds. */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (defaults to globalThis.fetch). */
-  fetch?: typeof globalThis.fetch;
-}
-
 export class LegalEntityError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -654,20 +112,33 @@ export class LegalEntityError extends Error {
 
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function headerValue(value: string, name: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new LegalEntityError(`Invalid CRLF sequence in header ${name}`, 0, undefined);
+/** Re-throws hardening failures as SDK errors with a static, secret-free message. */
+function guard<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof SecurityError) {
+      throw new LegalEntityError(error.message, 0, undefined);
+    }
+    throw error;
   }
-  return value;
 }
 
-function joinUrl(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new LegalEntityError(`Unsupported protocol: ${base.protocol}`, 0, undefined);
+/** Strips credential material from a response body before it is attached to an error. */
+function sanitizeBody(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (value === null || typeof value !== "object" || depth > 8) return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeBody(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    out[key] = sanitizeBody((value as Record<string, unknown>)[key], depth + 1);
   }
+  return out;
+}
+
+function joinUrl(base: URL, pathWithQuery: string): string {
   const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = path.startsWith("/") ? path : `/${path}`;
+  const suffix = pathWithQuery.startsWith("/") ? pathWithQuery : `/${pathWithQuery}`;
   const url = new URL(`${base.origin}${prefix}${suffix}`);
   if (url.origin !== base.origin) {
     throw new LegalEntityError("URL origin mismatch", 0, undefined);
@@ -676,13 +147,7 @@ function joinUrl(baseUrl: string, path: string): string {
 }
 
 function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new LegalEntityError(`Missing path parameter: ${key}`, 0, undefined);
-    }
-    return encodeURIComponent(value);
-  });
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => guard(() => safePathParam(key, params[key] ?? "")));
 }
 
 function buildQuery(query: Record<string, string | number | boolean | undefined>): string {
@@ -703,9 +168,11 @@ export interface RequestOptions {
 
 export class LegalEntityClient {
   private readonly cfg: SDKConfig;
+  private readonly getAccessToken: (() => Promise<string>) | null;
 
   constructor(config: SDKConfig = {}) {
     this.cfg = config;
+    this.getAccessToken = config.tokenProvider ? createSingleFlight(config.tokenProvider) : null;
   }
 
   private async request<T>(method: string, template: string, options: RequestOptions = {}): Promise<T> {
@@ -714,21 +181,26 @@ export class LegalEntityClient {
     const baseDelayMs = this.cfg.baseDelayMs ?? 50;
     const timeoutMs = this.cfg.timeoutMs ?? 15_000;
     const path = fillPath(template, options.pathParams ?? {});
-    const url = joinUrl(this.cfg.baseUrl ?? DEFAULT_BASE_URL, `${path}${buildQuery(options.query ?? {})}`);
+    const base = guard(() => assertSafeBaseUrl(this.cfg.baseUrl ?? DEFAULT_BASE_URL, this.cfg.allowedHosts));
+    const url = joinUrl(base, `${path}${buildQuery(options.query ?? {})}`);
+    if (options.body !== undefined) guard(() => assertSafePayload(options.body));
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.cfg.headers ?? {})) {
-        headers.set(key, headerValue(value, key));
+        headers.set(...guard(() => safeHeader(key, value)));
       }
       for (const [key, value] of Object.entries(options.headers ?? {})) {
-        if (value !== undefined) headers.set(key, headerValue(value, key));
+        if (value !== undefined) headers.set(...guard(() => safeHeader(key, value)));
       }
       if (this.cfg.apiKey) {
-        headers.set("X-API-Key", headerValue(this.cfg.apiKey, "X-API-Key"));
+        headers.set(...guard(() => safeHeader("X-API-Key", this.cfg.apiKey ?? "")));
       } else if (this.cfg.basicAuth) {
-        headers.set("Authorization", headerValue(`Basic ${btoa(this.cfg.basicAuth)}`, "Authorization"));
+        headers.set(...guard(() => safeHeader("Authorization", `Basic ${btoa(this.cfg.basicAuth ?? "")}`)));
+      } else if (this.getAccessToken) {
+        const token = await this.getAccessToken();
+        headers.set(...guard(() => safeHeader("Authorization", `Bearer ${token}`)));
       }
       let payload: string | undefined;
       if (options.body !== undefined) {
@@ -747,7 +219,11 @@ export class LegalEntityClient {
             parsed = JSON.parse(text);
           } catch {
             if (response.ok) {
-              throw new LegalEntityError(`Malformed JSON response (${response.status})`, response.status, text);
+              throw new LegalEntityError(
+                `Malformed JSON response (${response.status})`,
+                response.status,
+                redactSecrets(text)
+              );
             }
             parsed = text;
           }
@@ -761,7 +237,7 @@ export class LegalEntityClient {
           await new Promise((resolve) => setTimeout(resolve, delay));
           continue;
         }
-        throw new LegalEntityError(`HTTP ${response.status}`, response.status, parsed);
+        throw new LegalEntityError(`HTTP ${response.status}`, response.status, sanitizeBody(parsed));
       } catch (error) {
         lastError = error;
         if (error instanceof LegalEntityError && error.status !== 0 && error.status < 500 && error.status !== 429) {
@@ -896,7 +372,10 @@ export class LegalEntityClient {
   }
 
   /** Get Terms of Service document. `POST /legalEntities/{id}/termsOfService` */
-  getTermsOfServiceDocument(id: string, body: GetTermsOfServiceDocumentRequest): Promise<GetTermsOfServiceDocumentResponse> {
+  getTermsOfServiceDocument(
+    id: string,
+    body: GetTermsOfServiceDocumentRequest
+  ): Promise<GetTermsOfServiceDocumentResponse> {
     return this.request<GetTermsOfServiceDocumentResponse>("POST", "/legalEntities/{id}/termsOfService", {
       pathParams: { id },
       body,

@@ -6,6 +6,7 @@
 import { z } from "zod";
 import {
   LegalEntityClient,
+  LegalEntityError,
   type AcceptTermsOfServiceRequest,
   type BusinessLineInfo,
   type BusinessLineInfoUpdate,
@@ -19,6 +20,7 @@ import {
   type SDKConfig,
   type TransferInstrumentInfo,
 } from "./client";
+import { redactSecrets, scanPayload } from "./security";
 
 const idSchema = z.string().min(1).describe("Unique identifier of the resource.");
 
@@ -317,9 +319,7 @@ const legalEntityInfoShape = {
 
 const legalEntityInfoSchema = z.object(legalEntityInfoShape).strict();
 
-const legalEntityInfoRequiredTypeSchema = z
-  .object({ ...legalEntityInfoShape, type: legalEntityTypeSchema })
-  .strict();
+const legalEntityInfoRequiredTypeSchema = z.object({ ...legalEntityInfoShape, type: legalEntityTypeSchema }).strict();
 
 const sourceOfFundsSchema = z
   .object({
@@ -470,9 +470,7 @@ const getTermsOfServiceDocumentRequestSchema = z
   .object({ language: z.string().min(2), type: termsOfServiceTypeSchema })
   .strict();
 
-const acceptTermsOfServiceRequestSchema = z
-  .object({ acceptedBy: idSchema, ipAddress: z.string().optional() })
-  .strict();
+const acceptTermsOfServiceRequestSchema = z.object({ acceptedBy: idSchema, ipAddress: z.string().optional() }).strict();
 
 const verificationCodeSchema = z
   .string()
@@ -488,9 +486,51 @@ export interface MCPTool {
   readonly handler: (input: unknown) => Promise<unknown>;
 }
 
+/**
+ * Wraps a tool schema so hostile input is rejected before the recursive Zod
+ * schemas run: prototype-pollution keys, oversized payloads and deep nesting.
+ */
+function hardenSchema(inner: z.ZodType<unknown>): z.ZodType<unknown> {
+  return z
+    .unknown()
+    .superRefine((value, ctx) => {
+      for (const issue of scanPayload(value)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+      }
+    })
+    .pipe(inner);
+}
+
+/** Wraps a handler so failures never echo credentials back to the caller. */
+function hardenHandler(run: (input: unknown) => Promise<unknown>): (input: unknown) => Promise<unknown> {
+  return async (input: unknown): Promise<unknown> => {
+    try {
+      return await run(input);
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : "Request failed";
+      const message = redactSecrets(raw);
+      if (error instanceof LegalEntityError) {
+        throw new LegalEntityError(message, error.status, error.body);
+      }
+      throw new Error(message);
+    }
+  };
+}
+
+function hardenTool(tool: MCPTool): MCPTool {
+  return {
+    name: tool.name,
+    description: tool.description,
+    method: tool.method,
+    path: tool.path,
+    inputSchema: hardenSchema(tool.inputSchema),
+    handler: hardenHandler(tool.handler),
+  };
+}
+
 export function createMcpTools(config: SDKConfig = {}): MCPTool[] {
   const client = new LegalEntityClient(config);
-  return [
+  const tools: MCPTool[] = [
     {
       name: "createBusinessLine",
       description: "Creates a business line describing a legal entity's industry and source of funds.",
@@ -836,10 +876,17 @@ export function createMcpTools(config: SDKConfig = {}): MCPTool[] {
       },
     },
   ];
+  return tools;
 }
 
-export const MCP_TOOLS: readonly MCPTool[] = createMcpTools();
+/** Hardened MCP tool set: safe schemas and secret-redacting handlers. */
+export const MCP_TOOLS: readonly MCPTool[] = createMcpTools().map(hardenTool);
 
 export function findTool(name: string): MCPTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name);
+}
+
+/** Builds a hardened MCP tool set for a specific SDK configuration. */
+export function createHardenedMcpTools(config: SDKConfig = {}): MCPTool[] {
+  return createMcpTools(config).map(hardenTool);
 }
