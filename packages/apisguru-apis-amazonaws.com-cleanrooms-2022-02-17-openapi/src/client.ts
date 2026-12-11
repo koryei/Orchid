@@ -5,7 +5,19 @@
  * The whole surface is table-driven: every operation is one row of
  * {@link OPERATIONS} and every client method is generated from that row, which
  * keeps the minified bundle small while preserving 100% endpoint parity.
+ *
+ * Every outbound request is hardened: path parameters are traversal-checked,
+ * URLs are pinned to the configured origin, header values are CRLF-checked,
+ * payloads are depth-bounded and stripped of prototype keys.
  */
+import {
+  MAX_BODY_BYTES,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePathParam,
+  isForbiddenKey,
+  sanitizePayload,
+} from "./security";
 
 /** Loose JSON object shape used for request and response payloads. */
 export interface JsonObject {
@@ -151,13 +163,11 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Substitutes `{name}` placeholders, percent-encoding every value. */
+/** Substitutes `{name}` placeholders, validating then percent-encoding values. */
 export function buildPath(template: string, pathParams: PathParams = {}): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
-    const value = pathParams[name];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing required path parameter: ${name}`);
-    }
+    const value = pathParams[name] ?? "";
+    assertSafePathParam(name, value);
     return encodeURIComponent(value);
   });
 }
@@ -166,7 +176,7 @@ export function buildPath(template: string, pathParams: PathParams = {}): string
 export function withQuery(path: string, params: QueryParams = {}): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
+    if (isForbiddenKey(key) || value === undefined || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
@@ -188,13 +198,17 @@ export function withQuery(path: string, params: QueryParams = {}): string {
 }
 
 /**
- * Resolves `path` against `baseUrl` while refusing protocol-relative, absolute
- * or backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl` while refusing protocol-relative,
+ * absolute-URL, backslash-smuggled or control-character paths that would
+ * escape the base origin (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
+  assertSafePath(path);
   const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  const trimmed = path.trim();
+  const relative = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  const hasScheme = /^\/?[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+  if (relative.startsWith("//") || hasScheme) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
@@ -260,8 +274,9 @@ class Transport {
     const withParams = withQuery(buildPath(entry[1], options.pathParams), options.query);
     const url = this.buildUrl(withParams.replace(/#.*$/, ""));
     const external = options.signal ?? this.signal;
-    const hasBody = options.body !== undefined && method !== "GET" && method !== "DELETE";
-    const payload = hasBody ? JSON.stringify(options.body) : undefined;
+    const hasBody = method !== "GET" && method !== "DELETE";
+    const payload =
+      hasBody && options.body !== undefined ? this.serialize(options.body) : undefined;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -273,6 +288,7 @@ class Transport {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `CleanRoomsService.${operationId}`);
         for (const [key, value] of Object.entries(options.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -311,6 +327,15 @@ class Transport {
       }
     }
     throw lastError;
+  }
+
+  private serialize(body: JsonObject): string {
+    const safe = sanitizePayload(body);
+    const text = JSON.stringify(safe ?? {});
+    if (text.length > MAX_BODY_BYTES) {
+      throw new Error("Request body exceeds the maximum allowed size");
+    }
+    return text;
   }
 
   private backoffMs(attempt: number, retryAfter: string | null): number {
@@ -362,11 +387,20 @@ function createMethod(operationId: OperationId): OperationMethod {
     }
     const payload = args[names.length];
     const options = (args[names.length + 1] ?? {}) as CallOptions;
-    const query: QueryParams = { ...options.query };
+    const query: QueryParams = {};
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (!isForbiddenKey(key)) {
+        query[key] = value;
+      }
+    }
     if (extra !== "") {
       query[extra] = payload as QueryValue;
     } else if (!isBody && payload !== undefined) {
-      Object.assign(query, payload);
+      for (const [key, value] of Object.entries(payload as Record<string, QueryValue>)) {
+        if (!isForbiddenKey(key)) {
+          query[key] = value;
+        }
+      }
     }
     const body = isBody ? ((payload as JsonObject | undefined) ?? options.body ?? {}) : options.body;
     return this.invoke(operationId, { ...options, pathParams, query, body });

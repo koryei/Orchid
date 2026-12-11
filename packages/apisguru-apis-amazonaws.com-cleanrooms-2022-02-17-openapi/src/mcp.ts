@@ -5,6 +5,9 @@
  * with a strict Zod input schema and an executable handler wired to the
  * zero-dependency {@link CleanRoomsClient}. Tools are generated from
  * {@link SDK_ENDPOINTS}, so SDK and MCP can never drift apart.
+ *
+ * Inputs are treated as hostile: prototype keys are dropped, payload depth is
+ * bounded before any Zod validation runs, and body schemas are strict objects.
  */
 import { z } from "zod";
 import {
@@ -15,6 +18,7 @@ import {
   type PathParams,
   type QueryParams,
 } from "./client";
+import { assertSafeStructure, isForbiddenKey, sanitizePayload } from "./security";
 
 /** Context handed to MCP tool handlers. */
 export interface McpToolContext {
@@ -30,6 +34,9 @@ export interface McpTool {
   readonly inputSchema: z.ZodTypeAny;
   readonly handler: (input: unknown, client?: CleanRoomsClient) => Promise<unknown>;
 }
+
+/** Maximum number of keys accepted in one MCP tool input. */
+export const MAX_INPUT_KEYS = 64;
 
 const ENDPOINTS_BY_ID = new Map(SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint]));
 
@@ -54,12 +61,32 @@ function pathParamNames(template: string): string[] {
   return names;
 }
 
+/**
+ * Refuses inputs that are not plain records, carry prototype keys, are too
+ * deep or too large, before Zod ever walks them.
+ */
+export function assertSafeInput(input: unknown): void {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("MCP tool input must be a JSON object");
+  }
+  const keys = Object.keys(input as Record<string, unknown>);
+  if (keys.length > MAX_INPUT_KEYS) {
+    throw new Error("MCP tool input has too many keys");
+  }
+  for (const key of keys) {
+    if (isForbiddenKey(key)) {
+      throw new Error("MCP tool input contains a forbidden prototype key");
+    }
+  }
+  assertSafeStructure(input, 16, 2_000);
+}
+
 /** Picks query parameters from `record`, sorted by key for deterministic URLs. */
 function toQuery(record: Record<string, unknown>, keys: readonly string[]): QueryParams {
   const query: QueryParams = {};
   for (const key of [...keys].sort()) {
     const value = record[key];
-    if (value === undefined) {
+    if (value === undefined || isForbiddenKey(key)) {
       continue;
     }
     query[key] = Array.isArray(value) ? value.map((item) => String(item)) : String(value);
@@ -70,22 +97,41 @@ function toQuery(record: Record<string, unknown>, keys: readonly string[]): Quer
 function toBody(record: Record<string, unknown>, reserved: readonly string[]): JsonObject {
   const body: JsonObject = {};
   for (const [key, value] of Object.entries(record)) {
-    if (reserved.includes(key) || value === undefined) {
+    if (reserved.includes(key) || value === undefined || isForbiddenKey(key)) {
       continue;
     }
-    body[key] = value;
+    Object.defineProperty(body, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
-  return body;
+  return sanitizePayload(body) as JsonObject;
 }
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Length-bounded string that also refuses control characters. */
+const bounded = (max: number): z.ZodTypeAny =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), {
+      message: "Value must not contain control characters",
+    });
 
 const uuid = z
   .string()
+  .max(64)
   .length(36)
   .regex(/^.*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*$/)
   .describe("Resource identifier (UUID form).");
-const arn = z.string().min(1).max(200).describe("Amazon Resource Name.");
+const arn = bounded(200).describe("Amazon Resource Name.");
 const alias = z
   .string()
+  .min(1)
   .max(128)
   .regex(/^[a-zA-Z0-9_](([a-zA-Z0-9_ ]+-)*([a-zA-Z0-9_ ]+))?$/)
   .describe("Table or schema alias name.");
@@ -104,7 +150,7 @@ const PATH_SCHEMAS: Record<string, z.ZodTypeAny> = {
   analysisTemplateArn: arn,
   name: alias,
   resourceArn: arn,
-  type: z.string().min(1).max(64).describe("Schema analysis rule type."),
+  type: bounded(64).describe("Schema analysis rule type."),
 };
 
 function paramSchema(name: string): z.ZodTypeAny {
@@ -148,7 +194,11 @@ const QUERY_SCHEMAS: Partial<Record<OperationId, Record<string, z.ZodTypeAny>>> 
     schemaType: z.enum(["TABLE"]).optional(),
   },
   UntagResource: {
-    tagKeys: z.array(z.string().min(1).max(128)).min(1).describe("Keys of the tags to remove."),
+    tagKeys: z
+      .array(z.string().min(1).max(128))
+      .min(1)
+      .max(10)
+      .describe("Keys of the tags to remove."),
   },
 };
 
@@ -185,6 +235,7 @@ function buildTool(operationId: OperationId): McpTool {
     path: endpoint.path,
     inputSchema,
     handler: async (input: unknown, client?: CleanRoomsClient): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = inputSchema.parse(input) as Record<string, unknown>;
       const pathParams: PathParams = {};
       for (const name of names) {
