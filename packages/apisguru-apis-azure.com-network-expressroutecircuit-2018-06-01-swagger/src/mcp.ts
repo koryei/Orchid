@@ -57,16 +57,32 @@ const CIRCUIT_BASE =
 const PEERING_BASE = `${CIRCUIT_BASE}/peerings/{peeringName}`;
 const CONNECTION_BASE = `${PEERING_BASE}/connections/{connectionName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription");
+/** Hard limits that keep hostile MCP input from exhausting the server. */
+export const MAX_INPUT_DEPTH = 12;
+export const MAX_INPUT_BYTES = 262_144;
+const MAX_TEXT = 512;
+const MAX_LIST = 1_024;
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+
+/** Short, bounded, path-safe identifier accepted in URL segments. */
+const segment = (limit: number, label: string): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(limit)
+    .regex(/^[\w.-]+$/)
+    .describe(label);
+
+const subscriptionIdSchema = segment(
+  256,
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription"
+);
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
   .optional()
   .describe("Client API version override (defaults to 2018-06-01)");
 
@@ -77,44 +93,47 @@ const resourceGroupNameSchema = z
   .regex(/^[-\w.()]+$/)
   .describe("The name of the resource group");
 
-const circuitNameSchema = z.string().min(1).max(256).describe("The name of the express route circuit");
+const circuitNameSchema = segment(256, "The name of the express route circuit");
 
-const peeringNameSchema = z.string().min(1).max(256).describe("The name of the peering");
+const peeringNameSchema = segment(256, "The name of the peering");
 
-const authorizationNameSchema = z.string().min(1).max(256).describe("The name of the authorization");
+const authorizationNameSchema = segment(256, "The name of the authorization");
 
-const connectionNameSchema = z.string().min(1).max(256).describe("The name of the express route circuit connection");
+const connectionNameSchema = segment(256, "The name of the express route circuit connection");
 
-const devicePathSchema = z.string().min(1).max(256).describe("The path of the device");
+const devicePathSchema = segment(256, "The path of the device");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().min(1).max(128).regex(/^[\w.\-/]+$/), z.string().max(MAX_TEXT))
+  .refine((tags) => Object.keys(tags).length <= MAX_LIST, { message: "Too many tags" })
+  .describe("Resource tags");
 
 const resourceFields = {
-  id: z.string().optional().describe("Resource ID"),
-  location: z.string().optional().describe("Resource location"),
-  name: z.string().optional().describe("Resource name"),
+  id: z.string().max(MAX_TEXT).optional().describe("Resource ID"),
+  location: z.string().max(MAX_TEXT).optional().describe("Resource location"),
+  name: z.string().max(MAX_TEXT).optional().describe("Resource name"),
   tags: tagsSchema.optional(),
-  type: z.string().optional().describe("Resource type"),
+  type: z.string().max(MAX_TEXT).optional().describe("Resource type"),
 };
 
 const skuSchema = z
   .object({
     family: z.enum(["UnlimitedData", "MeteredData"]).optional(),
-    name: z.string().optional().describe("The name of the SKU"),
+    name: z.string().max(MAX_TEXT).optional().describe("The name of the SKU"),
     tier: z.enum(["Standard", "Premium"]).optional(),
   })
   .strict();
 
 const peeringConfigSchema = z
   .object({
-    advertisedCommunities: z.array(z.string()).optional(),
-    advertisedPublicPrefixes: z.array(z.string()).optional(),
+    advertisedCommunities: z.array(z.string().max(MAX_TEXT)).max(MAX_LIST).optional(),
+    advertisedPublicPrefixes: z.array(z.string().max(MAX_TEXT)).max(MAX_LIST).optional(),
     advertisedPublicPrefixesState: z
       .enum(["NotConfigured", "Configuring", "Configured", "ValidationNeeded"])
       .optional(),
     customerASN: z.number().int().optional(),
     legacyMode: z.number().int().optional(),
-    routingRegistryName: z.string().optional(),
+    routingRegistryName: z.string().max(MAX_TEXT).optional(),
   })
   .strict();
 
@@ -127,12 +146,12 @@ const statsSchema = z
   })
   .strict();
 
-const subResourceSchema = z.object({ id: z.string().optional() }).strict();
+const subResourceSchema = z.object({ id: z.string().max(MAX_TEXT).optional() }).strict();
 
 const connectionPropertiesSchema = z
   .object({
-    addressPrefix: z.string().optional(),
-    authorizationKey: z.string().optional(),
+    addressPrefix: z.string().max(MAX_TEXT).optional(),
+    authorizationKey: z.string().max(MAX_TEXT).optional(),
     expressRouteCircuitPeering: subResourceSchema.optional(),
     peerExpressRouteCircuitPeering: subResourceSchema.optional(),
   })
@@ -140,9 +159,9 @@ const connectionPropertiesSchema = z
 
 const connectionBodySchema = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: z.string().max(MAX_TEXT).optional(),
+    id: z.string().max(MAX_TEXT).optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     properties: connectionPropertiesSchema.optional(),
   })
   .strict();
@@ -150,27 +169,27 @@ const connectionBodySchema = z
 const peeringPropertiesSchema = z
   .object({
     azureASN: z.number().int().optional(),
-    connections: z.array(z.lazy(() => connectionBodySchema)).optional(),
-    gatewayManagerEtag: z.string().optional(),
+    connections: z.array(z.lazy(() => connectionBodySchema)).max(MAX_LIST).optional(),
+    gatewayManagerEtag: z.string().max(MAX_TEXT).optional(),
     ipv6PeeringConfig: z
       .object({
         microsoftPeeringConfig: peeringConfigSchema.optional(),
-        primaryPeerAddressPrefix: z.string().optional(),
-        secondaryPeerAddressPrefix: z.string().optional(),
+        primaryPeerAddressPrefix: z.string().max(MAX_TEXT).optional(),
+        secondaryPeerAddressPrefix: z.string().max(MAX_TEXT).optional(),
         state: z.enum(["Disabled", "Enabled"]).optional(),
       })
       .strict()
       .optional(),
-    lastModifiedBy: z.string().optional(),
+    lastModifiedBy: z.string().max(MAX_TEXT).optional(),
     microsoftPeeringConfig: peeringConfigSchema.optional(),
     peerASN: z.number().int().min(1).max(4294967295).optional(),
     peeringType: z.enum(["AzurePublicPeering", "AzurePrivatePeering", "MicrosoftPeering"]).optional(),
-    primaryAzurePort: z.string().optional(),
-    primaryPeerAddressPrefix: z.string().optional(),
-    provisioningState: z.string().optional(),
-    secondaryAzurePort: z.string().optional(),
-    secondaryPeerAddressPrefix: z.string().optional(),
-    sharedKey: z.string().optional(),
+    primaryAzurePort: z.string().max(MAX_TEXT).optional(),
+    primaryPeerAddressPrefix: z.string().max(MAX_TEXT).optional(),
+    provisioningState: z.string().max(MAX_TEXT).optional(),
+    secondaryAzurePort: z.string().max(MAX_TEXT).optional(),
+    secondaryPeerAddressPrefix: z.string().max(MAX_TEXT).optional(),
+    sharedKey: z.string().max(MAX_TEXT).optional(),
     state: z.enum(["Disabled", "Enabled"]).optional(),
     stats: statsSchema.optional(),
     vlanId: z.number().int().optional(),
@@ -179,26 +198,26 @@ const peeringPropertiesSchema = z
 
 const peeringBodySchema = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: z.string().max(MAX_TEXT).optional(),
+    id: z.string().max(MAX_TEXT).optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     properties: peeringPropertiesSchema.optional(),
   })
   .strict();
 
 const authorizationPropertiesSchema = z
   .object({
-    authorizationKey: z.string().optional(),
+    authorizationKey: z.string().max(MAX_TEXT).optional(),
     authorizationUseStatus: z.enum(["Available", "InUse"]).optional(),
-    provisioningState: z.string().optional(),
+    provisioningState: z.string().max(MAX_TEXT).optional(),
   })
   .strict();
 
 const authorizationBodySchema = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: z.string().max(MAX_TEXT).optional(),
+    id: z.string().max(MAX_TEXT).optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     properties: authorizationPropertiesSchema.optional(),
   })
   .strict();
@@ -206,18 +225,18 @@ const authorizationBodySchema = z
 const circuitPropertiesSchema = z
   .object({
     allowClassicOperations: z.boolean().optional(),
-    authorizations: z.array(z.lazy(() => authorizationBodySchema)).optional(),
-    circuitProvisioningState: z.string().optional(),
-    gatewayManagerEtag: z.string().optional(),
-    peerings: z.array(z.lazy(() => peeringBodySchema)).optional(),
-    provisioningState: z.string().optional(),
-    serviceKey: z.string().optional(),
-    serviceProviderNotes: z.string().optional(),
+    authorizations: z.array(z.lazy(() => authorizationBodySchema)).max(MAX_LIST).optional(),
+    circuitProvisioningState: z.string().max(MAX_TEXT).optional(),
+    gatewayManagerEtag: z.string().max(MAX_TEXT).optional(),
+    peerings: z.array(z.lazy(() => peeringBodySchema)).max(MAX_LIST).optional(),
+    provisioningState: z.string().max(MAX_TEXT).optional(),
+    serviceKey: z.string().max(MAX_TEXT).optional(),
+    serviceProviderNotes: z.string().max(MAX_TEXT).optional(),
     serviceProviderProperties: z
       .object({
         bandwidthInMbps: z.number().int().optional(),
-        peeringLocation: z.string().optional(),
-        serviceProviderName: z.string().optional(),
+        peeringLocation: z.string().max(MAX_TEXT).optional(),
+        serviceProviderName: z.string().max(MAX_TEXT).optional(),
       })
       .strict()
       .optional(),
@@ -230,7 +249,7 @@ const circuitPropertiesSchema = z
 const circuitBodySchema = z
   .object({
     ...resourceFields,
-    etag: z.string().optional(),
+    etag: z.string().max(MAX_TEXT).optional(),
     properties: circuitPropertiesSchema.optional(),
     sku: skuSchema.optional(),
   })
@@ -305,14 +324,48 @@ const connectionSchema = z
 
 const connectionWithBodySchema = connectionSchema.extend({ body: connectionBodySchema }).strict();
 
+/** Reject prototype-polluting keys and over-deep structures before Zod runs. */
+export function assertSafeInput(value: unknown, depth = 0): string | undefined {
+  if (depth > MAX_INPUT_DEPTH) {
+    return "Input nesting too deep";
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const problem = assertSafeInput(item, depth + 1);
+      if (problem) return problem;
+    }
+    return undefined;
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (UNSAFE_KEYS.includes(key)) {
+        return "Unsafe key in input";
+      }
+      const problem = assertSafeInput(record[key], depth + 1);
+      if (problem) return problem;
+    }
+  }
+  return undefined;
+}
+
+/** Strip bearer tokens and long opaque secrets from any text before it leaves the server. */
+export function redact(text: string): string {
+  return text
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
+    .replace(/(authorization|shared|service|access|refresh)[-_]?(key|token)\s*[:=]\s*[^\s"',;]+/gi, "$1$2=[redacted]")
+    .slice(0, 400);
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const message = redact(raw);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -324,6 +377,13 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const unsafe = assertSafeInput(input);
+  if (unsafe) {
+    return errorResult(new Error(unsafe));
+  }
+  if (JSON.stringify(input ?? null).length > MAX_INPUT_BYTES) {
+    return errorResult(new Error("Input payload too large"));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -758,7 +818,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
