@@ -4,10 +4,12 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to
- * {@link ConnectorsClient}.
+ * {@link ConnectorsClient}. Untrusted arguments are validated, bounded and
+ * sanitised before they reach the transport.
  */
 import { z } from "zod";
 import { ConnectorsClient } from "./client";
+import { checkBoundedJson } from "./security";
 
 /** A single MCP tool exposing one Connectors operation. */
 export interface McpTool {
@@ -28,9 +30,14 @@ interface ToolConfig<S extends z.ZodTypeAny> {
   handler: (input: z.infer<S>, client: ConnectorsClient) => Promise<unknown>;
 }
 
+/** Bounds applied to untrusted JSON accepted by MCP tool arguments. */
+const JSON_LIMITS = { maxDepth: 8, maxNodes: 512, maxStringLength: 4096 } as const;
+
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
- * schema output, while the exported tool re-validates untrusted input.
+ * schema output, while the exported tool re-validates untrusted input. Invalid
+ * input raises a message built only from issue paths and issue messages, so
+ * attacker supplied values are never echoed back.
  */
 function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
   return {
@@ -39,56 +46,95 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: ConnectorsClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: ConnectorsClient): Promise<unknown> => {
+      const parsed = config.inputSchema.safeParse(args);
+      if (!parsed.success) {
+        const details = parsed.error.issues
+          .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+          .join("; ");
+        throw new Error(`Invalid arguments for MCP tool "${config.name}": ${details}`);
+      }
+      return config.handler(parsed.data as z.infer<S>, client);
+    },
   };
 }
 
 // ---- shared parameter schemas ---------------------------------------------
+
+/**
+ * Google Cloud resource names use `/` separated segments. Traversal segments,
+ * empty segments, encoded separators and prototype-polluting names are refused.
+ */
+function isSafeResourceName(value: string): boolean {
+  if (value.length === 0 || value.startsWith("/") || value.endsWith("/")) return false;
+  if (value.includes("//") || value.includes("..")) return false;
+  if (value.includes("%") || value.includes("\\")) return false;
+  if (/(^|\/)(__proto__|constructor|prototype)(\/|$)/.test(value)) return false;
+  return true;
+}
 
 const resourceName = z
   .string()
   .min(3)
   .max(1024)
   .regex(/^[A-Za-z0-9_./-]+$/, "Resource names may only contain letters, digits, '_', '.', '/' and '-'")
+  .refine(isSafeResourceName, "Resource names must not contain traversal or polluting segments")
   .describe("Fully qualified Google Cloud resource name, e.g. projects/p/locations/l/connections/c");
 
 const parentName = resourceName.describe("Parent resource name, e.g. projects/p/locations/l");
 
 const pageSize = z.number().int().positive().max(1000).optional().describe("Maximum number of results per page");
-const pageToken = z.string().min(1).optional().describe("Token for the next page of results");
-const filter = z.string().min(1).optional().describe("AIP-160 filter expression");
-const orderBy = z.string().min(1).optional().describe("Field used to order the results");
+const pageToken = z.string().min(1).max(4096).optional().describe("Token for the next page of results");
+const filter = z.string().min(1).max(4096).optional().describe("AIP-160 filter expression");
+const orderBy = z.string().min(1).max(1024).optional().describe("Field used to order the results");
 const updateMask = z
   .string()
   .min(1)
+  .max(1024)
   .optional()
   .describe("Comma separated list of fields to update, relative to the resource");
 
-const jsonObject = z.record(z.string(), z.unknown());
+/** Open JSON object bounded against deep nesting, huge payloads and pollution. */
+const jsonObject = z
+  .record(z.string(), z.unknown())
+  .superRefine((value, ctx) => {
+    const issue = checkBoundedJson(value, JSON_LIMITS);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  });
+
+const labelMap = z
+  .record(z.string().max(63), z.string().max(63))
+  .superRefine((value, ctx) => {
+    const issue = checkBoundedJson(value, JSON_LIMITS);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  });
 
 const managedZoneSchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    dns: z.string().optional(),
-    targetProject: z.string().optional(),
-    targetVpc: z.string().optional(),
-    labels: z.record(z.string(), z.string()).optional(),
+    name: z.string().max(1024).optional(),
+    description: z.string().max(1024).optional(),
+    dns: z.string().max(255).optional(),
+    targetProject: z.string().max(255).optional(),
+    targetVpc: z.string().max(255).optional(),
+    labels: labelMap.optional(),
   })
   .strict()
   .describe("Managed DNS zone resource");
 
 const connectionSchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    connectorVersion: z.string().optional(),
-    configVariables: z.array(jsonObject).optional(),
+    name: z.string().max(1024).optional(),
+    description: z.string().max(1024).optional(),
+    connectorVersion: z.string().max(1024).optional(),
+    configVariables: z.array(jsonObject).max(64).optional(),
     authConfig: jsonObject.optional(),
-    destinationConfigs: z.array(jsonObject).optional(),
-    serviceAccount: z.string().optional(),
-    labels: z.record(z.string(), z.string()).optional(),
+    destinationConfigs: z.array(jsonObject).max(64).optional(),
+    serviceAccount: z.string().max(1024).optional(),
+    labels: labelMap.optional(),
     suspended: z.boolean().optional(),
   })
   .strict()
@@ -96,50 +142,50 @@ const connectionSchema = z
 
 const customConnectorSchema = z
   .object({
-    name: z.string().optional(),
-    displayName: z.string().optional(),
-    description: z.string().optional(),
+    name: z.string().max(1024).optional(),
+    displayName: z.string().max(256).optional(),
+    description: z.string().max(1024).optional(),
     customConnectorType: z.enum(["CUSTOM_CONNECTOR_TYPE_UNSPECIFIED", "OPEN_API", "PROTO"]).optional(),
-    activeConnectorVersions: z.array(z.string()).optional(),
-    labels: z.record(z.string(), z.string()).optional(),
-    logo: z.string().optional(),
+    activeConnectorVersions: z.array(z.string().max(1024)).max(64).optional(),
+    labels: labelMap.optional(),
+    logo: z.string().max(4096).optional(),
   })
   .strict()
   .describe("Customer-defined connector resource");
 
 const customConnectorVersionSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().max(1024).optional(),
     authConfig: jsonObject.optional(),
-    backendVariableTemplates: z.array(jsonObject).optional(),
-    destinationConfigs: z.array(jsonObject).optional(),
+    backendVariableTemplates: z.array(jsonObject).max(64).optional(),
+    destinationConfigs: z.array(jsonObject).max(64).optional(),
     enableBackendDestinationConfig: z.boolean().optional(),
-    serviceAccount: z.string().optional(),
-    specLocation: z.string().optional(),
+    serviceAccount: z.string().max(1024).optional(),
+    specLocation: z.string().max(4096).optional(),
     state: z.enum(["STATE_UNSPECIFIED", "ACTIVE", "DEPRECATED"]).optional(),
-    labels: z.record(z.string(), z.string()).optional(),
+    labels: labelMap.optional(),
   })
   .strict()
   .describe("A specific version of a customer-defined connector");
 
 const endpointAttachmentSchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    serviceAttachment: z.string().optional(),
-    labels: z.record(z.string(), z.string()).optional(),
+    name: z.string().max(1024).optional(),
+    description: z.string().max(1024).optional(),
+    serviceAttachment: z.string().max(1024).optional(),
+    labels: labelMap.optional(),
   })
   .strict()
   .describe("Private Service Connect endpoint attachment resource");
 
 const eventSubscriptionSchema = z
   .object({
-    name: z.string().optional(),
-    eventTypeId: z.string().optional(),
+    name: z.string().max(1024).optional(),
+    eventTypeId: z.string().max(256).optional(),
     destination: jsonObject.optional(),
     jms: jsonObject.optional(),
-    subscriber: z.string().optional(),
-    subscriberLink: z.string().optional(),
+    subscriber: z.string().max(1024).optional(),
+    subscriberLink: z.string().max(1024).optional(),
     status: jsonObject.optional(),
   })
   .strict()
@@ -154,20 +200,21 @@ const listenEventRequestSchema = z
 
 const iamPolicySchema = z
   .object({
-    version: z.number().int().nonnegative().optional(),
+    version: z.number().int().nonnegative().max(3).optional(),
     bindings: z
       .array(
         z
           .object({
-            role: z.string().optional(),
-            members: z.array(z.string()).optional(),
+            role: z.string().max(256).optional(),
+            members: z.array(z.string().max(512)).max(256).optional(),
             condition: jsonObject.optional(),
           })
           .strict()
       )
+      .max(256)
       .optional(),
-    auditConfigs: z.array(jsonObject).optional(),
-    etag: z.string().optional(),
+    auditConfigs: z.array(jsonObject).max(64).optional(),
+    etag: z.string().max(256).optional(),
   })
   .strict()
   .describe("IAM policy document");
@@ -178,7 +225,7 @@ const setIamPolicyRequestSchema = z
   .describe("Request to replace the IAM policy of a resource");
 
 const testIamPermissionsRequestSchema = z
-  .object({ permissions: z.array(z.string().min(1)).optional() })
+  .object({ permissions: z.array(z.string().min(1).max(256)).max(256).optional() })
   .strict()
   .describe("Request listing the permissions to check");
 
@@ -250,7 +297,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Gets a runtime action schema exposed by a connection.",
     method: "GET",
     path: "/v1/{name}:getAction",
-    inputSchema: z.object({ name: resourceName, actionId: z.string().min(1).optional() }).strict(),
+    inputSchema: z.object({ name: resourceName, actionId: z.string().min(1).max(256).optional() }).strict(),
     handler: (input, client) => client.getAction(input.name, { actionId: input.actionId }),
   }),
   defineTool({
@@ -258,7 +305,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Gets a runtime entity type schema exposed by a connection.",
     method: "GET",
     path: "/v1/{name}:getEntityType",
-    inputSchema: z.object({ name: resourceName, entityId: z.string().min(1).optional() }).strict(),
+    inputSchema: z.object({ name: resourceName, entityId: z.string().min(1).max(256).optional() }).strict(),
     handler: (input, client) => client.getEntityType(input.name, { entityId: input.entityId }),
   }),
   defineTool({
@@ -358,7 +405,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Creates a new connection in a given project and location.",
     method: "POST",
     path: "/v1/{parent}/connections",
-    inputSchema: z.object({ parent: parentName, connectionId: z.string().min(1).optional(), body: connectionSchema }).strict(),
+    inputSchema: z
+      .object({ parent: parentName, connectionId: z.string().min(1).max(256).optional(), body: connectionSchema })
+      .strict(),
     handler: (input, client) =>
       client.createConnection(input.parent, input.body, { connectionId: input.connectionId }),
   }),
@@ -392,7 +441,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentName,
-        customConnectorVersionId: z.string().min(1).optional(),
+        customConnectorVersionId: z.string().min(1).max(256).optional(),
         body: customConnectorVersionSchema,
       })
       .strict(),
@@ -420,7 +469,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/customConnectors",
     inputSchema: z
-      .object({ parent: parentName, customConnectorId: z.string().min(1).optional(), body: customConnectorSchema })
+      .object({
+        parent: parentName,
+        customConnectorId: z.string().min(1).max(256).optional(),
+        body: customConnectorSchema,
+      })
       .strict(),
     handler: (input, client) =>
       client.createCustomConnector(input.parent, input.body, { customConnectorId: input.customConnectorId }),
@@ -447,7 +500,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentName,
-        endpointAttachmentId: z.string().min(1).optional(),
+        endpointAttachmentId: z.string().min(1).max(256).optional(),
         body: endpointAttachmentSchema,
       })
       .strict(),
@@ -478,7 +531,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentName,
-        eventSubscriptionId: z.string().min(1).optional(),
+        eventSubscriptionId: z.string().min(1).max(256).optional(),
         body: eventSubscriptionSchema,
       })
       .strict(),
@@ -515,7 +568,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Creates a new managed zone in a given project and location.",
     method: "POST",
     path: "/v1/{parent}/managedZones",
-    inputSchema: z.object({ parent: parentName, managedZoneId: z.string().min(1).optional(), body: managedZoneSchema }).strict(),
+    inputSchema: z
+      .object({ parent: parentName, managedZoneId: z.string().min(1).max(256).optional(), body: managedZoneSchema })
+      .strict(),
     handler: (input, client) =>
       client.createManagedZone(input.parent, input.body, { managedZoneId: input.managedZoneId }),
   }),

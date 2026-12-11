@@ -10,4 +10,16 @@ export type {
 } from "./client";
 export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "./mcp";
 export type { McpTool } from "./mcp";
+export {
+  assertHeaderName,
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafeQueryKey,
+  checkBoundedJson,
+  encodePathValue,
+  redactSecrets,
+  redactUrl,
+  rejectHeaderInjection,
+} from "./security";
+export type { JsonLimits } from "./security";
 export type * from "./types";

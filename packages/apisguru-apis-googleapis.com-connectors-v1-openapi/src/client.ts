@@ -44,6 +44,16 @@ import type {
   TestIamPermissionsRequest,
   TestIamPermissionsResponse,
 } from "./types";
+import {
+  assertHeaderName,
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafeQueryKey,
+  encodePathValue,
+  redactSecrets,
+  redactUrl,
+  rejectHeaderInjection,
+} from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -120,35 +130,13 @@ export class ConnectorsApiError extends Error {
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://connectors.googleapis.com/";
-
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("\\") || raw.includes("%")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  if (raw.split("/").some((segment) => segment === ".." || segment === ".")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return raw.split("/").map((segment) => encodeURIComponent(segment)).join("/");
-}
+const HTTP_METHOD = /^[A-Z]+$/;
 
 /**
  * Resolves a templated path against the configured base URL. Path parameters
  * keep their resource-name slashes but every segment is percent-encoded and
  * traversal segments are rejected, so the resolved URL can never escape the
- * configured origin.
+ * configured origin. Embedded credentials and non-http(s) schemes are refused.
  */
 export function buildUrl(
   baseUrl: string,
@@ -156,10 +144,7 @@ export function buildUrl(
   pathParams?: Record<string, string | number | boolean>,
   query?: Record<string, QueryValue>
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = assertSafeBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -170,11 +155,12 @@ export function buildUrl(
   const basePath = base.pathname.replace(/\/+$/, "");
   const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
   const url = new URL(`${base.origin}${basePath}${relative}`);
-  if (url.origin !== base.origin) {
+  if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
     throw new Error("Resolved URL escaped the configured origin");
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
+      assertSafeQueryKey(key);
       if (value !== undefined) {
         url.searchParams.set(key, String(value));
       }
@@ -216,8 +202,10 @@ export class ConnectorsClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private refreshInFlight?: Promise<string | undefined>;
 
   constructor(options: ConnectorsClientOptions = {}) {
+    assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.token = options.token;
     this.getToken = options.getToken;
@@ -229,9 +217,36 @@ export class ConnectorsClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
+  /**
+   * Resolves the bearer token. Concurrent callers share one in-flight
+   * refresh so a rotated token is fetched exactly once (no refresh race).
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return undefined;
+    }
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = Promise.resolve()
+        .then(() => this.getToken?.())
+        .finally(() => {
+          this.refreshInFlight = undefined;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    if (!HTTP_METHOD.test(method)) {
+      throw new Error(`Invalid HTTP method: ${method}`);
+    }
+    if (opts.body !== undefined) {
+      assertSafeJson(opts.body);
+    }
+    const bearer = await this.resolveToken();
     const query: Record<string, QueryValue> = { ...opts.query };
     if (!bearer && this.apiKey !== undefined && query.key === undefined) {
       query.key = this.apiKey;
@@ -256,11 +271,11 @@ export class ConnectorsClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions, bearer: string | undefined): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertHeaderName(key), rejectHeaderInjection(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
+        headers.set(assertHeaderName(key), rejectHeaderInjection(value));
       }
     }
     if (bearer) {
@@ -280,7 +295,13 @@ export class ConnectorsClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new ConnectorsApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const safeUrl = redactUrl(url);
+      const message = redactSecrets(`HTTP ${response.status} for ${method} ${safeUrl}`, [
+        bearer,
+        this.apiKey,
+        this.token,
+      ]);
+      const error = new ConnectorsApiError(message, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
