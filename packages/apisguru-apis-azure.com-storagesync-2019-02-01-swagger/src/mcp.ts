@@ -42,16 +42,83 @@ const CE = `${SG}/cloudEndpoints/{cloudEndpointName}`;
 const SE = `${SG}/serverEndpoints/{serverEndpointName}`;
 const WF = `${SVC}/workflows/{workflowId}`;
 
+const MAX_SEGMENT_LENGTH = 512;
+const MAX_STRING_LENGTH = 65_536;
+const MAX_ARRAY_ITEMS = 1_000;
+const MAX_JSON_DEPTH = 16;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Bounded, regex-free string schema for a URL path segment. Uses only linear
+ * string scans so hostile megabyte inputs cannot trigger ReDoS, and rejects
+ * traversal / control-character payloads that would escape the endpoint path.
+ */
+function segmentSchema(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_LENGTH)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: "control characters are not allowed",
+    })
+    .refine((value) => !value.includes("..") && !value.includes("/") && !value.includes("\\"), {
+      message: "path traversal sequences are not allowed",
+    })
+    .refine((value) => !/%2e|%2f|%5c|%00/i.test(value), {
+      message: "encoded path traversal sequences are not allowed",
+    })
+    .describe(description);
+}
+
+function rejectForbiddenKeys(value: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `prototype pollution key "${key}" is not allowed`,
+        path: [key],
+      });
+    }
+  }
+}
+
+/**
+ * Depth-bounded JSON schema. Nesting is limited by the schema itself, so a
+ * deeply nested hostile payload fails after at most `MAX_JSON_DEPTH` levels of
+ * recursion instead of exhausting the stack.
+ */
+function jsonValueSchema(depth: number): z.ZodTypeAny {
+  const primitive = z.union([
+    z.string().max(MAX_STRING_LENGTH),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+  ]);
+  if (depth <= 0) {
+    return primitive;
+  }
+  return z.union([
+    z.string().max(MAX_STRING_LENGTH),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema(depth - 1)).max(MAX_ARRAY_ITEMS),
+    z
+      .record(jsonValueSchema(depth - 1))
+      .superRefine((value, ctx) => rejectForbiddenKeys(value, ctx)),
+  ]);
+}
+
+const jsonBody = jsonValueSchema(MAX_JSON_DEPTH)
+  .optional()
+  .describe("JSON request body forwarded to the ARM endpoint (depth and size bounded)");
+
 const apiVersionField = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Azure api-version query value, defaults to 2019-02-01");
-
-const jsonBody = z
-  .record(z.unknown())
-  .optional()
-  .describe("JSON request body forwarded verbatim to the ARM endpoint");
 
 interface ToolDef {
   readonly name: string;
@@ -63,17 +130,17 @@ interface ToolDef {
   readonly schema: z.ZodTypeAny;
 }
 
-const sub = { subscriptionId: z.string().min(1).describe("The ID of the target subscription") };
+const sub = { subscriptionId: segmentSchema("The ID of the target subscription") };
 const rg = {
-  resourceGroupName: z.string().min(1).describe("The name of the resource group"),
+  resourceGroupName: segmentSchema("The name of the resource group"),
 };
 const svc = {
-  storageSyncServiceName: z.string().min(1).describe("Name of Storage Sync Service resource"),
+  storageSyncServiceName: segmentSchema("Name of Storage Sync Service resource"),
 };
-const sg = { syncGroupName: z.string().min(1).describe("Name of Sync Group resource") };
-const ce = { cloudEndpointName: z.string().min(1).describe("Name of Cloud Endpoint object") };
-const se = { serverEndpointName: z.string().min(1).describe("Name of Server Endpoint object") };
-const wf = { workflowId: z.string().min(1).describe("workflow Id") };
+const sg = { syncGroupName: segmentSchema("Name of Sync Group resource") };
+const ce = { cloudEndpointName: segmentSchema("Name of Cloud Endpoint object") };
+const se = { serverEndpointName: segmentSchema("Name of Server Endpoint object") };
+const wf = { workflowId: segmentSchema("workflow Id") };
 
 function toolSchema(shape: z.ZodRawShape): z.ZodTypeAny {
   return z.object({ ...shape, apiVersion: apiVersionField, body: jsonBody }).strict();
@@ -108,7 +175,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability",
     "StorageSyncServices_CheckNameAvailability",
     ["subscriptionId", "locationName"],
-    { ...sub, locationName: z.string().min(1).describe("The desired region for the name check") }
+    { ...sub, locationName: segmentSchema("The desired region for the name check") }
   ),
   def(
     "storage_sync_services_list_by_subscription",
@@ -180,7 +247,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     `${SVC}/registeredServers/{serverId}`,
     "RegisteredServers_Delete",
     ["subscriptionId", "resourceGroupName", "storageSyncServiceName", "serverId"],
-    { ...sub, ...rg, ...svc, serverId: z.string().min(1).describe("GUID identifying the on-premises server") }
+    { ...sub, ...rg, ...svc, serverId: segmentSchema("GUID identifying the on-premises server") }
   ),
   def(
     "registered_servers_get",
@@ -189,7 +256,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     `${SVC}/registeredServers/{serverId}`,
     "RegisteredServers_Get",
     ["subscriptionId", "resourceGroupName", "storageSyncServiceName", "serverId"],
-    { ...sub, ...rg, ...svc, serverId: z.string().min(1).describe("GUID identifying the on-premises server") }
+    { ...sub, ...rg, ...svc, serverId: segmentSchema("GUID identifying the on-premises server") }
   ),
   def(
     "registered_servers_create",
@@ -198,7 +265,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     `${SVC}/registeredServers/{serverId}`,
     "RegisteredServers_Create",
     ["subscriptionId", "resourceGroupName", "storageSyncServiceName", "serverId"],
-    { ...sub, ...rg, ...svc, serverId: z.string().min(1).describe("GUID identifying the on-premises server") }
+    { ...sub, ...rg, ...svc, serverId: segmentSchema("GUID identifying the on-premises server") }
   ),
   def(
     "registered_servers_trigger_rollover",
@@ -207,7 +274,7 @@ const TOOL_DEFS: readonly ToolDef[] = [
     `${SVC}/registeredServers/{serverId}/triggerRollover`,
     "RegisteredServers_triggerRollover",
     ["subscriptionId", "resourceGroupName", "storageSyncServiceName", "serverId"],
-    { ...sub, ...rg, ...svc, serverId: z.string().min(1).describe("Server Id") }
+    { ...sub, ...rg, ...svc, serverId: segmentSchema("Server Id") }
   ),
   def(
     "sync_groups_list_by_storage_sync_service",
@@ -417,8 +484,14 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function redactSecrets(text: string): string {
+  return text
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, "[REDACTED]");
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
