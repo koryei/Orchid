@@ -2,9 +2,11 @@
  * Zero-dependency TypeScript SDK for the Azure Cost Management API
  * (`apisguru-apis-azure.com-cost-management-costmanagement-2018-08-01-preview-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Retries, timeouts, abort propagation and single-flight OAuth refresh live in
- * `./http`.
+ * Every operation is described once in `./endpoints`; a single generic request
+ * function serves all of them and the typed surface is declared separately so
+ * it costs nothing at runtime. Uses only Web Standards: `fetch`, `URL`,
+ * `Headers` and `AbortController`. Retries, timeouts, abort propagation and
+ * single-flight OAuth refresh live in `./http`.
  */
 import {
   ApiError,
@@ -14,6 +16,7 @@ import {
   type RequestOptions,
   type TokenProvider,
 } from "./http";
+import { ROWS, fill, methodName } from "./endpoints";
 import type {
   Alert,
   AlertListResult,
@@ -41,252 +44,12 @@ export const API_VERSION = "2018-08-01-preview";
 /** Default service root taken from the OpenAPI document servers section. */
 export const DEFAULT_BASE_URL = "https://management.azure.com";
 
-const C = "/providers/Microsoft.CostManagement";
-const BILLING = "/providers/Microsoft.Billing";
-const MGMT = "/providers/Microsoft.Management/managementGroups";
-
-const BILLING_ACCOUNT = `${BILLING}/billingAccounts`;
-const DEPARTMENT = `${BILLING}/departments`;
-const MANAGEMENT_GROUP = `${MGMT}`;
-const SUBSCRIPTION = "/subscriptions";
-const RESOURCE_GROUP = "/resourceGroups";
-const RESOURCE_GROUP_LOWER = "/resourcegroups";
-
-function pAlertBillingAccount(): string {
-  return `${BILLING_ACCOUNT}/{billingAccountId}${C}/alerts`;
-}
-function pAlertDepartment(): string {
-  return `${BILLING_ACCOUNT}/{billingAccountId}/departments/{departmentId}${C}/alerts`;
-}
-function pAlertEnrollmentAccount(): string {
-  return `${BILLING_ACCOUNT}/{billingAccountId}/enrollmentAccounts/{enrollmentAccountId}${C}/alerts`;
-}
-function pAlertManagementGroup(): string {
-  return `${MANAGEMENT_GROUP}/{managementGroupId}${C}/alerts`;
-}
-function pAlertSubscription(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${C}/alerts`;
-}
-function pAlertResourceGroup(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${RESOURCE_GROUP}/{resourceGroupName}${C}/alerts`;
-}
-function pReportBillingAccount(): string {
-  return `${BILLING_ACCOUNT}/{billingAccountId}${C}/reports`;
-}
-function pReportDepartment(): string {
-  return `${DEPARTMENT}/{departmentId}${C}/reports`;
-}
-function pReportSubscription(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${C}/reports`;
-}
-function pReportResourceGroup(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${RESOURCE_GROUP}/{resourceGroupName}${C}/reports`;
-}
-function pConnectorSubscription(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${C}/connectors`;
-}
-function pConnectorResourceGroup(): string {
-  return `${SUBSCRIPTION}/{subscriptionId}${RESOURCE_GROUP_LOWER}/{resourceGroupName}${C}/connectors`;
-}
-
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: pAlertDepartment(), operationId: "Alerts_ListByDepartment" },
-  { method: "GET", path: `${pAlertDepartment()}/{alertId}`, operationId: "Alerts_GetByDepartment" },
-  {
-    method: "PATCH",
-    path: `${pAlertDepartment()}/{alertId}/updateStatus`,
-    operationId: "Alerts_UpdateDepartmentsAlertStatus",
-  },
-  { method: "GET", path: pAlertEnrollmentAccount(), operationId: "Alerts_ListByAccount" },
-  {
-    method: "GET",
-    path: `${pAlertEnrollmentAccount()}/{alertId}`,
-    operationId: "Alerts_GetByAccount",
-  },
-  {
-    method: "PATCH",
-    path: `${pAlertEnrollmentAccount()}/{alertId}/updateStatus`,
-    operationId: "Alerts_UpdateEnrollmentAccountAlertStatus",
-  },
-  {
-    method: "POST",
-    path: `${BILLING_ACCOUNT}/{billingAccountId}${C}/Query`,
-    operationId: "QueryBillingAccount",
-  },
-  { method: "GET", path: pAlertBillingAccount(), operationId: "Alerts_ListByEnrollment" },
-  { method: "GET", path: `${pAlertBillingAccount()}/{alertId}`, operationId: "Alerts_GetByEnrollment" },
-  {
-    method: "PATCH",
-    path: `${pAlertBillingAccount()}/{alertId}/updateStatus`,
-    operationId: "Alerts_UpdateBillingAccountAlertStatus",
-  },
-  {
-    method: "GET",
-    path: `${BILLING_ACCOUNT}/{billingAccountId}${C}/dimensions`,
-    operationId: "BillingAccountDimensions_List",
-  },
-  { method: "GET", path: pReportBillingAccount(), operationId: "Reports_ListByBillingAccount" },
-  {
-    method: "DELETE",
-    path: `${pReportBillingAccount()}/{reportName}`,
-    operationId: "Reports_DeleteByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: `${pReportBillingAccount()}/{reportName}`,
-    operationId: "Reports_GetByBillingAccount",
-  },
-  {
-    method: "PUT",
-    path: `${pReportBillingAccount()}/{reportName}`,
-    operationId: "Reports_CreateOrUpdateByBillingAccount",
-  },
-  {
-    method: "POST",
-    path: `${pReportBillingAccount()}/{reportName}/run`,
-    operationId: "Reports_ExecuteByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: `${pReportBillingAccount()}/{reportName}/runHistory`,
-    operationId: "Reports_GetExecutionHistoryByBillingAccount",
-  },
-  { method: "GET", path: pReportDepartment(), operationId: "Reports_ListByDepartment" },
-  {
-    method: "DELETE",
-    path: `${pReportDepartment()}/{reportName}`,
-    operationId: "Reports_DeleteByDepartment",
-  },
-  { method: "GET", path: `${pReportDepartment()}/{reportName}`, operationId: "Reports_GetByDepartment" },
-  {
-    method: "PUT",
-    path: `${pReportDepartment()}/{reportName}`,
-    operationId: "Reports_CreateOrUpdateByDepartment",
-  },
-  {
-    method: "POST",
-    path: `${pReportDepartment()}/{reportName}/run`,
-    operationId: "Reports_ExecuteByDepartment",
-  },
-  {
-    method: "GET",
-    path: `${pReportDepartment()}/{reportName}/runHistory`,
-    operationId: "Reports_GetExecutionHistoryByDepartment",
-  },
-  { method: "GET", path: `${C}/operations`, operationId: "Operations_List" },
-  { method: "GET", path: pAlertManagementGroup(), operationId: "Alerts_ListByManagementGroups" },
-  {
-    method: "GET",
-    path: `${pAlertManagementGroup()}/{alertId}`,
-    operationId: "Alerts_GetAlertByManagementGroups",
-  },
-  {
-    method: "PATCH",
-    path: `${pAlertManagementGroup()}/{alertId}/UpdateStatus`,
-    operationId: "Alerts_UpdateManagementGroupAlertStatus",
-  },
-  {
-    method: "POST",
-    path: `${SUBSCRIPTION}/{subscriptionId}${C}/Query`,
-    operationId: "QuerySubscription",
-  },
-  { method: "GET", path: pAlertSubscription(), operationId: "Alerts_List" },
-  { method: "GET", path: `${pAlertSubscription()}/{alertId}`, operationId: "Alerts_GetBySubscription" },
-  {
-    method: "PATCH",
-    path: `${pAlertSubscription()}/{alertId}/updateStatus`,
-    operationId: "Alerts_UpdateSubscriptionAlertStatus",
-  },
-  { method: "GET", path: pConnectorSubscription(), operationId: "Connector_List" },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTION}/{subscriptionId}${C}/dimensions`,
-    operationId: "SubscriptionDimensions_List",
-  },
-  { method: "GET", path: pReportSubscription(), operationId: "Reports_List" },
-  { method: "DELETE", path: `${pReportSubscription()}/{reportName}`, operationId: "Reports_Delete" },
-  { method: "GET", path: `${pReportSubscription()}/{reportName}`, operationId: "Reports_Get" },
-  {
-    method: "PUT",
-    path: `${pReportSubscription()}/{reportName}`,
-    operationId: "Reports_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: `${pReportSubscription()}/{reportName}/run`,
-    operationId: "Reports_Execute",
-  },
-  {
-    method: "GET",
-    path: `${pReportSubscription()}/{reportName}/runHistory`,
-    operationId: "Reports_GetExecutionHistory",
-  },
-  { method: "GET", path: pAlertResourceGroup(), operationId: "Alerts_ListByResourceGroupName" },
-  {
-    method: "GET",
-    path: `${pAlertResourceGroup()}/{alertId}`,
-    operationId: "Alerts_GetByResourceGroupName",
-  },
-  {
-    method: "PATCH",
-    path: `${pAlertResourceGroup()}/{alertId}/updateStatus`,
-    operationId: "Alerts_UpdateResourceGroupNameAlertStatus",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTION}/{subscriptionId}${RESOURCE_GROUP}/{resourceGroupName}${C}/dimensions`,
-    operationId: "ResourceGroupDimensions_List",
-  },
-  { method: "GET", path: pReportResourceGroup(), operationId: "Reports_ListByResourceGroupName" },
-  {
-    method: "DELETE",
-    path: `${pReportResourceGroup()}/{reportName}`,
-    operationId: "Reports_DeleteByResourceGroupName",
-  },
-  {
-    method: "GET",
-    path: `${pReportResourceGroup()}/{reportName}`,
-    operationId: "Reports_GetByResourceGroupName",
-  },
-  {
-    method: "PUT",
-    path: `${pReportResourceGroup()}/{reportName}`,
-    operationId: "Reports_CreateOrUpdateByResourceGroupName",
-  },
-  {
-    method: "POST",
-    path: `${pReportResourceGroup()}/{reportName}/run`,
-    operationId: "Reports_ExecuteByResourceGroupName",
-  },
-  {
-    method: "GET",
-    path: `${pReportResourceGroup()}/{reportName}/runHistory`,
-    operationId: "Reports_GetExecutionHistoryByResourceGroupName",
-  },
-  {
-    method: "POST",
-    path: `${SUBSCRIPTION}/{subscriptionId}${RESOURCE_GROUP_LOWER}/{resourceGroupName}${C}/Query`,
-    operationId: "QueryResourceGroup",
-  },
-  { method: "GET", path: pConnectorResourceGroup(), operationId: "Connector_ListByResourceGroupName" },
-  {
-    method: "DELETE",
-    path: `${pConnectorResourceGroup()}/{connectorName}`,
-    operationId: "Connector_Delete",
-  },
-  { method: "GET", path: `${pConnectorResourceGroup()}/{connectorName}`, operationId: "Connector_Get" },
-  {
-    method: "PATCH",
-    path: `${pConnectorResourceGroup()}/{connectorName}`,
-    operationId: "Connector_Update",
-  },
-  {
-    method: "PUT",
-    path: `${pConnectorResourceGroup()}/{connectorName}`,
-    operationId: "Connector_CreateOrUpdate",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Paging / filtering parameters accepted by the list operations. */
 export interface ListParams {
@@ -374,22 +137,12 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Percent-encode one path segment, preventing path traversal via ids. */
-function seg(value: string | number): string {
-  if (typeof value === "number") {
-    return String(value);
-  }
-  if (value.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (value.includes("/") || value.includes("\\")) {
-    throw new Error(`Path parameter must not contain a slash: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
+type Query = Record<string, QueryValue>;
 
-function buildQuery(params: Record<string, QueryValue>): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
+const EMPTY: Record<string, never> = {};
+
+function buildQuery(params: Query): Query {
+  const out: Query = {};
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") {
       out[key] = value;
@@ -398,11 +151,11 @@ function buildQuery(params: Record<string, QueryValue>): Record<string, QueryVal
   return out;
 }
 
-function listQuery(params: ListParams): Record<string, QueryValue> {
+function listQuery(params: ListParams): Query {
   return buildQuery({ $filter: params.filter, $skiptoken: params.skiptoken, $top: params.top });
 }
 
-function dimensionsQuery(params: DimensionsParams): Record<string, QueryValue> {
+function dimensionsQuery(params: DimensionsParams): Query {
   return { ...listQuery(params), $expand: params.expand };
 }
 
@@ -413,7 +166,7 @@ function dimensionsQuery(params: DimensionsParams): Record<string, QueryValue> {
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
  * const { value } = await client.alertsList({ subscriptionId: "00000000-0000-0000-0000-000000000000" });
  */
-export class OrchidClient {
+class OrchidClientBase {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly transport: HttpTransport;
@@ -433,7 +186,7 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query?: Query): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -445,7 +198,7 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query ?? EMPTY)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -453,528 +206,118 @@ export class OrchidClient {
     return url;
   }
 
-  private call<T>(
+  /** Perform one request against a path template resolved by the caller. */
+  call<T>(
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
+    template: string,
+    scope: Record<string, unknown>,
+    query: Query,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    return this.transport.request<T>(method, this.buildUrl(path, query), body, options);
-  }
-
-  // ---------------------------------------------------------------- Alerts
-
-  /** `GET` department alerts. */
-  alertsListByDepartment(
-    scope: BillingAccountScope & DepartmentScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single department alert. */
-  alertsGetByDepartment(
-    scope: BillingAccountScope & DepartmentScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of a department alert. */
-  alertsUpdateDepartmentsAlertStatus(
-    scope: BillingAccountScope & DepartmentScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `GET` enrollment-account alerts. */
-  alertsListByAccount(
-    scope: EnrollmentAccountScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single enrollment-account alert. */
-  alertsGetByAccount(
-    scope: EnrollmentAccountScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of an enrollment-account alert. */
-  alertsUpdateEnrollmentAccountAlertStatus(
-    scope: EnrollmentAccountScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `GET` billing-account alerts. */
-  alertsListByEnrollment(
-    scope: BillingAccountScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single billing-account alert. */
-  alertsGetByEnrollment(
-    scope: BillingAccountScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of a billing-account alert. */
-  alertsUpdateBillingAccountAlertStatus(
-    scope: BillingAccountScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `GET` management-group alerts. */
-  alertsListByManagementGroups(
-    scope: ManagementGroupScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single management-group alert. */
-  alertsGetAlertByManagementGroups(
-    scope: ManagementGroupScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of a management-group alert. */
-  alertsUpdateManagementGroupAlertStatus(
-    scope: ManagementGroupScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts/${seg(scope.alertId)}/UpdateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `GET` subscription alerts. */
-  alertsList(
-    scope: SubscriptionScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single subscription alert. */
-  alertsGetBySubscription(
-    scope: SubscriptionScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of a subscription alert. */
-  alertsUpdateSubscriptionAlertStatus(
-    scope: SubscriptionScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `GET` resource-group alerts. */
-  alertsListByResourceGroupName(
-    scope: ResourceGroupScope,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<AlertListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts`;
-    return this.call("GET", base, listQuery(params), undefined, options);
-  }
-
-  /** `GET` a single resource-group alert. */
-  alertsGetByResourceGroupName(
-    scope: ResourceGroupScope & AlertRef,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` the status of a resource-group alert. */
-  alertsUpdateResourceGroupNameAlertStatus(
-    scope: ResourceGroupScope & AlertRef,
-    body: Alert,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  // ---------------------------------------------------------------- Query
-
-  /** `POST` the usage query of a billing account. */
-  queryBillingAccount(
-    scope: BillingAccountScope,
-    body: ReportDefinition,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/Query`;
-    return this.call("POST", base, {}, body, options);
-  }
-
-  /** `POST` the usage query of a subscription. */
-  querySubscription(
-    scope: SubscriptionScope,
-    body: ReportDefinition,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/Query`;
-    return this.call("POST", base, {}, body, options);
-  }
-
-  /** `POST` the usage query of a resource group. */
-  queryResourceGroup(
-    scope: ResourceGroupScope,
-    body: ReportDefinition,
-    options: RequestOptions = {}
-  ): Promise<QueryResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/Query`;
-    return this.call("POST", base, {}, body, options);
-  }
-
-  // ------------------------------------------------------------ Dimensions
-
-  /** `GET` billing-account dimensions. */
-  billingAccountDimensionsList(
-    scope: BillingAccountScope,
-    params: DimensionsParams = {},
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/dimensions`;
-    return this.call("GET", base, dimensionsQuery(params), undefined, options);
-  }
-
-  /** `GET` subscription dimensions. */
-  subscriptionDimensionsList(
-    scope: SubscriptionScope,
-    params: DimensionsParams = {},
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/dimensions`;
-    return this.call("GET", base, dimensionsQuery(params), undefined, options);
-  }
-
-  /** `GET` resource-group dimensions. */
-  resourceGroupDimensionsList(
-    scope: ResourceGroupScope,
-    params: DimensionsParams = {},
-    options: RequestOptions = {}
-  ): Promise<DimensionsListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/dimensions`;
-    return this.call("GET", base, dimensionsQuery(params), undefined, options);
-  }
-
-  // --------------------------------------------------------------- Reports
-
-  /** `GET` reports of a billing account. */
-  reportsListByBillingAccount(
-    scope: BillingAccountScope,
-    options: RequestOptions = {}
-  ): Promise<ReportListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `DELETE` a report of a billing account. */
-  reportsDeleteByBillingAccount(
-    scope: BillingAccountScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("DELETE", base, {}, undefined, options);
-  }
-
-  /** `GET` a report of a billing account. */
-  reportsGetByBillingAccount(
-    scope: BillingAccountScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PUT` a report of a billing account. */
-  reportsCreateOrUpdateByBillingAccount(
-    scope: BillingAccountScope & ReportRef,
-    body: Report,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("PUT", base, {}, body, options);
-  }
-
-  /** `POST` the execution of a billing-account report. */
-  reportsExecuteByBillingAccount(
-    scope: BillingAccountScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.call("POST", base, {}, undefined, options);
-  }
-
-  /** `GET` the execution history of a billing-account report. */
-  reportsGetExecutionHistoryByBillingAccount(
-    scope: BillingAccountScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<ReportExecutionListResult> {
-    const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `GET` reports of a department. */
-  reportsListByDepartment(
-    scope: DepartmentScope,
-    options: RequestOptions = {}
-  ): Promise<ReportListResult> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `DELETE` a report of a department. */
-  reportsDeleteByDepartment(
-    scope: DepartmentScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("DELETE", base, {}, undefined, options);
-  }
-
-  /** `GET` a report of a department. */
-  reportsGetByDepartment(
-    scope: DepartmentScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PUT` a report of a department. */
-  reportsCreateOrUpdateByDepartment(
-    scope: DepartmentScope & ReportRef,
-    body: Report,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("PUT", base, {}, body, options);
-  }
-
-  /** `POST` the execution of a department report. */
-  reportsExecuteByDepartment(
-    scope: DepartmentScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.call("POST", base, {}, undefined, options);
-  }
-
-  /** `GET` the execution history of a department report. */
-  reportsGetExecutionHistoryByDepartment(
-    scope: DepartmentScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<ReportExecutionListResult> {
-    const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `GET` reports of a subscription. */
-  reportsList(scope: SubscriptionScope, options: RequestOptions = {}): Promise<ReportListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `DELETE` a subscription report. */
-  reportsDelete(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<void> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("DELETE", base, {}, undefined, options);
-  }
-
-  /** `GET` a subscription report. */
-  reportsGet(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<Report> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PUT` a subscription report. */
-  reportsCreateOrUpdate(
-    scope: SubscriptionScope & ReportRef,
-    body: Report,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("PUT", base, {}, body, options);
-  }
-
-  /** `POST` the execution of a subscription report. */
-  reportsExecute(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<void> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.call("POST", base, {}, undefined, options);
-  }
-
-  /** `GET` the execution history of a subscription report. */
-  reportsGetExecutionHistory(
-    scope: SubscriptionScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<ReportExecutionListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `GET` reports of a resource group. */
-  reportsListByResourceGroupName(
-    scope: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<ReportListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `DELETE` a resource-group report. */
-  reportsDeleteByResourceGroupName(
-    scope: ResourceGroupScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("DELETE", base, {}, undefined, options);
-  }
-
-  /** `GET` a resource-group report. */
-  reportsGetByResourceGroupName(
-    scope: ResourceGroupScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PUT` a resource-group report. */
-  reportsCreateOrUpdateByResourceGroupName(
-    scope: ResourceGroupScope & ReportRef,
-    body: Report,
-    options: RequestOptions = {}
-  ): Promise<Report> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.call("PUT", base, {}, body, options);
-  }
-
-  /** `POST` the execution of a resource-group report. */
-  reportsExecuteByResourceGroupName(
-    scope: ResourceGroupScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.call("POST", base, {}, undefined, options);
-  }
-
-  /** `GET` the execution history of a resource-group report. */
-  reportsGetExecutionHistoryByResourceGroupName(
-    scope: ResourceGroupScope & ReportRef,
-    options: RequestOptions = {}
-  ): Promise<ReportExecutionListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  // ------------------------------------------------------------- Connectors
-
-  /** `GET` connector definitions of a subscription. */
-  connectorList(
-    scope: SubscriptionScope,
-    options: RequestOptions = {}
-  ): Promise<ConnectorDefinitionListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/connectors`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `GET` connector definitions of a resource group. */
-  connectorListByResourceGroupName(
-    scope: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<ConnectorDefinitionListResult> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `DELETE` a connector definition. */
-  connectorDelete(scope: ResourceGroupScope & ConnectorRef, options: RequestOptions = {}): Promise<void> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.call("DELETE", base, {}, undefined, options);
-  }
-
-  /** `GET` a connector definition. */
-  connectorGet(
-    scope: ResourceGroupScope & ConnectorRef,
-    options: RequestOptions = {}
-  ): Promise<ConnectorDefinition> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.call("GET", base, {}, undefined, options);
-  }
-
-  /** `PATCH` a connector definition. */
-  connectorUpdate(
-    scope: ResourceGroupScope & ConnectorRef,
-    body: ConnectorDefinition,
-    options: RequestOptions = {}
-  ): Promise<ConnectorDefinition> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.call("PATCH", base, {}, body, options);
-  }
-
-  /** `PUT` a connector definition. */
-  connectorCreateOrUpdate(
-    scope: ResourceGroupScope & ConnectorRef,
-    body: ConnectorDefinition,
-    options: RequestOptions = {}
-  ): Promise<ConnectorDefinition> {
-    const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.call("PUT", base, {}, body, options);
-  }
-
-  // ------------------------------------------------------------- Operations
-
-  /** `GET` the available Cost Management REST API operations. */
-  operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.call("GET", `${C}/operations`, {}, undefined, options);
+    return this.transport.request<T>(method, this.buildUrl(fill(template, scope), query), body, options);
   }
 }
+
+/**
+ * Generated operation for one table row.
+ *
+ * `a` is the scope (or the options for scope-less operations), `b` the body or
+ * list parameters and `c` the per-call options.
+ */
+function operation(method: string, template: string, kind: number) {
+  return function generated(
+    this: OrchidClientBase,
+    a?: unknown,
+    b?: unknown,
+    c?: unknown
+  ): Promise<unknown> {
+    const scopeless = kind === 3;
+    const scope = (scopeless ? EMPTY : ((a ?? EMPTY) as Record<string, unknown>));
+    const middle = scopeless ? undefined : b;
+    const options = ((scopeless ? a : c) ?? EMPTY) as RequestOptions;
+    const query: Query =
+      kind === 1
+        ? listQuery((middle ?? EMPTY) as ListParams)
+        : kind === 4
+          ? dimensionsQuery((middle ?? EMPTY) as DimensionsParams)
+          : EMPTY;
+    return this.call(method, template, scope, query, kind === 2 ? middle : undefined, options);
+  };
+}
+
+const prototype = OrchidClientBase.prototype as unknown as Record<string, unknown>;
+for (const [method, template, operationId, kind] of ROWS) {
+  prototype[methodName(operationId)] = operation(method, template, kind);
+}
+
+/** Typed operation surface generated from the operation table. */
+export interface OrchidMethods {
+  alertsListByDepartment(scope: BillingAccountScope & DepartmentScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetByDepartment(scope: BillingAccountScope & DepartmentScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateDepartmentsAlertStatus(scope: BillingAccountScope & DepartmentScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  alertsListByAccount(scope: EnrollmentAccountScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetByAccount(scope: EnrollmentAccountScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateEnrollmentAccountAlertStatus(scope: EnrollmentAccountScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  queryBillingAccount(scope: BillingAccountScope, body: ReportDefinition, options?: RequestOptions): Promise<QueryResult>;
+  alertsListByEnrollment(scope: BillingAccountScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetByEnrollment(scope: BillingAccountScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateBillingAccountAlertStatus(scope: BillingAccountScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  billingAccountDimensionsList(scope: BillingAccountScope, params?: DimensionsParams, options?: RequestOptions): Promise<DimensionsListResult>;
+  reportsListByBillingAccount(scope: BillingAccountScope, options?: RequestOptions): Promise<ReportListResult>;
+  reportsDeleteByBillingAccount(scope: BillingAccountScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetByBillingAccount(scope: BillingAccountScope & ReportRef, options?: RequestOptions): Promise<Report>;
+  reportsCreateOrUpdateByBillingAccount(scope: BillingAccountScope & ReportRef, body: Report, options?: RequestOptions): Promise<Report>;
+  reportsExecuteByBillingAccount(scope: BillingAccountScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetExecutionHistoryByBillingAccount(scope: BillingAccountScope & ReportRef, options?: RequestOptions): Promise<ReportExecutionListResult>;
+  reportsListByDepartment(scope: DepartmentScope, options?: RequestOptions): Promise<ReportListResult>;
+  reportsDeleteByDepartment(scope: DepartmentScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetByDepartment(scope: DepartmentScope & ReportRef, options?: RequestOptions): Promise<Report>;
+  reportsCreateOrUpdateByDepartment(scope: DepartmentScope & ReportRef, body: Report, options?: RequestOptions): Promise<Report>;
+  reportsExecuteByDepartment(scope: DepartmentScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetExecutionHistoryByDepartment(scope: DepartmentScope & ReportRef, options?: RequestOptions): Promise<ReportExecutionListResult>;
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  alertsListByManagementGroups(scope: ManagementGroupScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetAlertByManagementGroups(scope: ManagementGroupScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateManagementGroupAlertStatus(scope: ManagementGroupScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  querySubscription(scope: SubscriptionScope, body: ReportDefinition, options?: RequestOptions): Promise<QueryResult>;
+  alertsList(scope: SubscriptionScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetBySubscription(scope: SubscriptionScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateSubscriptionAlertStatus(scope: SubscriptionScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  connectorList(scope: SubscriptionScope, options?: RequestOptions): Promise<ConnectorDefinitionListResult>;
+  subscriptionDimensionsList(scope: SubscriptionScope, params?: DimensionsParams, options?: RequestOptions): Promise<DimensionsListResult>;
+  reportsList(scope: SubscriptionScope, options?: RequestOptions): Promise<ReportListResult>;
+  reportsDelete(scope: SubscriptionScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGet(scope: SubscriptionScope & ReportRef, options?: RequestOptions): Promise<Report>;
+  reportsCreateOrUpdate(scope: SubscriptionScope & ReportRef, body: Report, options?: RequestOptions): Promise<Report>;
+  reportsExecute(scope: SubscriptionScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetExecutionHistory(scope: SubscriptionScope & ReportRef, options?: RequestOptions): Promise<ReportExecutionListResult>;
+  alertsListByResourceGroupName(scope: ResourceGroupScope, params?: ListParams, options?: RequestOptions): Promise<AlertListResult>;
+  alertsGetByResourceGroupName(scope: ResourceGroupScope & AlertRef, options?: RequestOptions): Promise<Alert>;
+  alertsUpdateResourceGroupNameAlertStatus(scope: ResourceGroupScope & AlertRef, body: Alert, options?: RequestOptions): Promise<Alert>;
+  resourceGroupDimensionsList(scope: ResourceGroupScope, params?: DimensionsParams, options?: RequestOptions): Promise<DimensionsListResult>;
+  reportsListByResourceGroupName(scope: ResourceGroupScope, options?: RequestOptions): Promise<ReportListResult>;
+  reportsDeleteByResourceGroupName(scope: ResourceGroupScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetByResourceGroupName(scope: ResourceGroupScope & ReportRef, options?: RequestOptions): Promise<Report>;
+  reportsCreateOrUpdateByResourceGroupName(scope: ResourceGroupScope & ReportRef, body: Report, options?: RequestOptions): Promise<Report>;
+  reportsExecuteByResourceGroupName(scope: ResourceGroupScope & ReportRef, options?: RequestOptions): Promise<void>;
+  reportsGetExecutionHistoryByResourceGroupName(scope: ResourceGroupScope & ReportRef, options?: RequestOptions): Promise<ReportExecutionListResult>;
+  queryResourceGroup(scope: ResourceGroupScope, body: ReportDefinition, options?: RequestOptions): Promise<QueryResult>;
+  connectorListByResourceGroupName(scope: ResourceGroupScope, options?: RequestOptions): Promise<ConnectorDefinitionListResult>;
+  connectorDelete(scope: ResourceGroupScope & ConnectorRef, options?: RequestOptions): Promise<void>;
+  connectorGet(scope: ResourceGroupScope & ConnectorRef, options?: RequestOptions): Promise<ConnectorDefinition>;
+  connectorUpdate(scope: ResourceGroupScope & ConnectorRef, body: ConnectorDefinition, options?: RequestOptions): Promise<ConnectorDefinition>;
+  connectorCreateOrUpdate(scope: ResourceGroupScope & ConnectorRef, body: ConnectorDefinition, options?: RequestOptions): Promise<ConnectorDefinition>;
+}
+
+/** Typed client surface: transport helpers plus every generated operation. */
+export type OrchidClient = OrchidClientBase & OrchidMethods;
+
+/** Constructor of the typed client. */
+export const OrchidClient = OrchidClientBase as unknown as {
+  new (options?: ClientOptions): OrchidClient;
+  readonly prototype: OrchidClient;
+};
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {

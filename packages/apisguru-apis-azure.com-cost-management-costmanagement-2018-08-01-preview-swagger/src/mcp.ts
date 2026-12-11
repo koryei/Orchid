@@ -1,5 +1,14 @@
+/**
+ * Table-driven semantic MCP server.
+ *
+ * Every tool is derived from the operation table in `./endpoints`: the path
+ * parameters of a row become the Zod fields of its input schema, the HTTP verb
+ * and path are taken from the same row, and the handler calls the matching SDK
+ * method, so the catalogue can never drift from the SDK.
+ */
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
+import { ROWS, fill, methodName } from "./endpoints";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,13 +55,8 @@ function toToolName(operationId: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-// ------------------------------------------------------------ Zod schemas
-
 const listFields = {
-  filter: z
-    .string()
-    .optional()
-    .describe("OData filter, e.g. properties/category eq 'instanceId'"),
+  filter: z.string().optional().describe("OData filter, e.g. properties/category eq 'instanceId'"),
   skiptoken: z.string().optional().describe("Continuation token taken from a previous nextLink"),
   top: z.number().int().min(1).max(1000).optional().describe("Maximum number of items to return"),
 };
@@ -62,23 +66,18 @@ const dimensionFields = {
   expand: z.string().optional().describe("Expansion of nested properties, e.g. properties/data"),
 };
 
-const subscriptionFields = { subscriptionId: z.string().min(1).describe("Azure Subscription ID") };
-const resourceGroupFields = {
-  ...subscriptionFields,
+/** Zod field describing one path parameter placeholder. */
+const PATH_FIELDS: Record<string, z.ZodTypeAny> = {
+  subscriptionId: z.string().min(1).describe("Azure Subscription ID"),
   resourceGroupName: z.string().min(1).describe("Azure Resource Group Name"),
-};
-const billingAccountFields = { billingAccountId: z.string().min(1).describe("BillingAccount ID") };
-const departmentFields = { departmentId: z.string().min(1).describe("Department ID") };
-const enrollmentFields = {
-  ...billingAccountFields,
+  billingAccountId: z.string().min(1).describe("BillingAccount ID"),
+  departmentId: z.string().min(1).describe("Department ID"),
   enrollmentAccountId: z.string().min(1).describe("Enrollment Account Id"),
-};
-const managementGroupFields = {
   managementGroupId: z.string().min(1).describe("Management Group ID"),
+  alertId: z.string().min(1).describe("Alert ID"),
+  reportName: z.string().min(1).describe("Report Name"),
+  connectorName: z.string().min(1).describe("Connector Name"),
 };
-const alertFields = { alertId: z.string().min(1).describe("Alert ID") };
-const reportFields = { reportName: z.string().min(1).describe("Report Name") };
-const connectorFields = { connectorName: z.string().min(1).describe("Connector Name") };
 
 const reportDefinitionSchema = z
   .object({
@@ -164,10 +163,6 @@ const connectorSchema = z
   })
   .strict();
 
-const noInputSchema = z.object({}).strict();
-
-// --------------------------------------------------------------- Plumbing
-
 function textResult(data: unknown): McpToolResult {
   if (data === undefined || data === null) {
     return { content: [{ type: "text", text: "OK" }] };
@@ -189,581 +184,113 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(parsed.error);
+/** Body schema of the operations that accept a JSON payload. */
+function bodySchema(path: string): z.ZodTypeAny | undefined {
+  if (path.endsWith("/Query")) {
+    return reportDefinitionSchema;
   }
-  try {
-    return textResult(await execute(parsed.data));
-  } catch (error) {
-    return errorResult(error);
+  if (path.includes("/alerts/{alertId}")) {
+    return alertSchema;
   }
+  if (path.includes("/connectors/{connectorName}")) {
+    return connectorSchema;
+  }
+  if (path.includes("/reports/{reportName}")) {
+    return reportSchema;
+  }
+  return undefined;
 }
 
-interface ToolSpec<Schema extends z.ZodTypeAny> {
+interface ToolSpec {
   readonly operationId: string;
-  readonly description: string;
-  readonly schema: Schema;
-  readonly invoke: (client: OrchidClient, input: z.infer<Schema>) => Promise<unknown>;
+  readonly name: string;
+  readonly methodName: string;
+  readonly method: string;
+  readonly path: string;
+  readonly schema: z.ZodTypeAny;
+  readonly hasBody: boolean;
+  readonly hasParams: boolean;
+  readonly hasDimensions: boolean;
 }
+
+const SPECS: readonly ToolSpec[] = ROWS.map(([method, path, operationId, kind]) => {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const match of path.matchAll(/\{(\w+)\}/g)) {
+    const key = match[1] ?? "";
+    shape[key] = PATH_FIELDS[key] ?? z.string().min(1);
+  }
+  const body = kind === 2 ? bodySchema(path) : undefined;
+  if (body) {
+    shape.body = body;
+  }
+  const params = kind === 1 || kind === 4;
+  Object.assign(shape, kind === 4 ? dimensionFields : params ? listFields : {});
+  return {
+    operationId,
+    name: toToolName(operationId),
+    methodName: methodName(operationId),
+    method,
+    path,
+    schema: z.object(shape).strict(),
+    hasBody: body !== undefined,
+    hasParams: params,
+    hasDimensions: kind === 4,
+  };
+});
 
 const ENDPOINT_BY_OPERATION = new Map(SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint]));
 
-function bindTool<Schema extends z.ZodTypeAny>(client: OrchidClient, spec: ToolSpec<Schema>): McpTool {
+function bindTool(client: OrchidClient, spec: ToolSpec): McpTool {
   const endpoint = ENDPOINT_BY_OPERATION.get(spec.operationId);
   if (!endpoint) {
     throw new Error(`Unknown operationId in MCP tool catalogue: ${spec.operationId}`);
   }
+  const callable = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const invoke = callable[spec.methodName];
+  if (typeof invoke !== "function") {
+    throw new Error(`Missing SDK method for operationId: ${spec.operationId}`);
+  }
+  const verb = spec.method === "GET" ? "Read" : spec.method === "DELETE" ? "Delete" : "Write";
   return {
-    name: toToolName(spec.operationId),
-    description: spec.description,
+    name: spec.name,
+    description: `${verb} ${spec.path} (${spec.operationId}).`,
     method: endpoint.method,
     path: endpoint.path,
     operationId: endpoint.operationId,
     inputSchema: spec.schema,
-    handler: (input) => run(spec.schema, input, (parsed) => spec.invoke(client, parsed)),
+    handler: async (input) => {
+      const parsed = spec.schema.safeParse(input);
+      if (!parsed.success) {
+        return errorResult(parsed.error);
+      }
+      const fields = parsed.data as Record<string, unknown>;
+      const scope: Record<string, unknown> = {};
+      for (const key of Object.keys(PATH_FIELDS)) {
+        if (fields[key] !== undefined) {
+          scope[key] = fields[key];
+        }
+      }
+      const params = spec.hasParams
+        ? spec.hasDimensions
+          ? { filter: fields.filter, skiptoken: fields.skiptoken, top: fields.top, expand: fields.expand }
+          : { filter: fields.filter, skiptoken: fields.skiptoken, top: fields.top }
+        : undefined;
+      const args: unknown[] = [scope, spec.hasBody ? fields.body : params];
+      if (!spec.hasBody) {
+        args.push({});
+      }
+      try {
+        return textResult(await invoke.apply(client, args));
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  const specs: ToolSpec<z.ZodTypeAny>[] = [
-    {
-      operationId: "Alerts_ListByDepartment",
-      description: "List all alerts for a department.",
-      schema: z.object({ ...billingAccountFields, ...departmentFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsListByDepartment(
-          { billingAccountId: i.billingAccountId, departmentId: i.departmentId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetByDepartment",
-      description: "Get the alert for a department by alert ID.",
-      schema: z.object({ ...billingAccountFields, ...departmentFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetByDepartment({
-          billingAccountId: i.billingAccountId,
-          departmentId: i.departmentId,
-          alertId: i.alertId,
-        }),
-    },
-    {
-      operationId: "Alerts_UpdateDepartmentsAlertStatus",
-      description: "Update the status of a department alert.",
-      schema: z
-        .object({ ...billingAccountFields, ...departmentFields, ...alertFields, body: alertSchema })
-        .strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateDepartmentsAlertStatus(
-          { billingAccountId: i.billingAccountId, departmentId: i.departmentId, alertId: i.alertId },
-          i.body
-        ),
-    },
-    {
-      operationId: "Alerts_ListByAccount",
-      description: "List all alerts for an enrollment account.",
-      schema: z.object({ ...enrollmentFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsListByAccount(
-          { billingAccountId: i.billingAccountId, enrollmentAccountId: i.enrollmentAccountId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetByAccount",
-      description: "Get the alert for an enrollment account by alert ID.",
-      schema: z.object({ ...enrollmentFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetByAccount({
-          billingAccountId: i.billingAccountId,
-          enrollmentAccountId: i.enrollmentAccountId,
-          alertId: i.alertId,
-        }),
-    },
-    {
-      operationId: "Alerts_UpdateEnrollmentAccountAlertStatus",
-      description: "Update the status of an enrollment account alert.",
-      schema: z.object({ ...enrollmentFields, ...alertFields, body: alertSchema }).strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateEnrollmentAccountAlertStatus(
-          {
-            billingAccountId: i.billingAccountId,
-            enrollmentAccountId: i.enrollmentAccountId,
-            alertId: i.alertId,
-          },
-          i.body
-        ),
-    },
-    {
-      operationId: "QueryBillingAccount",
-      description: "List the usage data for a billing account.",
-      schema: z.object({ ...billingAccountFields, body: reportDefinitionSchema }).strict(),
-      invoke: (c, i) => c.queryBillingAccount({ billingAccountId: i.billingAccountId }, i.body),
-    },
-    {
-      operationId: "Alerts_ListByEnrollment",
-      description: "List all alerts for an enrollment.",
-      schema: z.object({ ...billingAccountFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsListByEnrollment(
-          { billingAccountId: i.billingAccountId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetByEnrollment",
-      description: "Get the alert for an enrollment by alert ID.",
-      schema: z.object({ ...billingAccountFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetByEnrollment({ billingAccountId: i.billingAccountId, alertId: i.alertId }),
-    },
-    {
-      operationId: "Alerts_UpdateBillingAccountAlertStatus",
-      description: "Update the status of a billing account alert.",
-      schema: z.object({ ...billingAccountFields, ...alertFields, body: alertSchema }).strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateBillingAccountAlertStatus(
-          { billingAccountId: i.billingAccountId, alertId: i.alertId },
-          i.body
-        ),
-    },
-    {
-      operationId: "BillingAccountDimensions_List",
-      description: "List the dimensions of a billing account.",
-      schema: z.object({ ...billingAccountFields, ...dimensionFields }).strict(),
-      invoke: (c, i) =>
-        c.billingAccountDimensionsList(
-          { billingAccountId: i.billingAccountId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top, expand: i.expand }
-        ),
-    },
-    {
-      operationId: "Reports_ListByBillingAccount",
-      description: "List all reports of a billing account.",
-      schema: z.object(billingAccountFields).strict(),
-      invoke: (c, i) => c.reportsListByBillingAccount({ billingAccountId: i.billingAccountId }),
-    },
-    {
-      operationId: "Reports_DeleteByBillingAccount",
-      description: "Delete a report of a billing account.",
-      schema: z.object({ ...billingAccountFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsDeleteByBillingAccount({
-          billingAccountId: i.billingAccountId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_GetByBillingAccount",
-      description: "Get a report of a billing account by report name.",
-      schema: z.object({ ...billingAccountFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetByBillingAccount({
-          billingAccountId: i.billingAccountId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_CreateOrUpdateByBillingAccount",
-      description: "Create or update a report of a billing account.",
-      schema: z.object({ ...billingAccountFields, ...reportFields, body: reportSchema }).strict(),
-      invoke: (c, i) =>
-        c.reportsCreateOrUpdateByBillingAccount(
-          { billingAccountId: i.billingAccountId, reportName: i.reportName },
-          i.body
-        ),
-    },
-    {
-      operationId: "Reports_ExecuteByBillingAccount",
-      description: "Execute a report of a billing account.",
-      schema: z.object({ ...billingAccountFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsExecuteByBillingAccount({
-          billingAccountId: i.billingAccountId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_GetExecutionHistoryByBillingAccount",
-      description: "Get the execution history of a billing account report.",
-      schema: z.object({ ...billingAccountFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetExecutionHistoryByBillingAccount({
-          billingAccountId: i.billingAccountId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_ListByDepartment",
-      description: "List all reports of a department.",
-      schema: z.object(departmentFields).strict(),
-      invoke: (c, i) => c.reportsListByDepartment({ departmentId: i.departmentId }),
-    },
-    {
-      operationId: "Reports_DeleteByDepartment",
-      description: "Delete a report of a department.",
-      schema: z.object({ ...departmentFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsDeleteByDepartment({ departmentId: i.departmentId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_GetByDepartment",
-      description: "Get a report of a department by report name.",
-      schema: z.object({ ...departmentFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetByDepartment({ departmentId: i.departmentId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_CreateOrUpdateByDepartment",
-      description: "Create or update a report of a department.",
-      schema: z.object({ ...departmentFields, ...reportFields, body: reportSchema }).strict(),
-      invoke: (c, i) =>
-        c.reportsCreateOrUpdateByDepartment(
-          { departmentId: i.departmentId, reportName: i.reportName },
-          i.body
-        ),
-    },
-    {
-      operationId: "Reports_ExecuteByDepartment",
-      description: "Execute a report of a department.",
-      schema: z.object({ ...departmentFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsExecuteByDepartment({ departmentId: i.departmentId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_GetExecutionHistoryByDepartment",
-      description: "Get the execution history of a department report.",
-      schema: z.object({ ...departmentFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetExecutionHistoryByDepartment({
-          departmentId: i.departmentId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Operations_List",
-      description: "List all available Cost Management REST API operations.",
-      schema: noInputSchema,
-      invoke: (c) => c.operationsList(),
-    },
-    {
-      operationId: "Alerts_ListByManagementGroups",
-      description: "List all alerts for a management group.",
-      schema: z.object({ ...managementGroupFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsListByManagementGroups(
-          { managementGroupId: i.managementGroupId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetAlertByManagementGroups",
-      description: "Get a management group alert by alert ID.",
-      schema: z.object({ ...managementGroupFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetAlertByManagementGroups({
-          managementGroupId: i.managementGroupId,
-          alertId: i.alertId,
-        }),
-    },
-    {
-      operationId: "Alerts_UpdateManagementGroupAlertStatus",
-      description: "Update the status of a management group alert.",
-      schema: z.object({ ...managementGroupFields, ...alertFields, body: alertSchema }).strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateManagementGroupAlertStatus(
-          { managementGroupId: i.managementGroupId, alertId: i.alertId },
-          i.body
-        ),
-    },
-    {
-      operationId: "QuerySubscription",
-      description: "List the usage data for a subscription.",
-      schema: z.object({ ...subscriptionFields, body: reportDefinitionSchema }).strict(),
-      invoke: (c, i) => c.querySubscription({ subscriptionId: i.subscriptionId }, i.body),
-    },
-    {
-      operationId: "Alerts_List",
-      description: "List all alerts for a subscription.",
-      schema: z.object({ ...subscriptionFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsList(
-          { subscriptionId: i.subscriptionId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetBySubscription",
-      description: "Get a subscription alert by alert ID.",
-      schema: z.object({ ...subscriptionFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetBySubscription({ subscriptionId: i.subscriptionId, alertId: i.alertId }),
-    },
-    {
-      operationId: "Alerts_UpdateSubscriptionAlertStatus",
-      description: "Update the status of a subscription alert.",
-      schema: z.object({ ...subscriptionFields, ...alertFields, body: alertSchema }).strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateSubscriptionAlertStatus(
-          { subscriptionId: i.subscriptionId, alertId: i.alertId },
-          i.body
-        ),
-    },
-    {
-      operationId: "Connector_List",
-      description: "List all connector definitions for a subscription.",
-      schema: z.object(subscriptionFields).strict(),
-      invoke: (c, i) => c.connectorList({ subscriptionId: i.subscriptionId }),
-    },
-    {
-      operationId: "SubscriptionDimensions_List",
-      description: "List the dimensions of a subscription.",
-      schema: z.object({ ...subscriptionFields, ...dimensionFields }).strict(),
-      invoke: (c, i) =>
-        c.subscriptionDimensionsList(
-          { subscriptionId: i.subscriptionId },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top, expand: i.expand }
-        ),
-    },
-    {
-      operationId: "Reports_List",
-      description: "List all reports of a subscription.",
-      schema: z.object(subscriptionFields).strict(),
-      invoke: (c, i) => c.reportsList({ subscriptionId: i.subscriptionId }),
-    },
-    {
-      operationId: "Reports_Delete",
-      description: "Delete a subscription report.",
-      schema: z.object({ ...subscriptionFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsDelete({ subscriptionId: i.subscriptionId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_Get",
-      description: "Get a subscription report by report name.",
-      schema: z.object({ ...subscriptionFields, ...reportFields }).strict(),
-      invoke: (c, i) => c.reportsGet({ subscriptionId: i.subscriptionId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_CreateOrUpdate",
-      description: "Create or update a subscription report.",
-      schema: z.object({ ...subscriptionFields, ...reportFields, body: reportSchema }).strict(),
-      invoke: (c, i) =>
-        c.reportsCreateOrUpdate(
-          { subscriptionId: i.subscriptionId, reportName: i.reportName },
-          i.body
-        ),
-    },
-    {
-      operationId: "Reports_Execute",
-      description: "Execute a subscription report.",
-      schema: z.object({ ...subscriptionFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsExecute({ subscriptionId: i.subscriptionId, reportName: i.reportName }),
-    },
-    {
-      operationId: "Reports_GetExecutionHistory",
-      description: "Get the execution history of a subscription report.",
-      schema: z.object({ ...subscriptionFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetExecutionHistory({
-          subscriptionId: i.subscriptionId,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Alerts_ListByResourceGroupName",
-      description: "List all alerts for a resource group under a subscription.",
-      schema: z.object({ ...resourceGroupFields, ...listFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsListByResourceGroupName(
-          { subscriptionId: i.subscriptionId, resourceGroupName: i.resourceGroupName },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top }
-        ),
-    },
-    {
-      operationId: "Alerts_GetByResourceGroupName",
-      description: "Get a resource group alert by alert ID.",
-      schema: z.object({ ...resourceGroupFields, ...alertFields }).strict(),
-      invoke: (c, i) =>
-        c.alertsGetByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          alertId: i.alertId,
-        }),
-    },
-    {
-      operationId: "Alerts_UpdateResourceGroupNameAlertStatus",
-      description: "Update the status of a resource group alert.",
-      schema: z.object({ ...resourceGroupFields, ...alertFields, body: alertSchema }).strict(),
-      invoke: (c, i) =>
-        c.alertsUpdateResourceGroupNameAlertStatus(
-          {
-            subscriptionId: i.subscriptionId,
-            resourceGroupName: i.resourceGroupName,
-            alertId: i.alertId,
-          },
-          i.body
-        ),
-    },
-    {
-      operationId: "ResourceGroupDimensions_List",
-      description: "List the dimensions of a resource group.",
-      schema: z.object({ ...resourceGroupFields, ...dimensionFields }).strict(),
-      invoke: (c, i) =>
-        c.resourceGroupDimensionsList(
-          { subscriptionId: i.subscriptionId, resourceGroupName: i.resourceGroupName },
-          { filter: i.filter, skiptoken: i.skiptoken, top: i.top, expand: i.expand }
-        ),
-    },
-    {
-      operationId: "Reports_ListByResourceGroupName",
-      description: "List all reports of a resource group.",
-      schema: z.object(resourceGroupFields).strict(),
-      invoke: (c, i) =>
-        c.reportsListByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-        }),
-    },
-    {
-      operationId: "Reports_DeleteByResourceGroupName",
-      description: "Delete a resource group report.",
-      schema: z.object({ ...resourceGroupFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsDeleteByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_GetByResourceGroupName",
-      description: "Get a resource group report by report name.",
-      schema: z.object({ ...resourceGroupFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_CreateOrUpdateByResourceGroupName",
-      description: "Create or update a resource group report.",
-      schema: z.object({ ...resourceGroupFields, ...reportFields, body: reportSchema }).strict(),
-      invoke: (c, i) =>
-        c.reportsCreateOrUpdateByResourceGroupName(
-          {
-            subscriptionId: i.subscriptionId,
-            resourceGroupName: i.resourceGroupName,
-            reportName: i.reportName,
-          },
-          i.body
-        ),
-    },
-    {
-      operationId: "Reports_ExecuteByResourceGroupName",
-      description: "Execute a resource group report.",
-      schema: z.object({ ...resourceGroupFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsExecuteByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "Reports_GetExecutionHistoryByResourceGroupName",
-      description: "Get the execution history of a resource group report.",
-      schema: z.object({ ...resourceGroupFields, ...reportFields }).strict(),
-      invoke: (c, i) =>
-        c.reportsGetExecutionHistoryByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          reportName: i.reportName,
-        }),
-    },
-    {
-      operationId: "QueryResourceGroup",
-      description: "List the usage data for a subscription and resource group.",
-      schema: z.object({ ...resourceGroupFields, body: reportDefinitionSchema }).strict(),
-      invoke: (c, i) =>
-        c.queryResourceGroup(
-          { subscriptionId: i.subscriptionId, resourceGroupName: i.resourceGroupName },
-          i.body
-        ),
-    },
-    {
-      operationId: "Connector_ListByResourceGroupName",
-      description: "List all connector definitions for a resource group under a subscription.",
-      schema: z.object(resourceGroupFields).strict(),
-      invoke: (c, i) =>
-        c.connectorListByResourceGroupName({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-        }),
-    },
-    {
-      operationId: "Connector_Delete",
-      description: "Delete a connector definition.",
-      schema: z.object({ ...resourceGroupFields, ...connectorFields }).strict(),
-      invoke: (c, i) =>
-        c.connectorDelete({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          connectorName: i.connectorName,
-        }),
-    },
-    {
-      operationId: "Connector_Get",
-      description: "Get a connector definition.",
-      schema: z.object({ ...resourceGroupFields, ...connectorFields }).strict(),
-      invoke: (c, i) =>
-        c.connectorGet({
-          subscriptionId: i.subscriptionId,
-          resourceGroupName: i.resourceGroupName,
-          connectorName: i.connectorName,
-        }),
-    },
-    {
-      operationId: "Connector_Update",
-      description: "Update a connector definition.",
-      schema: z.object({ ...resourceGroupFields, ...connectorFields, body: connectorSchema }).strict(),
-      invoke: (c, i) =>
-        c.connectorUpdate(
-          {
-            subscriptionId: i.subscriptionId,
-            resourceGroupName: i.resourceGroupName,
-            connectorName: i.connectorName,
-          },
-          i.body
-        ),
-    },
-    {
-      operationId: "Connector_CreateOrUpdate",
-      description: "Create or update a connector definition.",
-      schema: z.object({ ...resourceGroupFields, ...connectorFields, body: connectorSchema }).strict(),
-      invoke: (c, i) =>
-        c.connectorCreateOrUpdate(
-          {
-            subscriptionId: i.subscriptionId,
-            resourceGroupName: i.resourceGroupName,
-            connectorName: i.connectorName,
-          },
-          i.body
-        ),
-    },
-  ];
-
-  return specs.map((spec) => bindTool(client, spec));
+  return SPECS.map((spec) => bindTool(client, spec));
 }
 
 /** Build a semantic MCP server over an SDK client. */
