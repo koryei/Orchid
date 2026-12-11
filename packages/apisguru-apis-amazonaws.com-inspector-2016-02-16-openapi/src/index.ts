@@ -13,6 +13,25 @@ export { appendQuery, encodeSegment, resolveSameOrigin } from "./url";
 
 export type { QueryValue } from "./url";
 
+export {
+  MAX_DEPTH,
+  MAX_KEY,
+  MAX_NODES,
+  MAX_STRING,
+  UnsafeInputError,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafeOperationId,
+  assertSafeRegion,
+  isSafeJson,
+  jsonSafety,
+  parseBaseUrl,
+} from "./guard";
+
+export { redactSecrets, redactUnknown, scrubError } from "./redact";
+
+export { depthOf, exceedsDepth, guardToolInput, safeText } from "./mcp-safety";
+
 export { isAborted, makeAbortError, throwIfAborted } from "./abort";
 
 export { SingleFlightTokenSource } from "./auth";

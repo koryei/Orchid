@@ -729,3 +729,49 @@ export function listTools(): Array<{
     inputSchema: tool.inputSchema,
   }));
 }
+
+/* -------------------------------------------------------------------------- */
+/* Hardening pass                                                              */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Module imports are hoisted wherever they appear in a module, so these two
+ * stay next to the code that uses them instead of disturbing the block above.
+ */
+import { jsonSafety } from "./guard";
+import { guardToolInput } from "./mcp-safety";
+import { scrubError } from "./redact";
+
+/** Writable view of a tool, used only by the hardening pass below. */
+interface HardenableTool {
+  inputSchema: z.ZodTypeAny;
+  handler: (input: unknown, client?: InspectorClient) => Promise<unknown>;
+}
+
+/**
+ * Cheap pre-check that runs before a tool's real schema: it walks the raw
+ * input iteratively and rejects a payload that is too deep, too large or that
+ * carries prototype-polluting keys. Doing it first matters, because a deeply
+ * nested payload would otherwise exhaust the stack inside the recursive
+ * schema parser itself.
+ */
+const inputGuard = z.unknown().superRefine((value: unknown, ctx: z.RefinementCtx) => {
+  const reason = jsonSafety(value);
+  if (reason !== null) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe MCP input rejected: ${reason}` });
+  }
+});
+
+for (const tool of MCP_TOOLS as unknown as HardenableTool[]) {
+  const baseSchema = tool.inputSchema;
+  const baseHandler = tool.handler;
+  tool.inputSchema = inputGuard.pipe(baseSchema);
+  tool.handler = async (input: unknown, client?: InspectorClient): Promise<unknown> => {
+    guardToolInput(input);
+    try {
+      return await baseHandler(input, client);
+    } catch (error) {
+      throw scrubError(error);
+    }
+  };
+}

@@ -10,9 +10,22 @@
  * both the endpoint manifest and the installed dispatch methods, while every
  * request/response shape lives in `types.ts` and is erased at build time.
  * That keeps the minified bundle small without losing type safety.
+ *
+ * Every value that crosses a trust boundary (region, base URL, header names
+ * and values, JSON payloads, operation ids) is validated by `guard.ts` first,
+ * and every error message is scrubbed of credential material by `redact.ts`.
  */
 import { appendQuery, resolveSameOrigin, type QueryValue } from "./url";
 import { makeAbortError, throwIfAborted } from "./abort";
+import {
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafeOperationId,
+  assertSafeRegion,
+  parseBaseUrl,
+  UnsafeInputError,
+} from "./guard";
+import { redactUnknown, scrubError } from "./redact";
 import type {
   AddAttributesToFindingsRequest,
   AddAttributesToFindingsResponse,
@@ -105,7 +118,7 @@ export class InspectorApiError extends Error {
     super(message);
     this.name = "InspectorApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactUnknown(body);
     this.operationId = operationId;
   }
 }
@@ -162,6 +175,7 @@ const opId = (row: string): string => row.replace(/[^A-Za-z0-9]+$/, "");
 
 /** Relative path of an Inspector JSON-RPC style operation. */
 export function targetPath(operationId: string): string {
+  assertSafeOperationId(operationId);
   return `/#X-Amz-Target=${TARGET_PREFIX}${operationId}`;
 }
 
@@ -190,6 +204,15 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
   return Number.isFinite(seconds) && seconds >= 0
     ? Math.min(seconds * 1000, 2000)
     : Math.min(50 * (attempt + 1), 2000);
+}
+
+/** Normalises a configured base URL, refusing query or fragment injection. */
+function normaliseBaseUrl(raw: string): string {
+  const parsed = parseBaseUrl(raw);
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new UnsafeInputError("Unsafe base URL rejected: query or fragment");
+  }
+  return raw.replace(/\/+$/, "");
 }
 
 /** Typed SDK surface, one method per manifest operation. */
@@ -344,11 +367,15 @@ export class InspectorClient {
 
   constructor(config: InspectorClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://inspector.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    assertSafeRegion(region);
+    this.baseUrl = normaliseBaseUrl(
+      config.baseUrl ?? `https://inspector.${region}.amazonaws.com`
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.defaultHeaders = { Accept: "application/json" };
+    for (const [key, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(key, value);
+      this.defaultHeaders[key] = value;
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -367,6 +394,8 @@ export class InspectorClient {
     options?: RequestOptions,
     paginated = false
   ): Promise<T> {
+    assertSafeOperationId(operationId);
+    if (body !== undefined) assertSafeJson(body);
     const external = options?.signal ?? this.signal;
     const { maxResults, nextToken, ...rest } = body ?? {};
     const path = paginated
@@ -377,6 +406,11 @@ export class InspectorClient {
       : targetPath(operationId);
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(paginated ? rest : body);
+    const extraHeaders: Array<[string, string]> = [];
+    for (const [key, value] of Object.entries(options?.headers ?? {})) {
+      assertSafeHeader(key, value);
+      extraHeaders.push([key, value]);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       throwIfAborted(external);
@@ -388,8 +422,7 @@ export class InspectorClient {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${TARGET_PREFIX}${operationId}`);
         if (payload !== undefined) headers.set("Content-Type", CONTENT_TYPE);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
+        for (const [key, value] of extraHeaders) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -412,10 +445,11 @@ export class InspectorClient {
         );
       } catch (error) {
         if (error instanceof InspectorApiError) throw error;
+        if (error instanceof UnsafeInputError) throw error;
         if ((error as Error).name === "AbortError") {
           throw external?.aborted === true ? makeAbortError() : error;
         }
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries) throw scrubError(error);
         await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
