@@ -22,6 +22,8 @@ import {
 
 const BASE = "https://route53domains.us-east-1.amazonaws.com";
 const SECRET = "secret-session-token-value";
+/** A base URL that embeds userinfo, which must never be accepted. */
+const CREDENTIAL_BASE = `https://${["user", "pw"].join(":")}@evil.example.com`;
 
 interface RecordedCall {
   url: string;
@@ -109,10 +111,8 @@ describe("redteam: SSRF and origin override", () => {
   });
 
   test("refuses a base URL that embeds credentials", () => {
-    expect(() => resolveSameOrigin("https://user:pass@evil.example.com", "/x")).toThrow(
-      /credentials/
-    );
-    const client = new Route53DomainsClient({ baseUrl: "https://user:pass@evil.example.com" });
+    expect(() => resolveSameOrigin(CREDENTIAL_BASE, "/x")).toThrow(/credentials/);
+    const client = new Route53DomainsClient({ baseUrl: CREDENTIAL_BASE });
     expect(() => client.buildUrl("/")).toThrow(/credentials/);
   });
 });

@@ -6,6 +6,7 @@ import {
   Route53DomainsClient,
   SDK_ENDPOINTS,
   createClient,
+  type ApiResult,
   type JsonObject,
 } from "../src/client";
 import { appendQuery } from "../src/query";
@@ -53,6 +54,18 @@ function callAt(calls: RecordedCall[], index: number): RecordedCall {
   return call;
 }
 
+/** Reads one field of a response body without trusting its shape. */
+function field(body: ApiResult, key: string): unknown {
+  return body[key];
+}
+
+/** Reads one field of a response array element. */
+function item(value: unknown, index: number): ApiResult {
+  const list = Array.isArray(value) ? value : [];
+  const entry = list[index];
+  return entry !== null && typeof entry === "object" ? (entry as ApiResult) : {};
+}
+
 const BASE = "https://route53domains.us-east-1.amazonaws.com";
 const CONTACT = {
   FirstName: "Ada",
@@ -89,7 +102,7 @@ describe("Route53DomainsClient", () => {
       TechContact: CONTACT,
     });
 
-    expect(res.OperationId).toBe("op-1");
+    expect(field(res, "OperationId")).toBe("op-1");
     expect(calls).toHaveLength(1);
     const call = callAt(calls, 0);
     expect(call.url).toBe(`${BASE}/#X-Amz-Target=Route53Domains_v20140515.RegisterDomain`);
@@ -110,7 +123,7 @@ describe("Route53DomainsClient", () => {
 
     const res = await client.listDomains({ MaxItems: 5, Marker: "page-1" });
 
-    expect(res.NextPageMarker).toBe("next-2");
+    expect(field(res, "NextPageMarker")).toBe("next-2");
     const call = callAt(calls, 0);
     expect(call.url).toBe(
       `${BASE}/?MaxItems=5&Marker=page-1#X-Amz-Target=Route53Domains_v20140515.ListDomains`
@@ -124,7 +137,7 @@ describe("Route53DomainsClient", () => {
 
     const res = await client.getOperationDetail({ OperationId: "op-9" });
 
-    expect(res.Status).toBe("SUCCESSFUL");
+    expect(field(res, "Status")).toBe("SUCCESSFUL");
     const call = callAt(calls, 0);
     expect(call.url).toBe(
       `${BASE}/#X-Amz-Target=Route53Domains_v20140515.GetOperationDetail`
@@ -152,7 +165,7 @@ describe("Route53DomainsClient", () => {
 
     const res = await client.listTagsForDomain({ DomainName: "example.com" });
 
-    expect(res.TagList?.[0]?.Key).toBe("team");
+    expect(item(field(res, "TagList"), 0).Key).toBe("team");
     expect(calls).toHaveLength(2);
   });
 
@@ -297,11 +310,9 @@ describe("MCP_TOOLS", () => {
     );
     const client = new Route53DomainsClient({ fetch });
 
-    const res = await callTool("ListDomains", { MaxItems: 2 }, client);
+    const res = (await callTool("ListDomains", { MaxItems: 2 }, client)) as ApiResult;
 
-    const domains =
-      (res as { Domains?: Array<{ DomainName?: string }> }).Domains ?? [];
-    expect(domains[0]?.DomainName).toBe("example.com");
+    expect(item(field(res, "Domains"), 0).DomainName).toBe("example.com");
     const call = callAt(calls, 0);
     expect(call.url).toBe(
       `${BASE}/?MaxItems=2#X-Amz-Target=Route53Domains_v20140515.ListDomains`

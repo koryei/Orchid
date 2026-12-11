@@ -3,6 +3,7 @@ import {
   Route53DomainsApiError,
   Route53DomainsClient,
   parseRetryAfter,
+  type ApiResult,
   type RenewDomainRequest,
 } from "../src/client";
 import { SingleFlightCredentials } from "../src/security";
@@ -37,6 +38,18 @@ async function caught(run: () => Promise<unknown>): Promise<Error> {
   throw new Error("expected the call to reject");
 }
 
+/** Reads one field of a response body without trusting its shape. */
+function field(body: ApiResult, key: string): unknown {
+  return body[key];
+}
+
+/** Reads one field of a response array element. */
+function item(value: unknown, index: number): ApiResult {
+  const list = Array.isArray(value) ? value : [];
+  const entry = list[index];
+  return entry !== null && typeof entry === "object" ? (entry as ApiResult) : {};
+}
+
 beforeEach(() => {
   server.reset();
 });
@@ -52,7 +65,7 @@ describe("chaos: 429 rate limiting", () => {
 
     const res = await client().listDomains({ MaxItems: 1 });
 
-    expect(res.Domains?.[0]?.DomainName).toBe("a.example");
+    expect(item(field(res, "Domains"), 0).DomainName).toBe("a.example");
     expect(server.hits).toBe(2);
     expect(Date.now() - started).toBeLessThan(1_000);
   });
@@ -65,7 +78,7 @@ describe("chaos: 429 rate limiting", () => {
 
     const res = await client().listTagsForDomain({ DomainName: "a.example" });
 
-    expect(res.TagList).toEqual([]);
+    expect(field(res, "TagList")).toEqual([]);
     expect(server.hits).toBe(2);
   });
 
@@ -112,7 +125,7 @@ describe("chaos: transient outages", () => {
       CurrentExpiryYear: 2030,
     });
 
-    expect(res.OperationId).toBe("op-recovered");
+    expect(field(res, "OperationId")).toBe("op-recovered");
     expect(server.hits).toBe(4);
   });
 
@@ -154,7 +167,7 @@ describe("chaos: transient outages", () => {
 
     const res = await c.retrieveDomainAuthCode({ DomainName: "a.example" });
 
-    expect(res.AuthCode).toBe("code-1");
+    expect(field(res, "AuthCode")).toBe("code-1");
     expect(attempts).toBe(2);
   });
 });
@@ -179,7 +192,7 @@ describe("chaos: timeouts and aborts", () => {
       DomainName: "a.example",
     });
 
-    expect(res.DomainName).toBe("a.example");
+    expect(field(res, "DomainName")).toBe("a.example");
     expect(server.hits).toBe(2);
   });
 
