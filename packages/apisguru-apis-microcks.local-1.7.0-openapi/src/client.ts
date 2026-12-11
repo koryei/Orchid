@@ -399,6 +399,16 @@ export interface FeaturesConfig {
   [key: string]: unknown;
 }
 
+/** Provider of an OAuth-style access token shared by every request. */
+export interface TokenProvider {
+  /** Resolve a token. Concurrent callers share one in-flight refresh. */
+  getToken(): Promise<string>;
+  /** Header receiving the token (default `Authorization`). */
+  headerName?: string;
+  /** Prefix prepended to the token (default `Bearer `). */
+  prefix?: string;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the Microcks `/api` root. */
@@ -411,6 +421,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a `Retry-After` driven delay in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
+  /** Optional token provider enabling single-flight OAuth refresh. */
+  auth?: TokenProvider;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -448,6 +462,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when a single attempt exceeds `timeoutMs`. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -512,6 +537,68 @@ function toFormData(file: Blob, fileName: string): FormData {
   return form;
 }
 
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+function parseRetryAfter(value: string | null): number {
+  if (value === null || value.trim().length === 0) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - Date.now());
+}
+
+/**
+ * Single-flight wrapper around a token provider.
+ *
+ * Concurrent callers share one in-flight refresh, so a burst of requests never
+ * triggers a refresh stampede, and a failed refresh is not cached.
+ */
+class SingleFlightTokenSource {
+  private readonly provider: TokenProvider;
+  private inflight: Promise<string> | null = null;
+
+  constructor(provider: TokenProvider) {
+    this.provider = provider;
+  }
+
+  get headerName(): string {
+    return this.provider.headerName ?? "Authorization";
+  }
+
+  get prefix(): string {
+    return this.provider.prefix ?? "Bearer ";
+  }
+
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  private refreshes = 0;
+
+  resolve(): Promise<string> {
+    if (this.inflight === null) {
+      this.refreshes += 1;
+      this.inflight = this.provider.getToken().then(
+        (token) => {
+          this.inflight = null;
+          return token;
+        },
+        (error: unknown) => {
+          this.inflight = null;
+          throw error;
+        }
+      );
+    }
+    return this.inflight;
+  }
+}
+
 /**
  * Typed client for the Microcks API.
  *
@@ -525,7 +612,9 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenSource: SingleFlightTokenSource | null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -533,7 +622,14 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenSource = options.auth ? new SingleFlightTokenSource(options.auth) : null;
+  }
+
+  /** Number of OAuth token refreshes started by this client (single-flight diagnostics). */
+  get tokenRefreshCount(): number {
+    return this.tokenSource?.refreshCount ?? 0;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -966,8 +1062,15 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (cfg.options?.signal?.aborted) {
+        throw new Error(`Request aborted: ${cfg.method} ${cfg.path}`);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -979,6 +1082,13 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
+        if (this.tokenSource) {
+          const token = await this.tokenSource.resolve();
+          headers.set(
+            this.tokenSource.headerName,
+            sanitizeHeaderValue(`${this.tokenSource.prefix}${token}`)
+          );
+        }
 
         let payload: BodyInit | undefined;
         if (cfg.formData !== undefined) {
@@ -1010,11 +1120,17 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (timedOut) {
+          lastError = new TimeoutError(this.timeoutMs);
+        }
+        if (cfg.options?.signal?.aborted) {
+          throw new Error(`Request aborted: ${cfg.method} ${cfg.path}`);
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         cfg.options?.signal?.removeEventListener("abort", forwardAbort);
@@ -1028,11 +1144,12 @@ export class OrchidClient {
   }
 
   private retryDelay(response: globalThis.Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    const exponential = this.baseDelayMs * 2 ** attempt;
+    if (retryAfter > 0) {
+      return Math.min(Math.max(retryAfter, exponential), this.maxRetryDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(exponential, this.maxRetryDelayMs);
   }
 }
 

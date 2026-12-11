@@ -205,7 +205,7 @@ function textResult(data: unknown): McpToolResult {
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
+  const status = error instanceof ApiError && error.status >= 400 ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
