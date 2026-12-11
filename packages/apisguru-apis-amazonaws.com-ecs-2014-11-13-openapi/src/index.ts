@@ -5,7 +5,12 @@ export {
   OPERATION_IDS,
   SDK_ENDPOINTS,
   createClient,
+  parseRetryAfter,
 } from "./client";
+
+export { SingleFlightTokenProvider } from "./auth";
+
+export type { TokenProviderOptions } from "./auth";
 
 export type {
   Attachments,

@@ -16,6 +16,7 @@ import {
   redactError,
   sanitizeHeaders,
 } from "./security";
+import { SingleFlightTokenProvider } from "./auth";
 
 const TARGET_PREFIX = "AmazonEC2ContainerServiceV20141113";
 
@@ -91,10 +92,35 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATION_IDS.map((operati
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
+/** Cap applied to a single backoff sleep. */
+const MAX_BACKOFF_MS = 2_000;
+
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+
+/**
+ * Parse a `Retry-After` header into milliseconds.
+ *
+ * The header is either a delay in seconds or an HTTP date; negative and
+ * non-numeric values are ignored so a hostile server cannot make the client
+ * sleep forever or spin immediately.
+ */
+export function parseRetryAfter(header: string | null, now = Date.now()): number {
+  if (!header) {
+    return 0;
+  }
+  const text = header.trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    return Math.max(0, Number(text) * 1000);
+  }
+  const at = Date.parse(text);
+  if (Number.isNaN(at)) {
+    return 0;
+  }
+  return Math.max(0, at - now);
+}
 
 const parse = (text: string): unknown => {
   if (!text) {
@@ -139,6 +165,7 @@ export class EcsClient {
   private readonly retries: number;
   private readonly delay: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: SingleFlightTokenProvider | null;
 
   constructor(o: ClientOptions = {}) {
     this.region = o.region ?? "us-east-1";
@@ -148,6 +175,12 @@ export class EcsClient {
     this.retries = o.maxRetries ?? 2;
     this.delay = o.baseDelayMs ?? 50;
     this.fetchFn = o.fetch ?? globalThis.fetch;
+    this.tokenProvider = o.refreshToken ? new SingleFlightTokenProvider(o.refreshToken) : null;
+  }
+
+  /** Credential provider used for single-flight session token refresh, if any. */
+  get tokens(): SingleFlightTokenProvider | null {
+    return this.tokenProvider;
   }
 
   /**
@@ -189,9 +222,13 @@ export class EcsClient {
     const url = this.buildUrl(`/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`, query);
     inspectPayload(body);
     const payload = JSON.stringify(body ?? {});
+    const secure = this.tokenProvider
+      ? await this.tokenProvider.getToken()
+      : undefined;
     const headers = sanitizeHeaders({
       ...this.base,
       ...(o.headers ?? {}),
+      ...(secure === undefined ? {} : { "X-Amz-Security-Token": secure }),
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
       "X-Amz-Target": `${TARGET_PREFIX}.${operationId}`,
@@ -199,7 +236,11 @@ export class EcsClient {
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeout);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeout);
       const forwardAbort = (): void => controller.abort();
       o.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -214,11 +255,14 @@ export class EcsClient {
         if (response.ok) {
           return (data ?? {}) as TOut;
         }
+        if (response.status === 403 && this.tokenProvider) {
+          this.tokenProvider.invalidate();
+        }
         if (RETRYABLE.has(response.status) && attempt < this.retries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
           await wait(
-            retryAfter > 0 && Number.isFinite(retryAfter)
-              ? Math.min(retryAfter * 1000, 2_000)
+            retryAfter > 0
+              ? Math.min(retryAfter, MAX_BACKOFF_MS)
               : this.delay * (attempt + 1)
           );
           continue;
@@ -230,6 +274,9 @@ export class EcsClient {
         );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.retries) {
+          if (timedOut) {
+            throw redactError(new Error(`Request timed out after ${this.timeout}ms`));
+          }
           throw redactError(error);
         }
         await wait(this.delay * (attempt + 1));
@@ -779,7 +826,7 @@ export interface InferenceAccelerator {
   readonly deviceType?: string;
 }
 
-/** Inference accelerators. */
+/** Inference accelerators of a task. */
 export type InferenceAccelerators = readonly InferenceAccelerator[];
 
 /** A task running on a cluster. */
@@ -1221,6 +1268,8 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /** Single-flight session credential refresh (optional). */
+  readonly refreshToken?: TokenProviderOptions;
 }
 
 /** Per-call options. */
@@ -1315,3 +1364,6 @@ export interface EcsClient {
   updateTaskProtection(input: { readonly cluster: string; readonly tasks: StringList; readonly protectionEnabled: boolean; readonly expiresInMinutes?: number }, options?: RequestOptions): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }>;
   updateTaskSet(input: { readonly cluster: string; readonly service: string; readonly taskSet: string; readonly scale: Scale }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
 }
+
+/** Credential refresh options accepted by {@link ClientOptions}. */
+export type TokenProviderOptions = import("./auth").TokenProviderOptions;
