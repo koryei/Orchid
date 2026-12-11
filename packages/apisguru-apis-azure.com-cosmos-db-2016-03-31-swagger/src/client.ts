@@ -12,101 +12,134 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/* ------------------------------------------------------------------------- *
+ * Shared path segments: every ARM path is assembled from these constants so
+ * the long resource-provider prefix is stored exactly once.
+ * ------------------------------------------------------------------------- */
+
 /** ARM path prefix shared by every account-scoped operation. */
 const A =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}";
+/** Account name availability probe. */
+const NAME = "/providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}";
+/** Throughput sub-resource suffix. */
+const TH = "/settings/throughput";
+const CASSANDRA = `${A}/apis/cassandra/keyspaces`;
+const KEYSPACE = `${CASSANDRA}/{keyspaceName}`;
+const CASSANDRA_TABLE = `${KEYSPACE}/tables/{tableName}`;
+const GREMLIN_DB = `${A}/apis/gremlin/databases/{databaseName}`;
+const GRAPH = `${GREMLIN_DB}/graphs/{graphName}`;
+const MONGO_DB = `${A}/apis/mongodb/databases/{databaseName}`;
+const MONGO_COLLECTION = `${MONGO_DB}/collections/{collectionName}`;
+const SQL_DB = `${A}/apis/sql/databases/{databaseName}`;
+const SQL_CONTAINER = `${SQL_DB}/containers/{containerName}`;
+const TABLE = `${A}/apis/table/tables/{tableName}`;
+const DATABASE = `${A}/databases/{databaseRid}`;
+const COLLECTION = `${DATABASE}/collections/{collectionRid}`;
+const REGION = `${A}/region/{region}`;
+
+/** One route row: HTTP method, path template, body flag, operation id. */
+type Route = readonly [method: string, path: string, body: 0 | 1, operationId: string];
+
+/**
+ * Runtime route table. Both the `OrchidClient` operation methods and the
+ * `SDK_ENDPOINTS` manifest are generated from this single source of truth.
+ */
+const ROUTES: Record<string, Route> = {
+  listOperations: ["GET", "/providers/Microsoft.DocumentDB/operations", 0, "Operations_List"],
+  listDatabaseAccounts: ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.DocumentDB/databaseAccounts", 0, "DatabaseAccounts_List"],
+  listDatabaseAccountsByResourceGroup: ["GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts", 0, "DatabaseAccounts_ListByResourceGroup"],
+  deleteDatabaseAccount: ["DELETE", A, 0, "DatabaseAccounts_Delete"],
+  getDatabaseAccount: ["GET", A, 0, "DatabaseAccounts_Get"],
+  patchDatabaseAccount: ["PATCH", A, 1, "DatabaseAccounts_Patch"],
+  createOrUpdateDatabaseAccount: ["PUT", A, 1, "DatabaseAccounts_CreateOrUpdate"],
+  listCassandraKeyspaces: ["GET", CASSANDRA, 0, "DatabaseAccounts_ListCassandraKeyspaces"],
+  deleteCassandraKeyspace: ["DELETE", KEYSPACE, 0, "DatabaseAccounts_DeleteCassandraKeyspace"],
+  getCassandraKeyspace: ["GET", KEYSPACE, 0, "DatabaseAccounts_GetCassandraKeyspace"],
+  createUpdateCassandraKeyspace: ["PUT", KEYSPACE, 1, "DatabaseAccounts_CreateUpdateCassandraKeyspace"],
+  getCassandraKeyspaceThroughput: ["GET", KEYSPACE + TH, 0, "DatabaseAccounts_GetCassandraKeyspaceThroughput"],
+  updateCassandraKeyspaceThroughput: ["PUT", KEYSPACE + TH, 1, "DatabaseAccounts_UpdateCassandraKeyspaceThroughput"],
+  listCassandraTables: ["GET", `${KEYSPACE}/tables`, 0, "DatabaseAccounts_ListCassandraTables"],
+  deleteCassandraTable: ["DELETE", CASSANDRA_TABLE, 0, "DatabaseAccounts_DeleteCassandraTable"],
+  getCassandraTable: ["GET", CASSANDRA_TABLE, 0, "DatabaseAccounts_GetCassandraTable"],
+  createUpdateCassandraTable: ["PUT", CASSANDRA_TABLE, 1, "DatabaseAccounts_CreateUpdateCassandraTable"],
+  getCassandraTableThroughput: ["GET", CASSANDRA_TABLE + TH, 0, "DatabaseAccounts_GetCassandraTableThroughput"],
+  updateCassandraTableThroughput: ["PUT", CASSANDRA_TABLE + TH, 1, "DatabaseAccounts_UpdateCassandraTableThroughput"],
+  listGremlinDatabases: ["GET", `${A}/apis/gremlin/databases`, 0, "DatabaseAccounts_ListGremlinDatabases"],
+  deleteGremlinDatabase: ["DELETE", GREMLIN_DB, 0, "DatabaseAccounts_DeleteGremlinDatabase"],
+  getGremlinDatabase: ["GET", GREMLIN_DB, 0, "DatabaseAccounts_GetGremlinDatabase"],
+  createUpdateGremlinDatabase: ["PUT", GREMLIN_DB, 1, "DatabaseAccounts_CreateUpdateGremlinDatabase"],
+  listGremlinGraphs: ["GET", `${GREMLIN_DB}/graphs`, 0, "DatabaseAccounts_ListGremlinGraphs"],
+  deleteGremlinGraph: ["DELETE", GRAPH, 0, "DatabaseAccounts_DeleteGremlinGraph"],
+  getGremlinGraph: ["GET", GRAPH, 0, "DatabaseAccounts_GetGremlinGraph"],
+  createUpdateGremlinGraph: ["PUT", GRAPH, 1, "DatabaseAccounts_CreateUpdateGremlinGraph"],
+  getGremlinGraphThroughput: ["GET", GRAPH + TH, 0, "DatabaseAccounts_GetGremlinGraphThroughput"],
+  updateGremlinGraphThroughput: ["PUT", GRAPH + TH, 1, "DatabaseAccounts_UpdateGremlinGraphThroughput"],
+  getGremlinDatabaseThroughput: ["GET", GREMLIN_DB + TH, 0, "DatabaseAccounts_GetGremlinDatabaseThroughput"],
+  updateGremlinDatabaseThroughput: ["PUT", GREMLIN_DB + TH, 1, "DatabaseAccounts_UpdateGremlinDatabaseThroughput"],
+  listMongoDBDatabases: ["GET", `${A}/apis/mongodb/databases`, 0, "DatabaseAccounts_ListMongoDBDatabases"],
+  deleteMongoDBDatabase: ["DELETE", MONGO_DB, 0, "DatabaseAccounts_DeleteMongoDBDatabase"],
+  getMongoDBDatabase: ["GET", MONGO_DB, 0, "DatabaseAccounts_GetMongoDBDatabase"],
+  createUpdateMongoDBDatabase: ["PUT", MONGO_DB, 1, "DatabaseAccounts_CreateUpdateMongoDBDatabase"],
+  listMongoDBCollections: ["GET", `${MONGO_DB}/collections`, 0, "DatabaseAccounts_ListMongoDBCollections"],
+  deleteMongoDBCollection: ["DELETE", MONGO_COLLECTION, 0, "DatabaseAccounts_DeleteMongoDBCollection"],
+  getMongoDBCollection: ["GET", MONGO_COLLECTION, 0, "DatabaseAccounts_GetMongoDBCollection"],
+  createUpdateMongoDBCollection: ["PUT", MONGO_COLLECTION, 1, "DatabaseAccounts_CreateUpdateMongoDBCollection"],
+  getMongoDBCollectionThroughput: ["GET", MONGO_COLLECTION + TH, 0, "DatabaseAccounts_GetMongoDBCollectionThroughput"],
+  updateMongoDBCollectionThroughput: ["PUT", MONGO_COLLECTION + TH, 1, "DatabaseAccounts_UpdateMongoDBCollectionThroughput"],
+  getMongoDBDatabaseThroughput: ["GET", MONGO_DB + TH, 0, "DatabaseAccounts_GetMongoDBDatabaseThroughput"],
+  updateMongoDBDatabaseThroughput: ["PUT", MONGO_DB + TH, 1, "DatabaseAccounts_UpdateMongoDBDatabaseThroughput"],
+  listSqlDatabases: ["GET", `${A}/apis/sql/databases`, 0, "DatabaseAccounts_ListSqlDatabases"],
+  deleteSqlDatabase: ["DELETE", SQL_DB, 0, "DatabaseAccounts_DeleteSqlDatabase"],
+  getSqlDatabase: ["GET", SQL_DB, 0, "DatabaseAccounts_GetSqlDatabase"],
+  createUpdateSqlDatabase: ["PUT", SQL_DB, 1, "DatabaseAccounts_CreateUpdateSqlDatabase"],
+  listSqlContainers: ["GET", `${SQL_DB}/containers`, 0, "DatabaseAccounts_ListSqlContainers"],
+  deleteSqlContainer: ["DELETE", SQL_CONTAINER, 0, "DatabaseAccounts_DeleteSqlContainer"],
+  getSqlContainer: ["GET", SQL_CONTAINER, 0, "DatabaseAccounts_GetSqlContainer"],
+  createUpdateSqlContainer: ["PUT", SQL_CONTAINER, 1, "DatabaseAccounts_CreateUpdateSqlContainer"],
+  getSqlContainerThroughput: ["GET", SQL_CONTAINER + TH, 0, "DatabaseAccounts_GetSqlContainerThroughput"],
+  updateSqlContainerThroughput: ["PUT", SQL_CONTAINER + TH, 1, "DatabaseAccounts_UpdateSqlContainerThroughput"],
+  getSqlDatabaseThroughput: ["GET", SQL_DB + TH, 0, "DatabaseAccounts_GetSqlDatabaseThroughput"],
+  updateSqlDatabaseThroughput: ["PUT", SQL_DB + TH, 1, "DatabaseAccounts_UpdateSqlDatabaseThroughput"],
+  listTables: ["GET", `${A}/apis/table/tables`, 0, "DatabaseAccounts_ListTables"],
+  deleteTable: ["DELETE", TABLE, 0, "DatabaseAccounts_DeleteTable"],
+  getTable: ["GET", TABLE, 0, "DatabaseAccounts_GetTable"],
+  createUpdateTable: ["PUT", TABLE, 1, "DatabaseAccounts_CreateUpdateTable"],
+  getTableThroughput: ["GET", TABLE + TH, 0, "DatabaseAccounts_GetTableThroughput"],
+  updateTableThroughput: ["PUT", TABLE + TH, 1, "DatabaseAccounts_UpdateTableThroughput"],
+  listCollectionMetricDefinitions: ["GET", `${COLLECTION}/metricDefinitions`, 0, "Collection_ListMetricDefinitions"],
+  listCollectionMetrics: ["GET", `${COLLECTION}/metrics`, 0, "Collection_ListMetrics"],
+  listPartitionKeyRangeIdMetrics: ["GET", `${COLLECTION}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`, 0, "PartitionKeyRangeId_ListMetrics"],
+  listCollectionPartitionMetrics: ["GET", `${COLLECTION}/partitions/metrics`, 0, "CollectionPartition_ListMetrics"],
+  listCollectionPartitionUsages: ["GET", `${COLLECTION}/partitions/usages`, 0, "CollectionPartition_ListUsages"],
+  listCollectionUsages: ["GET", `${COLLECTION}/usages`, 0, "Collection_ListUsages"],
+  listDatabaseMetricDefinitions: ["GET", `${DATABASE}/metricDefinitions`, 0, "Database_ListMetricDefinitions"],
+  listDatabaseMetrics: ["GET", `${DATABASE}/metrics`, 0, "Database_ListMetrics"],
+  listDatabaseUsages: ["GET", `${DATABASE}/usages`, 0, "Database_ListUsages"],
+  failoverPriorityChange: ["POST", `${A}/failoverPriorityChange`, 1, "DatabaseAccounts_FailoverPriorityChange"],
+  listConnectionStrings: ["POST", `${A}/listConnectionStrings`, 0, "DatabaseAccounts_ListConnectionStrings"],
+  listKeys: ["POST", `${A}/listKeys`, 0, "DatabaseAccounts_ListKeys"],
+  listAccountMetricDefinitions: ["GET", `${A}/metricDefinitions`, 0, "DatabaseAccounts_ListMetricDefinitions"],
+  listAccountMetrics: ["GET", `${A}/metrics`, 0, "DatabaseAccounts_ListMetrics"],
+  offlineRegion: ["POST", `${A}/offlineRegion`, 1, "DatabaseAccounts_OfflineRegion"],
+  onlineRegion: ["POST", `${A}/onlineRegion`, 1, "DatabaseAccounts_OnlineRegion"],
+  listPercentileMetrics: ["GET", `${A}/percentile/metrics`, 0, "Percentile_ListMetrics"],
+  getReadOnlyKeys: ["GET", `${A}/readonlykeys`, 0, "DatabaseAccounts_GetReadOnlyKeys"],
+  listReadOnlyKeys: ["POST", `${A}/readonlykeys`, 0, "DatabaseAccounts_ListReadOnlyKeys"],
+  regenerateKey: ["POST", `${A}/regenerateKey`, 1, "DatabaseAccounts_RegenerateKey"],
+  listCollectionRegionMetrics: ["GET", `${REGION}/databases/{databaseRid}/collections/{collectionRid}/metrics`, 0, "CollectionRegion_ListMetrics"],
+  listPartitionKeyRangeIdRegionMetrics: ["GET", `${REGION}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`, 0, "PartitionKeyRangeIdRegion_ListMetrics"],
+  listCollectionPartitionRegionMetrics: ["GET", `${REGION}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`, 0, "CollectionPartitionRegion_ListMetrics"],
+  listRegionMetrics: ["GET", `${REGION}/metrics`, 0, "DatabaseAccountRegion_ListMetrics"],
+  listPercentileSourceTargetMetrics: ["GET", `${A}/sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`, 0, "PercentileSourceTarget_ListMetrics"],
+  listPercentileTargetMetrics: ["GET", `${A}/targetRegion/{targetRegion}/percentile/metrics`, 0, "PercentileTarget_ListMetrics"],
+  listAccountUsages: ["GET", `${A}/usages`, 0, "DatabaseAccounts_ListUsages"],
+};
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "HEAD", path: "/providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}", operationId: "DatabaseAccounts_CheckNameExists" },
-  { method: "GET", path: "/providers/Microsoft.DocumentDB/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.DocumentDB/databaseAccounts", operationId: "DatabaseAccounts_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts", operationId: "DatabaseAccounts_ListByResourceGroup" },
-  { method: "DELETE", path: A, operationId: "DatabaseAccounts_Delete" },
-  { method: "GET", path: A, operationId: "DatabaseAccounts_Get" },
-  { method: "PATCH", path: A, operationId: "DatabaseAccounts_Patch" },
-  { method: "PUT", path: A, operationId: "DatabaseAccounts_CreateOrUpdate" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces`, operationId: "DatabaseAccounts_ListCassandraKeyspaces" },
-  { method: "DELETE", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}`, operationId: "DatabaseAccounts_DeleteCassandraKeyspace" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}`, operationId: "DatabaseAccounts_GetCassandraKeyspace" },
-  { method: "PUT", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}`, operationId: "DatabaseAccounts_CreateUpdateCassandraKeyspace" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`, operationId: "DatabaseAccounts_GetCassandraKeyspaceThroughput" },
-  { method: "PUT", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateCassandraKeyspaceThroughput" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables`, operationId: "DatabaseAccounts_ListCassandraTables" },
-  { method: "DELETE", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`, operationId: "DatabaseAccounts_DeleteCassandraTable" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`, operationId: "DatabaseAccounts_GetCassandraTable" },
-  { method: "PUT", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`, operationId: "DatabaseAccounts_CreateUpdateCassandraTable" },
-  { method: "GET", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`, operationId: "DatabaseAccounts_GetCassandraTableThroughput" },
-  { method: "PUT", path: `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateCassandraTableThroughput" },
-  { method: "GET", path: `${A}/apis/gremlin/databases`, operationId: "DatabaseAccounts_ListGremlinDatabases" },
-  { method: "DELETE", path: `${A}/apis/gremlin/databases/{databaseName}`, operationId: "DatabaseAccounts_DeleteGremlinDatabase" },
-  { method: "GET", path: `${A}/apis/gremlin/databases/{databaseName}`, operationId: "DatabaseAccounts_GetGremlinDatabase" },
-  { method: "PUT", path: `${A}/apis/gremlin/databases/{databaseName}`, operationId: "DatabaseAccounts_CreateUpdateGremlinDatabase" },
-  { method: "GET", path: `${A}/apis/gremlin/databases/{databaseName}/graphs`, operationId: "DatabaseAccounts_ListGremlinGraphs" },
-  { method: "DELETE", path: `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`, operationId: "DatabaseAccounts_DeleteGremlinGraph" },
-  { method: "GET", path: `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`, operationId: "DatabaseAccounts_GetGremlinGraph" },
-  { method: "PUT", path: `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`, operationId: "DatabaseAccounts_CreateUpdateGremlinGraph" },
-  { method: "GET", path: `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`, operationId: "DatabaseAccounts_GetGremlinGraphThroughput" },
-  { method: "PUT", path: `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateGremlinGraphThroughput" },
-  { method: "GET", path: `${A}/apis/gremlin/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_GetGremlinDatabaseThroughput" },
-  { method: "PUT", path: `${A}/apis/gremlin/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateGremlinDatabaseThroughput" },
-  { method: "GET", path: `${A}/apis/mongodb/databases`, operationId: "DatabaseAccounts_ListMongoDBDatabases" },
-  { method: "DELETE", path: `${A}/apis/mongodb/databases/{databaseName}`, operationId: "DatabaseAccounts_DeleteMongoDBDatabase" },
-  { method: "GET", path: `${A}/apis/mongodb/databases/{databaseName}`, operationId: "DatabaseAccounts_GetMongoDBDatabase" },
-  { method: "PUT", path: `${A}/apis/mongodb/databases/{databaseName}`, operationId: "DatabaseAccounts_CreateUpdateMongoDBDatabase" },
-  { method: "GET", path: `${A}/apis/mongodb/databases/{databaseName}/collections`, operationId: "DatabaseAccounts_ListMongoDBCollections" },
-  { method: "DELETE", path: `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`, operationId: "DatabaseAccounts_DeleteMongoDBCollection" },
-  { method: "GET", path: `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`, operationId: "DatabaseAccounts_GetMongoDBCollection" },
-  { method: "PUT", path: `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`, operationId: "DatabaseAccounts_CreateUpdateMongoDBCollection" },
-  { method: "GET", path: `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`, operationId: "DatabaseAccounts_GetMongoDBCollectionThroughput" },
-  { method: "PUT", path: `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateMongoDBCollectionThroughput" },
-  { method: "GET", path: `${A}/apis/mongodb/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_GetMongoDBDatabaseThroughput" },
-  { method: "PUT", path: `${A}/apis/mongodb/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateMongoDBDatabaseThroughput" },
-  { method: "GET", path: `${A}/apis/sql/databases`, operationId: "DatabaseAccounts_ListSqlDatabases" },
-  { method: "DELETE", path: `${A}/apis/sql/databases/{databaseName}`, operationId: "DatabaseAccounts_DeleteSqlDatabase" },
-  { method: "GET", path: `${A}/apis/sql/databases/{databaseName}`, operationId: "DatabaseAccounts_GetSqlDatabase" },
-  { method: "PUT", path: `${A}/apis/sql/databases/{databaseName}`, operationId: "DatabaseAccounts_CreateUpdateSqlDatabase" },
-  { method: "GET", path: `${A}/apis/sql/databases/{databaseName}/containers`, operationId: "DatabaseAccounts_ListSqlContainers" },
-  { method: "DELETE", path: `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`, operationId: "DatabaseAccounts_DeleteSqlContainer" },
-  { method: "GET", path: `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`, operationId: "DatabaseAccounts_GetSqlContainer" },
-  { method: "PUT", path: `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`, operationId: "DatabaseAccounts_CreateUpdateSqlContainer" },
-  { method: "GET", path: `${A}/apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`, operationId: "DatabaseAccounts_GetSqlContainerThroughput" },
-  { method: "PUT", path: `${A}/apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateSqlContainerThroughput" },
-  { method: "GET", path: `${A}/apis/sql/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_GetSqlDatabaseThroughput" },
-  { method: "PUT", path: `${A}/apis/sql/databases/{databaseName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateSqlDatabaseThroughput" },
-  { method: "GET", path: `${A}/apis/table/tables`, operationId: "DatabaseAccounts_ListTables" },
-  { method: "DELETE", path: `${A}/apis/table/tables/{tableName}`, operationId: "DatabaseAccounts_DeleteTable" },
-  { method: "GET", path: `${A}/apis/table/tables/{tableName}`, operationId: "DatabaseAccounts_GetTable" },
-  { method: "PUT", path: `${A}/apis/table/tables/{tableName}`, operationId: "DatabaseAccounts_CreateUpdateTable" },
-  { method: "GET", path: `${A}/apis/table/tables/{tableName}/settings/throughput`, operationId: "DatabaseAccounts_GetTableThroughput" },
-  { method: "PUT", path: `${A}/apis/table/tables/{tableName}/settings/throughput`, operationId: "DatabaseAccounts_UpdateTableThroughput" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/metricDefinitions`, operationId: "Collection_ListMetricDefinitions" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/metrics`, operationId: "Collection_ListMetrics" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`, operationId: "PartitionKeyRangeId_ListMetrics" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`, operationId: "CollectionPartition_ListMetrics" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/partitions/usages`, operationId: "CollectionPartition_ListUsages" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/collections/{collectionRid}/usages`, operationId: "Collection_ListUsages" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/metricDefinitions`, operationId: "Database_ListMetricDefinitions" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/metrics`, operationId: "Database_ListMetrics" },
-  { method: "GET", path: `${A}/databases/{databaseRid}/usages`, operationId: "Database_ListUsages" },
-  { method: "POST", path: `${A}/failoverPriorityChange`, operationId: "DatabaseAccounts_FailoverPriorityChange" },
-  { method: "POST", path: `${A}/listConnectionStrings`, operationId: "DatabaseAccounts_ListConnectionStrings" },
-  { method: "POST", path: `${A}/listKeys`, operationId: "DatabaseAccounts_ListKeys" },
-  { method: "GET", path: `${A}/metricDefinitions`, operationId: "DatabaseAccounts_ListMetricDefinitions" },
-  { method: "GET", path: `${A}/metrics`, operationId: "DatabaseAccounts_ListMetrics" },
-  { method: "POST", path: `${A}/offlineRegion`, operationId: "DatabaseAccounts_OfflineRegion" },
-  { method: "POST", path: `${A}/onlineRegion`, operationId: "DatabaseAccounts_OnlineRegion" },
-  { method: "GET", path: `${A}/percentile/metrics`, operationId: "Percentile_ListMetrics" },
-  { method: "GET", path: `${A}/readonlykeys`, operationId: "DatabaseAccounts_GetReadOnlyKeys" },
-  { method: "POST", path: `${A}/readonlykeys`, operationId: "DatabaseAccounts_ListReadOnlyKeys" },
-  { method: "POST", path: `${A}/regenerateKey`, operationId: "DatabaseAccounts_RegenerateKey" },
-  { method: "GET", path: `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/metrics`, operationId: "CollectionRegion_ListMetrics" },
-  { method: "GET", path: `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`, operationId: "PartitionKeyRangeIdRegion_ListMetrics" },
-  { method: "GET", path: `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`, operationId: "CollectionPartitionRegion_ListMetrics" },
-  { method: "GET", path: `${A}/region/{region}/metrics`, operationId: "DatabaseAccountRegion_ListMetrics" },
-  { method: "GET", path: `${A}/sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`, operationId: "PercentileSourceTarget_ListMetrics" },
-  { method: "GET", path: `${A}/targetRegion/{targetRegion}/percentile/metrics`, operationId: "PercentileTarget_ListMetrics" },
-  { method: "GET", path: `${A}/usages`, operationId: "DatabaseAccounts_ListUsages" },
+  { method: "HEAD", path: NAME, operationId: "DatabaseAccounts_CheckNameExists" },
+  ...Object.values(ROUTES).map(([method, path, , operationId]) => ({ method, path, operationId })),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -167,6 +200,29 @@ export interface AccountScope {
   resourceGroupName: string;
   accountName: string;
 }
+
+/** Scope of a Cassandra keyspace. */
+export type KeyspaceScope = AccountScope & { keyspaceName: string };
+/** Scope of a Cassandra table. */
+export type TableScope = KeyspaceScope & { tableName: string };
+/** Scope of a database (shared by Gremlin, MongoDB and SQL). */
+export type DatabaseScope = AccountScope & { databaseName: string };
+/** Scope of a Gremlin graph. */
+export type GraphScope = DatabaseScope & { graphName: string };
+/** Scope of a MongoDB collection. */
+export type CollectionScope = DatabaseScope & { collectionName: string };
+/** Scope of a SQL container. */
+export type ContainerScope = DatabaseScope & { containerName: string };
+/** Scope of a database resource id. */
+export type RidScope = AccountScope & { databaseRid: string };
+/** Scope of a collection resource id. */
+export type CollectionRidScope = RidScope & { collectionRid: string };
+/** Scope of a partition key range. */
+export type PartitionScope = CollectionRidScope & { partitionKeyRangeId: string };
+/** Scope of one region. */
+export type RegionScope = AccountScope & { region: string };
+/** Scope of a Table resource. */
+export type TableResourceScope = AccountScope & { tableName: string };
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
@@ -238,6 +294,122 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/**
+ * Typed operation surface of {@link OrchidClient}.
+ *
+ * Every method is declared here (types only, erased at build time) and
+ * installed on the prototype from {@link ROUTES}, so the request plumbing is
+ * written once while the public API stays fully typed.
+ */
+export interface OrchidClient {
+  listOperations(options?: RequestOptions): Promise<OperationsResult>;
+  listDatabaseAccounts(scope: { subscriptionId: string }, options?: RequestOptions): Promise<ListResult<DatabaseAccount>>;
+  listDatabaseAccountsByResourceGroup(
+    scope: { subscriptionId: string; resourceGroupName: string },
+    options?: RequestOptions
+  ): Promise<ListResult<DatabaseAccount>>;
+  deleteDatabaseAccount(scope: AccountScope, options?: RequestOptions): Promise<void>;
+  getDatabaseAccount(scope: AccountScope, options?: RequestOptions): Promise<DatabaseAccount>;
+  patchDatabaseAccount(scope: AccountScope, body: Json, options?: RequestOptions): Promise<DatabaseAccount>;
+  createOrUpdateDatabaseAccount(scope: AccountScope, body: Json, options?: RequestOptions): Promise<DatabaseAccount>;
+  listCassandraKeyspaces(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  deleteCassandraKeyspace(scope: KeyspaceScope, options?: RequestOptions): Promise<void>;
+  getCassandraKeyspace(scope: KeyspaceScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateCassandraKeyspace(scope: KeyspaceScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getCassandraKeyspaceThroughput(scope: KeyspaceScope, options?: RequestOptions): Promise<Throughput>;
+  updateCassandraKeyspaceThroughput(scope: KeyspaceScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listCassandraTables(scope: KeyspaceScope, options?: RequestOptions): Promise<ListResult>;
+  deleteCassandraTable(scope: TableScope, options?: RequestOptions): Promise<void>;
+  getCassandraTable(scope: TableScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateCassandraTable(scope: TableScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getCassandraTableThroughput(scope: TableScope, options?: RequestOptions): Promise<Throughput>;
+  updateCassandraTableThroughput(scope: TableScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listGremlinDatabases(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  deleteGremlinDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<void>;
+  getGremlinDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateGremlinDatabase(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  listGremlinGraphs(scope: DatabaseScope, options?: RequestOptions): Promise<ListResult>;
+  deleteGremlinGraph(scope: GraphScope, options?: RequestOptions): Promise<void>;
+  getGremlinGraph(scope: GraphScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateGremlinGraph(scope: GraphScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getGremlinGraphThroughput(scope: GraphScope, options?: RequestOptions): Promise<Throughput>;
+  updateGremlinGraphThroughput(scope: GraphScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  getGremlinDatabaseThroughput(scope: DatabaseScope, options?: RequestOptions): Promise<Throughput>;
+  updateGremlinDatabaseThroughput(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listMongoDBDatabases(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  deleteMongoDBDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<void>;
+  getMongoDBDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateMongoDBDatabase(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  listMongoDBCollections(scope: DatabaseScope, options?: RequestOptions): Promise<ListResult>;
+  deleteMongoDBCollection(scope: CollectionScope, options?: RequestOptions): Promise<void>;
+  getMongoDBCollection(scope: CollectionScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateMongoDBCollection(scope: CollectionScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getMongoDBCollectionThroughput(scope: CollectionScope, options?: RequestOptions): Promise<Throughput>;
+  updateMongoDBCollectionThroughput(scope: CollectionScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  getMongoDBDatabaseThroughput(scope: DatabaseScope, options?: RequestOptions): Promise<Throughput>;
+  updateMongoDBDatabaseThroughput(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listSqlDatabases(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  deleteSqlDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<void>;
+  getSqlDatabase(scope: DatabaseScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateSqlDatabase(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  listSqlContainers(scope: DatabaseScope, options?: RequestOptions): Promise<ListResult>;
+  deleteSqlContainer(scope: ContainerScope, options?: RequestOptions): Promise<void>;
+  getSqlContainer(scope: ContainerScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateSqlContainer(scope: ContainerScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getSqlContainerThroughput(scope: ContainerScope, options?: RequestOptions): Promise<Throughput>;
+  updateSqlContainerThroughput(scope: ContainerScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  getSqlDatabaseThroughput(scope: DatabaseScope, options?: RequestOptions): Promise<Throughput>;
+  updateSqlDatabaseThroughput(scope: DatabaseScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listTables(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  deleteTable(scope: TableResourceScope, options?: RequestOptions): Promise<void>;
+  getTable(scope: TableResourceScope, options?: RequestOptions): Promise<Resource>;
+  createUpdateTable(scope: TableResourceScope, body: Json, options?: RequestOptions): Promise<Resource>;
+  getTableThroughput(scope: TableResourceScope, options?: RequestOptions): Promise<Throughput>;
+  updateTableThroughput(scope: TableResourceScope, body: Json, options?: RequestOptions): Promise<Throughput>;
+  listCollectionMetricDefinitions(scope: CollectionRidScope, options?: RequestOptions): Promise<ListResult>;
+  listCollectionMetrics(scope: CollectionRidScope, options?: RequestOptions): Promise<ListResult>;
+  listPartitionKeyRangeIdMetrics(scope: PartitionScope, options?: RequestOptions): Promise<ListResult>;
+  listCollectionPartitionMetrics(scope: CollectionRidScope, options?: RequestOptions): Promise<ListResult>;
+  listCollectionPartitionUsages(scope: CollectionRidScope, options?: RequestOptions): Promise<ListResult>;
+  listCollectionUsages(scope: CollectionRidScope, options?: RequestOptions): Promise<ListResult>;
+  listDatabaseMetricDefinitions(scope: RidScope, options?: RequestOptions): Promise<ListResult>;
+  listDatabaseMetrics(scope: RidScope, options?: RequestOptions): Promise<ListResult>;
+  listDatabaseUsages(scope: RidScope, options?: RequestOptions): Promise<ListResult>;
+  failoverPriorityChange(scope: AccountScope, body: Json, options?: RequestOptions): Promise<void>;
+  listConnectionStrings(scope: AccountScope, options?: RequestOptions): Promise<ConnectionStrings>;
+  listKeys(scope: AccountScope, options?: RequestOptions): Promise<KeysResult>;
+  listAccountMetricDefinitions(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  listAccountMetrics(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  offlineRegion(scope: AccountScope, body: Json, options?: RequestOptions): Promise<void>;
+  onlineRegion(scope: AccountScope, body: Json, options?: RequestOptions): Promise<void>;
+  listPercentileMetrics(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
+  getReadOnlyKeys(scope: AccountScope, options?: RequestOptions): Promise<KeysResult>;
+  listReadOnlyKeys(scope: AccountScope, options?: RequestOptions): Promise<KeysResult>;
+  regenerateKey(scope: AccountScope, body: Json, options?: RequestOptions): Promise<void>;
+  listCollectionRegionMetrics(
+    scope: CollectionRidScope & { region: string },
+    options?: RequestOptions
+  ): Promise<ListResult>;
+  listPartitionKeyRangeIdRegionMetrics(
+    scope: PartitionScope & { region: string },
+    options?: RequestOptions
+  ): Promise<ListResult>;
+  listCollectionPartitionRegionMetrics(
+    scope: CollectionRidScope & { region: string },
+    options?: RequestOptions
+  ): Promise<ListResult>;
+  listRegionMetrics(scope: RegionScope, options?: RequestOptions): Promise<ListResult>;
+  listPercentileSourceTargetMetrics(
+    scope: AccountScope & { sourceRegion: string; targetRegion: string },
+    options?: RequestOptions
+  ): Promise<ListResult>;
+  listPercentileTargetMetrics(
+    scope: AccountScope & { targetRegion: string },
+    options?: RequestOptions
+  ): Promise<ListResult>;
+  listAccountUsages(scope: AccountScope, options?: RequestOptions): Promise<ListResult>;
 }
 
 /**
@@ -385,23 +557,14 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${template}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-
-  /** `HEAD /providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}`. */
+  /**
+   * `HEAD /providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}`.
+   *
+   * Resolves `false` when the account name is free (HTTP 404).
+   */
   async checkNameExists(accountName: string, options: RequestOptions = {}): Promise<boolean> {
     try {
-      await this.request<void>(
-        "HEAD",
-        "/providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}",
-        { accountName },
-        options
-      );
+      await this.request<void>("HEAD", NAME, { accountName }, options);
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
@@ -411,805 +574,27 @@ export class OrchidClient {
     }
   }
 
-  /** `GET /providers/Microsoft.DocumentDB/operations`. */
-  listOperations(options: RequestOptions = {}): Promise<OperationsResult> {
-    return this.request<OperationsResult>("GET", "/providers/Microsoft.DocumentDB/operations", {}, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DocumentDB/databaseAccounts`. */
-  listDatabaseAccounts(
-    scope: { subscriptionId: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult<DatabaseAccount>> {
-    return this.request<ListResult<DatabaseAccount>>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DocumentDB/databaseAccounts",
-      scope,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts`. */
-  listDatabaseAccountsByResourceGroup(
-    scope: { subscriptionId: string; resourceGroupName: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult<DatabaseAccount>> {
-    return this.request<ListResult<DatabaseAccount>>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts",
-      scope,
-      options
-    );
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}`. */
-  deleteDatabaseAccount(scope: AccountScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", A, scope, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}`. */
-  getDatabaseAccount(scope: AccountScope, options: RequestOptions = {}): Promise<DatabaseAccount> {
-    return this.request<DatabaseAccount>("GET", A, scope, options);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}`. */
-  patchDatabaseAccount(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<DatabaseAccount> {
-    return this.request<DatabaseAccount>("PATCH", A, scope, options, body);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts/{accountName}`. */
-  createOrUpdateDatabaseAccount(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<DatabaseAccount> {
-    return this.request<DatabaseAccount>("PUT", A, scope, options, body);
-  }
-
-  /** `GET .../apis/cassandra/keyspaces`. */
-  listCassandraKeyspaces(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/cassandra/keyspaces`, scope, options);
-  }
-
-  /** `DELETE .../apis/cassandra/keyspaces/{keyspaceName}`. */
-  deleteCassandraKeyspace(
-    scope: AccountScope & { keyspaceName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/cassandra/keyspaces/{keyspaceName}`, scope, options);
-  }
-
-  /** `GET .../apis/cassandra/keyspaces/{keyspaceName}`. */
-  getCassandraKeyspace(scope: AccountScope & { keyspaceName: string }, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/cassandra/keyspaces/{keyspaceName}`, scope, options);
-  }
-
-  /** `PUT .../apis/cassandra/keyspaces/{keyspaceName}`. */
-  createUpdateCassandraKeyspace(
-    scope: AccountScope & { keyspaceName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("PUT", `${A}/apis/cassandra/keyspaces/{keyspaceName}`, scope, options, body);
-  }
-
-  /** `GET .../apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`. */
-  getCassandraKeyspaceThroughput(
-    scope: AccountScope & { keyspaceName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>("GET", `${A}/apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`, scope, options);
-  }
-
-  /** `PUT .../apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`. */
-  updateCassandraKeyspaceThroughput(
-    scope: AccountScope & { keyspaceName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/cassandra/keyspaces/{keyspaceName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/cassandra/keyspaces/{keyspaceName}/tables`. */
-  listCassandraTables(scope: AccountScope & { keyspaceName: string }, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables`, scope, options);
-  }
-
-  /** `DELETE .../apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`. */
-  deleteCassandraTable(
-    scope: AccountScope & { keyspaceName: string; tableName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`, scope, options);
-  }
-
-  /** `GET .../apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`. */
-  getCassandraTable(
-    scope: AccountScope & { keyspaceName: string; tableName: string },
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`, scope, options);
-  }
-
-  /** `PUT .../apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`. */
-  createUpdateCassandraTable(
-    scope: AccountScope & { keyspaceName: string; tableName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "PUT",
-      `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`. */
-  getCassandraTableThroughput(
-    scope: AccountScope & { keyspaceName: string; tableName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "GET",
-      `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`. */
-  updateCassandraTableThroughput(
-    scope: AccountScope & { keyspaceName: string; tableName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/cassandra/keyspaces/{keyspaceName}/tables/{tableName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/gremlin/databases`. */
-  listGremlinDatabases(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/gremlin/databases`, scope, options);
-  }
-
-  /** `DELETE .../apis/gremlin/databases/{databaseName}`. */
-  deleteGremlinDatabase(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/gremlin/databases/{databaseName}`, scope, options);
-  }
-
-  /** `GET .../apis/gremlin/databases/{databaseName}`. */
-  getGremlinDatabase(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/gremlin/databases/{databaseName}`, scope, options);
-  }
-
-  /** `PUT .../apis/gremlin/databases/{databaseName}`. */
-  createUpdateGremlinDatabase(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("PUT", `${A}/apis/gremlin/databases/{databaseName}`, scope, options, body);
-  }
-
-  /** `GET .../apis/gremlin/databases/{databaseName}/graphs`. */
-  listGremlinGraphs(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/gremlin/databases/{databaseName}/graphs`, scope, options);
-  }
-
-  /** `DELETE .../apis/gremlin/databases/{databaseName}/graphs/{graphName}`. */
-  deleteGremlinGraph(
-    scope: AccountScope & { databaseName: string; graphName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`, scope, options);
-  }
-
-  /** `GET .../apis/gremlin/databases/{databaseName}/graphs/{graphName}`. */
-  getGremlinGraph(
-    scope: AccountScope & { databaseName: string; graphName: string },
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`, scope, options);
-  }
-
-  /** `PUT .../apis/gremlin/databases/{databaseName}/graphs/{graphName}`. */
-  createUpdateGremlinGraph(
-    scope: AccountScope & { databaseName: string; graphName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "PUT",
-      `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`. */
-  getGremlinGraphThroughput(
-    scope: AccountScope & { databaseName: string; graphName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "GET",
-      `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`. */
-  updateGremlinGraphThroughput(
-    scope: AccountScope & { databaseName: string; graphName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/gremlin/databases/{databaseName}/graphs/{graphName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/gremlin/databases/{databaseName}/settings/throughput`. */
-  getGremlinDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>("GET", `${A}/apis/gremlin/databases/{databaseName}/settings/throughput`, scope, options);
-  }
-
-  /** `PUT .../apis/gremlin/databases/{databaseName}/settings/throughput`. */
-  updateGremlinDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/gremlin/databases/{databaseName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/mongodb/databases`. */
-  listMongoDBDatabases(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/mongodb/databases`, scope, options);
-  }
-
-  /** `DELETE .../apis/mongodb/databases/{databaseName}`. */
-  deleteMongoDBDatabase(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/mongodb/databases/{databaseName}`, scope, options);
-  }
-
-  /** `GET .../apis/mongodb/databases/{databaseName}`. */
-  getMongoDBDatabase(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/mongodb/databases/{databaseName}`, scope, options);
-  }
-
-  /** `PUT .../apis/mongodb/databases/{databaseName}`. */
-  createUpdateMongoDBDatabase(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("PUT", `${A}/apis/mongodb/databases/{databaseName}`, scope, options, body);
-  }
-
-  /** `GET .../apis/mongodb/databases/{databaseName}/collections`. */
-  listMongoDBCollections(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/mongodb/databases/{databaseName}/collections`, scope, options);
-  }
-
-  /** `DELETE .../apis/mongodb/databases/{databaseName}/collections/{collectionName}`. */
-  deleteMongoDBCollection(
-    scope: AccountScope & { databaseName: string; collectionName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../apis/mongodb/databases/{databaseName}/collections/{collectionName}`. */
-  getMongoDBCollection(
-    scope: AccountScope & { databaseName: string; collectionName: string },
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "GET",
-      `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/mongodb/databases/{databaseName}/collections/{collectionName}`. */
-  createUpdateMongoDBCollection(
-    scope: AccountScope & { databaseName: string; collectionName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "PUT",
-      `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`. */
-  getMongoDBCollectionThroughput(
-    scope: AccountScope & { databaseName: string; collectionName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "GET",
-      `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`. */
-  updateMongoDBCollectionThroughput(
-    scope: AccountScope & { databaseName: string; collectionName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/mongodb/databases/{databaseName}/collections/{collectionName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/mongodb/databases/{databaseName}/settings/throughput`. */
-  getMongoDBDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>("GET", `${A}/apis/mongodb/databases/{databaseName}/settings/throughput`, scope, options);
-  }
-
-  /** `PUT .../apis/mongodb/databases/{databaseName}/settings/throughput`. */
-  updateMongoDBDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/mongodb/databases/{databaseName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/sql/databases`. */
-  listSqlDatabases(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/sql/databases`, scope, options);
-  }
-
-  /** `DELETE .../apis/sql/databases/{databaseName}`. */
-  deleteSqlDatabase(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/sql/databases/{databaseName}`, scope, options);
-  }
-
-  /** `GET .../apis/sql/databases/{databaseName}`. */
-  getSqlDatabase(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/sql/databases/{databaseName}`, scope, options);
-  }
-
-  /** `PUT .../apis/sql/databases/{databaseName}`. */
-  createUpdateSqlDatabase(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("PUT", `${A}/apis/sql/databases/{databaseName}`, scope, options, body);
-  }
-
-  /** `GET .../apis/sql/databases/{databaseName}/containers`. */
-  listSqlContainers(scope: AccountScope & { databaseName: string }, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/sql/databases/{databaseName}/containers`, scope, options);
-  }
-
-  /** `DELETE .../apis/sql/databases/{databaseName}/containers/{containerName}`. */
-  deleteSqlContainer(
-    scope: AccountScope & { databaseName: string; containerName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../apis/sql/databases/{databaseName}/containers/{containerName}`. */
-  getSqlContainer(
-    scope: AccountScope & { databaseName: string; containerName: string },
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "GET",
-      `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/sql/databases/{databaseName}/containers/{containerName}`. */
-  createUpdateSqlContainer(
-    scope: AccountScope & { databaseName: string; containerName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>(
-      "PUT",
-      `${A}/apis/sql/databases/{databaseName}/containers/{containerName}`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`. */
-  getSqlContainerThroughput(
-    scope: AccountScope & { databaseName: string; containerName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "GET",
-      `${A}/apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`,
-      scope,
-      options
-    );
-  }
-
-  /** `PUT .../apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`. */
-  updateSqlContainerThroughput(
-    scope: AccountScope & { databaseName: string; containerName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/sql/databases/{databaseName}/containers/{containerName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/sql/databases/{databaseName}/settings/throughput`. */
-  getSqlDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>("GET", `${A}/apis/sql/databases/{databaseName}/settings/throughput`, scope, options);
-  }
-
-  /** `PUT .../apis/sql/databases/{databaseName}/settings/throughput`. */
-  updateSqlDatabaseThroughput(
-    scope: AccountScope & { databaseName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/sql/databases/{databaseName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../apis/table/tables`. */
-  listTables(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/apis/table/tables`, scope, options);
-  }
-
-  /** `DELETE .../apis/table/tables/{tableName}`. */
-  deleteTable(scope: AccountScope & { tableName: string }, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", `${A}/apis/table/tables/{tableName}`, scope, options);
-  }
-
-  /** `GET .../apis/table/tables/{tableName}`. */
-  getTable(scope: AccountScope & { tableName: string }, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", `${A}/apis/table/tables/{tableName}`, scope, options);
-  }
-
-  /** `PUT .../apis/table/tables/{tableName}`. */
-  createUpdateTable(
-    scope: AccountScope & { tableName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Resource> {
-    return this.request<Resource>("PUT", `${A}/apis/table/tables/{tableName}`, scope, options, body);
-  }
-
-  /** `GET .../apis/table/tables/{tableName}/settings/throughput`. */
-  getTableThroughput(scope: AccountScope & { tableName: string }, options: RequestOptions = {}): Promise<Throughput> {
-    return this.request<Throughput>("GET", `${A}/apis/table/tables/{tableName}/settings/throughput`, scope, options);
-  }
-
-  /** `PUT .../apis/table/tables/{tableName}/settings/throughput`. */
-  updateTableThroughput(
-    scope: AccountScope & { tableName: string },
-    body: Json,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.request<Throughput>(
-      "PUT",
-      `${A}/apis/table/tables/{tableName}/settings/throughput`,
-      scope,
-      options,
-      body
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/metricDefinitions`. */
-  listCollectionMetricDefinitions(
-    scope: AccountScope & { databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/metricDefinitions`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/metrics`. */
-  listCollectionMetrics(
-    scope: AccountScope & { databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`. */
-  listPartitionKeyRangeIdMetrics(
-    scope: AccountScope & { databaseRid: string; collectionRid: string; partitionKeyRangeId: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`. */
-  listCollectionPartitionMetrics(
-    scope: AccountScope & { databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/partitions/usages`. */
-  listCollectionPartitionUsages(
-    scope: AccountScope & { databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/partitions/usages`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/collections/{collectionRid}/usages`. */
-  listCollectionUsages(
-    scope: AccountScope & { databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/databases/{databaseRid}/collections/{collectionRid}/usages`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../databases/{databaseRid}/metricDefinitions`. */
-  listDatabaseMetricDefinitions(
-    scope: AccountScope & { databaseRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/databases/{databaseRid}/metricDefinitions`, scope, options);
-  }
-
-  /** `GET .../databases/{databaseRid}/metrics`. */
-  listDatabaseMetrics(
-    scope: AccountScope & { databaseRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/databases/{databaseRid}/metrics`, scope, options);
-  }
-
-  /** `GET .../databases/{databaseRid}/usages`. */
-  listDatabaseUsages(scope: AccountScope & { databaseRid: string }, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/databases/{databaseRid}/usages`, scope, options);
-  }
-
-  /** `POST .../failoverPriorityChange`. */
-  failoverPriorityChange(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${A}/failoverPriorityChange`, scope, options, body);
-  }
-
-  /** `POST .../listConnectionStrings`. */
-  listConnectionStrings(scope: AccountScope, options: RequestOptions = {}): Promise<ConnectionStrings> {
-    return this.request<ConnectionStrings>("POST", `${A}/listConnectionStrings`, scope, options);
-  }
-
-  /** `POST .../listKeys`. */
-  listKeys(scope: AccountScope, options: RequestOptions = {}): Promise<KeysResult> {
-    return this.request<KeysResult>("POST", `${A}/listKeys`, scope, options);
-  }
-
-  /** `GET .../metricDefinitions`. */
-  listAccountMetricDefinitions(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/metricDefinitions`, scope, options);
-  }
-
-  /** `GET .../metrics`. */
-  listAccountMetrics(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/metrics`, scope, options);
-  }
-
-  /** `POST .../offlineRegion`. */
-  offlineRegion(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${A}/offlineRegion`, scope, options, body);
-  }
-
-  /** `POST .../onlineRegion`. */
-  onlineRegion(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${A}/onlineRegion`, scope, options, body);
-  }
-
-  /** `GET .../percentile/metrics`. */
-  listPercentileMetrics(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/percentile/metrics`, scope, options);
-  }
-
-  /** `GET .../readonlykeys`. */
-  getReadOnlyKeys(scope: AccountScope, options: RequestOptions = {}): Promise<KeysResult> {
-    return this.request<KeysResult>("GET", `${A}/readonlykeys`, scope, options);
-  }
-
-  /** `POST .../readonlykeys`. */
-  listReadOnlyKeys(scope: AccountScope, options: RequestOptions = {}): Promise<KeysResult> {
-    return this.request<KeysResult>("POST", `${A}/readonlykeys`, scope, options);
-  }
-
-  /** `POST .../regenerateKey`. */
-  regenerateKey(scope: AccountScope, body: Json, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${A}/regenerateKey`, scope, options, body);
-  }
-
-  /** `GET .../region/{region}/databases/{databaseRid}/collections/{collectionRid}/metrics`. */
-  listCollectionRegionMetrics(
-    scope: AccountScope & { region: string; databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`. */
-  listPartitionKeyRangeIdRegionMetrics(
-    scope: AccountScope & {
-      region: string;
-      databaseRid: string;
-      collectionRid: string;
-      partitionKeyRangeId: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`. */
-  listCollectionPartitionRegionMetrics(
-    scope: AccountScope & { region: string; databaseRid: string; collectionRid: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../region/{region}/metrics`. */
-  listRegionMetrics(scope: AccountScope & { region: string }, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/region/{region}/metrics`, scope, options);
-  }
-
-  /** `GET .../sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`. */
-  listPercentileSourceTargetMetrics(
-    scope: AccountScope & { sourceRegion: string; targetRegion: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>(
-      "GET",
-      `${A}/sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`,
-      scope,
-      options
-    );
-  }
-
-  /** `GET .../targetRegion/{targetRegion}/percentile/metrics`. */
-  listPercentileTargetMetrics(
-    scope: AccountScope & { targetRegion: string },
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/targetRegion/{targetRegion}/percentile/metrics`, scope, options);
-  }
-
-  /** `GET .../usages`. */
-  listAccountUsages(scope: AccountScope, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request<ListResult>("GET", `${A}/usages`, scope, options);
-  }
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
+  }
+}
+
+// Install the operation methods declared by the merged interface above.
+const proto = OrchidClient.prototype as unknown as Record<string, unknown>;
+for (const [name, [method, path, body]] of Object.entries(ROUTES)) {
+  const tokenless = !path.includes("{");
+  proto[name] = function (this: OrchidClient, first?: unknown, second?: unknown, third?: RequestOptions) {
+    if (tokenless) {
+      return this.request(method, path, {}, (first as RequestOptions | undefined) ?? {});
+    }
+    return body === 1
+      ? this.request(method, path, first as object, third ?? {}, second)
+      : this.request(method, path, first as object, (second as RequestOptions | undefined) ?? {});
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
