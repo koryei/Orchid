@@ -22,6 +22,13 @@ export {
 } from "./client";
 
 export {
+  SingleFlightTokenProvider,
+  withTokenRefresh,
+  type TokenExchange,
+  type TokenProvider,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
