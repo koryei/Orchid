@@ -447,9 +447,21 @@ const DEFAULT_API_VERSION = "2019-04-15";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const JSON_TYPE = "application/json";
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -838,18 +850,19 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE.has(response.status) && attempt < this.m) {
-          await sleep(this.delay(response, attempt));
+          await sleep(this.delay(response, attempt), options.signal);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`, secret), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.m) {
           if (error instanceof Error && !(error instanceof ApiError)) {
-            throw new Error(redact(error.message, secret));
+            const message = controller.signal.aborted ? "Request aborted" : error.message;
+            throw new Error(redact(message, secret));
           }
           throw error;
         }
-        await sleep(this.d * (attempt + 1));
+        await sleep(this.d * (attempt + 1), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
