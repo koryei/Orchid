@@ -2,7 +2,10 @@
  * Zero-dependency TypeScript SDK for the App Engine Admin API
  * (`apisguru-apis-googleapis.com-appengine-v1-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in {@link ROUTES}; the exported
+ * `SDK_ENDPOINTS` manifest, the typed client methods and the MCP catalogue are
+ * all derived from that single compact table. Only Web Standards are used:
+ * `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,189 +15,274 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1/apps", operationId: "appengine.apps.create" },
-  { method: "GET", path: "/v1/apps/{appsId}", operationId: "appengine.apps.get" },
-  { method: "PATCH", path: "/v1/apps/{appsId}", operationId: "appengine.apps.patch" },
+/** One compact route-table entry. */
+export interface Route {
+  /** HTTP verb. */
+  readonly m: string;
+  /** URL path template. */
+  readonly p: string;
+  /** camelCase method name installed on {@link OrchidClient}. */
+  readonly c: string;
+  /** Operation id suffix after `appengine.`. */
+  readonly o: string;
+  /** Query parameter names carried by the operation. */
+  readonly q?: readonly string[];
+  /** Whether the operation accepts a JSON request body. */
+  readonly b?: boolean;
+  /** Whether the request body is the first argument (body, global, options). */
+  readonly f?: boolean;
+}
+
+/** Single source of truth for all 40 App Engine Admin API operations. */
+export const ROUTES: readonly Route[] = [
+  { m: "POST", p: "/v1/apps", c: "appsCreate", o: "apps.create", b: true, f: true },
+  { m: "GET", p: "/v1/apps/{appsId}", c: "appsGet", o: "apps.get", q: ["includeExtraData"] },
+  { m: "PATCH", p: "/v1/apps/{appsId}", c: "appsPatch", o: "apps.patch", q: ["updateMask"], b: true },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/authorizedCertificates",
-    operationId: "appengine.apps.authorizedCertificates.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/authorizedCertificates",
+    c: "authorizedCertificatesList",
+    o: "apps.authorizedCertificates.list",
+    q: ["pageSize", "pageToken", "view"],
   },
   {
-    method: "POST",
-    path: "/v1/apps/{appsId}/authorizedCertificates",
-    operationId: "appengine.apps.authorizedCertificates.create",
+    m: "POST",
+    p: "/v1/apps/{appsId}/authorizedCertificates",
+    c: "authorizedCertificatesCreate",
+    o: "apps.authorizedCertificates.create",
+    b: true,
   },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    operationId: "appengine.apps.authorizedCertificates.delete",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
+    c: "authorizedCertificatesDelete",
+    o: "apps.authorizedCertificates.delete",
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    operationId: "appengine.apps.authorizedCertificates.get",
+    m: "GET",
+    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
+    c: "authorizedCertificatesGet",
+    o: "apps.authorizedCertificates.get",
+    q: ["view"],
   },
   {
-    method: "PATCH",
-    path: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    operationId: "appengine.apps.authorizedCertificates.patch",
+    m: "PATCH",
+    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
+    c: "authorizedCertificatesPatch",
+    o: "apps.authorizedCertificates.patch",
+    q: ["updateMask"],
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/authorizedDomains",
-    operationId: "appengine.apps.authorizedDomains.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/authorizedDomains",
+    c: "authorizedDomainsList",
+    o: "apps.authorizedDomains.list",
+    q: ["pageSize", "pageToken"],
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/domainMappings",
-    operationId: "appengine.apps.domainMappings.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/domainMappings",
+    c: "domainMappingsList",
+    o: "apps.domainMappings.list",
+    q: ["pageSize", "pageToken"],
   },
   {
-    method: "POST",
-    path: "/v1/apps/{appsId}/domainMappings",
-    operationId: "appengine.apps.domainMappings.create",
+    m: "POST",
+    p: "/v1/apps/{appsId}/domainMappings",
+    c: "domainMappingsCreate",
+    o: "apps.domainMappings.create",
+    q: ["overrideStrategy"],
+    b: true,
   },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    operationId: "appengine.apps.domainMappings.delete",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
+    c: "domainMappingsDelete",
+    o: "apps.domainMappings.delete",
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    operationId: "appengine.apps.domainMappings.get",
+    m: "GET",
+    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
+    c: "domainMappingsGet",
+    o: "apps.domainMappings.get",
   },
   {
-    method: "PATCH",
-    path: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    operationId: "appengine.apps.domainMappings.patch",
+    m: "PATCH",
+    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
+    c: "domainMappingsPatch",
+    o: "apps.domainMappings.patch",
+    q: ["updateMask"],
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/firewall/ingressRules",
-    operationId: "appengine.apps.firewall.ingressRules.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/firewall/ingressRules",
+    c: "ingressRulesList",
+    o: "apps.firewall.ingressRules.list",
+    q: ["matchingAddress", "pageSize", "pageToken"],
   },
   {
-    method: "POST",
-    path: "/v1/apps/{appsId}/firewall/ingressRules",
-    operationId: "appengine.apps.firewall.ingressRules.create",
+    m: "POST",
+    p: "/v1/apps/{appsId}/firewall/ingressRules",
+    c: "ingressRulesCreate",
+    o: "apps.firewall.ingressRules.create",
+    b: true,
   },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    operationId: "appengine.apps.firewall.ingressRules.delete",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
+    c: "ingressRulesDelete",
+    o: "apps.firewall.ingressRules.delete",
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    operationId: "appengine.apps.firewall.ingressRules.get",
+    m: "GET",
+    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
+    c: "ingressRulesGet",
+    o: "apps.firewall.ingressRules.get",
   },
   {
-    method: "PATCH",
-    path: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    operationId: "appengine.apps.firewall.ingressRules.patch",
+    m: "PATCH",
+    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
+    c: "ingressRulesPatch",
+    o: "apps.firewall.ingressRules.patch",
+    q: ["updateMask"],
+    b: true,
   },
   {
-    method: "POST",
-    path: "/v1/apps/{appsId}/firewall/ingressRules:batchUpdate",
-    operationId: "appengine.apps.firewall.ingressRules.batchUpdate",
+    m: "POST",
+    p: "/v1/apps/{appsId}/firewall/ingressRules:batchUpdate",
+    c: "ingressRulesBatchUpdate",
+    o: "apps.firewall.ingressRules.batchUpdate",
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/locations",
-    operationId: "appengine.apps.locations.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/locations",
+    c: "locationsList",
+    o: "apps.locations.list",
+    q: ["filter", "pageSize", "pageToken"],
+  },
+  { m: "GET", p: "/v1/apps/{appsId}/locations/{locationsId}", c: "locationsGet", o: "apps.locations.get" },
+  {
+    m: "GET",
+    p: "/v1/apps/{appsId}/operations",
+    c: "operationsList",
+    o: "apps.operations.list",
+    q: ["filter", "pageSize", "pageToken"],
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/locations/{locationsId}",
-    operationId: "appengine.apps.locations.get",
+    m: "GET",
+    p: "/v1/apps/{appsId}/operations/{operationsId}",
+    c: "operationsGet",
+    o: "apps.operations.get",
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/operations",
-    operationId: "appengine.apps.operations.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/services",
+    c: "servicesList",
+    o: "apps.services.list",
+    q: ["pageSize", "pageToken"],
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/operations/{operationsId}",
-    operationId: "appengine.apps.operations.get",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/services/{servicesId}",
+    c: "servicesDelete",
+    o: "apps.services.delete",
+  },
+  { m: "GET", p: "/v1/apps/{appsId}/services/{servicesId}", c: "servicesGet", o: "apps.services.get" },
+  {
+    m: "PATCH",
+    p: "/v1/apps/{appsId}/services/{servicesId}",
+    c: "servicesPatch",
+    o: "apps.services.patch",
+    q: ["migrateTraffic", "updateMask"],
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services",
-    operationId: "appengine.apps.services.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions",
+    c: "versionsList",
+    o: "apps.services.versions.list",
+    q: ["pageSize", "pageToken", "view"],
   },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/services/{servicesId}",
-    operationId: "appengine.apps.services.delete",
+    m: "POST",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions",
+    c: "versionsCreate",
+    o: "apps.services.versions.create",
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services/{servicesId}",
-    operationId: "appengine.apps.services.get",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
+    c: "versionsDelete",
+    o: "apps.services.versions.delete",
   },
   {
-    method: "PATCH",
-    path: "/v1/apps/{appsId}/services/{servicesId}",
-    operationId: "appengine.apps.services.patch",
+    m: "GET",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
+    c: "versionsGet",
+    o: "apps.services.versions.get",
+    q: ["view"],
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions",
-    operationId: "appengine.apps.services.versions.list",
+    m: "PATCH",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
+    c: "versionsPatch",
+    o: "apps.services.versions.patch",
+    q: ["updateMask"],
+    b: true,
   },
   {
-    method: "POST",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions",
-    operationId: "appengine.apps.services.versions.create",
+    m: "GET",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances",
+    c: "instancesList",
+    o: "apps.services.versions.instances.list",
+    q: ["pageSize", "pageToken"],
   },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    operationId: "appengine.apps.services.versions.delete",
+    m: "DELETE",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
+    c: "instancesDelete",
+    o: "apps.services.versions.instances.delete",
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    operationId: "appengine.apps.services.versions.get",
+    m: "GET",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
+    c: "instancesGet",
+    o: "apps.services.versions.instances.get",
   },
   {
-    method: "PATCH",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    operationId: "appengine.apps.services.versions.patch",
+    m: "POST",
+    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}:debug",
+    c: "instancesDebug",
+    o: "apps.services.versions.instances.debug",
+    b: true,
   },
   {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances",
-    operationId: "appengine.apps.services.versions.instances.list",
+    m: "GET",
+    p: "/v1/apps/{appsId}:listRuntimes",
+    c: "appsListRuntimes",
+    o: "apps.listRuntimes",
+    q: ["environment"],
   },
+  { m: "POST", p: "/v1/apps/{appsId}:repair", c: "appsRepair", o: "apps.repair", b: true },
   {
-    method: "DELETE",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-    operationId: "appengine.apps.services.versions.instances.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-    operationId: "appengine.apps.services.versions.instances.get",
-  },
-  {
-    method: "POST",
-    path: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}:debug",
-    operationId: "appengine.apps.services.versions.instances.debug",
-  },
-  { method: "GET", path: "/v1/apps/{appsId}:listRuntimes", operationId: "appengine.apps.listRuntimes" },
-  { method: "POST", path: "/v1/apps/{appsId}:repair", operationId: "appengine.apps.repair" },
-  {
-    method: "GET",
-    path: "/v1/projects/{projectsId}/locations/{locationsId}/applications/{applicationsId}/authorizedDomains",
-    operationId: "appengine.projects.locations.applications.authorizedDomains.list",
+    m: "GET",
+    p: "/v1/projects/{projectsId}/locations/{locationsId}/applications/{applicationsId}/authorizedDomains",
+    c: "projectsLocationsApplicationsAuthorizedDomainsList",
+    o: "projects.locations.applications.authorizedDomains.list",
+    q: ["pageSize", "pageToken"],
   },
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((r) => ({
+  method: r.m,
+  path: r.p,
+  operationId: `appengine.${r.o}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -252,6 +340,53 @@ export interface GlobalParams {
   uploadType?: string;
 }
 
+/** Path parameters, per-operation query parameters and global query parameters. */
+export type Params = Record<string, string | number | boolean | undefined> & GlobalParams;
+
+/** One precise `method(args)` signature per route, keyed by client method name. */
+export interface Signatures {
+  appsCreate: (body?: BodyValue, global?: GlobalParams, options?: RequestOptions) => Promise<unknown>;
+  appsGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  appsPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  authorizedCertificatesList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  authorizedCertificatesCreate: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  authorizedCertificatesDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  authorizedCertificatesGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  authorizedCertificatesPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  authorizedDomainsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  domainMappingsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  domainMappingsCreate: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  domainMappingsDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  domainMappingsGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  domainMappingsPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesCreate: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  ingressRulesBatchUpdate: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  locationsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  locationsGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  operationsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  operationsGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  servicesList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  servicesDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  servicesGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  servicesPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  versionsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  versionsCreate: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  versionsDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  versionsGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  versionsPatch: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  instancesList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  instancesDelete: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  instancesGet: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  instancesDebug: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  appsListRuntimes: (params: Params, options?: RequestOptions) => Promise<unknown>;
+  appsRepair: (params: Params, body?: BodyValue, options?: RequestOptions) => Promise<unknown>;
+  projectsLocationsApplicationsAuthorizedDomainsList: (params: Params, options?: RequestOptions) => Promise<unknown>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -267,6 +402,22 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://appengine.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const TEMPLATE = /\{(\w+)\}/g;
+
+/** Global query parameters as `[wire name, params field]` pairs. */
+const GLOBAL_QUERY: readonly (readonly [string, string])[] = [
+  ["$.xgafv", "dollarXgafv"],
+  ["access_token", "accessToken"],
+  ["alt", "alt"],
+  ["callback", "callback"],
+  ["fields", "fields"],
+  ["key", "key"],
+  ["oauth_token", "oauthToken"],
+  ["prettyPrint", "prettyPrint"],
+  ["quotaUser", "quotaUser"],
+  ["upload_protocol", "uploadProtocol"],
+  ["uploadType", "uploadType"],
+];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -302,23 +453,37 @@ function pathSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+/** Project global plus operation-specific query parameters onto wire names. */
 function mergeQuery(
-  global: GlobalParams | undefined,
-  query: Record<string, QueryValue> | undefined
+  params: Record<string, QueryValue> | undefined,
+  names: readonly string[] | undefined
 ): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = {};
+  for (const [wire, field] of GLOBAL_QUERY) {
+    query[wire] = params?.[field];
+  }
+  for (const name of names ?? []) {
+    query[name] = params?.[name];
+  }
+  return query;
+}
+
+/** Normalise the polymorphic method arguments into params, body and options. */
+function requestArgs(
+  args: readonly unknown[],
+  route: Route
+): { params: Record<string, QueryValue>; body: BodyValue | undefined; options: RequestOptions } {
+  if (route.f) {
+    return {
+      params: (args[1] as Record<string, QueryValue> | undefined) ?? {},
+      body: args[0] as BodyValue | undefined,
+      options: (args[2] as RequestOptions | undefined) ?? {},
+    };
+  }
   return {
-    "$.xgafv": global?.dollarXgafv,
-    access_token: global?.accessToken,
-    alt: global?.alt,
-    callback: global?.callback,
-    fields: global?.fields,
-    key: global?.key,
-    oauth_token: global?.oauthToken,
-    prettyPrint: global?.prettyPrint,
-    quotaUser: global?.quotaUser,
-    upload_protocol: global?.uploadProtocol,
-    uploadType: global?.uploadType,
-    ...(query ?? {}),
+    params: (args[0] as Record<string, QueryValue> | undefined) ?? {},
+    body: route.b ? (args[1] as BodyValue | undefined) : undefined,
+    options: (args[route.b ? 2 : 1] as RequestOptions | undefined) ?? {},
   };
 }
 
@@ -344,6 +509,21 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const install = this as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    for (const route of ROUTES) {
+      install[route.c] = (...args: unknown[]): Promise<unknown> => {
+        const { params, body, options: callOptions } = requestArgs(args, route);
+        const pathParams: Record<string, string> = {};
+        for (const token of route.p.match(TEMPLATE) ?? []) {
+          const key = token.slice(1, -1);
+          const value = params[key];
+          if (value !== undefined) {
+            pathParams[key] = String(value);
+          }
+        }
+        return this.send(route.m, route.p, pathParams, mergeQuery(params, route.q), body, callOptions);
+      };
+    }
   }
 
   /** Build a same-origin URL for a template path plus query parameters. */
@@ -357,7 +537,7 @@ export class OrchidClient {
     }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const origin = new URL(base).origin;
-    const resolved = template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) => {
+    const resolved = template.replace(TEMPLATE, (_match, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
@@ -452,680 +632,13 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
-
-  /** `POST /v1/apps` — creates an App Engine application. */
-  appsCreate(
-    body?: BodyValue,
-    global: GlobalParams = {},
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send("POST", "/v1/apps", {}, mergeQuery(global, undefined), body, options);
-  }
-
-  /** `GET /v1/apps/{appsId}` — gets information about an application. */
-  appsGet(
-    params: { appsId: string; includeExtraData?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}",
-      { appsId: params.appsId },
-      mergeQuery(params, { includeExtraData: params.includeExtraData }),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}` — updates the specified application resource. */
-  appsPatch(
-    params: { appsId: string; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}",
-      { appsId: params.appsId },
-      mergeQuery(params, { updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/authorizedCertificates` — lists SSL certificates. */
-  authorizedCertificatesList(
-    params: { appsId: string; pageSize?: number; pageToken?: string; view?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/authorizedCertificates",
-      { appsId: params.appsId },
-      mergeQuery(params, {
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        view: params.view,
-      }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/authorizedCertificates` — uploads an SSL certificate. */
-  authorizedCertificatesCreate(
-    params: { appsId: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/authorizedCertificates",
-      { appsId: params.appsId },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}`. */
-  authorizedCertificatesDelete(
-    params: { appsId: string; authorizedCertificatesId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-      { appsId: params.appsId, authorizedCertificatesId: params.authorizedCertificatesId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}`. */
-  authorizedCertificatesGet(
-    params: { appsId: string; authorizedCertificatesId: string; view?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-      { appsId: params.appsId, authorizedCertificatesId: params.authorizedCertificatesId },
-      mergeQuery(params, { view: params.view }),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}`. */
-  authorizedCertificatesPatch(
-    params: { appsId: string; authorizedCertificatesId: string; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-      { appsId: params.appsId, authorizedCertificatesId: params.authorizedCertificatesId },
-      mergeQuery(params, { updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/authorizedDomains` — lists authorized domains. */
-  authorizedDomainsList(
-    params: { appsId: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/authorizedDomains",
-      { appsId: params.appsId },
-      mergeQuery(params, { pageSize: params.pageSize, pageToken: params.pageToken }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/domainMappings` — lists domain mappings. */
-  domainMappingsList(
-    params: { appsId: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/domainMappings",
-      { appsId: params.appsId },
-      mergeQuery(params, { pageSize: params.pageSize, pageToken: params.pageToken }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/domainMappings` — maps a domain to an application. */
-  domainMappingsCreate(
-    params: { appsId: string; overrideStrategy?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/domainMappings",
-      { appsId: params.appsId },
-      mergeQuery(params, { overrideStrategy: params.overrideStrategy }),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/domainMappings/{domainMappingsId}`. */
-  domainMappingsDelete(
-    params: { appsId: string; domainMappingsId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-      { appsId: params.appsId, domainMappingsId: params.domainMappingsId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/domainMappings/{domainMappingsId}`. */
-  domainMappingsGet(
-    params: { appsId: string; domainMappingsId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-      { appsId: params.appsId, domainMappingsId: params.domainMappingsId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}/domainMappings/{domainMappingsId}`. */
-  domainMappingsPatch(
-    params: { appsId: string; domainMappingsId: string; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-      { appsId: params.appsId, domainMappingsId: params.domainMappingsId },
-      mergeQuery(params, { updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/firewall/ingressRules` — lists firewall rules. */
-  ingressRulesList(
-    params: { appsId: string; matchingAddress?: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/firewall/ingressRules",
-      { appsId: params.appsId },
-      mergeQuery(params, {
-        matchingAddress: params.matchingAddress,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-      }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/firewall/ingressRules` — creates a firewall rule. */
-  ingressRulesCreate(
-    params: { appsId: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/firewall/ingressRules",
-      { appsId: params.appsId },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}`. */
-  ingressRulesDelete(
-    params: { appsId: string; ingressRulesId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-      { appsId: params.appsId, ingressRulesId: params.ingressRulesId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}`. */
-  ingressRulesGet(
-    params: { appsId: string; ingressRulesId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-      { appsId: params.appsId, ingressRulesId: params.ingressRulesId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}`. */
-  ingressRulesPatch(
-    params: { appsId: string; ingressRulesId: string; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-      { appsId: params.appsId, ingressRulesId: params.ingressRulesId },
-      mergeQuery(params, { updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/firewall/ingressRules:batchUpdate`. */
-  ingressRulesBatchUpdate(
-    params: { appsId: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/firewall/ingressRules:batchUpdate",
-      { appsId: params.appsId },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/locations` — lists supported locations. */
-  locationsList(
-    params: { appsId: string; filter?: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/locations",
-      { appsId: params.appsId },
-      mergeQuery(params, {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-      }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/locations/{locationsId}` — gets a location. */
-  locationsGet(
-    params: { appsId: string; locationsId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/locations/{locationsId}",
-      { appsId: params.appsId, locationsId: params.locationsId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/operations` — lists long-running operations. */
-  operationsList(
-    params: { appsId: string; filter?: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/operations",
-      { appsId: params.appsId },
-      mergeQuery(params, {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-      }),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/operations/{operationsId}` — gets an operation. */
-  operationsGet(
-    params: { appsId: string; operationsId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/operations/{operationsId}",
-      { appsId: params.appsId, operationsId: params.operationsId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services` — lists the services of an application. */
-  servicesList(
-    params: { appsId: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services",
-      { appsId: params.appsId },
-      mergeQuery(params, { pageSize: params.pageSize, pageToken: params.pageToken }),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/services/{servicesId}`. */
-  servicesDelete(
-    params: { appsId: string; servicesId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/services/{servicesId}",
-      { appsId: params.appsId, servicesId: params.servicesId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services/{servicesId}`. */
-  servicesGet(
-    params: { appsId: string; servicesId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services/{servicesId}",
-      { appsId: params.appsId, servicesId: params.servicesId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}/services/{servicesId}`. */
-  servicesPatch(
-    params: { appsId: string; servicesId: string; migrateTraffic?: boolean; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}/services/{servicesId}",
-      { appsId: params.appsId, servicesId: params.servicesId },
-      mergeQuery(params, { migrateTraffic: params.migrateTraffic, updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services/{servicesId}/versions` — lists versions. */
-  versionsList(
-    params: {
-      appsId: string;
-      servicesId: string;
-      pageSize?: number;
-      pageToken?: string;
-      view?: string;
-    } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services/{servicesId}/versions",
-      { appsId: params.appsId, servicesId: params.servicesId },
-      mergeQuery(params, {
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        view: params.view,
-      }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/services/{servicesId}/versions` — deploys a version. */
-  versionsCreate(
-    params: { appsId: string; servicesId: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/services/{servicesId}/versions",
-      { appsId: params.appsId, servicesId: params.servicesId },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}`. */
-  versionsDelete(
-    params: { appsId: string; servicesId: string; versionsId: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-      { appsId: params.appsId, servicesId: params.servicesId, versionsId: params.versionsId },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}`. */
-  versionsGet(
-    params: { appsId: string; servicesId: string; versionsId: string; view?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-      { appsId: params.appsId, servicesId: params.servicesId, versionsId: params.versionsId },
-      mergeQuery(params, { view: params.view }),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}`. */
-  versionsPatch(
-    params: { appsId: string; servicesId: string; versionsId: string; updateMask?: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "PATCH",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-      { appsId: params.appsId, servicesId: params.servicesId, versionsId: params.versionsId },
-      mergeQuery(params, { updateMask: params.updateMask }),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances`. */
-  instancesList(
-    params: { appsId: string; servicesId: string; versionsId: string; pageSize?: number; pageToken?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances",
-      { appsId: params.appsId, servicesId: params.servicesId, versionsId: params.versionsId },
-      mergeQuery(params, { pageSize: params.pageSize, pageToken: params.pageToken }),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}`. */
-  instancesDelete(
-    params: {
-      appsId: string;
-      servicesId: string;
-      versionsId: string;
-      instancesId: string;
-    } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "DELETE",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-      {
-        appsId: params.appsId,
-        servicesId: params.servicesId,
-        versionsId: params.versionsId,
-        instancesId: params.instancesId,
-      },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}`. */
-  instancesGet(
-    params: {
-      appsId: string;
-      servicesId: string;
-      versionsId: string;
-      instancesId: string;
-    } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-      {
-        appsId: params.appsId,
-        servicesId: params.servicesId,
-        versionsId: params.versionsId,
-        instancesId: params.instancesId,
-      },
-      mergeQuery(params, undefined),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}:debug`. */
-  instancesDebug(
-    params: {
-      appsId: string;
-      servicesId: string;
-      versionsId: string;
-      instancesId: string;
-    } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}:debug",
-      {
-        appsId: params.appsId,
-        servicesId: params.servicesId,
-        versionsId: params.versionsId,
-        instancesId: params.instancesId,
-      },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/apps/{appsId}:listRuntimes` — lists available runtimes. */
-  appsListRuntimes(
-    params: { appsId: string; environment?: string } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/apps/{appsId}:listRuntimes",
-      { appsId: params.appsId },
-      mergeQuery(params, { environment: params.environment }),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/apps/{appsId}:repair` — recreates required App Engine features. */
-  appsRepair(
-    params: { appsId: string } & GlobalParams,
-    body?: BodyValue,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "POST",
-      "/v1/apps/{appsId}:repair",
-      { appsId: params.appsId },
-      mergeQuery(params, undefined),
-      body,
-      options
-    );
-  }
-
-  /** `GET /v1/projects/{projectsId}/locations/{locationsId}/applications/{applicationsId}/authorizedDomains`. */
-  projectsLocationsApplicationsAuthorizedDomainsList(
-    params: {
-      projectsId: string;
-      locationsId: string;
-      applicationsId: string;
-      pageSize?: number;
-      pageToken?: string;
-    } & GlobalParams,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send(
-      "GET",
-      "/v1/projects/{projectsId}/locations/{locationsId}/applications/{applicationsId}/authorizedDomains",
-      {
-        projectsId: params.projectsId,
-        locationsId: params.locationsId,
-        applicationsId: params.applicationsId,
-      },
-      mergeQuery(params, { pageSize: params.pageSize, pageToken: params.pageToken }),
-      undefined,
-      options
-    );
-  }
 }
+
+/**
+ * Instance surface of {@link OrchidClient}: the constructor installs one typed
+ * method per {@link ROUTES} entry, declared here for static type safety.
+ */
+export interface OrchidClient extends Signatures {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
