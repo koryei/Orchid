@@ -6,6 +6,7 @@
  * document is described by one row of {@link ROWS}; the typed methods and
  * {@link SDK_ENDPOINTS} are derived from that table, which keeps the bundle tiny.
  */
+import { DANGEROUS_KEYS, assertHeaderName, assertHeaderValue, redactSecrets, sanitizeJson, sanitizeScalar } from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -57,7 +58,7 @@ export class YodleeApiError extends Error {
   retryAfterMs?: number;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "YodleeApiError";
     this.status = status;
     this.body = body;
@@ -67,22 +68,36 @@ export class YodleeApiError extends Error {
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://api.yodlee.com/ysl";
 
-function assertHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
+/** Decodes a path value up to two times so encoded traversal cannot slip through. */
+function decodeFully(raw: string): string {
+  let current = raw;
+  for (let round = 0; round < 2; round++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
   }
-  return value;
+  return current;
 }
 
 function encodePathValue(raw: string): string {
   if (raw.length === 0) {
     throw new Error("Path parameter must not be empty");
   }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  const decoded = decodeFully(raw);
+  for (const candidate of [raw, decoded]) {
+    if (/[\r\n\u0000]/.test(candidate)) {
+      throw new Error("Path parameter must not contain CR or LF");
+    }
+    if (candidate.includes("..") || candidate.includes("/") || candidate.includes("\\") || candidate.includes("%")) {
+      throw new Error("Unsafe path parameter");
+    }
   }
   return encodeURIComponent(raw);
 }
@@ -101,6 +116,9 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -116,8 +134,8 @@ export function buildUrl(
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
+      if (value !== undefined && !DANGEROUS_KEYS.has(key)) {
+        url.searchParams.set(sanitizeScalar(key), sanitizeScalar(String(value)));
       }
     }
   }
@@ -153,7 +171,7 @@ function sleep(ms: number): Promise<void> {
  * with `+` and consumed in order afterwards: `q` query object, `s:name` single
  * query value, `b` JSON body, `f` form body, `a` action query (defaults to `run`).
  */
-const ROWS: readonly string[] = [
+export const ROWS: readonly string[] = [
   "GET /accounts getAllAccounts q",
   "POST /accounts createManualAccount b",
   "POST /accounts/evaluateAddress evaluateAddress b",
@@ -285,6 +303,7 @@ export class YodleeClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private pendingToken?: Promise<string | undefined>;
 
   constructor(options: YodleeClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -297,6 +316,31 @@ export class YodleeClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+  }
+
+  /**
+   * Resolves the bearer token. Concurrent callers share one in-flight refresh
+   * so a burst of requests cannot stampede the OAuth endpoint.
+   */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return undefined;
+    }
+    if (this.pendingToken) {
+      return this.pendingToken;
+    }
+    const pending = Promise.resolve().then(() => this.getToken?.());
+    this.pendingToken = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.pendingToken === pending) {
+        this.pendingToken = undefined;
+      }
+    }
   }
 
   /** Low-level transport with retries, timeouts and abort support. */
@@ -323,14 +367,14 @@ export class YodleeClient {
     headers.set("Api-Version", assertHeaderValue(this.apiVersion));
     headers.set("Accept", "application/json");
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, assertHeaderValue(value));
+      headers.set(assertHeaderName(key), assertHeaderValue(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, assertHeaderValue(value));
+        headers.set(assertHeaderName(key), assertHeaderValue(value));
       }
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = await this.currentToken();
     if (this.authorization) {
       headers.set("Authorization", assertHeaderValue(this.authorization));
     } else if (bearer) {
@@ -340,9 +384,10 @@ export class YodleeClient {
     if (opts.body !== undefined) {
       if (opts.form) {
         const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(opts.body as Record<string, QueryValue>)) {
-          if (value !== undefined) {
-            params.set(key, String(value));
+        const form = sanitizeJson(opts.body) as Record<string, unknown>;
+        for (const [key, value] of Object.entries(form)) {
+          if (value !== undefined && value !== null && typeof value !== "object") {
+            params.set(sanitizeScalar(key), sanitizeScalar(String(value)));
           }
         }
         headers.set("Content-Type", "application/x-www-form-urlencoded");
@@ -351,7 +396,7 @@ export class YodleeClient {
         payload = opts.body;
       } else {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(opts.body);
+        payload = JSON.stringify(sanitizeJson(opts.body));
       }
     }
     const controller = new AbortController();

@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { SDK_ENDPOINTS, YodleeClient } from "./client";
 import type { Query, QueryValue, RequestOptions } from "./client";
+import { DANGEROUS_KEYS, MAX_DEPTH, MAX_STRING, depthOf } from "./security";
 
 /** A single MCP tool exposing one Yodlee operation. */
 export interface McpTool {
@@ -19,8 +20,8 @@ export interface McpTool {
   readonly handler: (args: unknown, client: YodleeClient) => Promise<unknown>;
 }
 
-const str = z.string();
-const num = z.number().int();
+const str = z.string().max(MAX_STRING);
+const num = z.number().int().finite();
 const bool = z.boolean();
 
 /** Query parameters accepted by at least one Yodlee operation. */
@@ -92,6 +93,13 @@ const BODY_FIELDS: Record<string, z.ZodTypeAny> = {
 const QUERY_KEYS = new Set(Object.keys(QUERY_FIELDS));
 const FORM_OPS = new Set(["generateAccessToken", "samlLogin"]);
 
+/** Path parameter schema: bounded scalar that cannot traverse or inject. */
+const pathParam = z
+  .union([num, z.string().min(1).max(256)])
+  .refine((value) => !/[\/\\%?#\r\n]/.test(String(value)) && !String(value).includes(".."), {
+    message: "Path parameter must not contain traversal or control characters",
+  });
+
 function pathKeys(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] as string);
 }
@@ -103,9 +111,12 @@ function toolName(operationId: string): string {
 function schemaFor(path: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = { ...QUERY_FIELDS, ...BODY_FIELDS };
   for (const key of pathKeys(path)) {
-    shape[key] = z.union([num, str.min(1)]).describe(`Path parameter ${key}`);
+    shape[key] = pathParam;
   }
-  return z.object(shape).strict();
+  return z
+    .object(shape)
+    .strict()
+    .refine((value) => depthOf(value) <= MAX_DEPTH, { message: "Payload nesting is too deep" });
 }
 
 function handlerFor(
@@ -115,15 +126,15 @@ function handlerFor(
 ): (args: unknown, client: YodleeClient) => Promise<unknown> {
   const keys = pathKeys(path);
   return async (args: unknown, client: YodleeClient): Promise<unknown> => {
-    const input = args as Record<string, unknown>;
-    const pathParams: Record<string, string | number> = {};
+    const input = (args ?? {}) as Record<string, unknown>;
+    const pathParams: Record<string, string | number> = Object.create(null);
     for (const key of keys) {
       pathParams[key] = input[key] as string | number;
     }
-    const query: Query = {};
-    const body: Record<string, unknown> = {};
+    const query: Query = Object.create(null);
+    const body: Record<string, unknown> = Object.create(null);
     for (const [key, value] of Object.entries(input)) {
-      if (value === undefined || keys.includes(key)) {
+      if (value === undefined || keys.includes(key) || DANGEROUS_KEYS.has(key)) {
         continue;
       }
       if (QUERY_KEYS.has(key)) {
@@ -171,5 +182,9 @@ export async function callMcpTool(name: string, args: unknown, client: YodleeCli
   if (!tool) {
     throw new Error(`Unknown MCP tool: ${name}`);
   }
-  return tool.handler(args, client);
+  const parsed = tool.inputSchema.safeParse(args);
+  if (!parsed.success) {
+    throw new Error(`Invalid arguments for MCP tool: ${name}`);
+  }
+  return tool.handler(parsed.data, client);
 }
