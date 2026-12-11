@@ -1,10 +1,12 @@
 /**
- * Zero-dependency TypeScript SDK for the Marketcheck Cars API
- * (`apisguru-apis-apigee.net-marketcheck-cars-2.01-openapi`).
+ * Zero-dependency TypeScript SDK for the Marketcheck Cars API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData` and `AbortController`.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers`, `FormData` and
+ * `AbortController`. Every operation funnels into one generic request path,
+ * `call(method, pathTemplate, request)`, and takes its path from the single
+ * table in `./endpoints`.
  */
-import { PATHS, SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
+import { P, SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
 import {
   assertRelativePath,
   assertSafePathParam,
@@ -138,16 +140,9 @@ export interface Listing extends JsonObject {
   msrp?: number;
   miles?: number;
   dom?: number;
-  dom_active?: number;
-  dom_180?: number;
   inventory_type?: string;
   seller_type?: string;
-  source?: string;
   vdp_url?: string;
-  exterior_color?: string;
-  interior_color?: string;
-  first_seen_at?: number;
-  last_seen_at?: number;
 }
 
 /** A dealer record. */
@@ -158,13 +153,9 @@ export interface Dealer extends JsonObject {
   city?: string;
   state?: string;
   zip?: string;
-  country?: string;
   latitude?: string;
   longitude?: string;
   listing_count?: number;
-  inventory_url?: string;
-  seller_phone?: string;
-  seller_email?: string;
   distance?: number;
 }
 
@@ -200,7 +191,6 @@ export interface Build extends JsonObject {
   model?: string;
   trim?: string;
   body_type?: string;
-  vehicle_type?: string;
   engine?: string;
   transmission?: string;
   drivetrain?: string;
@@ -218,7 +208,6 @@ export interface NeoVIN extends Build {
 export interface Mds extends JsonObject {
   mds?: number;
   total_active_cars_for_ymmt?: number;
-  total_cars_sold_in_last_45_days?: number;
 }
 
 /** Price prediction response. */
@@ -232,8 +221,6 @@ export interface PricePrediction extends JsonObject {
 export interface FareValue extends JsonObject {
   fmv_local?: number;
   fmv_national?: number;
-  avg_days_to_sold_local?: number;
-  avg_days_to_sold_national?: number;
 }
 
 /** Popular cars response. */
@@ -260,9 +247,6 @@ export interface HistoricalListing extends JsonObject {
   vin?: string;
   price?: number;
   miles?: number;
-  seller_name?: string;
-  first_seen_at?: number;
-  last_seen_at?: number;
 }
 
 /** Listing media payload. */
@@ -298,19 +282,12 @@ export interface CacheImageResponse extends JsonObject {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Optional API key sent as the `api_key` query parameter. */
   apiKey?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2, capped at 5). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -339,20 +316,21 @@ export class ApiError extends Error {
     this.body = body;
   }
 }
+
 const DEFAULT_BASE_URL = "https://marketcheck-prod.apigee.net/v2";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 const MAX_RETRIES_CAP = 5;
 
 function fillPath(template: string, params: Record<string, string | number> = {}): string {
-  const safeParams = safeRecord(params);
-  const filled = template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
-    const raw = safeParams[name];
+  const safe = safeRecord(params);
+  const filled = template.replace(/\{([^}]+)\}/g, (_m: string, name: string) => {
+    const raw = safe[name];
     if (raw === undefined || raw === null) {
       throw new Error(`Missing path parameter: ${name}`);
     }
     return encodeURIComponent(assertSafePathParam(name, String(raw)));
   });
-  assertRelativePath(filled.split("/").map((segment) => decodeURIComponent(segment)).join("/"));
+  assertRelativePath(filled.split("/").map((s) => decodeURIComponent(s)).join("/"));
   return filled;
 }
 
@@ -459,7 +437,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -510,412 +488,299 @@ export class OrchidClient {
     return this.call<T>("POST", path, { body, query, signal: options?.signal });
   }
 
-  /** `GET /car/dealer/inventory/active` - dealers active inventory. */
   getDealerInventoryActive(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.dealerInventory, query, options);
+    return this.get<SearchResponse>(P.getDealerInventoryActive, query, options);
   }
 
-  /** `GET /car/recall/{vin}` - recall information for a VIN. */
   getRecallHistory(vin: string, query: QueryParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.byVin<SearchResponse>(PATHS.recall, vin, query, options);
+    return this.byVin<SearchResponse>(P.getRecallHistory, vin, query, options);
   }
 
-  /** `GET /client/configure/get` - get client filters (CSV). */
   getClientFilters(country: string, options?: RequestOptions): Promise<string> {
-    return this.get<string>(PATHS.clientFiltersGet, { country }, options);
+    return this.get<string>(P.getClientFilters, { country }, options);
   }
 
-  /** `POST /client/configure/set` - set client filters from a CSV file. */
-  setClientFilters(
-    country: string,
-    csvfile: string,
-    options?: RequestOptions
-  ): Promise<JsonObject | undefined> {
-    return this.call<JsonObject | undefined>("POST", PATHS.clientFiltersSet, {
+  setClientFilters(country: string, csvfile: string, options?: RequestOptions): Promise<JsonObject | undefined> {
+    return this.call<JsonObject | undefined>("POST", P.setClientFilters, {
       query: { country },
       form: { csvfile },
       signal: options?.signal,
     });
   }
 
-  /** `GET /crm_check/car/{vin}` - CRM check of a particular VIN. */
   crmCheck(vin: string, sale_date: string, options?: RequestOptions): Promise<CRMResponse> {
-    return this.byVin<CRMResponse>(PATHS.crmCheck, vin, { sale_date }, options);
+    return this.byVin<CRMResponse>(P.crmCheck, vin, { sale_date }, options);
   }
 
-  /** `GET /dealer/car/uk/{id}` - UK dealer by id. */
   getUkDealer(id: string | number, query: QueryParams = {}, options?: RequestOptions): Promise<Dealer> {
-    return this.byId<Dealer>(PATHS.dealerUk, id, query, options);
+    return this.byId<Dealer>(P.getUkDealer, id, query, options);
   }
 
-  /** `GET /dealer/car/{id}` - dealer by id. */
   getDealer(id: string | number, query: QueryParams = {}, options?: RequestOptions): Promise<Dealer> {
-    return this.byId<Dealer>(PATHS.dealerCar, id, query, options);
+    return this.byId<Dealer>(P.getDealer, id, query, options);
   }
 
-  /** `GET /dealer/heavy-equipment/{id}` - heavy equipment dealer by id. */
-  getHeavyEquipmentDealer(
-    id: string | number,
-    query: QueryParams = {},
-    options?: RequestOptions
-  ): Promise<Dealer> {
-    return this.byId<Dealer>(PATHS.dealerHeavy, id, query, options);
+  getHeavyEquipmentDealer(id: string | number, query: QueryParams = {}, options?: RequestOptions): Promise<Dealer> {
+    return this.byId<Dealer>(P.getHeavyEquipmentDealer, id, query, options);
   }
 
-  /** `GET /dealer/motorcycle/{id}` - motorcycle dealer by id. */
-  getMotorcycleDealer(
-    id: string | number,
-    query: QueryParams = {},
-    options?: RequestOptions
-  ): Promise<Dealer> {
-    return this.byId<Dealer>(PATHS.dealerMoto, id, query, options);
+  getMotorcycleDealer(id: string | number, query: QueryParams = {}, options?: RequestOptions): Promise<Dealer> {
+    return this.byId<Dealer>(P.getMotorcycleDealer, id, query, options);
   }
 
-  /** `GET /dealer/rv/{id}` - RV dealer by id. */
   getRvDealer(id: string | number, query: QueryParams = {}, options?: RequestOptions): Promise<Dealer> {
-    return this.byId<Dealer>(PATHS.dealerRv, id, query, options);
+    return this.byId<Dealer>(P.getRvDealer, id, query, options);
   }
 
-  /** `GET /dealers/car` - find car dealers around a point. */
   dealerSearch(query: DealerSearchParams = {}, options?: RequestOptions): Promise<DealersResponse> {
-    return this.get<DealersResponse>(PATHS.dealersCar, query, options);
+    return this.get<DealersResponse>(P.dealerSearch, query, options);
   }
 
-  /** `GET /dealers/car/uk` - find UK car dealers around a point. */
   dealerSearchUk(query: DealerSearchParams = {}, options?: RequestOptions): Promise<DealersResponse> {
-    return this.get<DealersResponse>(PATHS.dealersUk, query, options);
+    return this.get<DealersResponse>(P.dealerSearchUk, query, options);
   }
 
-  /** `GET /dealers/heavy-equipment` - find heavy equipment dealers. */
-  dealerSearchHeavyEquipment(
-    query: DealerSearchParams = {},
-    options?: RequestOptions
-  ): Promise<DealersResponse> {
-    return this.get<DealersResponse>(PATHS.dealersHeavy, query, options);
+  dealerSearchHeavyEquipment(query: DealerSearchParams = {}, options?: RequestOptions): Promise<DealersResponse> {
+    return this.get<DealersResponse>(P.dealerSearchHeavyEquipment, query, options);
   }
 
-  /** `GET /dealers/motorcycle` - find motorcycle dealers. */
-  dealerSearchMotorcycle(
-    query: DealerSearchParams = {},
-    options?: RequestOptions
-  ): Promise<DealersResponse> {
-    return this.get<DealersResponse>(PATHS.dealersMoto, query, options);
+  dealerSearchMotorcycle(query: DealerSearchParams = {}, options?: RequestOptions): Promise<DealersResponse> {
+    return this.get<DealersResponse>(P.dealerSearchMotorcycle, query, options);
   }
 
-  /** `GET /dealers/rv` - find RV dealers. */
   dealerSearchRv(query: DealerSearchParams = {}, options?: RequestOptions): Promise<DealersResponse> {
-    return this.get<DealersResponse>(PATHS.dealersRv, query, options);
+    return this.get<DealersResponse>(P.dealerSearchRv, query, options);
   }
 
-  /** `GET /decode/car/epi/{vin}/specs` - EPI VIN decoder. */
   decodeViaEPI(vin: string, options?: RequestOptions): Promise<Build> {
-    return this.byVin<Build>(PATHS.decodeEpi, vin, {}, options);
+    return this.byVin<Build>(P.decodeViaEPI, vin, {}, options);
   }
 
-  /** `GET /decode/car/neovin/{vin}/specs` - NeoVIN decoder. */
   decodeViaNeoVIN(vin: string, query: QueryParams = {}, options?: RequestOptions): Promise<NeoVIN> {
-    return this.byVin<NeoVIN>(PATHS.decodeNeo, vin, query, options);
+    return this.byVin<NeoVIN>(P.decodeViaNeoVIN, vin, query, options);
   }
 
-  /** `GET /decode/car/{vin}/specs` - VIN decoder. */
   decode(vin: string, options?: RequestOptions): Promise<Build> {
-    return this.byVin<Build>(PATHS.decode, vin, {}, options);
+    return this.byVin<Build>(P.decode, vin, {}, options);
   }
 
-  /** `GET /history/car/uk/{vrm}` - UK online listing history. */
-  getUkCarHistory(
-    vrm: string,
-    query: HistoryParams = {},
-    options?: RequestOptions
-  ): Promise<HistoricalListing[]> {
-    return this.call<HistoricalListing[]>("GET", PATHS.historyUk, {
+  getUkCarHistory(vrm: string, query: HistoryParams = {}, options?: RequestOptions): Promise<HistoricalListing[]> {
+    return this.call<HistoricalListing[]>("GET", P.getUkCarHistory, {
       pathParams: { vrm },
       query,
       signal: options?.signal,
     });
   }
 
-  /** `GET /history/car/{vin}` - online listing history for a VIN. */
-  getCarHistory(
-    vin: string,
-    query: HistoryParams = {},
-    options?: RequestOptions
-  ): Promise<HistoricalListing[]> {
-    return this.byVin<HistoricalListing[]>(PATHS.historyCar, vin, query, options);
+  getCarHistory(vin: string, query: HistoryParams = {}, options?: RequestOptions): Promise<HistoricalListing[]> {
+    return this.byVin<HistoricalListing[]>(P.getCarHistory, vin, query, options);
   }
 
-  /** `GET /image/cache/car/{listingID}/{imageID}` - cached car image. */
-  getCachedImage(
-    listingID: string,
-    imageID: string,
-    options?: RequestOptions
-  ): Promise<CacheImageResponse> {
-    return this.call<CacheImageResponse>("GET", PATHS.image, {
+  getCachedImage(listingID: string, imageID: string, options?: RequestOptions): Promise<CacheImageResponse> {
+    return this.call<CacheImageResponse>("GET", P.getCachedImage, {
       pathParams: { listingID, imageID },
       signal: options?.signal,
     });
   }
 
-  /** `GET /listing/car/auction/{id}` - auction listing by id. */
   getAuctionListing(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<Listing> {
-    return this.byId<Listing>(PATHS.aucListing, id, query, options);
+    return this.byId<Listing>(P.getAuctionListing, id, query, options);
   }
 
-  /** `GET /listing/car/auction/{id}/extra` - auction listing attributes. */
-  getAuctionListingExtra(
-    id: string | number,
-    options?: RequestOptions
-  ): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.aucExtra, id, {}, options);
+  getAuctionListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
+    return this.byId<ListingExtraAttributes>(P.getAuctionListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/car/auction/{id}/media` - auction listing media. */
   getAuctionListingMedia(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.aucMedia, id, query, options);
+    return this.byId<ListingMedia>(P.getAuctionListingMedia, id, query, options);
   }
 
-  /** `GET /listing/car/fsbo/{id}` - private party listing by id. */
   getFsboListing(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<Listing> {
-    return this.byId<Listing>(PATHS.fsboListing, id, query, options);
+    return this.byId<Listing>(P.getFsboListing, id, query, options);
   }
 
-  /** `GET /listing/car/fsbo/{id}/extra` - private party listing attributes. */
   getFsboListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.fsboExtra, id, {}, options);
+    return this.byId<ListingExtraAttributes>(P.getFsboListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/car/fsbo/{id}/media` - private party listing media. */
   getFsboListingMedia(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.fsboMedia, id, query, options);
+    return this.byId<ListingMedia>(P.getFsboListingMedia, id, query, options);
   }
 
-  /** `GET /listing/car/uk/{id}` - UK dealer listing by id. */
   getUkListing(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<Listing> {
-    return this.byId<Listing>(PATHS.ukListing, id, query, options);
+    return this.byId<Listing>(P.getUkListing, id, query, options);
   }
 
-  /** `GET /listing/car/uk/{id}/extra` - UK listing attributes. */
   getUkListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.ukExtra, id, {}, options);
+    return this.byId<ListingExtraAttributes>(P.getUkListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/car/uk/{id}/media` - UK listing media. */
   getUkListingMedia(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.ukMedia, id, query, options);
+    return this.byId<ListingMedia>(P.getUkListingMedia, id, query, options);
   }
 
-  /** `GET /listing/car/{id}` - dealer listing by id. */
   getListing(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<Listing> {
-    return this.byId<Listing>(PATHS.carListing, id, query, options);
+    return this.byId<Listing>(P.getListing, id, query, options);
   }
 
-  /** `GET /listing/car/{id}/extra` - listing attributes. */
   getListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.carExtra, id, {}, options);
+    return this.byId<ListingExtraAttributes>(P.getListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/car/{id}/media` - listing media. */
   getListingMedia(id: string | number, query: ListingParams = {}, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.carMedia, id, query, options);
+    return this.byId<ListingMedia>(P.getListingMedia, id, query, options);
   }
 
-  /** `GET /listing/heavy-equipment/{id}` - heavy equipment listing by id. */
   getHeavyEquipmentListing(id: string | number, options?: RequestOptions): Promise<JsonObject> {
-    return this.byId<JsonObject>(PATHS.heavyListing, id, {}, options);
+    return this.byId<JsonObject>(P.getHeavyEquipmentListing, id, {}, options);
   }
 
-  /** `GET /listing/heavy-equipment/{id}/extra` - heavy equipment listing attributes. */
-  getHeavyEquipmentListingExtra(
-    id: string | number,
-    options?: RequestOptions
-  ): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.heavyExtra, id, {}, options);
+  getHeavyEquipmentListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
+    return this.byId<ListingExtraAttributes>(P.getHeavyEquipmentListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/heavy-equipment/{id}/media` - heavy equipment listing media. */
   getHeavyEquipmentListingMedia(id: string | number, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.heavyMedia, id, {}, options);
+    return this.byId<ListingMedia>(P.getHeavyEquipmentListingMedia, id, {}, options);
   }
 
-  /** `GET /listing/motorcycle/{id}` - motorcycle listing by id. */
   getMotorcycleListing(id: string | number, options?: RequestOptions): Promise<JsonObject> {
-    return this.byId<JsonObject>(PATHS.motoListing, id, {}, options);
+    return this.byId<JsonObject>(P.getMotorcycleListing, id, {}, options);
   }
 
-  /** `GET /listing/motorcycle/{id}/extra` - motorcycle listing attributes. */
-  getMotorcycleListingExtra(
-    id: string | number,
-    options?: RequestOptions
-  ): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.motoExtra, id, {}, options);
+  getMotorcycleListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
+    return this.byId<ListingExtraAttributes>(P.getMotorcycleListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/motorcycle/{id}/media` - motorcycle listing media. */
   getMotorcycleListingMedia(id: string | number, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.motoMedia, id, {}, options);
+    return this.byId<ListingMedia>(P.getMotorcycleListingMedia, id, {}, options);
   }
 
-  /** `GET /listing/rv/uk/{id}` - UK RV listing by id. */
   getUkRvListing(id: string | number, options?: RequestOptions): Promise<JsonObject> {
-    return this.byId<JsonObject>(PATHS.ukRvListing, id, {}, options);
+    return this.byId<JsonObject>(P.getUkRvListing, id, {}, options);
   }
 
-  /** `GET /listing/rv/uk/{id}/extra` - UK RV listing attributes. */
   getUkRvListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.ukRvExtra, id, {}, options);
+    return this.byId<ListingExtraAttributes>(P.getUkRvListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/rv/uk/{id}/media` - UK RV listing media. */
   getUkRvListingMedia(id: string | number, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.ukRvMedia, id, {}, options);
+    return this.byId<ListingMedia>(P.getUkRvListingMedia, id, {}, options);
   }
 
-  /** `GET /listing/rv/{id}` - RV listing by id. */
   getRvListing(id: string | number, options?: RequestOptions): Promise<JsonObject> {
-    return this.byId<JsonObject>(PATHS.rvListing, id, {}, options);
+    return this.byId<JsonObject>(P.getRvListing, id, {}, options);
   }
 
-  /** `GET /listing/rv/{id}/extra` - RV listing attributes. */
   getRvListingExtra(id: string | number, options?: RequestOptions): Promise<ListingExtraAttributes> {
-    return this.byId<ListingExtraAttributes>(PATHS.rvExtra, id, {}, options);
+    return this.byId<ListingExtraAttributes>(P.getRvListingExtra, id, {}, options);
   }
 
-  /** `GET /listing/rv/{id}/media` - RV listing media. */
   getRvListingMedia(id: string | number, options?: RequestOptions): Promise<ListingMedia> {
-    return this.byId<ListingMedia>(PATHS.rvMedia, id, {}, options);
+    return this.byId<ListingMedia>(P.getRvListingMedia, id, {}, options);
   }
 
-  /** `GET /mds/car` - Market Days Supply. */
   getMDS(query: QueryParams = {}, options?: RequestOptions): Promise<Mds> {
-    return this.get<Mds>(PATHS.mds, query, options);
+    return this.get<Mds>(P.getMDS, query, options);
   }
 
-  /** `GET /popular/cars` - top 50 popular cars. */
   getPopularCars(car_type: string, query: QueryParams = {}, options?: RequestOptions): Promise<PopularCars> {
-    return this.get<PopularCars>(PATHS.popular, { ...query, car_type }, options);
+    return this.get<PopularCars>(P.getPopularCars, { ...query, car_type }, options);
   }
 
-  /** `GET /predict/car/price` - predict car price from specifications. */
   predictCarPrice(car_type: string, query: QueryParams = {}, options?: RequestOptions): Promise<PricePrediction> {
-    return this.get<PricePrediction>(PATHS.predictPrice, { ...query, car_type }, options);
+    return this.get<PricePrediction>(P.predictCarPrice, { ...query, car_type }, options);
   }
 
-  /** `GET /predict/car/uk/fmv` - UK fair market value prediction. */
   fareValue(query: QueryParams = {}, options?: RequestOptions): Promise<FareValue> {
-    return this.get<FareValue>(PATHS.ukFmv, query, options);
+    return this.get<FareValue>(P.fareValue, query, options);
   }
 
-  /** `GET /predict/car/uk/price` - UK car price prediction. */
   predictUkCarPrice(query: QueryParams = {}, options?: RequestOptions): Promise<PricePrediction> {
-    return this.get<PricePrediction>(PATHS.ukPrice, query, options);
+    return this.get<PricePrediction>(P.predictUkCarPrice, query, options);
   }
 
-  /** `GET /sales/car` - sales count by make/model/year/trim or taxonomy VIN. */
   getSalesCount(query: QueryParams = {}, options?: RequestOptions): Promise<Sales> {
-    return this.get<Sales>(PATHS.sales, query, options);
+    return this.get<Sales>(P.getSalesCount, query, options);
   }
 
-  /** `GET /search/car/active` - active car listings. */
   searchActiveCars(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.searchActive, query, options);
+    return this.get<SearchResponse>(P.searchActiveCars, query, options);
   }
 
-  /** `POST /search/car/active/rank` - rank active car listings. */
   searchAndRankCar(body: JsonObject, query: QueryParams = {}, options?: RequestOptions): Promise<CarRankResponse> {
-    return this.post<CarRankResponse>(PATHS.rankSearch, body, query, options);
+    return this.post<CarRankResponse>(P.searchAndRankCar, body, query, options);
   }
 
-  /** `POST /search/car/active/rank/listings` - rank a list of listings. */
   rankCar(body: JsonObject, options?: RequestOptions): Promise<CarRankResponse> {
-    return this.post<CarRankResponse>(PATHS.rankListings, body, {}, options);
+    return this.post<CarRankResponse>(P.rankCar, body, {}, options);
   }
 
-  /** `GET /search/car/auction/active` - active auction car listings. */
   searchAuctionCars(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.auctionActive, query, options);
+    return this.get<SearchResponse>(P.searchAuctionCars, query, options);
   }
 
-  /** `GET /search/car/auto-complete` - auto-complete car inputs. */
   autoComplete(query: AutoCompleteParams, options?: RequestOptions): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.autoComplete, query, options);
+    return this.get<AutoCompleteResponse>(P.autoComplete, query, options);
   }
 
-  /** `GET /search/car/fsbo/active` - active private party listings. */
   searchFsboCars(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.fsboActive, query, options);
+    return this.get<SearchResponse>(P.searchFsboCars, query, options);
   }
 
-  /** `GET /search/car/incentive/oem` - OEM incentive listings. */
   oemSearch(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.oem, query, options);
+    return this.get<SearchResponse>(P.oemSearch, query, options);
   }
 
-  /** `GET /search/car/recents` - recent car listings (past 90 days). */
   searchRecentCars(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.recents, query, options);
+    return this.get<SearchResponse>(P.searchRecentCars, query, options);
   }
 
-  /** `GET /search/car/uk/active` - active UK car listings. */
   searchUkCars(query: UkCarSearchParams = {}, options?: RequestOptions): Promise<UkSearchResponse> {
-    return this.get<UkSearchResponse>(PATHS.ukActive, query, options);
+    return this.get<UkSearchResponse>(P.searchUkCars, query, options);
   }
 
-  /** `GET /search/car/uk/recents` - recent UK car listings. */
   searchRecentUkCars(query: UkCarSearchParams = {}, options?: RequestOptions): Promise<UkSearchResponse> {
-    return this.get<UkSearchResponse>(PATHS.ukRecents, query, options);
+    return this.get<UkSearchResponse>(P.searchRecentUkCars, query, options);
   }
 
-  /** `GET /search/heavy-equipment/active` - active heavy equipment listings. */
   searchHeavyEquipment(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.heavyActive, query, options);
+    return this.get<SearchResponse>(P.searchHeavyEquipment, query, options);
   }
 
-  /** `GET /search/heavy-equipment/auto-complete` - auto-complete heavy equipment inputs. */
-  heavyEquipmentAutoComplete(
-    query: AutoCompleteParams,
-    options?: RequestOptions
-  ): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.heavyAutoComplete, query, options);
+  heavyEquipmentAutoComplete(query: AutoCompleteParams, options?: RequestOptions): Promise<AutoCompleteResponse> {
+    return this.get<AutoCompleteResponse>(P.heavyEquipmentAutoComplete, query, options);
   }
 
-  /** `GET /search/motorcycle/active` - active motorcycle listings. */
   searchMotorcycles(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.motoActive, query, options);
+    return this.get<SearchResponse>(P.searchMotorcycles, query, options);
   }
 
-  /** `GET /search/motorcycle/auto-complete` - auto-complete motorcycle inputs. */
   motorcycleAutoComplete(query: AutoCompleteParams, options?: RequestOptions): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.motoAutoComplete, query, options);
+    return this.get<AutoCompleteResponse>(P.motorcycleAutoComplete, query, options);
   }
 
-  /** `GET /search/rv/active` - active RV listings. */
   searchRvs(query: CarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.rvActive, query, options);
+    return this.get<SearchResponse>(P.searchRvs, query, options);
   }
 
-  /** `GET /search/rv/auto-complete` - auto-complete RV inputs. */
   rvAutoComplete(query: AutoCompleteParams, options?: RequestOptions): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.rvAutoComplete, query, options);
+    return this.get<AutoCompleteResponse>(P.rvAutoComplete, query, options);
   }
 
-  /** `GET /search/rv/uk/active` - active UK RV listings. */
   searchUkRvs(query: UkCarSearchParams = {}, options?: RequestOptions): Promise<SearchResponse> {
-    return this.get<SearchResponse>(PATHS.ukRvActive, query, options);
+    return this.get<SearchResponse>(P.searchUkRvs, query, options);
   }
 
-  /** `GET /specs/car/auto-complete` - taxonomy auto-complete. */
   specsAutoComplete(query: AutoCompleteParams, options?: RequestOptions): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.specsAutoComplete, query, options);
+    return this.get<AutoCompleteResponse>(P.specsAutoComplete, query, options);
   }
 
-  /** `GET /specs/car/terms` - taxonomy terms. */
   getTaxonomyTerms(field: string, query: QueryParams = {}, options?: RequestOptions): Promise<AutoCompleteResponse> {
-    return this.get<AutoCompleteResponse>(PATHS.specsTerms, { ...query, field }, options);
+    return this.get<AutoCompleteResponse>(P.getTaxonomyTerms, { ...query, field }, options);
   }
 
-  /** `GET /stats/car` - national, state and city level market stats. */
   getDailyStats(query: QueryParams = {}, options?: RequestOptions): Promise<DailyStats> {
-    return this.get<DailyStats>(PATHS.stats, query, options);
+    return this.get<DailyStats>(P.getDailyStats, query, options);
   }
 }
 
