@@ -35,6 +35,65 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-uebermaps.com-2.0-swagger";
 const SERVER_VERSION = "2.0.0";
+const MAX_INPUT_CHARS = 8 * 1024 * 1024;
+const MAX_DEPTH = 32;
+const SHORT_TEXT = 256;
+const MEDIUM_TEXT = 2048;
+const MAX_IMAGE_CHARS = 1024 * 1024;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Strip credential material from anything that may reach a tool result. */
+function redact(message: string): string {
+  return message
+    .replace(/Token\s+token=[^\s,;]+/gi, "Token token=[REDACTED]")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/("?(?:auth_token|token|password|secret|api_key)"?\s*[:=]\s*)"[^"]*"/gi, '$1"[REDACTED]"')
+    .replace(/("?(?:auth_token|token|password|secret|api_key)"?\s*[:=]\s*)[^\s,;}]+/gi, "$1[REDACTED]");
+}
+
+/**
+ * Bound untrusted tool input: reject prototype-pollution keys, pathological
+ * nesting and oversized payloads before any schema or handler work happens.
+ */
+function assertBoundedInput(input: unknown): string | null {
+  if (input !== null && typeof input === "object") {
+    const stack: [unknown, number][] = [[input, 0]];
+    while (stack.length > 0) {
+      const entry = stack.pop();
+      if (entry === undefined) {
+        break;
+      }
+      const [value, depth] = entry;
+      if (depth > MAX_DEPTH) {
+        return "Input nesting too deep";
+      }
+      if (value === null || typeof value !== "object") {
+        continue;
+      }
+      for (const key of Object.keys(value)) {
+        if (UNSAFE_KEYS.has(key)) {
+          return `Unsafe input key: ${key}`;
+        }
+        stack.push([(value as Record<string, unknown>)[key], depth + 1]);
+      }
+    }
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    return "Input is not serializable";
+  }
+  if (serialized.length > MAX_INPUT_CHARS) {
+    return "Input payload too large";
+  }
+  return null;
+}
+
+/** Bounded string schema (length-capped, no backtracking-prone patterns). */
+function boundedText(max: number): z.ZodString {
+  return z.string().max(max);
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -44,8 +103,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -72,6 +132,10 @@ function buildTool<Schema extends z.ZodTypeAny>(
     operationId: def.operationId,
     inputSchema: def.schema,
     handler: async (input: unknown) => {
+      const bounded = assertBoundedInput(input);
+      if (bounded !== null) {
+        return errorResult(new Error(bounded));
+      }
       const parsed = def.schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);
@@ -85,23 +149,26 @@ function buildTool<Schema extends z.ZodTypeAny>(
   };
 }
 
-const id = z.number().int().describe("Numeric resource id");
-const userId = z.number().int().describe("Numeric user id");
-const mapId = z.number().int().describe("Numeric map id");
-const spotId = z.number().int().describe("Numeric spot id");
-const image = z.string().min(1).describe("Base64 encoded image");
+const id = z.number().int().min(1).describe("Numeric resource id");
+const userId = z.number().int().min(1).describe("Numeric user id");
+const mapId = z.number().int().min(1).describe("Numeric map id");
+const spotId = z.number().int().min(1).describe("Numeric spot id");
+const image = boundedText(MAX_IMAGE_CHARS).min(1).describe("Base64 encoded image");
 
 const eventFilters = {
-  timeframe_start: z.string().optional().describe("Begin of the time range (ISO 8601 date)."),
-  timeframe_end: z.string().optional().describe("End of the time range (ISO 8601 date)."),
-  bounds: z
-    .string()
+  timeframe_start: boundedText(SHORT_TEXT)
+    .optional()
+    .describe("Begin of the time range (ISO 8601 date)."),
+  timeframe_end: boundedText(SHORT_TEXT)
+    .optional()
+    .describe("End of the time range (ISO 8601 date)."),
+  bounds: boundedText(MEDIUM_TEXT)
     .optional()
     .describe("Geographical bounding box, e.g. bounds[sw_lat]=53.54&bounds[ne_lon]=9.97."),
 };
 
 const geoSearch = {
-  q: z.string().optional().describe("Free text query."),
+  q: boundedText(MEDIUM_TEXT).optional().describe("Free text query."),
   d: z.number().int().optional().describe("Diameter of the search radius in meters."),
   lat: z.number().optional().describe("Latitude of the search center."),
   lon: z.number().optional().describe("Longitude of the search center."),
@@ -117,71 +184,79 @@ const group = z.enum(["admin", "editor"]).optional().describe("Collaborator perm
 
 const mapSettings = z
   .object({
-    editor_access: z.string().optional().describe("Comma separated editor capabilities."),
+    editor_access: boundedText(SHORT_TEXT)
+      .optional()
+      .describe("Comma separated editor capabilities."),
     respotting_to_this_map: z.boolean().optional().describe("Allow respotting onto this map."),
-    visitor_access: z.string().optional().describe("Comma separated visitor capabilities."),
+    visitor_access: boundedText(SHORT_TEXT)
+      .optional()
+      .describe("Comma separated visitor capabilities."),
   })
   .strict();
 
 const userEditable = z
   .object({
-    about: z.string().optional(),
+    about: boundedText(MEDIUM_TEXT).optional(),
     header: image.optional().describe("Base64 encoded header picture."),
-    language: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
+    language: boundedText(SHORT_TEXT).optional(),
+    location: boundedText(SHORT_TEXT).optional(),
+    name: boundedText(SHORT_TEXT).optional(),
     picture: image.optional().describe("Base64 encoded profile picture."),
-    screen_name: z.string().optional(),
-    time_zone: z.string().optional(),
-    url: z.string().optional(),
+    screen_name: boundedText(SHORT_TEXT).optional(),
+    time_zone: boundedText(SHORT_TEXT).optional(),
+    url: boundedText(MEDIUM_TEXT).optional(),
   })
   .strict();
 
 const mapEditable = z
   .object({
-    description: z.string().optional(),
+    description: boundedText(MEDIUM_TEXT).optional(),
     map_settings: mapSettings.optional(),
     picture: image.optional().describe("Base64 encoded map header picture."),
-    title: z.string().optional(),
+    title: boundedText(SHORT_TEXT).optional(),
     visibility,
   })
   .strict();
 
 const spotEditable = z
   .object({
-    description: z.string().optional(),
+    description: boundedText(MEDIUM_TEXT).optional(),
     lat: z.number().optional(),
     lon: z.number().optional(),
     picture: image.optional().describe("Base64 encoded spot picture."),
-    time_zone: z.string().optional(),
-    title: z.string().optional(),
+    time_zone: boundedText(SHORT_TEXT).optional(),
+    title: boundedText(SHORT_TEXT).optional(),
   })
   .strict();
 
-const commentEditable = z.object({ body: z.string().optional() }).strict();
+const commentEditable = z.object({ body: boundedText(MEDIUM_TEXT).optional() }).strict();
 
 const collaboratorEditable = z.object({ group }).strict();
 
 const eventEditable = z
   .object({
-    description: z.string().optional(),
-    ends_at: z.string().optional().describe("ISO 8601 end timestamp."),
+    description: boundedText(MEDIUM_TEXT).optional(),
+    ends_at: boundedText(SHORT_TEXT).optional().describe("ISO 8601 end timestamp."),
     lat: z.number().optional(),
     lon: z.number().optional(),
     picture: image.optional().describe("Base64 encoded event picture."),
-    starts_at: z.string().optional().describe("ISO 8601 start timestamp."),
-    time_zone: z.string().optional(),
-    title: z.string().optional(),
+    starts_at: boundedText(SHORT_TEXT).optional().describe("ISO 8601 start timestamp."),
+    time_zone: boundedText(SHORT_TEXT).optional(),
+    title: boundedText(SHORT_TEXT).optional(),
     user_id: z.number().int().optional(),
   })
   .strict();
 
 const collaboratorInvitationCreate = z
   .object({
-    emails: z.string().optional().describe("Comma separated list of e-mail addresses."),
+    emails: boundedText(MEDIUM_TEXT)
+      .optional()
+      .describe("Comma separated list of e-mail addresses."),
     is_admin: z.boolean().optional().describe("Grant admin privileges to the invitees."),
     map_id: z.number().int().optional(),
-    user_ids: z.string().optional().describe("Comma separated list of user ids."),
+    user_ids: boundedText(MEDIUM_TEXT)
+      .optional()
+      .describe("Comma separated list of user ids."),
   })
   .strict();
 
@@ -222,7 +297,14 @@ export function createMcpTools(client: UebermapsClient): readonly McpTool[] {
     path: "/authentication",
     operationId: "signIn",
     schema: z
-      .object({ user: z.object({ email: z.string(), password: z.string() }).strict() })
+      .object({
+        user: z
+          .object({
+            email: boundedText(MEDIUM_TEXT),
+            password: boundedText(MEDIUM_TEXT),
+          })
+          .strict(),
+      })
       .strict(),
     exec: (c, p) => c.signIn(p.user),
   });
@@ -738,7 +820,7 @@ export function createMcpTools(client: UebermapsClient): readonly McpTool[] {
     method: "GET",
     path: "/users/search",
     operationId: "searchUsers",
-    schema: z.object({ q: z.string().optional().describe("Query.") }).strict(),
+    schema: z.object({ q: boundedText(MEDIUM_TEXT).optional().describe("Query.") }).strict(),
     exec: (c, p) => c.searchUsers(p.q),
   });
 

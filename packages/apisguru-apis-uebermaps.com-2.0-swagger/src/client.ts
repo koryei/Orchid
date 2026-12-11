@@ -101,6 +101,12 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Authentication token sent as `Authorization: Token token=<token>`. */
   authToken?: string;
+  /**
+   * Supplies a fresh authentication token on demand. Concurrent requests share a
+   * single in-flight refresh (single-flight mutex), so a token refresh can never
+   * race with itself and hand out a stale token.
+   */
+  tokenProvider?: () => Promise<string> | string;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -446,9 +452,21 @@ export interface SubscriptionFilters {
 
 const DEFAULT_BASE_URL = "https://uebermaps.com/api/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const MAX_JSON_DEPTH = 64;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+/** Reject header names that are not RFC 7230 tokens (blocks header splitting). */
+function sanitizeHeaderName(name: string): string {
+  if (name.length === 0 || !HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject CR/LF/NUL in header values (blocks header injection). */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -460,18 +478,34 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/**
+ * Encode one path parameter. Pre-encoded traversal payloads (`%2e%2e`, `%2f`)
+ * are detected after decoding and rejected, and `%` is always escaped again,
+ * so a parameter can never widen or climb the request path.
+ */
 function encodeSegment(key: string, params: PathParams): string {
   const value = params[key];
   if (value === undefined) {
     throw new Error(`Missing path parameter: ${key}`);
   }
-  return String(value)
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/");
+  const raw = String(value);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const segments = decoded.split(/[\/\\]/);
+  if (
+    /[\u0000]/.test(decoded) ||
+    segments.some((part) => part === "." || part === "..")
+  ) {
+    throw new Error(`Invalid path parameter: ${key}`);
+  }
+  return encodeURIComponent(raw);
 }
 
-/** Substitute `{name}` placeholders of an endpoint template, keeping `/` separators. */
+/** Substitute `{name}` placeholders of an endpoint template. */
 export function fillPath(template: string, params: PathParams = {}): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) =>
     encodeSegment(key, params)
@@ -492,14 +526,42 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/**
+ * Reject prototype-pollution keys and pathologically deep payloads before
+ * anything is serialized into a request body.
+ */
+function assertSafePayload(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1);
+    }
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe payload key: ${key}`);
+    }
+    assertSafePayload(record[key], depth + 1);
+  }
+}
+
 /** Typed client for the uebermaps API v2. */
 export class UebermapsClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly tokenProvider: (() => Promise<string> | string) | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -508,22 +570,36 @@ export class UebermapsClient {
       headers.Authorization = `Token token=${options.authToken}`;
     }
     this.headers = headers;
+    this.tokenProvider = options.tokenProvider;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Build a same-origin URL for a known endpoint path (SSRF-safe). */
   buildUrl(path: string, query?: Query): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//") || /^\/[^/]*:/.test(relative)) {
+      throw new Error("Absolute or protocol-relative path rejected (SSRF blocked)");
+    }
+    const baseUrl = new URL(base);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL rejected (SSRF blocked)");
+    }
+    const basePath = baseUrl.pathname.endsWith("/")
+      ? baseUrl.pathname.slice(0, -1)
+      : baseUrl.pathname;
+    if (url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`)) {
+      throw new Error("Path escapes base path (traversal blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null) {
@@ -533,9 +609,35 @@ export class UebermapsClient {
     return url;
   }
 
+  /** Resolve the auth token, sharing one in-flight refresh across concurrent callers. */
+  private async authToken(): Promise<string> {
+    const provider = this.tokenProvider;
+    if (!provider) {
+      return "";
+    }
+    if (this.refresh === null) {
+      this.refresh = Promise.resolve()
+        .then(() => provider())
+        .then(
+          (token: string) => {
+            this.refresh = null;
+            return token;
+          },
+          (error: unknown) => {
+            this.refresh = null;
+            throw error;
+          }
+        );
+    }
+    return this.refresh;
+  }
+
   /** Execute one OpenAPI operation with retries, timeouts and JSON decoding. */
   async request<T>(method: string, template: string, call: Call = {}): Promise<T> {
     const url = this.buildUrl(fillPath(template, call.path), call.query);
+    if (call.body !== undefined) {
+      assertSafePayload(call.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -546,10 +648,14 @@ export class UebermapsClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(call.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        const provided = await this.authToken();
+        if (provided.length > 0) {
+          headers.set("Authorization", `Token token=${sanitizeHeaderValue(provided)}`);
         }
         if (!headers.has("Accept")) {
           headers.set("Accept", "application/json");
