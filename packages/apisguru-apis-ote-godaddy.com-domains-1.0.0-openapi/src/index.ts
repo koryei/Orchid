@@ -32,18 +32,35 @@ export type {
   DomainUpdate,
   EndpointSpec,
   FetchLike,
+  HeaderMap,
   HttpMethod,
   Json,
   JsonSchema,
   LegalAgreement,
   Maintenance,
   MaintenanceDetail,
+  PathParams,
   QueryParams,
   QueryScalar,
   QueryValue,
   RequestOptions,
   TldSummary,
 } from "./client.js";
+
+export { SecureDomainsClient, createSecureClient } from "./secure.js";
+export { describeIssue, guarded } from "./guard.js";
+export {
+  TokenCache,
+  assertPathParam,
+  assertSafeHeader,
+  assertSafeText,
+  assertSafeToken,
+  assertSafeUrl,
+  encodePathParam,
+  redact,
+  sanitize,
+} from "./security.js";
+export type { TokenState } from "./security.js";
 
 export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
 

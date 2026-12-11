@@ -1,21 +1,10 @@
-/**
- * Semantic MCP server for the GoDaddy Domains API (OTE).
- *
- * Every OpenAPI operation is exposed as a single MCP tool with a strict Zod
- * input schema and an executable handler wired to {@link GoDaddyDomainsClient}.
- */
 import { z } from "zod";
-import { GoDaddyDomainsClient, type ClientConfig, type Json } from "./client.js";
+import { GoDaddyDomainsClient, type ClientConfig } from "./client.js";
+import { guarded } from "./guard.js";
+import { createSecureClient } from "./secure.js";
 
-const jsonValue: z.ZodType<Json> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
-);
-
-const customerId = z.string().min(1).describe("The Customer identifier (shopper id or subaccount id).");
 const domain = z.string().min(1).describe("Fully-qualified domain name, e.g. 'example.com'.");
-const requestId = z.string().optional().describe("Client provided identifier for tracking this request.");
-const shopperId = z.string().optional().describe("Shopper ID operating the request.");
-const consent = z.record(jsonValue).describe("Consent document for the legal agreements.");
+const consent = z.record(z.unknown()).describe("Consent document for the legal agreements.");
 
 /** Runtime context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -51,10 +40,7 @@ function defineTool<TInput>(definition: ToolDefinition<TInput>): McpTool {
     path: definition.path,
     operationId: definition.operationId,
     inputSchema: definition.inputSchema as z.ZodType<unknown, z.ZodTypeDef, unknown>,
-    handler: async (input, context) => {
-      const parsed = definition.inputSchema.parse(input);
-      return definition.handler(parsed, context);
-    },
+    handler: async (input, context) => guarded(definition.inputSchema, input, (parsed) => definition.handler(parsed, context)),
   };
 }
 
@@ -65,7 +51,7 @@ const addressSchema = z
     address1: z.string().min(1),
     address2: z.string().optional(),
     city: z.string().min(1),
-    country: z.string().min(2).describe("Two-letter ISO country code."),
+    country: z.string().length(2).describe("Two-letter ISO country code."),
     postalCode: z.string().min(1),
     state: z.string().min(1),
   })
@@ -74,27 +60,27 @@ const addressSchema = z
 const contactSchema = z
   .object({
     addressMailing: addressSchema,
-    email: z.string().email(),
-    fax: z.string().optional(),
-    jobTitle: z.string().optional(),
-    nameFirst: z.string().min(1),
-    nameLast: z.string().min(1),
-    nameMiddle: z.string().optional(),
-    organization: z.string().optional(),
-    phone: z.string().min(1),
+    email: z.string().max(320).email(),
+    fax: z.string().max(64).optional(),
+    jobTitle: z.string().max(128).optional(),
+    nameFirst: z.string().min(1).max(128),
+    nameLast: z.string().min(1).max(128),
+    nameMiddle: z.string().max(128).optional(),
+    organization: z.string().max(256).optional(),
+    phone: z.string().min(1).max(32),
   })
   .strict();
 
 const dnsRecordSchema = z
   .object({
     type: z.enum(["A", "AAAA", "CNAME", "MX", "NS", "SOA", "SRV", "TXT"]).optional(),
-    name: z.string().min(1).describe("Record name."),
-    data: z.string().describe("Record value."),
+    name: z.string().min(1).max(253).describe("Record name."),
+    data: z.string().max(4096).describe("Record value."),
     ttl: z.number().int().positive().optional().describe("Time to live in seconds."),
     priority: z.number().int().nonnegative().optional().describe("Priority (MX and SRV only)."),
     port: z.number().int().min(1).max(65535).optional().describe("Service port (SRV only)."),
-    protocol: z.string().optional().describe("Service protocol (SRV only)."),
-    service: z.string().optional().describe("Service type (SRV only)."),
+    protocol: z.string().max(32).optional().describe("Service protocol (SRV only)."),
+    service: z.string().max(32).optional().describe("Service type (SRV only)."),
     weight: z.number().int().nonnegative().optional().describe("Record weight (SRV only)."),
   })
   .strict();
@@ -152,6 +138,8 @@ const notificationTypeEnum = z.enum([
   "TRANSIT",
 ]);
 
+const MAX_TLDS = 100;
+
 export const MCP_TOOLS: readonly McpTool[] = [
   defineTool({
     name: "godaddy_listDomains",
@@ -161,15 +149,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "list",
     inputSchema: z
       .object({
-        statuses: z.array(z.string()).optional().describe("Only include results with these status values."),
+        statuses: z.array(z.string().max(64)).max(MAX_TLDS).optional().describe("Only include results with these status values."),
         statusGroups: z
           .array(z.enum(["INACTIVE", "PRE_REGISTRATION", "REDEMPTION", "RENEWABLE", "VERIFICATION_ICANN", "VISIBLE"]))
+          .max(16)
           .optional()
           .describe("Only include results with a status in these groups."),
         limit: z.number().int().min(1).max(1000).optional().describe("Maximum number of domains to return."),
-        marker: z.string().optional().describe("Marker Domain to use as the offset in results."),
-        includes: z.array(z.enum(["authCode", "contacts", "nameServers"])).optional().describe("Optional details to include."),
-        modifiedDate: z.string().optional().describe("Only include results modified since this ISO date."),
+        marker: z.string().max(253).optional().describe("Marker Domain to use as the offset in results."),
+        includes: z
+          .array(z.enum(["authCode", "contacts", "nameServers"]))
+          .max(8)
+          .optional()
+          .describe("Optional details to include."),
+        modifiedDate: z.string().max(64).optional().describe("Only include results modified since this ISO date."),
       })
       .strict(),
     handler: (input, { client }) => client.listDomains(input),
@@ -182,10 +175,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getAgreement",
     inputSchema: z
       .object({
-        tlds: z.array(z.string().min(1)).min(1).describe("TLDs whose legal agreements are to be retrieved."),
+        tlds: z.array(z.string().min(1).max(63)).min(1).max(MAX_TLDS).describe("TLDs whose legal agreements are to be retrieved."),
         privacy: z.boolean().describe("Whether or not privacy has been requested."),
         forTransfer: z.boolean().optional().describe("Whether or not domain transfer has been requested."),
-        marketId: z.string().optional().describe("Market identifier used to translate agreements."),
+        marketId: z.string().max(32).optional().describe("Market identifier used to translate agreements."),
       })
       .strict(),
     handler: (input, { client }) => client.getAgreements(input),
@@ -198,7 +191,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "available",
     inputSchema: z
       .object({
-        domain: domain.describe("Domain name whose availability is to be checked."),
+        domain: domain.max(253).describe("Domain name whose availability is to be checked."),
         checkType: z.enum(["FAST", "FULL", "fast", "full"]).optional().describe("Optimize for time or accuracy."),
         forTransfer: z.boolean().optional().describe("Include domains available for transfer."),
       })
@@ -213,7 +206,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "availableBulk",
     inputSchema: z
       .object({
-        domains: z.array(z.string().min(1)).min(1).max(500).describe("Domain names to check."),
+        domains: z.array(z.string().min(1).max(253)).min(1).max(500).describe("Domain names to check."),
         checkType: z.enum(["FAST", "FULL", "fast", "full"]).optional(),
       })
       .strict(),
@@ -227,7 +220,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "ContactsValidate",
     inputSchema: z
       .object({
-        domains: z.array(z.string().min(1)).min(1).describe("Domain names (or tlds) to validate against."),
+        domains: z.array(z.string().min(1).max(253)).min(1).max(500).describe("Domain names (or tlds) to validate against."),
         contactAdmin: contactSchema.optional(),
         contactBilling: contactSchema.optional(),
         contactRegistrant: contactSchema.optional(),
@@ -255,7 +248,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
           ])
           .optional()
           .describe("Canadian Presence Requirement (CA)."),
-        marketId: z.string().optional().describe("Market in which the request is being made."),
+        marketId: z.string().max(32).optional().describe("Market in which the request is being made."),
         privateLabelId: z.number().int().optional().describe("PrivateLabelId to operate as."),
       })
       .strict(),
@@ -287,11 +280,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
         contactBilling: contactSchema.optional(),
         contactRegistrant: contactSchema.optional(),
         contactTech: contactSchema.optional(),
-        nameServers: z.array(z.string()).optional(),
+        nameServers: z.array(z.string().max(253)).max(13).optional(),
         period: z.number().int().min(1).max(10).optional(),
         privacy: z.boolean().optional(),
         renewAuto: z.boolean().optional(),
-        shopperId,
+        shopperId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) => {
@@ -305,7 +298,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/domains/purchase/schema/{tld}",
     operationId: "schema",
-    inputSchema: z.object({ tld: z.string().min(1).describe("Top-Level Domain whose schema should be retrieved.") }).strict(),
+    inputSchema: z
+      .object({ tld: z.string().min(1).max(63).describe("Top-Level Domain whose schema should be retrieved.") })
+      .strict(),
     handler: (input, { client }) => client.getPurchaseSchema(input.tld),
   }),
   defineTool({
@@ -325,19 +320,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "suggest",
     inputSchema: z
       .object({
-        query: z.string().optional().describe("Domain name or set of keywords."),
+        query: z.string().max(256).optional().describe("Domain name or set of keywords."),
         country: z.string().length(2).optional().describe("Two-letter ISO country code hint."),
-        city: z.string().optional().describe("City name hint."),
+        city: z.string().max(128).optional().describe("City name hint."),
         sources: z
           .array(z.enum(["CC_TLD", "EXTENSION", "KEYWORD_SPIN", "PREMIUM", "cctld", "extension", "keywordspin", "premium"]))
+          .max(8)
           .optional()
           .describe("Sources to be queried."),
-        tlds: z.array(z.string()).optional().describe("Top-level domains to include."),
-        lengthMax: z.number().int().optional().describe("Maximum length of second-level domain."),
-        lengthMin: z.number().int().optional().describe("Minimum length of second-level domain."),
-        limit: z.number().int().optional().describe("Maximum number of suggestions to return."),
-        waitMs: z.number().int().nonnegative().optional().describe("Maximum time to wait for responses."),
-        shopperId,
+        tlds: z.array(z.string().max(63)).max(MAX_TLDS).optional().describe("Top-level domains to include."),
+        lengthMax: z.number().int().min(1).max(63).optional().describe("Maximum length of second-level domain."),
+        lengthMin: z.number().int().min(1).max(63).optional().describe("Minimum length of second-level domain."),
+        limit: z.number().int().min(1).max(100).optional().describe("Maximum number of suggestions to return."),
+        waitMs: z.number().int().nonnegative().max(10_000).optional().describe("Maximum time to wait for responses."),
+        shopperId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) => client.suggestDomains(input),
@@ -366,7 +362,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/domains/{domain}",
     operationId: "get",
-    inputSchema: z.object({ domain, shopperId }).strict(),
+    inputSchema: z.object({ domain, shopperId: z.string().max(64).optional() }).strict(),
     handler: (input, { client }) => client.getDomain(input.domain, input.shopperId),
   }),
   defineTool({
@@ -378,13 +374,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         domain,
-        shopperId,
-        consent: z.record(jsonValue).optional(),
+        shopperId: z.string().max(64).optional(),
+        consent: z.record(z.unknown()).optional(),
         exposeWhois: z.boolean().optional(),
         locked: z.boolean().optional(),
-        nameServers: z.array(z.string()).optional(),
+        nameServers: z.array(z.string().max(253)).max(13).optional(),
         renewAuto: z.boolean().optional(),
-        subaccountId: z.string().optional(),
+        subaccountId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) => {
@@ -401,7 +397,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         domain,
-        shopperId,
+        shopperId: z.string().max(64).optional(),
         contactRegistrant: contactSchema,
         contactAdmin: contactSchema.optional(),
         contactBilling: contactSchema.optional(),
@@ -419,7 +415,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/v1/domains/{domain}/privacy",
     operationId: "cancelPrivacy",
-    inputSchema: z.object({ domain, shopperId }).strict(),
+    inputSchema: z.object({ domain, shopperId: z.string().max(64).optional() }).strict(),
     handler: (input, { client }) => client.cancelPrivacy(input.domain, input.shopperId),
   }),
   defineTool({
@@ -428,7 +424,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/domains/{domain}/privacy/purchase",
     operationId: "purchasePrivacy",
-    inputSchema: z.object({ domain, consent, shopperId }).strict(),
+    inputSchema: z.object({ domain, consent, shopperId: z.string().max(64).optional() }).strict(),
     handler: (input, { client }) => client.purchasePrivacy(input.domain, { consent: input.consent }, input.shopperId),
   }),
   defineTool({
@@ -437,7 +433,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PATCH",
     path: "/v1/domains/{domain}/records",
     operationId: "recordAdd",
-    inputSchema: z.object({ domain, records: z.array(dnsRecordSchema).min(1), shopperId }).strict(),
+    inputSchema: z
+      .object({
+        domain,
+        records: z.array(dnsRecordSchema).min(1).max(500),
+        shopperId: z.string().max(64).optional(),
+      })
+      .strict(),
     handler: (input, { client }) => client.addRecords(input.domain, input.records, input.shopperId),
   }),
   defineTool({
@@ -446,7 +448,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PUT",
     path: "/v1/domains/{domain}/records",
     operationId: "recordReplace",
-    inputSchema: z.object({ domain, records: z.array(dnsRecordSchema), shopperId }).strict(),
+    inputSchema: z
+      .object({
+        domain,
+        records: z.array(dnsRecordSchema).max(500),
+        shopperId: z.string().max(64).optional(),
+      })
+      .strict(),
     handler: (input, { client }) => client.replaceRecords(input.domain, input.records, input.shopperId),
   }),
   defineTool({
@@ -455,7 +463,14 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PUT",
     path: "/v1/domains/{domain}/records/{type}",
     operationId: "recordReplaceType",
-    inputSchema: z.object({ domain, type: recordTypeEnum, records: z.array(dnsRecordUpdateSchema), shopperId }).strict(),
+    inputSchema: z
+      .object({
+        domain,
+        type: recordTypeEnum,
+        records: z.array(dnsRecordUpdateSchema).max(500),
+        shopperId: z.string().max(64).optional(),
+      })
+      .strict(),
     handler: (input, { client }) => client.replaceRecordsByType(input.domain, input.type, input.records, input.shopperId),
   }),
   defineTool({
@@ -468,8 +483,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         domain,
         type: z.enum(["A", "AAAA", "CNAME", "MX", "SRV", "TXT"]),
-        name: z.string().min(1).describe("DNS Record Name."),
-        shopperId,
+        name: z.string().min(1).max(253).describe("DNS Record Name."),
+        shopperId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) => client.deleteRecordsByTypeName(input.domain, input.type, input.name, input.shopperId),
@@ -484,10 +499,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         domain,
         type: recordTypeEnum,
-        name: z.string().min(1).describe("DNS Record Name."),
+        name: z.string().min(1).max(253).describe("DNS Record Name."),
         offset: z.number().int().nonnegative().optional().describe("Number of results to skip."),
-        limit: z.number().int().positive().optional().describe("Maximum number of items to return."),
-        shopperId,
+        limit: z.number().int().positive().max(1000).optional().describe("Maximum number of items to return."),
+        shopperId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) =>
@@ -504,7 +519,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/v1/domains/{domain}/records/{type}/{name}",
     operationId: "recordReplaceTypeName",
     inputSchema: z
-      .object({ domain, type: recordTypeEnum, name: z.string().min(1), records: z.array(dnsRecordUpdateSchema), shopperId })
+      .object({
+        domain,
+        type: recordTypeEnum,
+        name: z.string().min(1).max(253),
+        records: z.array(dnsRecordUpdateSchema).max(500),
+        shopperId: z.string().max(64).optional(),
+      })
       .strict(),
     handler: (input, { client }) =>
       client.replaceRecordsByTypeName(input.domain, input.type, input.name, input.records, input.shopperId),
@@ -515,7 +536,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/domains/{domain}/renew",
     operationId: "renew",
-    inputSchema: z.object({ domain, period: z.number().int().min(1).max(10).optional(), shopperId }).strict(),
+    inputSchema: z
+      .object({ domain, period: z.number().int().min(1).max(10).optional(), shopperId: z.string().max(64).optional() })
+      .strict(),
     handler: (input, { client }) =>
       client.renewDomain(input.domain, input.period === undefined ? undefined : { period: input.period }, input.shopperId),
   }),
@@ -528,12 +551,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         domain,
-        authCode: z.string().min(1).describe("Authorization code from registrar for transferring a domain."),
+        authCode: z.string().min(1).max(256).describe("Authorization code from registrar for transferring a domain."),
         consent,
         period: z.number().int().min(1).max(10).optional(),
         privacy: z.boolean().optional(),
         renewAuto: z.boolean().optional(),
-        shopperId,
+        shopperId: z.string().max(64).optional(),
       })
       .strict(),
     handler: (input, { client }) => {
@@ -547,7 +570,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/domains/{domain}/verifyRegistrantEmail",
     operationId: "verifyEmail",
-    inputSchema: z.object({ domain, shopperId }).strict(),
+    inputSchema: z.object({ domain, shopperId: z.string().max(64).optional() }).strict(),
     handler: (input, { client }) => client.verifyRegistrantEmail(input.domain, input.shopperId),
   }),
   defineTool({
@@ -556,7 +579,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/v2/customers/{customerId}/domains/forwards/{fqdn}",
     operationId: "domainsForwardsDelete",
-    inputSchema: z.object({ customerId, fqdn: domain }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), fqdn: domain.max(253) }).strict(),
     handler: (input, { client }) => client.deleteForwarding(input.customerId, input.fqdn),
   }),
   defineTool({
@@ -565,7 +588,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/forwards/{fqdn}",
     operationId: "domainsForwardsGet",
-    inputSchema: z.object({ customerId, fqdn: domain, includeSubs: z.boolean().optional() }).strict(),
+    inputSchema: z
+      .object({ customerId: z.string().min(1).max(64), fqdn: domain.max(253), includeSubs: z.boolean().optional() })
+      .strict(),
     handler: (input, { client }) => client.getForwarding(input.customerId, input.fqdn, input.includeSubs),
   }),
   defineTool({
@@ -576,11 +601,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "domainsForwardsPost",
     inputSchema: z
       .object({
-        customerId,
-        fqdn: domain,
+        customerId: z.string().min(1).max(64),
+        fqdn: domain.max(253),
         type: z.enum(["MASKED", "REDIRECT_PERMANENT", "REDIRECT_TEMPORARY"]).describe("The type of forwarding to implement."),
-        url: z.string().url().describe("Destination url for forwarded traffic."),
-        mask: z.record(jsonValue).optional().describe("Masking metadata (MASKED type only)."),
+        url: z.string().max(2048).url().describe("Destination url for forwarded traffic."),
+        mask: z.record(z.unknown()).optional().describe("Masking metadata (MASKED type only)."),
       })
       .strict(),
     handler: (input, { client }) =>
@@ -594,11 +619,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "domainsForwardsPut",
     inputSchema: z
       .object({
-        customerId,
-        fqdn: domain,
+        customerId: z.string().min(1).max(64),
+        fqdn: domain.max(253),
         type: z.enum(["MASKED", "REDIRECT_PERMANENT", "REDIRECT_TEMPORARY"]).describe("The type of forwarding to implement."),
-        url: z.string().url().describe("Destination url for forwarded traffic."),
-        mask: z.record(jsonValue).optional().describe("Masking metadata (MASKED type only)."),
+        url: z.string().max(2048).url().describe("Destination url for forwarded traffic."),
+        mask: z.record(z.unknown()).optional().describe("Masking metadata (MASKED type only)."),
       })
       .strict(),
     handler: (input, { client }) =>
@@ -610,7 +635,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/notifications",
     operationId: "getNextNotification",
-    inputSchema: z.object({ customerId, requestId }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), requestId: z.string().max(128).optional() }).strict(),
     handler: (input, { client }) => client.getNextNotification(input.customerId, input.requestId),
   }),
   defineTool({
@@ -619,7 +644,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/notifications/optIn",
     operationId: "getOptedInNotificationTypes",
-    inputSchema: z.object({ customerId, requestId }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), requestId: z.string().max(128).optional() }).strict(),
     handler: (input, { client }) => client.getOptedInNotificationTypes(input.customerId, input.requestId),
   }),
   defineTool({
@@ -628,7 +653,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PUT",
     path: "/v2/customers/{customerId}/domains/notifications/optIn",
     operationId: "optInNotifications",
-    inputSchema: z.object({ customerId, types: z.array(notificationTypeEnum).min(1), requestId }).strict(),
+    inputSchema: z
+      .object({
+        customerId: z.string().min(1).max(64),
+        types: z.array(notificationTypeEnum).min(1).max(64),
+        requestId: z.string().max(128).optional(),
+      })
+      .strict(),
     handler: (input, { client }) => client.optInNotificationTypes(input.customerId, input.types, input.requestId),
   }),
   defineTool({
@@ -639,7 +670,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getNotificationSchema",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         type: z.enum([
           "AUTO_RENEWAL",
           "BACKORDER",
@@ -653,7 +684,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
           "TRADE",
           "TRANSFER",
         ]),
-        requestId,
+        requestId: z.string().max(128).optional(),
       })
       .strict(),
     handler: (input, { client }) => client.getNotificationSchema(input.customerId, input.type, input.requestId),
@@ -664,7 +695,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/notifications/{notificationId}/acknowledge",
     operationId: "acknowledgeNotification",
-    inputSchema: z.object({ customerId, notificationId: z.string().min(1), requestId }).strict(),
+    inputSchema: z
+      .object({
+        customerId: z.string().min(1).max(64),
+        notificationId: z.string().min(1).max(128),
+        requestId: z.string().max(128).optional(),
+      })
+      .strict(),
     handler: (input, { client }) => client.acknowledgeNotification(input.customerId, input.notificationId, input.requestId),
   }),
   defineTool({
@@ -675,16 +712,16 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "register",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         domain,
         consent,
-        contacts: z.record(jsonValue).optional(),
-        metadata: z.record(jsonValue).optional(),
-        nameServers: z.array(z.string()).max(2).optional(),
+        contacts: z.record(z.unknown()).optional(),
+        metadata: z.record(z.unknown()).optional(),
+        nameServers: z.array(z.string().max(253)).max(2).optional(),
         period: z.number().int().min(1).max(10).optional(),
         privacy: z.boolean().optional(),
         renewAuto: z.boolean().optional(),
-        requestId,
+        requestId: z.string().max(128).optional(),
       })
       .strict(),
     handler: (input, { client }) => {
@@ -698,7 +735,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/register/schema/{tld}",
     operationId: "registerSchema",
-    inputSchema: z.object({ customerId, tld: z.string().min(1) }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), tld: z.string().min(1).max(63) }).strict(),
     handler: (input, { client }) => client.getRegisterSchema(input.customerId, input.tld),
   }),
   defineTool({
@@ -709,10 +746,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "registerValidate",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         domain,
         consent,
-        contacts: z.record(jsonValue).optional(),
+        contacts: z.record(z.unknown()).optional(),
         period: z.number().int().min(1).max(10).optional(),
         privacy: z.boolean().optional(),
         renewAuto: z.boolean().optional(),
@@ -731,9 +768,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getV2",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         domain,
-        includes: z.array(z.enum(["actions", "contacts", "dnssecRecords", "registryStatusCodes"])).optional(),
+        includes: z.array(z.enum(["actions", "contacts", "dnssecRecords", "registryStatusCodes"])).max(8).optional(),
       })
       .strict(),
     handler: (input, { client }) => client.getDomainV2(input.customerId, input.domain, input.includes),
@@ -744,7 +781,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/{domain}/actions",
     operationId: "listActions",
-    inputSchema: z.object({ customerId, domain }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain }).strict(),
     handler: (input, { client }) => client.listActions(input.customerId, input.domain),
   }),
   defineTool({
@@ -753,7 +790,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/v2/customers/{customerId}/domains/{domain}/actions/{type}",
     operationId: "cancelAction",
-    inputSchema: z.object({ customerId, domain, type: z.string().min(1).describe("The type of action to cancel.") }).strict(),
+    inputSchema: z
+      .object({
+        customerId: z.string().min(1).max(64),
+        domain,
+        type: z.string().min(1).max(64).describe("The type of action to cancel."),
+      })
+      .strict(),
     handler: (input, { client }) => client.cancelAction(input.customerId, input.domain, input.type),
   }),
   defineTool({
@@ -762,7 +805,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/customers/{customerId}/domains/{domain}/actions/{type}",
     operationId: "getAction",
-    inputSchema: z.object({ customerId, domain, type: z.string().min(1).describe("The type of action to retrieve.") }).strict(),
+    inputSchema: z
+      .object({
+        customerId: z.string().min(1).max(64),
+        domain,
+        type: z.string().min(1).max(64).describe("The type of action to retrieve."),
+      })
+      .strict(),
     handler: (input, { client }) => client.getAction(input.customerId, input.domain, input.type),
   }),
   defineTool({
@@ -771,7 +820,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/redeem",
     operationId: "redeem",
-    inputSchema: z.object({ customerId, domain, consent: z.record(jsonValue).optional() }).strict(),
+    inputSchema: z
+      .object({ customerId: z.string().min(1).max(64), domain, consent: z.record(z.unknown()).optional() })
+      .strict(),
     handler: (input, { client }) =>
       client.redeemDomain(input.customerId, input.domain, input.consent === undefined ? undefined : { consent: input.consent }),
   }),
@@ -782,7 +833,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/v2/customers/{customerId}/domains/{domain}/renew",
     operationId: "renewV2",
     inputSchema: z
-      .object({ customerId, domain, consent, expires: z.string().min(1), period: z.number().int().min(1).max(10).optional() })
+      .object({
+        customerId: z.string().min(1).max(64),
+        domain,
+        consent,
+        expires: z.string().min(1).max(64),
+        period: z.number().int().min(1).max(10).optional(),
+      })
       .strict(),
     handler: (input, { client }) =>
       client.renewDomainV2(input.customerId, input.domain, {
@@ -799,13 +856,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "transferInV2",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         domain,
-        authCode: z.string().min(1),
+        authCode: z.string().min(1).max(256),
         consent,
-        contacts: z.record(jsonValue).optional(),
-        identityDocumentId: z.string().optional(),
-        metadata: z.record(jsonValue).optional(),
+        contacts: z.record(z.unknown()).optional(),
+        identityDocumentId: z.string().max(128).optional(),
+        metadata: z.record(z.unknown()).optional(),
         period: z.number().int().min(1).max(10).optional(),
         privacy: z.boolean().optional(),
         renewAuto: z.boolean().optional(),
@@ -822,7 +879,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferInAccept",
     operationId: "transferInAccept",
-    inputSchema: z.object({ customerId, domain, authCode: z.string().min(1) }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain, authCode: z.string().min(1).max(256) }).strict(),
     handler: (input, { client }) => client.acceptTransferIn(input.customerId, input.domain, { authCode: input.authCode }),
   }),
   defineTool({
@@ -831,7 +888,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferInCancel",
     operationId: "transferInCancel",
-    inputSchema: z.object({ customerId, domain }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain }).strict(),
     handler: (input, { client }) => client.cancelTransferIn(input.customerId, input.domain),
   }),
   defineTool({
@@ -840,7 +897,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferInRestart",
     operationId: "transferInRestart",
-    inputSchema: z.object({ customerId, domain }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain }).strict(),
     handler: (input, { client }) => client.restartTransferIn(input.customerId, input.domain),
   }),
   defineTool({
@@ -849,7 +906,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferInRetry",
     operationId: "transferInRetry",
-    inputSchema: z.object({ customerId, domain, authCode: z.string().min(1) }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain, authCode: z.string().min(1).max(256) }).strict(),
     handler: (input, { client }) => client.retryTransferIn(input.customerId, input.domain, { authCode: input.authCode }),
   }),
   defineTool({
@@ -858,7 +915,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferOut",
     operationId: "transferOut",
-    inputSchema: z.object({ customerId, domain, registrar: z.string().min(1).describe("Registrar tag to push transfer to.") }).strict(),
+    inputSchema: z
+      .object({
+        customerId: z.string().min(1).max(64),
+        domain,
+        registrar: z.string().min(1).max(64).describe("Registrar tag to push transfer to."),
+      })
+      .strict(),
     handler: (input, { client }) => client.transferOut(input.customerId, input.domain, input.registrar),
   }),
   defineTool({
@@ -867,7 +930,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v2/customers/{customerId}/domains/{domain}/transferOutAccept",
     operationId: "transferOutAccept",
-    inputSchema: z.object({ customerId, domain }).strict(),
+    inputSchema: z.object({ customerId: z.string().min(1).max(64), domain }).strict(),
     handler: (input, { client }) => client.acceptTransferOut(input.customerId, input.domain),
   }),
   defineTool({
@@ -878,7 +941,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "transferOutReject",
     inputSchema: z
       .object({
-        customerId,
+        customerId: z.string().min(1).max(64),
         domain,
         reason: z
           .enum([
@@ -905,8 +968,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         status: z.enum(["ACTIVE", "CANCELLED"]).optional().describe("Only include results with this status."),
-        modifiedAtAfter: z.string().optional().describe("Only include results modified after this date."),
-        startsAtAfter: z.string().optional().describe("Only include results starting after this date."),
+        modifiedAtAfter: z.string().max(64).optional().describe("Only include results modified after this date."),
+        startsAtAfter: z.string().max(64).optional().describe("Only include results starting after this date."),
         limit: z.number().int().min(1).max(100).optional().describe("Maximum number of results to return."),
       })
       .strict(),
@@ -918,13 +981,15 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/domains/maintenances/{maintenanceId}",
     operationId: "getMaintenance",
-    inputSchema: z.object({ maintenanceId: z.string().min(1).describe("The identifier for the system maintenance.") }).strict(),
+    inputSchema: z
+      .object({ maintenanceId: z.string().min(1).max(128).describe("The identifier for the system maintenance.") })
+      .strict(),
     handler: (input, { client }) => client.getMaintenance(input.maintenanceId),
   }),
 ];
 
 export function createToolContext(config: ClientConfig = {}): McpToolContext {
-  return { client: new GoDaddyDomainsClient(config) };
+  return { client: createSecureClient(config) };
 }
 
 export async function callTool(name: string, input: unknown, context: McpToolContext): Promise<unknown> {
