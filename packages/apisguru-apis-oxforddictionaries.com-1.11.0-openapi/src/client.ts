@@ -12,45 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/domains/{source_domains_language}/{target_domains_language}", operationId: "getBilingualDomains" },
-  { method: "GET", path: "/domains/{source_language}", operationId: "getMonolingualDomains" },
-  { method: "GET", path: "/entries/{source_language}/{word_id}/sentences", operationId: "getSentences" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}", operationId: "getEntry" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}/antonyms", operationId: "getAntonyms" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}/regions={region}", operationId: "getEntryByRegion" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}/synonyms", operationId: "getSynonyms" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}/synonyms;antonyms", operationId: "getSynonymsAndAntonyms" },
-  { method: "GET", path: "/entries/{source_lang}/{word_id}/{filters}", operationId: "getEntryWithFilters" },
-  { method: "GET", path: "/entries/{source_translation_language}/{word_id}/translations={target_translation_language}", operationId: "getTranslations" },
-  { method: "GET", path: "/filters", operationId: "getFilters" },
-  { method: "GET", path: "/filters/{endpoint}", operationId: "getFiltersForEndpoint" },
-  { method: "GET", path: "/grammaticalFeatures/{source_language}", operationId: "getGrammaticalFeatures" },
-  { method: "GET", path: "/inflections/{source_lang}/{word_id}/{filters}", operationId: "getInflections" },
-  { method: "GET", path: "/languages", operationId: "getLanguages" },
-  { method: "GET", path: "/lexicalcategories/{language}", operationId: "getLexicalCategories" },
-  { method: "GET", path: "/regions/{source_language}", operationId: "getRegions" },
-  { method: "GET", path: "/registers/{source_language}", operationId: "getRegisters" },
-  { method: "GET", path: "/registers/{source_register_language}/{target_register_language}", operationId: "getBilingualRegisters" },
-  { method: "GET", path: "/search/{source_lang}", operationId: "search" },
-  { method: "GET", path: "/search/{source_search_language}/translations={target_search_language}", operationId: "searchTranslations" },
-  { method: "GET", path: "/stats/frequency/ngrams/{source_lang}/{corpus}/{ngram-size}/", operationId: "getNgramFrequencies" },
-  { method: "GET", path: "/stats/frequency/word/{source_lang}/", operationId: "getWordFrequency" },
-  { method: "GET", path: "/stats/frequency/words/{source_lang}/", operationId: "getWordFrequencies" },
-  { method: "GET", path: "/wordlist/{source_lang}/{filters_advanced}", operationId: "getWordlistAdvanced" },
-  { method: "GET", path: "/wordlist/{source_lang}/{filters_basic}", operationId: "getWordlistBasic" },
-];
-
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Value accepted as a path parameter. */
-export type PathValue = string | number;
-
 /** Metadata block shared by every OUP response envelope. */
 export interface OupMetadata {
   readonly [key: string]: unknown;
@@ -486,6 +447,15 @@ export type FilterEndpoint = "entries" | "inflections" | "translations";
 /** Region filter of the entry endpoints. */
 export type Region = "gb" | "us";
 
+/** Value accepted as a query-string parameter. */
+export type QueryValue = string | number | boolean | null | undefined;
+
+/** Value accepted as a path parameter. */
+export type PathValue = string | number;
+
+/** Minimal fetch signature the SDK depends on (Web Standard subset). */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
 /** Constructor options for {@link OxfordDictionariesClient}. */
 export interface ClientOptions {
   /** API root, defaults to the server of the OpenAPI document. */
@@ -524,6 +494,50 @@ export class ApiError extends Error {
   }
 }
 
+/** Matches one `{name}` path parameter of a route template. */
+const PARAM = /\{([^}]+)\}/g;
+
+/**
+ * Route table shared by {@link SDK_ENDPOINTS} and the typed methods: each row is
+ * `[path template, operationId]`. Parameter names come from the template, so the
+ * methods only pass positional values.
+ */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["/domains/{source_domains_language}/{target_domains_language}", "getBilingualDomains"],
+  ["/domains/{source_language}", "getMonolingualDomains"],
+  ["/entries/{source_language}/{word_id}/sentences", "getSentences"],
+  ["/entries/{source_lang}/{word_id}", "getEntry"],
+  ["/entries/{source_lang}/{word_id}/antonyms", "getAntonyms"],
+  ["/entries/{source_lang}/{word_id}/regions={region}", "getEntryByRegion"],
+  ["/entries/{source_lang}/{word_id}/synonyms", "getSynonyms"],
+  ["/entries/{source_lang}/{word_id}/synonyms;antonyms", "getSynonymsAndAntonyms"],
+  ["/entries/{source_lang}/{word_id}/{filters}", "getEntryWithFilters"],
+  ["/entries/{source_translation_language}/{word_id}/translations={target_translation_language}", "getTranslations"],
+  ["/filters", "getFilters"],
+  ["/filters/{endpoint}", "getFiltersForEndpoint"],
+  ["/grammaticalFeatures/{source_language}", "getGrammaticalFeatures"],
+  ["/inflections/{source_lang}/{word_id}/{filters}", "getInflections"],
+  ["/languages", "getLanguages"],
+  ["/lexicalcategories/{language}", "getLexicalCategories"],
+  ["/regions/{source_language}", "getRegions"],
+  ["/registers/{source_language}", "getRegisters"],
+  ["/registers/{source_register_language}/{target_register_language}", "getBilingualRegisters"],
+  ["/search/{source_lang}", "search"],
+  ["/search/{source_search_language}/translations={target_search_language}", "searchTranslations"],
+  ["/stats/frequency/ngrams/{source_lang}/{corpus}/{ngram-size}/", "getNgramFrequencies"],
+  ["/stats/frequency/word/{source_lang}/", "getWordFrequency"],
+  ["/stats/frequency/words/{source_lang}/", "getWordFrequencies"],
+  ["/wordlist/{source_lang}/{filters_advanced}", "getWordlistAdvanced"],
+  ["/wordlist/{source_lang}/{filters_basic}", "getWordlistBasic"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
+
 const DEFAULT_BASE_URL = "https://od-api-demo.oxforddictionaries.com/api/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
@@ -542,10 +556,7 @@ function encodePathValue(value: PathValue): string {
   if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f|%5c/i.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
-  return encodeURIComponent(raw)
-    .replace(/%3B/gi, ";")
-    .replace(/%3D/gi, "=")
-    .replace(/%2C/gi, ",");
+  return encodeURIComponent(raw).replace(/%3B/gi, ";").replace(/%3D/gi, "=").replace(/%2C/gi, ",");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -606,7 +617,7 @@ export class OxfordDictionariesClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = path.replace(PARAM, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
@@ -633,45 +644,27 @@ export class OxfordDictionariesClient {
     targetDomainsLanguage: string,
     options: RequestOptions = {}
   ): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>(
-      "GET",
-      "/domains/{source_domains_language}/{target_domains_language}",
-      { source_domains_language: sourceDomainsLanguage, target_domains_language: targetDomainsLanguage },
-      {},
-      options
-    );
+    return this.request<UtilityLabels>(0, [sourceDomainsLanguage, targetDomainsLanguage], {}, options);
   }
 
   /** `GET /domains/{source_language}` */
   async getMonolingualDomains(sourceLanguage: string, options: RequestOptions = {}): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>("GET", "/domains/{source_language}", { source_language: sourceLanguage }, {}, options);
+    return this.request<UtilityLabels>(1, [sourceLanguage], {}, options);
   }
 
   /** `GET /entries/{source_language}/{word_id}/sentences` */
   async getSentences(sourceLanguage: string, wordId: string, options: RequestOptions = {}): Promise<SentencesResults> {
-    return this.request<SentencesResults>(
-      "GET",
-      "/entries/{source_language}/{word_id}/sentences",
-      { source_language: sourceLanguage, word_id: wordId },
-      {},
-      options
-    );
+    return this.request<SentencesResults>(2, [sourceLanguage, wordId], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}` */
   async getEntry(sourceLang: string, wordId: string, options: RequestOptions = {}): Promise<RetrieveEntry> {
-    return this.request<RetrieveEntry>("GET", "/entries/{source_lang}/{word_id}", { source_lang: sourceLang, word_id: wordId }, {}, options);
+    return this.request<RetrieveEntry>(3, [sourceLang, wordId], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}/antonyms` */
   async getAntonyms(sourceLang: string, wordId: string, options: RequestOptions = {}): Promise<Thesaurus> {
-    return this.request<Thesaurus>(
-      "GET",
-      "/entries/{source_lang}/{word_id}/antonyms",
-      { source_lang: sourceLang, word_id: wordId },
-      {},
-      options
-    );
+    return this.request<Thesaurus>(4, [sourceLang, wordId], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}/regions={region}` */
@@ -681,35 +674,17 @@ export class OxfordDictionariesClient {
     region: Region,
     options: RequestOptions = {}
   ): Promise<RetrieveEntry> {
-    return this.request<RetrieveEntry>(
-      "GET",
-      "/entries/{source_lang}/{word_id}/regions={region}",
-      { source_lang: sourceLang, word_id: wordId, region },
-      {},
-      options
-    );
+    return this.request<RetrieveEntry>(5, [sourceLang, wordId, region], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}/synonyms` */
   async getSynonyms(sourceLang: string, wordId: string, options: RequestOptions = {}): Promise<Thesaurus> {
-    return this.request<Thesaurus>(
-      "GET",
-      "/entries/{source_lang}/{word_id}/synonyms",
-      { source_lang: sourceLang, word_id: wordId },
-      {},
-      options
-    );
+    return this.request<Thesaurus>(6, [sourceLang, wordId], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}/synonyms;antonyms` */
   async getSynonymsAndAntonyms(sourceLang: string, wordId: string, options: RequestOptions = {}): Promise<Thesaurus> {
-    return this.request<Thesaurus>(
-      "GET",
-      "/entries/{source_lang}/{word_id}/synonyms;antonyms",
-      { source_lang: sourceLang, word_id: wordId },
-      {},
-      options
-    );
+    return this.request<Thesaurus>(7, [sourceLang, wordId], {}, options);
   }
 
   /** `GET /entries/{source_lang}/{word_id}/{filters}` */
@@ -719,13 +694,7 @@ export class OxfordDictionariesClient {
     filters: string,
     options: RequestOptions = {}
   ): Promise<RetrieveEntry> {
-    return this.request<RetrieveEntry>(
-      "GET",
-      "/entries/{source_lang}/{word_id}/{filters}",
-      { source_lang: sourceLang, word_id: wordId, filters },
-      {},
-      options
-    );
+    return this.request<RetrieveEntry>(8, [sourceLang, wordId, filters], {}, options);
   }
 
   /** `GET /entries/{source_translation_language}/{word_id}/translations={target_translation_language}` */
@@ -736,13 +705,8 @@ export class OxfordDictionariesClient {
     options: RequestOptions = {}
   ): Promise<RetrieveEntry> {
     return this.request<RetrieveEntry>(
-      "GET",
-      "/entries/{source_translation_language}/{word_id}/translations={target_translation_language}",
-      {
-        source_translation_language: sourceTranslationLanguage,
-        word_id: wordId,
-        target_translation_language: targetTranslationLanguage,
-      },
+      9,
+      [sourceTranslationLanguage, wordId, targetTranslationLanguage],
       {},
       options
     );
@@ -750,23 +714,17 @@ export class OxfordDictionariesClient {
 
   /** `GET /filters` */
   async getFilters(options: RequestOptions = {}): Promise<Filters> {
-    return this.request<Filters>("GET", "/filters", {}, {}, options);
+    return this.request<Filters>(10, [], {}, options);
   }
 
   /** `GET /filters/{endpoint}` */
   async getFiltersForEndpoint(endpoint: FilterEndpoint, options: RequestOptions = {}): Promise<Filters> {
-    return this.request<Filters>("GET", "/filters/{endpoint}", { endpoint }, {}, options);
+    return this.request<Filters>(11, [endpoint], {}, options);
   }
 
   /** `GET /grammaticalFeatures/{source_language}` */
   async getGrammaticalFeatures(sourceLanguage: string, options: RequestOptions = {}): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>(
-      "GET",
-      "/grammaticalFeatures/{source_language}",
-      { source_language: sourceLanguage },
-      {},
-      options
-    );
+    return this.request<UtilityLabels>(12, [sourceLanguage], {}, options);
   }
 
   /** `GET /inflections/{source_lang}/{word_id}/{filters}` */
@@ -776,33 +734,27 @@ export class OxfordDictionariesClient {
     filters: string,
     options: RequestOptions = {}
   ): Promise<Lemmatron> {
-    return this.request<Lemmatron>(
-      "GET",
-      "/inflections/{source_lang}/{word_id}/{filters}",
-      { source_lang: sourceLang, word_id: wordId, filters },
-      {},
-      options
-    );
+    return this.request<Lemmatron>(13, [sourceLang, wordId, filters], {}, options);
   }
 
   /** `GET /languages` */
   async getLanguages(params: LanguagesParams = {}, options: RequestOptions = {}): Promise<Languages> {
-    return this.request<Languages>("GET", "/languages", {}, params, options);
+    return this.request<Languages>(14, [], params, options);
   }
 
   /** `GET /lexicalcategories/{language}` */
   async getLexicalCategories(language: string, options: RequestOptions = {}): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>("GET", "/lexicalcategories/{language}", { language }, {}, options);
+    return this.request<UtilityLabels>(15, [language], {}, options);
   }
 
   /** `GET /regions/{source_language}` */
   async getRegions(sourceLanguage: string, options: RequestOptions = {}): Promise<Regions> {
-    return this.request<Regions>("GET", "/regions/{source_language}", { source_language: sourceLanguage }, {}, options);
+    return this.request<Regions>(16, [sourceLanguage], {}, options);
   }
 
   /** `GET /registers/{source_language}` */
   async getRegisters(sourceLanguage: string, options: RequestOptions = {}): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>("GET", "/registers/{source_language}", { source_language: sourceLanguage }, {}, options);
+    return this.request<UtilityLabels>(17, [sourceLanguage], {}, options);
   }
 
   /** `GET /registers/{source_register_language}/{target_register_language}` */
@@ -811,18 +763,12 @@ export class OxfordDictionariesClient {
     targetRegisterLanguage: string,
     options: RequestOptions = {}
   ): Promise<UtilityLabels> {
-    return this.request<UtilityLabels>(
-      "GET",
-      "/registers/{source_register_language}/{target_register_language}",
-      { source_register_language: sourceRegisterLanguage, target_register_language: targetRegisterLanguage },
-      {},
-      options
-    );
+    return this.request<UtilityLabels>(18, [sourceRegisterLanguage, targetRegisterLanguage], {}, options);
   }
 
   /** `GET /search/{source_lang}` */
   async search(sourceLang: string, params: SearchParams = {}, options: RequestOptions = {}): Promise<Wordlist> {
-    return this.request<Wordlist>("GET", "/search/{source_lang}", { source_lang: sourceLang }, params, options);
+    return this.request<Wordlist>(19, [sourceLang], params, options);
   }
 
   /** `GET /search/{source_search_language}/translations={target_search_language}` */
@@ -832,13 +778,7 @@ export class OxfordDictionariesClient {
     params: SearchParams = {},
     options: RequestOptions = {}
   ): Promise<Wordlist> {
-    return this.request<Wordlist>(
-      "GET",
-      "/search/{source_search_language}/translations={target_search_language}",
-      { source_search_language: sourceSearchLanguage, target_search_language: targetSearchLanguage },
-      params,
-      options
-    );
+    return this.request<Wordlist>(20, [sourceSearchLanguage, targetSearchLanguage], params, options);
   }
 
   /** `GET /stats/frequency/ngrams/{source_lang}/{corpus}/{ngram-size}/` */
@@ -849,13 +789,7 @@ export class OxfordDictionariesClient {
     params: NgramParams = {},
     options: RequestOptions = {}
   ): Promise<NgramsResult> {
-    return this.request<NgramsResult>(
-      "GET",
-      "/stats/frequency/ngrams/{source_lang}/{corpus}/{ngram-size}/",
-      { source_lang: sourceLang, corpus, "ngram-size": ngramSize },
-      params,
-      options
-    );
+    return this.request<NgramsResult>(21, [sourceLang, corpus, ngramSize], params, options);
   }
 
   /** `GET /stats/frequency/word/{source_lang}/` */
@@ -864,7 +798,7 @@ export class OxfordDictionariesClient {
     params: WordFrequencyParams = {},
     options: RequestOptions = {}
   ): Promise<StatsWordResult> {
-    return this.request<StatsWordResult>("GET", "/stats/frequency/word/{source_lang}/", { source_lang: sourceLang }, params, options);
+    return this.request<StatsWordResult>(22, [sourceLang], params, options);
   }
 
   /** `GET /stats/frequency/words/{source_lang}/` */
@@ -873,7 +807,7 @@ export class OxfordDictionariesClient {
     params: WordsFrequencyParams = {},
     options: RequestOptions = {}
   ): Promise<StatsWordResultList> {
-    return this.request<StatsWordResultList>("GET", "/stats/frequency/words/{source_lang}/", { source_lang: sourceLang }, params, options);
+    return this.request<StatsWordResultList>(23, [sourceLang], params, options);
   }
 
   /** `GET /wordlist/{source_lang}/{filters_advanced}` */
@@ -883,13 +817,7 @@ export class OxfordDictionariesClient {
     params: WordlistAdvancedParams = {},
     options: RequestOptions = {}
   ): Promise<Wordlist> {
-    return this.request<Wordlist>(
-      "GET",
-      "/wordlist/{source_lang}/{filters_advanced}",
-      { source_lang: sourceLang, filters_advanced: filtersAdvanced },
-      params,
-      options
-    );
+    return this.request<Wordlist>(24, [sourceLang, filtersAdvanced], params, options);
   }
 
   /** `GET /wordlist/{source_lang}/{filters_basic}` */
@@ -899,26 +827,26 @@ export class OxfordDictionariesClient {
     params: WordlistBasicParams = {},
     options: RequestOptions = {}
   ): Promise<Wordlist> {
-    return this.request<Wordlist>(
-      "GET",
-      "/wordlist/{source_lang}/{filters_basic}",
-      { source_lang: sourceLang, filters_basic: filtersBasic },
-      params,
-      options
-    );
+    return this.request<Wordlist>(25, [sourceLang, filtersBasic], params, options);
   }
 
+  /** Resolve a route row into a URL, execute it, and retry transient failures. */
   private async request<T>(
-    method: string,
-    path: string,
-    pathParams: Record<string, PathValue>,
+    route: number,
+    values: readonly PathValue[],
     query: Record<string, QueryValue>,
     options: RequestOptions
   ): Promise<T> {
+    const path = ROUTES[route]![0];
+    const pathParams: Record<string, PathValue> = {};
+    let index = 0;
+    path.replace(PARAM, (_match, key: string) => {
+      pathParams[key] = values[index++]!;
+      return "";
+    });
     const url = this.buildUrl(path, pathParams, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -936,46 +864,32 @@ export class OxfordDictionariesClient {
         }
         headers.set("Accept", "application/json");
 
-        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const wait =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(wait);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
