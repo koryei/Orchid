@@ -3,7 +3,20 @@
  * (`apisguru-apis-amazonaws.com-mediatailor-2018-04-23-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All path, query, header, and body input passes through the hardening helpers
+ * in `./security` before it can reach the network.
  */
+
+import {
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafeJsonValue,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  encodePathParam,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -145,20 +158,6 @@ export interface CallOptions extends RequestOptions {
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodePathParam(value: string): string {
-  if (/[\r\n]/.test(value) || value.includes("..") || value.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -179,6 +178,14 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Redact credential-looking substrings from a failure before it is rethrown. */
+function redactError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const out = new Error(redactSecrets(message));
+  out.name = "NetworkError";
+  return out;
+}
+
 /**
  * Typed client for AWS MediaTailor.
  *
@@ -194,10 +201,16 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private authInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     const region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? `https://api.mediatailor.${region}.amazonaws.com`;
+    const baseUrl = options.baseUrl ?? `https://api.mediatailor.${region}.amazonaws.com`;
+    this.baseUrl = assertSafeBaseUrl(baseUrl);
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      sanitizeHeaderValue(key);
+      sanitizeHeaderValue(value);
+    }
     this.headers = options.headers ?? {};
     this.auth = options.auth;
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -228,18 +241,19 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
+      assertSafeQueryKey(key);
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          url.searchParams.append(assertSafeQueryKey(key), assertSafeQueryValue(String(item)));
         }
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(String(value)));
       }
     }
     return url;
@@ -602,8 +616,36 @@ export class OrchidClient {
     });
   }
 
+  /**
+   * Resolve the `Authorization` header, collapsing concurrent refreshes into a
+   * single in-flight provider call so a token race cannot leak or double-spend.
+   */
+  private async resolveAuth(): Promise<string | undefined> {
+    if (typeof this.auth !== "function") {
+      return this.auth;
+    }
+    if (this.authInFlight === null) {
+      const pending = Promise.resolve()
+        .then(() => (this.auth as AuthProvider)())
+        .finally(() => {
+          this.authInFlight = null;
+        });
+      this.authInFlight = pending;
+    }
+    return this.authInFlight;
+  }
+
   /** Dispatch one operation by method and OpenAPI path template. */
   async call<T = JsonPayload>(method: string, path: string, opts: CallOptions = {}): Promise<T> {
+    if (!/^[A-Z]+$/.test(method)) {
+      throw new SecurityError(`Invalid HTTP method: ${method}`);
+    }
+    if (/[\r\n\0]/.test(path)) {
+      throw new SecurityError("Invalid CRLF sequence in request path");
+    }
+    if (opts.body !== undefined) {
+      assertSafeJsonValue(opts.body);
+    }
     const url = this.buildUrl(path, opts.pathParams ?? {}, opts.query ?? {});
     let lastError: unknown = null;
 
@@ -615,13 +657,13 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(opts.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const auth = typeof this.auth === "function" ? await this.auth() : this.auth;
+        const auth = await this.resolveAuth();
         if (auth) {
           headers.set("Authorization", sanitizeHeaderValue(auth));
         }
@@ -647,9 +689,9 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
@@ -657,7 +699,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         opts.signal?.removeEventListener("abort", forwardAbort);
@@ -665,7 +707,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -683,3 +725,5 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+export { SecurityError };

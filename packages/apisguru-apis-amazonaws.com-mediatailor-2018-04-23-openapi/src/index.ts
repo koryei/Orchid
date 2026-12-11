@@ -19,10 +19,28 @@ export {
 } from "./client";
 
 export {
+  MAX_JSON_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_PARAM_LENGTH,
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafeJsonValue,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  encodePathParam,
+  isSafeJsonBody,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
+  bodySchema,
   createMcpServer,
   createMcpTools,
+  nameSchema,
+  tagKeysSchema,
   type McpServer,
   type McpTextContent,
   type McpTool,
