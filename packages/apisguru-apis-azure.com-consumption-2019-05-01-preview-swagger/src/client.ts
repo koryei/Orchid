@@ -26,7 +26,6 @@ const BILLING_ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts/{billingA
 const MANAGEMENT_GROUPS = "/providers/Microsoft.Management/managementGroups/{managementGroupId}";
 const RESERVATION_ORDERS = "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}";
 const RESERVATION_SCOPES = `${RESERVATION_ORDERS}/reservations/{reservationId}`;
-const BILLING_PERIODS = "/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}";
 const SCOPE = "/{scope}";
 
 const BALANCES_BY_BILLING_PERIOD = `${BILLING_ACCOUNTS}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances`;
@@ -502,16 +501,24 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
+function parseSuccessBody(text: string, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
+    throw new ApiError("Malformed JSON response", status, text);
+  }
+}
+
+function parseErrorBody(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
     return text;
   }
 }
@@ -533,6 +540,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenPromise: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -805,8 +813,7 @@ export class OrchidClient {
 
   /** `GET /{scope}/providers/Microsoft.Consumption/usageDetails`. */
   async usageDetailsList(
-    params: ScopeParams &
-      ListQuery & { readonly metric?: "actualcost" | "amortizedcost" | "usage" },
+    params: ScopeParams & ListQuery & { readonly metric?: "actualcost" | "amortizedcost" | "usage" },
     options: RequestOptions = {}
   ): Promise<UsageDetailsListResult> {
     return this.request<UsageDetailsListResult>(
@@ -840,11 +847,26 @@ export class OrchidClient {
     );
   }
 
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into one
+   * in-flight OAuth refresh (single-flight) so parallel requests never race.
+   */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    const source = this.accessToken;
+    if (typeof source !== "function") {
+      return source;
     }
-    return this.accessToken;
+    if (this.tokenPromise === null) {
+      const pending = (async () => source())();
+      this.tokenPromise = pending;
+      const clear = (): void => {
+        if (this.tokenPromise === pending) {
+          this.tokenPromise = null;
+        }
+      };
+      void pending.then(clear, clear);
+    }
+    return this.tokenPromise;
   }
 
   private async request<T>(
@@ -864,6 +886,9 @@ export class OrchidClient {
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
+      if (options.signal?.aborted) {
+        controller.abort();
+      }
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
@@ -883,11 +908,21 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
-          return parsed as T;
+          try {
+            return parseSuccessBody(text, response.status) as T;
+          } catch (parseError) {
+            lastError = parseError;
+            if (attempt < this.maxRetries) {
+              await sleep(this.baseDelayMs * (attempt + 1));
+              continue;
+            }
+            throw parseError;
+          }
         }
+
+        const parsed = parseErrorBody(text);
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
@@ -898,6 +933,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
