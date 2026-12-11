@@ -1,4 +1,21 @@
 export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PATH_SEGMENT_LENGTH,
+  MAX_STRING_LENGTH,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathSegment,
+  assertSafeQueryValue,
+  findUnsafeJson,
+  hasControlChars,
+  isDangerousKey,
+  redactSecrets,
+  sanitizeJsonPayload,
+  type JsonGuardLimits,
+} from "./security";
+
+export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,

@@ -16,6 +16,13 @@ import {
   type ExpressRouteCircuitsRoutesTableSummaryListResult,
   type ExpressRouteServiceProviderListResult,
 } from "./client";
+import {
+  MAX_JSON_DEPTH,
+  MAX_PATH_SEGMENT_LENGTH,
+  assertSafePathSegment,
+  findUnsafeJson,
+  redactSecrets,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -63,35 +70,79 @@ const ARP_TABLE = `${PEERING}/arpTables/{devicePath}`;
 const ROUTES_TABLE = `${PEERING}/routeTables/{devicePath}`;
 const ROUTES_TABLE_SUMMARY = `${PEERING}/routeTablesSummary/{devicePath}`;
 
+/**
+ * Bounded path-parameter string.
+ *
+ * Linear-time `refine` checks only (no backtracking regex), so hostile input can
+ * never trigger catastrophic backtracking, and the traversal/control-character
+ * guard is shared with the SDK client.
+ */
+function pathParam(label: string, description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_SEGMENT_LENGTH)
+    .refine(
+      (value) => {
+        try {
+          assertSafePathSegment(value, label);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: `Invalid ${label} (dot segments, encoded separators and control characters are rejected)`,
+      }
+    )
+    .describe(description);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), { message: "Invalid apiVersion" })
   .optional()
   .describe("Client API version query parameter, e.g. 2018-07-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
+const subscriptionIdSchema = pathParam(
+  "subscriptionId",
+  "Subscription credentials that uniquely identify the Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+const resourceGroupNameSchema = pathParam("resourceGroupName", "The name of the resource group");
 
-const circuitNameSchema = z.string().min(1).describe("The name of the express route circuit");
+const circuitNameSchema = pathParam("circuitName", "The name of the express route circuit");
 
-const authorizationNameSchema = z.string().min(1).describe("The name of the authorization");
+const authorizationNameSchema = pathParam("authorizationName", "The name of the authorization");
 
-const peeringNameSchema = z.string().min(1).describe("The name of the peering");
+const peeringNameSchema = pathParam("peeringName", "The name of the peering");
 
-const connectionNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the express route circuit connection");
+const connectionNameSchema = pathParam(
+  "connectionName",
+  "The name of the express route circuit connection"
+);
 
-const devicePathSchema = z.string().min(1).describe("The path of the device");
+const devicePathSchema = pathParam("devicePath", "The path of the device");
 
+/**
+ * Request body schema: an object with bounded depth, node count and string
+ * length, rejecting prototype-polluting keys. Validation walks the payload
+ * iteratively so a deeply nested or oversized payload fails fast instead of
+ * exhausting the stack.
+ */
 const bodySchema = z
   .record(z.unknown())
-  .describe("Request body resource payload as defined by the OpenAPI document");
+  .superRefine((value, ctx) => {
+    const problem = findUnsafeJson(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe body: ${problem}` });
+    }
+  })
+  .describe(
+    `Request body resource payload as defined by the OpenAPI document (max depth ${MAX_JSON_DEPTH})`
+  );
 
 const subscriptionSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -136,10 +187,15 @@ function textResult(data: unknown): McpToolResult {
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    const detail = error.issues.map(
+      (issue) => `${issue.path.join(".") || "input"}: ${issue.message}`
+    );
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
