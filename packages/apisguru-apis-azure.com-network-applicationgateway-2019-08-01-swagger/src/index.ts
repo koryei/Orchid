@@ -46,6 +46,7 @@ export {
   type SubResource,
   type SubscriptionParams,
   type TagsObject,
+  type TokenProvider,
   type UpdateTagsParams,
 } from "./client";
 
@@ -54,8 +55,27 @@ export {
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  redact,
+  schemaForPath,
   type McpServer,
   type McpTextContent,
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_BODY_LENGTH,
+  MAX_DEPTH,
+  MAX_INPUT_LENGTH,
+  MAX_NODES,
+  MAX_RESPONSE_LENGTH,
+  assertBounded,
+  assertHeaderName,
+  assertHeaderValue,
+  assertRelativePath,
+  assertSafePayload,
+  assertSameOrigin,
+  encodePathSegment,
+  isDangerousKey,
+  safeAssign,
+} from "./security";
