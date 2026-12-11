@@ -107,13 +107,19 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Parse a response body, scrubbing credentials from anything that is kept. */
+/**
+ * Parse a response body, scrubbing credentials from anything that is kept.
+ *
+ * A body that is empty or only whitespace (a `204`, a `304`, or a `200` with a
+ * blank payload) is treated as "no content" rather than as malformed JSON.
+ */
 function parseBody(text: string, ok: boolean, secrets: readonly string[]): unknown {
-  if (text.length === 0) {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
     return undefined;
   }
   try {
-    return redactValue(JSON.parse(text), secrets);
+    return redactValue(JSON.parse(trimmed), secrets);
   } catch {
     const clean = redact(text, secrets);
     if (ok) {
@@ -132,6 +138,72 @@ function parseBody(text: string, ok: boolean, secrets: readonly string[]): unkno
  */
 function resolveToken(supplier: () => Promise<string | undefined> | string | undefined): Promise<string | undefined> {
   return Promise.resolve(supplier()).then((value) => (value === undefined ? undefined : value));
+}
+
+/** Delay requested by a `Retry-After` header, in milliseconds (0 when absent). */
+function retryAfterMs(value: string | null, now: number): number {
+  if (value === null || value.trim().length === 0) {
+    return 0;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds * 1_000;
+  }
+  const date = Date.parse(value);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - now);
+}
+
+/**
+ * Run one attempt, racing the transport against a timeout and the caller's
+ * abort signal.
+ *
+ * The race is what makes the timeout real: even a `fetch` implementation that
+ * ignores its `AbortSignal` (or a mock that never settles) can no longer hang
+ * the caller, and the timer is always cleared.
+ */
+async function attempt(
+  fetchFn: FetchLike,
+  url: URL,
+  init: RequestInit,
+  controller: AbortController,
+  timeoutMs: number,
+  signal: AbortSignal | undefined
+): Promise<Response> {
+  if (signal?.aborted === true) {
+    throw new Error("Request aborted by caller");
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const guards: Promise<never>[] = [
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(`Request timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    }),
+  ];
+  if (signal !== undefined) {
+    guards.push(
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          controller.abort();
+          reject(new Error("Request aborted by caller"));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      })
+    );
+  }
+  try {
+    return await Promise.race([fetchFn(url, init), ...guards]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort !== undefined) {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 /**
@@ -249,7 +321,7 @@ export class HttpCore {
     return this.request<T>(method, path, pathParams, query, options.body, options.headers, options.signal);
   }
 
-  /** Forward an abort signal, a caller signal and a timeout to `fetch`. */
+  /** Execute one operation with retries, timeouts and sanitised errors. */
   private async request<T>(
     method: string,
     path: string,
@@ -274,11 +346,8 @@ export class HttpCore {
     const authorization = await this.authHeader();
     const secrets: readonly string[] = authorization === undefined ? [] : [authorization.replace(/^Bearer\s+/i, "")];
 
-    for (let attempt = 0; ; attempt += 1) {
+    for (let attemptIndex = 0; ; attemptIndex += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forward = (): void => controller.abort();
-      signal?.addEventListener("abort", forward, { once: true });
       try {
         const requestHeaders = new Headers();
         for (const [key, value] of merged) {
@@ -293,40 +362,34 @@ export class HttpCore {
           requestHeaders.set("Content-Type", "application/json");
           payload = JSON.stringify(body);
         }
-        const response = await this.fetchFn(url, {
-          method: verb,
-          headers: requestHeaders,
-          body: payload,
-          signal: controller.signal,
-        });
+        const init: RequestInit = { method: verb, headers: requestHeaders, body: payload, signal: controller.signal };
+        const response = await attempt(this.fetchFn, url, init, controller, this.timeoutMs, signal);
         const parsed = parseBody(await response.text(), response.ok, secrets);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attemptIndex < this.maxRetries) {
+          await sleep(this.retryDelay(response, attemptIndex));
           continue;
         }
         throw new ApiError(redact(`HTTP ${response.status} for ${verb} ${path}`, secrets), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        const aborted = signal?.aborted === true || controller.signal.aborted;
+        if (error instanceof ApiError || aborted || attemptIndex >= this.maxRetries) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
+        await sleep(this.baseDelayMs * (attemptIndex + 1));
       }
     }
   }
 
   /** Honour a server-provided Retry-After, bounded by {@link MAX_RETRY_DELAY_MS}. */
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get(RETRY_AFTER) ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
+  private retryDelay(response: Response, attemptIndex: number): number {
+    const requested = retryAfterMs(response.headers.get(RETRY_AFTER), Date.now());
+    if (requested > 0) {
+      return Math.min(requested, MAX_RETRY_DELAY_MS);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.baseDelayMs * (attemptIndex + 1);
   }
 }
 
