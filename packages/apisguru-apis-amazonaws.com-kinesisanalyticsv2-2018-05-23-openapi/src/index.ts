@@ -9,13 +9,31 @@ export {
   operationPath,
 } from "./client";
 
-export { appendQuery, resolveSameOrigin } from "./url";
+export { appendQuery, resolveSameOrigin, sanitizePath } from "./url";
 
 export type { QueryValue } from "./url";
+
+export {
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_PAYLOAD_BYTES,
+  RefreshGate,
+  UnsafeInputError,
+  assertNoControlChars,
+  assertNoUnsafeKeys,
+  assertSafeHeader,
+  assertSafePathSegment,
+  isJsonObject,
+  normalizePath,
+  redact,
+  safeStringify,
+  sanitizeHeaders,
+} from "./guard";
 
 export type {
   ApplicationDetail,
   ApplicationDetailResponse,
+  ApplicationMaintenanceConfigurationUpdate,
   ApplicationMode,
   ApplicationName,
   ApplicationStatus,

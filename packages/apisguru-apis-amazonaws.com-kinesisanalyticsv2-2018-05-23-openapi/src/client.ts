@@ -7,7 +7,8 @@
  * `specs/valid/apisguru-apis-amazonaws.com-kinesisanalyticsv2-2018-05-23-openapi.json`
  * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
-import { resolveSameOrigin } from "./url";
+import { UnsafeInputError, redact, safeStringify, sanitizeHeaders } from "./guard";
+import { resolveSameOrigin, sanitizePath } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -57,6 +58,14 @@ export const DEFAULT_BASE_URL = `https://kinesisanalytics.${DEFAULT_REGION}.amaz
 export const TARGET_PREFIX = "KinesisAnalytics_20180523";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const OPERATION_ID = /^[A-Za-z][A-Za-z0-9]{0,127}$/;
+const CREDENTIAL_HEADERS = [
+  "authorization",
+  "x-amz-security-token",
+  "x-amz-credential",
+  "cookie",
+  "proxy-authorization",
+];
 
 /** The application name. */
 export type ApplicationName = string;
@@ -506,6 +515,9 @@ export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
 /** Builds the JSON-protocol path for an operation. */
 export function operationPath(operationId: string): string {
+  if (!OPERATION_ID.test(operationId)) {
+    throw new UnsafeInputError("operationId must be a plain identifier");
+  }
   return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
 }
 
@@ -556,7 +568,7 @@ export class KinesisAnalyticsClient {
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...sanitizeHeaders(config.headers),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -571,7 +583,7 @@ export class KinesisAnalyticsClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
+    return resolveSameOrigin(this.baseUrl, sanitizePath(path));
   }
 
   private async request<T>(
@@ -580,7 +592,8 @@ export class KinesisAnalyticsClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(operationPath(operationId));
-    const payload = JSON.stringify(body ?? {});
+    const payload = safeStringify(body ?? {});
+    const extraHeaders = sanitizeHeaders(options?.headers);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -592,7 +605,7 @@ export class KinesisAnalyticsClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -611,7 +624,7 @@ export class KinesisAnalyticsClient {
           continue;
         }
         throw new KinesisAnalyticsApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          redact(`HTTP ${response.status} for ${operationId}`),
           response.status,
           parsed
         );
@@ -624,7 +637,8 @@ export class KinesisAnalyticsClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? redact(error.message) : "request failed";
+        throw new Error(redact(`${operationId}: ${message}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

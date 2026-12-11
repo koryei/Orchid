@@ -12,6 +12,13 @@ import {
   type JsonObject,
   type RuntimeEnvironment,
 } from "./client";
+import {
+  MAX_DEPTH,
+  MAX_PAYLOAD_BYTES,
+  UnsafeInputError,
+  assertNoUnsafeKeys,
+  redact,
+} from "./guard";
 
 const applicationName = z
   .string()
@@ -31,7 +38,7 @@ const conditionalToken = z
   .string()
   .min(1)
   .max(512)
-  .regex(/^[a-zA-Z0-9-_+/=]+$/)
+  .regex(/^[A-Za-z0-9+/=_-]+$/)
   .describe("Strong-concurrency token returned by DescribeApplication.");
 
 const configId = z
@@ -58,6 +65,7 @@ const roleArn = z
 const timestamp = z
   .string()
   .min(1)
+  .max(64)
   .describe("An RFC 3339 timestamp, for example 2024-01-01T00:00:00Z.");
 
 const nextToken = z
@@ -99,8 +107,55 @@ const tagKeys = z
   .max(200)
   .describe("The tag keys to remove from the application.");
 
+/**
+ * Bounded structural pre-scan for free-form configuration values.
+ *
+ * Runs iteratively (never recursively) before Zod sees the value, so a hostile
+ * payload with thousands of nesting levels or prototype-pollution keys is
+ * refused without risking a stack overflow, and without Zod walking it first.
+ */
+function assertBoundedStructure(value: unknown): void {
+  assertNoUnsafeKeys(value);
+  let nodes = 0;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_PAYLOAD_BYTES || next.depth > MAX_DEPTH) {
+      throw new UnsafeInputError("nested configuration is too large or too deeply nested");
+    }
+    if (next.value === null || typeof next.value !== "object") {
+      continue;
+    }
+    for (const child of Object.values(next.value as Record<string, unknown>)) {
+      stack.push({ value: child, depth: next.depth + 1 });
+    }
+  }
+}
+
+/**
+ * Free-form nested configuration.
+ *
+ * The raw value is inspected before any parsing, because Zod's record parser
+ * would silently drop an own `__proto__` key while copying. Prototype-pollution
+ * keys and excessive nesting are therefore refused at the schema boundary.
+ */
 const nestedConfig = z
-  .record(z.string(), z.unknown())
+  .unknown()
+  .superRefine((value, ctx) => {
+    try {
+      assertBoundedStructure(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "unsafe nested configuration",
+      });
+    }
+  })
+  .pipe(z.record(z.string(), z.unknown()))
   .describe("A nested JSON configuration object as documented by the Kinesis Analytics API.");
 
 const runtimeEnvironment = z
@@ -184,6 +239,7 @@ const maintenanceConfigurationUpdate = z
   .object({
     ApplicationMaintenanceWindowStartTimeUpdate: z
       .string()
+      .max(5)
       .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)
       .describe("The new maintenance window start time in hh:mm."),
   })
@@ -230,9 +286,14 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: operationPath(spec.operationId),
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: KinesisAnalyticsClient): Promise<unknown> => {
+      assertBoundedStructure(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
-      return spec.run(parsed, active);
+      return spec.run(parsed, active).catch((error: unknown) => {
+        throw new UnsafeInputError(
+          redact(error instanceof Error ? error.message : "tool execution failed")
+        );
+      });
     },
   };
 }
