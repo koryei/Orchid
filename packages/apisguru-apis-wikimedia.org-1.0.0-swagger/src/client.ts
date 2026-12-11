@@ -205,6 +205,95 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
+/** A freshly minted OAuth access token. */
+export interface TokenResponse {
+  /** Bearer token value. */
+  readonly token: string;
+  /** Lifetime in milliseconds; omitted means the token never expires. */
+  readonly expiresInMs?: number;
+}
+
+/** Anything able to hand out and refresh bearer tokens. */
+export interface TokenSourceLike {
+  /** Current token, refreshing it first when it is missing or expired. */
+  getToken(): Promise<string>;
+  /** Refresh after `rejected` was refused by the server; concurrent callers share one refresh. */
+  refreshToken(rejected: string): Promise<string>;
+}
+
+/** Options for {@link TokenSource}. */
+export interface TokenSourceOptions {
+  /** Performs the actual OAuth refresh round-trip. */
+  readonly refresh: () => Promise<TokenResponse>;
+  /** Injectable clock in milliseconds (default `Date.now`). */
+  readonly clock?: () => number;
+}
+
+/**
+ * Single-flight OAuth token cache.
+ *
+ * Concurrent callers that observe an expired or rejected token share exactly
+ * one refresh round-trip, so a burst of 401s never stampedes the token endpoint.
+ */
+export class TokenSource implements TokenSourceLike {
+  private readonly refreshFn: () => Promise<TokenResponse>;
+  private readonly clock: () => number;
+  private token: string | null = null;
+  private expiresAt = Number.POSITIVE_INFINITY;
+  private inflight: Promise<string> | null = null;
+  private refreshes = 0;
+
+  constructor(options: TokenSourceOptions) {
+    this.refreshFn = options.refresh;
+    this.clock = options.clock ?? Date.now;
+  }
+
+  /** Number of real refresh round-trips performed so far. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  async getToken(): Promise<string> {
+    const current = this.token;
+    if (current !== null && this.clock() < this.expiresAt) {
+      return current;
+    }
+    return this.refreshToken(current ?? "");
+  }
+
+  async refreshToken(rejected: string): Promise<string> {
+    const pending = this.inflight;
+    if (pending !== null) {
+      return pending;
+    }
+    const current = this.token;
+    if (current !== null && current !== rejected && this.clock() < this.expiresAt) {
+      return current;
+    }
+    const started = this.runRefresh();
+    this.inflight = started;
+    try {
+      return await started;
+    } finally {
+      if (this.inflight === started) {
+        this.inflight = null;
+      }
+    }
+  }
+
+  private async runRefresh(): Promise<string> {
+    this.refreshes += 1;
+    const response = await this.refreshFn();
+    if (response.token.length === 0) {
+      throw new Error("OAuth refresh returned an empty token");
+    }
+    this.token = response.token;
+    this.expiresAt =
+      response.expiresInMs === undefined ? Number.POSITIVE_INFINITY : this.clock() + response.expiresInMs;
+    return response.token;
+  }
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -219,6 +308,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff wait in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
+  /** Optional bearer-token source used for `Authorization` headers. */
+  tokenSource?: TokenSourceLike;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -241,10 +334,27 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a request exceeds `timeoutMs` on every attempt. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://wikimedia.org/api/rest_v1";
 const DEFAULT_USER_AGENT = "orchid-wikimedia-sdk/0.0.1 (+https://www.mediawiki.org/wiki/REST_API)";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+
+function abortError(): Error {
+  const error = new Error("Request aborted");
+  error.name = "AbortError";
+  return error;
+}
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -253,9 +363,21 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -296,6 +418,23 @@ function seg(value: string | number): string {
   return encodeURIComponent(String(value));
 }
 
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+export function parseRetryAfter(header: string | null, now: number = Date.now()): number | null {
+  if (header === null || header.trim().length === 0) {
+    return null;
+  }
+  const trimmed = header.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0 && /^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return seconds * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isFinite(date)) {
+    return Math.max(date - now, 0);
+  }
+  return null;
+}
+
 /**
  * Typed client for the Wikimedia REST API.
  *
@@ -310,6 +449,8 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly tokenSource: TokenSourceLike | null;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -319,6 +460,8 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2_000;
+    this.tokenSource = options.tokenSource ?? null;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -846,13 +989,22 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<{ status: number; headers: Headers; body: string; contentType: string }> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    let attempt = 0;
+    let refreshUsed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let usedToken: string | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -862,6 +1014,10 @@ export class OrchidClient {
         headers.set("User-Agent", sanitizeHeaderValue(this.userAgent));
         if (body !== undefined) {
           headers.set("Content-Type", FORM_CONTENT_TYPE);
+        }
+        if (this.tokenSource !== null) {
+          usedToken = await this.tokenSource.getToken();
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(usedToken)}`);
         }
 
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
@@ -875,39 +1031,52 @@ export class OrchidClient {
             contentType: response.headers.get("Content-Type") ?? "",
           };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+
+        if (response.status === 401 && this.tokenSource !== null && usedToken !== null && !refreshUsed) {
+          refreshUsed = true;
+          await this.tokenSource.refreshToken(usedToken);
           continue;
         }
+
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          const delay = this.retryDelay(response, attempt);
+          attempt += 1;
+          await sleep(delay, options.signal);
+          continue;
+        }
+
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseBody(text));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (options.signal?.aborted) {
+          throw abortError();
+        }
+        if (attempt >= this.maxRetries) {
+          if (timedOut) {
+            throw new TimeoutError(this.timeoutMs);
+          }
+          throw error;
+        }
+        const backoff = this.baseDelayMs * (attempt + 1);
+        attempt += 1;
+        await sleep(backoff, options.signal);
+        if (timedOut) {
           continue;
         }
-        throw error;
+        continue;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    const parsed = parseRetryAfter(response.headers.get("Retry-After"));
+    const delay = parsed === null ? this.baseDelayMs * (attempt + 1) : parsed;
+    return Math.min(delay, this.maxRetryDelayMs);
   }
 }
 
