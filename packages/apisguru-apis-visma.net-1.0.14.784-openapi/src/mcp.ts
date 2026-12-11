@@ -19,6 +19,7 @@ import {
   type SalesOrderShipment,
   type SalesOrderTax,
 } from "./client";
+import { assertBounded, sanitizeMessage } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -55,117 +56,116 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-visma.net-1.0.14.784-openapi";
 const SERVER_VERSION = "1.0.14";
 
-const ifMatchSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("If-Match header carrying the current order version (ETag) for modification calls");
+/** Longest text accepted for a free-form identifier field. */
+const MAX_ID = 40;
+/** Longest text accepted for a note or description field. */
+const MAX_TEXT = 2048;
+/** Largest array accepted by a schema field. */
+const MAX_ITEMS = 500;
 
-const typeSchema = z.string().min(1).describe("Sales order type code, e.g. SO");
-const orderIdSchema = z.string().min(1).describe("Sales order number, e.g. 000101");
+const dateTime = z.string().max(40).datetime({ offset: true });
+
+const ifMatchSchema = z.string().min(1).max(128).optional().describe("If-Match order version (ETag)");
+
+const typeSchema = z.string().min(1).max(10).describe("Sales order type code, e.g. SO");
+const orderIdSchema = z.string().min(1).max(20).describe("Sales order number, e.g. 000101");
 
 const paginationShape = {
-  pageSize: z.number().int().positive().optional().describe("Number of records retrieved per page"),
-  pageIndex: z.number().int().nonnegative().optional().describe("Zero based page index to retrieve"),
+  pageSize: z.number().int().positive().max(1_000_000).optional().describe("Records retrieved per page"),
+  pageIndex: z.number().int().nonnegative().max(1_000_000).optional().describe("Zero based page index"),
 } as const;
+
+const shortText = (max: number) => z.string().min(1).max(max);
 
 const customersSchema = z
   .object({
-    filter: z.string().min(1).optional().describe("Text to find customers matching id, name, gln or tax registration id"),
+    filter: shortText(256).optional().describe("Text to find customers matching id, name, gln or tax registration id"),
     ...paginationShape,
   })
   .strict();
 
 const customerLocationsSchema = z
   .object({
-    customerId: z.string().min(1).describe("The customer id (CustomerCd) to retrieve locations for"),
+    customerId: shortText(MAX_ID).describe("The customer id (CustomerCd) to retrieve locations for"),
   })
   .strict();
 
 const inventorySchema = z
   .object({
-    inventoryId: z.array(z.string().min(1)).optional().describe("Inventory items to get a summary for"),
-    warehouseId: z.array(z.string().min(1)).optional().describe("Warehouses to get a summary for"),
-    locationId: z.array(z.string().min(1)).optional().describe("Locations to get a summary for"),
+    inventoryId: z.array(shortText(MAX_ID)).max(MAX_ITEMS).optional().describe("Inventory items to summarize"),
+    warehouseId: z.array(shortText(MAX_ID)).max(MAX_ITEMS).optional().describe("Warehouses to summarize"),
+    locationId: z.array(shortText(MAX_ID)).max(MAX_ITEMS).optional().describe("Locations to summarize"),
     expand: z
       .array(z.enum(["None", "Location", "Attribute", "All"]))
+      .max(4)
       .optional()
       .describe("Include location or attribute details in the response"),
-    modifiedSince: z.string().datetime({ offset: true }).optional().describe("ISO-8601 date/time filter"),
+    modifiedSince: dateTime.optional().describe("ISO-8601 date/time filter"),
     attributeFilter: z
-      .array(z.string().min(1))
+      .array(shortText(256))
+      .max(MAX_ITEMS)
       .optional()
       .describe("Attribute filters in attribute-id:attribute-value form"),
     ...paginationShape,
   })
   .strict();
 
-const salesOrderListSchema = z
-  .object({
-    customerId: z.string().min(1).optional().describe("Customer to retrieve orders for"),
-    status: z.string().min(1).optional().describe("Order status to include in the result"),
-    modifiedSince: z.string().datetime({ offset: true }).optional().describe("ISO-8601 date/time filter"),
-    orderBy: z.string().min(1).optional().describe("Field to order the list by (created, lastModified, orderId)"),
-    filter: z.string().min(1).optional().describe("Filter applied to the orderId"),
-    ...paginationShape,
-  })
-  .strict();
+const salesOrderListShape = {
+  customerId: shortText(MAX_ID).optional().describe("Customer to retrieve orders for"),
+  status: shortText(32).optional().describe("Order status to include in the result"),
+  modifiedSince: dateTime.optional().describe("ISO-8601 date/time filter"),
+  orderBy: shortText(64).optional().describe("Field to order the list by (created, lastModified, orderId)"),
+  filter: shortText(256).optional().describe("Filter applied to the orderId"),
+  ...paginationShape,
+} as const;
 
-const salesOrderListByTypeSchema = z
-  .object({
-    type: typeSchema,
-    customerId: z.string().min(1).optional().describe("Customer to retrieve orders for"),
-    status: z.string().min(1).optional().describe("Order status to include in the result"),
-    modifiedSince: z.string().datetime({ offset: true }).optional().describe("ISO-8601 date/time filter"),
-    orderBy: z.string().min(1).optional().describe("Field to order the list by (created, lastModified, orderId)"),
-    filter: z.string().min(1).optional().describe("Filter applied to the orderId"),
-    ...paginationShape,
-  })
-  .strict();
+const salesOrderListSchema = z.object({ ...salesOrderListShape }).strict();
+
+const salesOrderListByTypeSchema = z.object({ type: typeSchema, ...salesOrderListShape }).strict();
 
 const newLineSchema = z
   .object({
-    inventoryId: z.string().min(1).describe("Inventory id of the item to add"),
-    quantity: z.number().describe("Quantity of items on the line"),
-    unitPrice: z.number().optional().describe("Unit price for the item"),
-    unitCost: z.number().optional().describe("Unit cost of the item"),
+    inventoryId: shortText(MAX_ID).describe("Inventory id of the item to add"),
+    quantity: z.number().finite().describe("Quantity of items on the line"),
+    unitPrice: z.number().finite().optional().describe("Unit price for the item"),
+    unitCost: z.number().finite().optional().describe("Unit cost of the item"),
     description: z.string().max(256).optional().describe("Line description"),
-    warehouseId: z.string().min(1).optional().describe("Warehouse the item ships from"),
+    warehouseId: shortText(MAX_ID).optional().describe("Warehouse the item ships from"),
     discountPercent: z.number().min(-100).max(100).optional().describe("Manual percentage discount"),
-    discountAmount: z.number().optional().describe("Manual currency discount amount"),
-    taxCategoryId: z.string().min(1).optional().describe("Tax category override"),
-    note: z.string().max(2048).optional().describe("Note applied to the line"),
+    discountAmount: z.number().finite().optional().describe("Manual currency discount amount"),
+    taxCategoryId: shortText(MAX_ID).optional().describe("Tax category override"),
+    note: z.string().max(MAX_TEXT).optional().describe("Note applied to the line"),
   })
   .strict();
 
 const createSalesOrderSchema = z
   .object({
-    type: z.string().min(1).describe("Active sales order type to create"),
+    type: typeSchema,
     customer: z
       .object({
-        id: z.string().min(1).optional().describe("Unique customer id"),
-        gln: z.string().min(1).optional().describe("Global location number of the customer"),
-        locationId: z.string().min(1).optional().describe("Customer location for the order"),
+        id: shortText(MAX_ID).optional().describe("Unique customer id"),
+        gln: shortText(MAX_ID).optional().describe("Global location number of the customer"),
+        locationId: shortText(MAX_ID).optional().describe("Customer location for the order"),
         contactId: z.number().int().optional().describe("Contact id for the customer"),
         order: z.string().max(40).optional().describe("Customer order text"),
         refNo: z.string().max(40).optional().describe("Customer reference number"),
-        termsId: z.string().min(1).optional().describe("Terms to use for the order"),
+        termsId: shortText(MAX_ID).optional().describe("Terms to use for the order"),
       })
       .strict()
       .describe("Customer of the order"),
     orderId: z.string().max(15).optional().describe("Manual order number when the type uses manual numbering"),
     status: z.enum(["Open", "Hold"]).optional().describe("Initial status code for the order"),
     description: z.string().max(255).optional().describe("Order description"),
-    note: z.string().max(2048).optional().describe("Order header note"),
-    date: z.string().datetime({ offset: true }).optional().describe("Order date"),
-    requestOn: z.string().datetime({ offset: true }).optional().describe("Requested on date"),
-    cancelBy: z.string().datetime({ offset: true }).optional().describe("Cancel by date"),
+    note: z.string().max(MAX_TEXT).optional().describe("Order header note"),
+    date: dateTime.optional().describe("Order date"),
+    requestOn: dateTime.optional().describe("Requested on date"),
+    cancelBy: dateTime.optional().describe("Cancel by date"),
     currencyId: z.string().max(5).optional().describe("Currency override"),
     salesPersonId: z.string().max(15).optional().describe("Default sales person"),
     projectId: z.string().max(30).optional().describe("Project associated with the order"),
     branchId: z.string().max(30).optional().describe("Branch of the order"),
-    taxZoneId: z.string().min(1).optional().describe("Tax zone override"),
-    orderLines: z.array(newLineSchema).optional().describe("Lines added on creation"),
+    taxZoneId: shortText(MAX_ID).optional().describe("Tax zone override"),
+    orderLines: z.array(newLineSchema).max(MAX_ITEMS).optional().describe("Lines added on creation"),
   })
   .strict();
 
@@ -190,6 +190,7 @@ const getSalesOrderSchema = z
           "All",
         ])
       )
+      .max(12)
       .optional()
       .describe("Details to include about the sales order"),
   })
@@ -208,17 +209,17 @@ const patchSalesOrderSchema = z
     ifMatch: ifMatchSchema,
     status: z.enum(["Open", "Hold", "BackOrder"]).optional().describe("Status code for the order"),
     description: z.string().max(255).optional().describe("Order description"),
-    note: z.string().max(2048).optional().describe("Order header note"),
-    date: z.string().datetime({ offset: true }).optional().describe("Order date"),
-    requestOn: z.string().datetime({ offset: true }).optional().describe("Requested on date"),
-    cancelBy: z.string().datetime({ offset: true }).optional().describe("Cancel by date"),
+    note: z.string().max(MAX_TEXT).optional().describe("Order header note"),
+    date: dateTime.optional().describe("Order date"),
+    requestOn: dateTime.optional().describe("Requested on date"),
+    cancelBy: dateTime.optional().describe("Cancel by date"),
     currencyId: z.string().max(5).optional().describe("Currency override"),
     salesPersonId: z.string().max(15).optional().describe("Default sales person"),
     projectId: z.string().max(30).optional().describe("Project associated with the order"),
     branchId: z.string().max(30).optional().describe("Branch of the order"),
-    taxZoneId: z.string().min(1).optional().describe("Tax zone override"),
-    customerId: z.string().min(1).optional().describe("Customer id for the order"),
-    customerLocationId: z.string().min(1).optional().describe("Customer location for the order"),
+    taxZoneId: shortText(MAX_ID).optional().describe("Tax zone override"),
+    customerId: shortText(MAX_ID).optional().describe("Customer id for the order"),
+    customerLocationId: shortText(MAX_ID).optional().describe("Customer location for the order"),
   })
   .strict();
 
@@ -231,21 +232,19 @@ const deleteLinesSchema = z
   })
   .strict();
 
-const linesPageSchema = z
-  .object({ type: typeSchema, orderId: orderIdSchema, ...paginationShape })
-  .strict();
+const linesPageSchema = z.object({ type: typeSchema, orderId: orderIdSchema, ...paginationShape }).strict();
 
 const patchLineSchema = z
   .object({
     lineId: z.number().int().describe("Line id to patch"),
-    quantity: z.number().optional().describe("Quantity of items on the line"),
-    unitPrice: z.number().optional().describe("Unit price for the item"),
-    unitCost: z.number().optional().describe("Unit cost of the item"),
+    quantity: z.number().finite().optional().describe("Quantity of items on the line"),
+    unitPrice: z.number().finite().optional().describe("Unit price for the item"),
+    unitCost: z.number().finite().optional().describe("Unit cost of the item"),
     description: z.string().max(256).optional().describe("Line description"),
-    warehouseId: z.string().min(1).optional().describe("Warehouse the item ships from"),
+    warehouseId: shortText(MAX_ID).optional().describe("Warehouse the item ships from"),
     discountPercent: z.number().min(-100).max(100).optional().describe("Manual percentage discount"),
-    discountAmount: z.number().optional().describe("Manual currency discount amount"),
-    note: z.string().max(2048).optional().describe("Note applied to the line"),
+    discountAmount: z.number().finite().optional().describe("Manual currency discount amount"),
+    note: z.string().max(MAX_TEXT).optional().describe("Note applied to the line"),
   })
   .strict();
 
@@ -254,7 +253,7 @@ const patchLinesSchema = z
     type: typeSchema,
     orderId: orderIdSchema,
     ifMatch: ifMatchSchema,
-    lines: z.array(patchLineSchema).min(1).describe("Sales order lines to patch"),
+    lines: z.array(patchLineSchema).min(1).max(MAX_ITEMS).describe("Sales order lines to patch"),
   })
   .strict();
 
@@ -263,7 +262,7 @@ const addLinesSchema = z
     type: typeSchema,
     orderId: orderIdSchema,
     ifMatch: ifMatchSchema,
-    lines: z.array(newLineSchema).min(1).describe("Lines to add to the order"),
+    lines: z.array(newLineSchema).min(1).max(MAX_ITEMS).describe("Lines to add to the order"),
   })
   .strict();
 
@@ -281,7 +280,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = error instanceof Error ? sanitizeMessage(error.message) : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -294,6 +293,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertBounded(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
@@ -421,18 +425,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: salesOrderListByTypeSchema,
       handler: (input) =>
         run(salesOrderListByTypeSchema, input, async (parsed): Promise<PagedSalesOrderList> =>
-          client.listSalesOrdersByType(
-            parsed.type,
-            {
-              customerId: parsed.customerId,
-              status: parsed.status,
-              modifiedSince: parsed.modifiedSince,
-              orderBy: parsed.orderBy,
-              filter: parsed.filter,
-              pageSize: parsed.pageSize,
-              pageIndex: parsed.pageIndex,
-            }
-          )
+          client.listSalesOrdersByType(parsed.type, {
+            customerId: parsed.customerId,
+            status: parsed.status,
+            modifiedSince: parsed.modifiedSince,
+            orderBy: parsed.orderBy,
+            filter: parsed.filter,
+            pageSize: parsed.pageSize,
+            pageIndex: parsed.pageIndex,
+          })
         ),
     },
     {
@@ -575,8 +576,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     },
     {
       name: "get_sales_order_line",
-      description:
-        "Get a specific sales order line from GET /api/v3/SalesOrders/{type}/{orderId}/lines/{lineId}.",
+      description: "Get a specific sales order line from GET /api/v3/SalesOrders/{type}/{orderId}/lines/{lineId}.",
       method: "GET",
       path: "/api/v3/SalesOrders/{type}/{orderId}/lines/{lineId}",
       operationId: "SalesOrders_GetItemLine_typeorderIdlineslineId",
@@ -644,7 +644,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${sanitizeMessage(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

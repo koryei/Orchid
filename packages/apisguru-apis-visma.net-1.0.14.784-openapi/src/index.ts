@@ -1,44 +1,56 @@
+/**
+ * Re-exports of the SDK client, MCP server and the defensive helpers.
+ */
+
 export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
-  type AddSalesOrderLinesCommand,
   type ClientOptions,
-  type Customer,
-  type CustomerLocation,
-  type EndpointSpec,
-  type FetchLike,
-  type InventoryItemAvailability,
   type InventoryParams,
-  type NewSalesOrderCommand,
-  type NewSalesOrderLine,
-  type PagedResult,
-  type PatchSalesOrderCommand,
-  type PatchSalesOrderLine,
-  type PatchSalesOrderLinesCommand,
-  type QueryValue,
   type RequestOptions,
-  type SalesOrder,
-  type SalesOrderCommission,
-  type SalesOrderDiscount,
-  type SalesOrderLine,
-  type SalesOrderList,
   type SalesOrderListParams,
-  type SalesOrderRotRut,
-  type SalesOrderRotRutDistribution,
-  type SalesOrderShipment,
-  type SalesOrderTax,
-  type WarehouseAvailability,
 } from "./client";
 
+export type {
+  Customer,
+  CustomerLocation,
+  EndpointSpec,
+  FetchLike,
+  InventoryItemAvailability,
+  PagedResult,
+  QueryValue,
+  SalesOrder,
+  SalesOrderCommission,
+  SalesOrderDiscount,
+  SalesOrderLine,
+  SalesOrderList,
+  SalesOrderRotRut,
+  SalesOrderRotRutDistribution,
+  SalesOrderShipment,
+  SalesOrderTax,
+  WarehouseAvailability,
+} from "./client";
+
+export type {
+  AddSalesOrderLinesCommand,
+  NewSalesOrderCommand,
+  NewSalesOrderLine,
+  PatchSalesOrderCommand,
+  PatchSalesOrderLine,
+  PatchSalesOrderLinesCommand,
+} from "./client";
+
+export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
+export type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp";
+
 export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
+  DEFAULT_PAYLOAD_LIMITS,
+  assertBounded,
+  assertPathSegment,
+  assertSafeKey,
+  sanitizeHeaderValue,
+  sanitizeMessage,
+} from "./security";
+export type { PayloadLimits } from "./security";

@@ -3,14 +3,70 @@
  * (`apisguru-apis-visma.net-1.0.14.784-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller supplied value passes through `./security` before it reaches a
+ * request, and error messages never echo credentials.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import {
+  assertBounded,
+  assertPathSegment,
+  assertSafeKey,
+  sanitizeHeaderValue,
+  sanitizeMessage,
+  type PayloadLimits,
+} from "./security";
+import { buildSameOriginUrl } from "./build-url.patch";
+import type {
+  Customer,
+  CustomerLocation,
+  EndpointSpec,
+  FetchLike,
+  InventoryItemAvailability,
+  PagedResult,
+  QueryValue,
+  SalesOrder,
+  SalesOrderCommission,
+  SalesOrderDiscount,
+  SalesOrderLine,
+  SalesOrderList,
+  SalesOrderRotRut,
+  SalesOrderShipment,
+  SalesOrderTax,
+} from "./types";
+import type {
+  AddSalesOrderLinesCommand,
+  NewSalesOrderCommand,
+  PatchSalesOrderCommand,
+  PatchSalesOrderLinesCommand,
+} from "./commands";
+
+export type {
+  Customer,
+  CustomerLocation,
+  EndpointSpec,
+  FetchLike,
+  InventoryItemAvailability,
+  PagedResult,
+  QueryValue,
+  SalesOrder,
+  SalesOrderCommission,
+  SalesOrderDiscount,
+  SalesOrderLine,
+  SalesOrderList,
+  SalesOrderRotRut,
+  SalesOrderRotRutDistribution,
+  SalesOrderShipment,
+  SalesOrderTax,
+  WarehouseAvailability,
+} from "./types";
+export type {
+  AddSalesOrderLinesCommand,
+  NewSalesOrderCommand,
+  NewSalesOrderLine,
+  PatchSalesOrderCommand,
+  PatchSalesOrderLine,
+  PatchSalesOrderLinesCommand,
+} from "./commands";
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -24,21 +80,9 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/api/v3/SalesOrders", operationId: "SalesOrders_GetList_" },
   { method: "POST", path: "/api/v3/SalesOrders", operationId: "SalesOrders_CreateNewItem_" },
   { method: "GET", path: "/api/v3/SalesOrders/{type}", operationId: "SalesOrders_GetList_type" },
-  {
-    method: "DELETE",
-    path: "/api/v3/SalesOrders/{type}/{orderId}",
-    operationId: "SalesOrders_Delete_typeorderId",
-  },
-  {
-    method: "GET",
-    path: "/api/v3/SalesOrders/{type}/{orderId}",
-    operationId: "SalesOrders_GetItemAsync_typeorderId",
-  },
-  {
-    method: "PATCH",
-    path: "/api/v3/SalesOrders/{type}/{orderId}",
-    operationId: "SalesOrders_Patch_typeorderId",
-  },
+  { method: "DELETE", path: "/api/v3/SalesOrders/{type}/{orderId}", operationId: "SalesOrders_Delete_typeorderId" },
+  { method: "GET", path: "/api/v3/SalesOrders/{type}/{orderId}", operationId: "SalesOrders_GetItemAsync_typeorderId" },
+  { method: "PATCH", path: "/api/v3/SalesOrders/{type}/{orderId}", operationId: "SalesOrders_Patch_typeorderId" },
   {
     method: "GET",
     path: "/api/v3/SalesOrders/{type}/{orderId}/commissions",
@@ -91,267 +135,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   },
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter (arrays are repeated parameters). */
-export type QueryValue = string | number | boolean | readonly (string | number)[] | null | undefined;
-
-/** A paged envelope returned by the list endpoints. */
-export interface PagedResult<T> {
-  readonly value?: readonly T[] | null;
-  readonly totalCount?: number | null;
-  readonly nextPage?: string | null;
-}
-
-/** A customer summary returned by `GET /api/v3/Customers`. */
-export interface Customer {
-  readonly id?: string | null;
-  readonly name?: string | null;
-  readonly internalId?: number;
-  readonly status?: string | null;
-  readonly country?: string | null;
-  readonly currencyId?: string | null;
-  readonly customerClassId?: string | null;
-  readonly postalCode?: string | null;
-  readonly addressLine1?: string | null;
-  readonly addressLine2?: string | null;
-  readonly salutation?: string | null;
-  readonly defaultLocation?: CustomerLocation | null;
-}
-
-/** A customer location returned by `GET /api/v3/Customers/{customerId}/locations`. */
-export interface CustomerLocation {
-  readonly id?: string | null;
-  readonly name?: string | null;
-  readonly internalId?: number;
-  readonly gln?: string | null;
-  readonly countryId?: string | null;
-  readonly corporateId?: string | null;
-  readonly taxRegistrationId?: string | null;
-  readonly warehouseId?: string | null;
-}
-
-/** Warehouse availability for an inventory item. */
-export interface WarehouseAvailability {
-  readonly warehouseId?: string | null;
-  readonly description?: string | null;
-  readonly internalWarehouseId?: number;
-  readonly quantityOnHand?: number;
-  readonly quantityAvailable?: number;
-  readonly quantityAvailableForShipment?: number;
-  readonly quantityNotAvailable?: number;
-  readonly quantityPurchaseOrders?: number;
-  readonly estimatedUnitCost?: number | null;
-  readonly estimatedTotalCost?: number | null;
-  readonly lastModified?: string;
-}
-
-/** Inventory summary for a specific inventory item. */
-export interface InventoryItemAvailability {
-  readonly internalId?: number;
-  readonly inventoryId?: string | null;
-  readonly description?: string | null;
-  readonly baseUnit?: string | null;
-  readonly attributes?: Record<string, string> | null;
-  readonly availability?: readonly WarehouseAvailability[] | null;
-}
-
-/** A sales order list row. */
-export interface SalesOrderList {
-  readonly orderId?: string | null;
-  readonly type?: string | null;
-  readonly status?: string | null;
-  readonly customerId?: string | null;
-  readonly customerName?: string | null;
-  readonly customerOrder?: string | null;
-  readonly customerRefNo?: string | null;
-  readonly currency?: string | null;
-  readonly date?: string;
-  readonly lastModified?: string;
-  readonly requestOn?: string;
-  readonly shippingScheduledDate?: string;
-  readonly description?: string | null;
-  readonly location?: string | null;
-  readonly orderQty?: number;
-  readonly orderTotal?: number;
-}
-
-/** A sales order header. */
-export interface SalesOrder {
-  readonly orderId?: string | null;
-  readonly type?: string | null;
-  readonly date?: string;
-  readonly lastModified?: string;
-  readonly description?: string | null;
-  readonly currencyId?: string | null;
-  readonly note?: string | null;
-  readonly orderQty?: number;
-  readonly version?: string | null;
-  readonly isRotRutDeductable?: boolean;
-  readonly status?: { readonly description?: string | null; readonly hold?: boolean; readonly cancelled?: boolean };
-  readonly totals?: Record<string, number | null>;
-}
-
-/** A sales order line. */
-export interface SalesOrderLine {
-  readonly lineId?: number;
-  readonly inventoryAlternateId?: string | null;
-  readonly description?: string | null;
-  readonly quantity?: number | null;
-  readonly openQuantity?: number | null;
-  readonly unitPrice?: number | null;
-  readonly unitCost?: number | null;
-  readonly discountPercent?: number | null;
-  readonly discountAmount?: number | null;
-  readonly lineType?: string | null;
-  readonly warehouseId?: string | null;
-  readonly taxCategoryId?: string | null;
-}
-
-/** A sales order commission entry. */
-export interface SalesOrderCommission {
-  readonly salesPersonId?: string | null;
-  readonly percent?: number | null;
-  readonly amount?: number | null;
-  readonly commissionableAmount?: number | null;
-}
-
-/** A sales order discount entry. */
-export interface SalesOrderDiscount {
-  readonly discountId?: string | null;
-  readonly discountPercent?: number | null;
-  readonly discountAmount?: number | null;
-  readonly discountSequenceId?: string | null;
-  readonly isManual?: boolean;
-  readonly skipDiscount?: boolean;
-}
-
-/** A sales order shipment entry. */
-export interface SalesOrderShipment {
-  readonly id?: string | null;
-  readonly date?: string;
-  readonly type?: string | null;
-  readonly invoiceId?: string | null;
-  readonly invoiceType?: string | null;
-  readonly quantity?: number;
-  readonly weight?: number;
-  readonly volume?: number;
-}
-
-/** A sales order tax entry. */
-export interface SalesOrderTax {
-  readonly taxId?: string | null;
-  readonly taxType?: string | null;
-  readonly taxRate?: number | null;
-  readonly taxAmount?: number | null;
-  readonly taxableAmount?: number | null;
-  readonly exemptTax?: boolean;
-  readonly includeInTaxable?: boolean;
-  readonly isPendingTax?: boolean;
-  readonly isReverseTax?: boolean;
-  readonly isStatisticalTax?: boolean;
-}
-
-/** ROT/RUT distribution entry. */
-export interface SalesOrderRotRutDistribution {
-  readonly lineId?: number;
-  readonly amount?: number | null;
-  readonly extra?: boolean | null;
-  readonly personalId?: string | null;
-}
-
-/** ROT/RUT information for a sales order. */
-export interface SalesOrderRotRut {
-  readonly type?: string | null;
-  readonly organizationNumber?: string | null;
-  readonly distributedAutomatically?: boolean;
-  readonly appartment?: string | null;
-  readonly estate?: string | null;
-  readonly distribution?: readonly SalesOrderRotRutDistribution[] | null;
-}
-
-/** Payload accepted by `POST /api/v3/SalesOrders`. */
-export interface NewSalesOrderCommand {
-  readonly type: string;
-  readonly customer: {
-    readonly id?: string | null;
-    readonly gln?: string | null;
-    readonly locationId?: string | null;
-    readonly contactId?: number | null;
-    readonly order?: string | null;
-    readonly refNo?: string | null;
-    readonly termsId?: string | null;
-  };
-  readonly orderId?: string | null;
-  readonly status?: string | null;
-  readonly description?: string | null;
-  readonly note?: string | null;
-  readonly date?: string | null;
-  readonly requestOn?: string | null;
-  readonly cancelBy?: string | null;
-  readonly currencyId?: string | null;
-  readonly salesPersonId?: string | null;
-  readonly projectId?: string | null;
-  readonly branchId?: string | null;
-  readonly ownerId?: string | null;
-  readonly taxZoneId?: string | null;
-  readonly orderLines?: readonly NewSalesOrderLine[];
-}
-
-/** Payload accepted for a sales order line on creation. */
-export interface NewSalesOrderLine {
-  readonly inventoryId: string;
-  readonly quantity: number;
-  readonly unitPrice?: number | null;
-  readonly unitCost?: number | null;
-  readonly description?: string | null;
-  readonly warehouseId?: string | null;
-  readonly discountPercent?: number | null;
-  readonly discountAmount?: number | null;
-  readonly taxCategoryId?: string | null;
-  readonly note?: string | null;
-}
-
-/** Payload accepted by `PATCH /api/v3/SalesOrders/{type}/{orderId}`. */
-export interface PatchSalesOrderCommand {
-  readonly status?: string | null;
-  readonly description?: string | null;
-  readonly note?: string | null;
-  readonly date?: string | null;
-  readonly requestOn?: string | null;
-  readonly cancelBy?: string | null;
-  readonly currencyId?: string | null;
-  readonly salesPersonId?: string | null;
-  readonly projectId?: string | null;
-  readonly branchId?: string | null;
-  readonly taxZoneId?: string | null;
-  readonly customer?: { readonly id?: string | null; readonly locationId?: string | null } | null;
-}
-
-/** Payload accepted by `PATCH /api/v3/SalesOrders/{type}/{orderId}/lines`. */
-export interface PatchSalesOrderLinesCommand {
-  readonly lines?: readonly PatchSalesOrderLine[];
-}
-
-/** A line to patch. */
-export interface PatchSalesOrderLine {
-  readonly lineId: number;
-  readonly quantity?: number | null;
-  readonly unitPrice?: number | null;
-  readonly unitCost?: number | null;
-  readonly description?: string | null;
-  readonly warehouseId?: string | null;
-  readonly discountPercent?: number | null;
-  readonly discountAmount?: number | null;
-  readonly note?: string | null;
-}
-
-/** Payload accepted by `POST /api/v3/SalesOrders/{type}/{orderId}/lines`. */
-export interface AddSalesOrderLinesCommand {
-  readonly lines?: readonly NewSalesOrderLine[];
-}
-
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to `https://salesorder.visma.net`. */
@@ -366,8 +149,14 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Largest response body accepted in bytes (default 8 MiB). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Renews the bearer token after a 401; concurrent callers share one renewal. */
+  refreshToken?: () => Promise<string>;
+  /** Structural limits applied to request bodies (see `./security`). */
+  payloadLimits?: PayloadLimits;
 }
 
 /** Per-call options. */
@@ -415,13 +204,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://salesorder.visma.net";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -437,9 +220,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, sanitizeMessage(text));
     }
-    return text;
+    return sanitizeMessage(text);
   }
 }
 
@@ -449,8 +232,17 @@ function fillPath(template: string, params: Record<string, string | number>): st
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertPathSegment(name, value));
   });
+}
+
+/** Reject credential-bearing base URLs; the protocol is checked when a URL is built. */
+function normalizeBaseUrl(baseUrl: string): string {
+  const parsed = new URL(baseUrl);
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Credentials in base URL are not allowed");
+  }
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
 }
 
 /**
@@ -462,48 +254,40 @@ function fillPath(template: string, params: Record<string, string | number>): st
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
+  private readonly payloadLimits: PayloadLimits | undefined;
   private readonly fetchFn: FetchLike;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      assertSafeKey(key);
+      sanitizeHeaderValue(value);
+    }
+    if (options.accessToken !== undefined) {
+      sanitizeHeaderValue(options.accessToken);
+    }
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    this.payloadLimits = options.payloadLimits;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshToken = options.refreshToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value === undefined || value === null || value === "") {
-        continue;
-      }
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          url.searchParams.append(key, String(item));
-        }
-      } else {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url;
+    return buildSameOriginUrl(this.baseUrl, path, query);
   }
 
   /** `GET /api/v3/Customers` — paged list of customers. */
@@ -511,7 +295,7 @@ export class OrchidClient {
     params: { filter?: string; pageSize?: number; pageIndex?: number } = {},
     options: RequestOptions = {}
   ): Promise<PagedResult<Customer>> {
-    return this.request<PagedResult<Customer>>("GET", "/api/v3/Customers", {
+    return this.request("GET", "/api/v3/Customers", {
       query: { filter: params.filter, pageSize: params.pageSize, pageIndex: params.pageIndex },
       options,
     });
@@ -520,12 +304,15 @@ export class OrchidClient {
   /** `GET /api/v3/Customers/{customerId}/locations` — locations of one customer. */
   async getCustomerLocations(customerId: string, options: RequestOptions = {}): Promise<readonly CustomerLocation[]> {
     const path = fillPath("/api/v3/Customers/{customerId}/locations", { customerId });
-    return this.request<readonly CustomerLocation[]>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `GET /api/v3/Inventory` — inventory summary per item. */
-  async getInventory(params: InventoryParams = {}, options: RequestOptions = {}): Promise<PagedResult<InventoryItemAvailability>> {
-    return this.request<PagedResult<InventoryItemAvailability>>("GET", "/api/v3/Inventory", {
+  async getInventory(
+    params: InventoryParams = {},
+    options: RequestOptions = {}
+  ): Promise<PagedResult<InventoryItemAvailability>> {
+    return this.request("GET", "/api/v3/Inventory", {
       query: {
         inventoryId: params.inventoryId,
         warehouseId: params.warehouseId,
@@ -545,15 +332,12 @@ export class OrchidClient {
     params: SalesOrderListParams = {},
     options: RequestOptions = {}
   ): Promise<PagedResult<SalesOrderList>> {
-    return this.request<PagedResult<SalesOrderList>>("GET", "/api/v3/SalesOrders", {
-      query: this.listQuery(params),
-      options,
-    });
+    return this.request("GET", "/api/v3/SalesOrders", { query: this.listQuery(params), options });
   }
 
   /** `POST /api/v3/SalesOrders` — create a sales order. */
   async createSalesOrder(body: NewSalesOrderCommand, options: RequestOptions = {}): Promise<undefined> {
-    return this.request<undefined>("POST", "/api/v3/SalesOrders", { body, options });
+    return this.request("POST", "/api/v3/SalesOrders", { body, options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}` — paged list of sales orders of one type. */
@@ -563,13 +347,13 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<PagedResult<SalesOrderList>> {
     const path = fillPath("/api/v3/SalesOrders/{type}", { type });
-    return this.request<PagedResult<SalesOrderList>>("GET", path, { query: this.listQuery(params), options });
+    return this.request("GET", path, { query: this.listQuery(params), options });
   }
 
   /** `DELETE /api/v3/SalesOrders/{type}/{orderId}` — delete a sales order. */
   async deleteSalesOrder(type: string, orderId: string, options: RequestOptions = {}): Promise<undefined> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}", { type, orderId });
-    return this.request<undefined>("DELETE", path, { options });
+    return this.request("DELETE", path, { options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}` — one sales order. */
@@ -580,7 +364,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<SalesOrder> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}", { type, orderId });
-    return this.request<SalesOrder>("GET", path, { query: { expand: params.expand }, options });
+    return this.request("GET", path, { query: { expand: params.expand }, options });
   }
 
   /** `PATCH /api/v3/SalesOrders/{type}/{orderId}` — modify a sales order. */
@@ -591,7 +375,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<undefined> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}", { type, orderId });
-    return this.request<undefined>("PATCH", path, { body, options });
+    return this.request("PATCH", path, { body, options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/commissions` — commission details. */
@@ -601,7 +385,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<readonly SalesOrderCommission[]> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/commissions", { type, orderId });
-    return this.request<readonly SalesOrderCommission[]>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/discounts` — discount details. */
@@ -611,7 +395,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<readonly SalesOrderDiscount[]> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/discounts", { type, orderId });
-    return this.request<readonly SalesOrderDiscount[]>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `DELETE /api/v3/SalesOrders/{type}/{orderId}/lines` — delete order lines. */
@@ -623,7 +407,7 @@ export class OrchidClient {
   ): Promise<undefined> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/lines", { type, orderId });
     const ids = params.ids === undefined ? undefined : params.ids.join(",");
-    return this.request<undefined>("DELETE", path, { query: { ids }, options });
+    return this.request("DELETE", path, { query: { ids }, options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/lines` — paged order lines. */
@@ -634,7 +418,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<PagedResult<SalesOrderLine>> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/lines", { type, orderId });
-    return this.request<PagedResult<SalesOrderLine>>("GET", path, {
+    return this.request("GET", path, {
       query: { pageSize: params.pageSize, pageIndex: params.pageIndex },
       options,
     });
@@ -648,7 +432,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<undefined> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/lines", { type, orderId });
-    return this.request<undefined>("PATCH", path, { body, options });
+    return this.request("PATCH", path, { body, options });
   }
 
   /** `POST /api/v3/SalesOrders/{type}/{orderId}/lines` — add order lines. */
@@ -659,7 +443,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<undefined> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/lines", { type, orderId });
-    return this.request<undefined>("POST", path, { body, options });
+    return this.request("POST", path, { body, options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/lines/{lineId}` — one order line. */
@@ -670,13 +454,13 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<SalesOrderLine> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/lines/{lineId}", { type, orderId, lineId });
-    return this.request<SalesOrderLine>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/rotrut` — ROT/RUT information. */
   async getSalesOrderRotRut(type: string, orderId: string, options: RequestOptions = {}): Promise<SalesOrderRotRut> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/rotrut", { type, orderId });
-    return this.request<SalesOrderRotRut>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/shipment` — shipment information. */
@@ -686,7 +470,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<readonly SalesOrderShipment[]> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/shipment", { type, orderId });
-    return this.request<readonly SalesOrderShipment[]>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   /** `GET /api/v3/SalesOrders/{type}/{orderId}/tax` — tax information. */
@@ -696,7 +480,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<readonly SalesOrderTax[]> {
     const path = fillPath("/api/v3/SalesOrders/{type}/{orderId}/tax", { type, orderId });
-    return this.request<readonly SalesOrderTax[]>("GET", path, { options });
+    return this.request("GET", path, { options });
   }
 
   private listQuery(params: SalesOrderListParams): Record<string, QueryValue> {
@@ -711,6 +495,37 @@ export class OrchidClient {
     };
   }
 
+  /** Coalesce concurrent token renewals so a single refresh call is made. */
+  private renewToken(): Promise<string> {
+    const refresh = this.refreshToken;
+    if (refresh === undefined) {
+      return Promise.reject(new Error("Unauthorized"));
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = refresh()
+        .then((token) => {
+          this.accessToken = sanitizeHeaderValue(token);
+          return this.accessToken;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  private async readCapped(response: Response): Promise<string> {
+    const declared = Number(response.headers.get("Content-Length") ?? "0");
+    if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
+      throw new ApiError("Response body too large", response.status, undefined);
+    }
+    const text = await response.text();
+    if (text.length > this.maxResponseBytes) {
+      throw new ApiError("Response body too large", response.status, undefined);
+    }
+    return text;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -718,7 +533,10 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, init.query);
     const options = init.options ?? {};
-    let lastError: unknown = null;
+    if (init.body !== undefined) {
+      assertBounded(init.body, this.payloadLimits);
+    }
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -728,11 +546,12 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeKey(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = this.accessToken;
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         if (options.ifMatch !== undefined) {
           headers.set("If-Match", sanitizeHeaderValue(options.ifMatch));
@@ -744,9 +563,14 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, requestInit);
-        const text = await response.text();
+        const text = await this.readCapped(response);
+        if (response.status === 401 && !refreshed && this.refreshToken !== undefined) {
+          refreshed = true;
+          await this.renewToken();
+          attempt -= 1;
+          continue;
+        }
         const parsed = parseBody(text, response.ok);
-
         if (response.ok) {
           return parsed as T;
         }
@@ -754,27 +578,23 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${sanitizeMessage(path)}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(error instanceof Error ? sanitizeMessage(error.message) : "Request failed");
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${method} ${sanitizeMessage(path)}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
