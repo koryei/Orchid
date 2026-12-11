@@ -10,6 +10,7 @@ import {
   assertSafeKey,
   assertSafePath,
   assertSafeScalar,
+  isAborted,
   parseBaseUrl,
   redactSecrets,
   sanitizeErrorBody,
@@ -214,9 +215,24 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = DFR_SERVICES.flatMap((key)
   VERBS.map((method) => ({ method, path: `${SVC}${key}`, operationId: operationId(method, key) }))
 );
 
-function sleep(ms: number): Promise<void> {
+/**
+ * Resolve after `ms`, or immediately once `signal` aborts, so a cancelled call
+ * never keeps a backoff timer (or the process) alive.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (isAborted(signal)) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -335,12 +351,16 @@ export class OrchidClient {
     body: string | undefined,
     options: RequestOptions
   ): Promise<T> {
+    const signal = options.signal;
+    if (isAborted(signal)) {
+      throw new Error("Request aborted before dispatch");
+    }
     const bearer = this.tokenProvider === undefined ? undefined : await this.tokenProvider();
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forward, { once: true });
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -362,7 +382,10 @@ export class OrchidClient {
           return sanitizeJson(parsePayload(text, response.headers.get("Content-Type") ?? "")) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt + 1));
+          await sleep(this.retryDelay(response, attempt + 1), signal);
+          if (isAborted(signal)) {
+            throw new Error("Request aborted during backoff");
+          }
           continue;
         }
         throw new ApiError(
@@ -374,16 +397,18 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries && options.signal?.aborted !== true) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt < this.maxRetries && !isAborted(signal)) {
+          await sleep(this.baseDelayMs * (attempt + 1), signal);
+          if (!isAborted(signal)) {
+            continue;
+          }
         }
         const message = error instanceof Error ? error.message : String(error);
         const safe = redactSecrets(message);
         throw safe === message ? error : new Error(safe);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forward);
+        signal?.removeEventListener("abort", forward);
       }
     }
   }

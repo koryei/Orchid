@@ -30,6 +30,7 @@ export {
   assertSafeKey,
   assertSafePath,
   assertSafeScalar,
+  isAborted,
   parseBaseUrl,
   redactSecrets,
   sanitizeErrorBody,

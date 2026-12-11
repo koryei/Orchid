@@ -246,3 +246,8 @@ export class TokenVault {
     return pending;
   }
 }
+
+/** True when the optional signal exists and has already been aborted. */
+export function isAborted(signal?: AbortSignal): boolean {
+  return signal !== undefined && signal.aborted;
+}
