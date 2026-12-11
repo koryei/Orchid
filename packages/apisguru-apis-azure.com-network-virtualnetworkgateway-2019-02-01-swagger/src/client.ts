@@ -470,9 +470,28 @@ interface CallOptions {
   readonly b?: unknown;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/**
+ * Sleep for `ms`, rejecting as soon as `signal` aborts so a cancelled caller
+ * never waits out a retry backoff.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      reject(new Error("Request aborted"));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -523,6 +542,8 @@ export class NetworkManagementClient {
   /**
    * Resolve the bearer token, coalescing concurrent refreshes into a single
    * provider call so a token race can never stampede the identity endpoint.
+   *
+   * A rejected refresh clears the cache so the next request can recover.
    */
   private async resolveToken(forceRefresh = false): Promise<string | undefined> {
     if (this.accessToken !== undefined) {
@@ -542,11 +563,17 @@ export class NetworkManagementClient {
     if (inFlight !== undefined) {
       return inFlight;
     }
-    const refresh = this.tokenProvider().then((token) => {
-      const safe = sanitizeHeaderValue(token);
-      this.cachedToken = safe;
-      return safe;
-    });
+    const refresh = this.tokenProvider().then(
+      (token) => {
+        const safe = sanitizeHeaderValue(token);
+        this.cachedToken = safe;
+        return safe;
+      },
+      (error: unknown) => {
+        this.cachedToken = undefined;
+        throw error;
+      }
+    );
     this.refreshPromise = refresh;
     try {
       return await refresh;
@@ -780,6 +807,7 @@ export class NetworkManagementClient {
     }
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const abortSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
+    const sleepSignal = signal;
 
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -789,7 +817,7 @@ export class NetworkManagementClient {
         }
         headers.set("Accept", "application/json");
         const token = await this.resolveToken(false);
-        if (token !== undefined) {
+        if (token !== undefined && token.length > 0) {
           headers.set("Authorization", `Bearer ${token}`);
         }
         const init: RequestInit = { method, headers, signal: abortSignal };
@@ -820,7 +848,8 @@ export class NetworkManagementClient {
           await sleep(
             Number.isFinite(retryAfter) && retryAfter > 0
               ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1)
+              : this.baseDelayMs * (attempt + 1),
+            sleepSignal
           );
           continue;
         }
@@ -829,8 +858,12 @@ export class NetworkManagementClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        // A caller-initiated abort is terminal: never retry it.
+        if (signal !== undefined && signal.aborted) {
+          throw error instanceof Error ? error : new Error("Request aborted");
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), sleepSignal);
           continue;
         }
         if (error instanceof Error) {
