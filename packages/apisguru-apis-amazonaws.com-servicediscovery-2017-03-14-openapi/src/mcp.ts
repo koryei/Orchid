@@ -4,7 +4,8 @@
  * Every OpenAPI operation is exposed as one MCP tool. Tool metadata and
  * handlers are generated from the endpoint table; each tool's Zod input schema
  * is assembled from the operation's required members and path selector, so no
- * schema is typed out by hand.
+ * schema is typed out by hand. Every schema is bounded in depth, size and key
+ * names so hostile input cannot pollute prototypes or exhaust the process.
  */
 import { z } from "zod";
 import { ENDPOINT_ROWS, SERVICE_TARGET_PREFIX } from "./endpoint-table";
@@ -12,7 +13,17 @@ import {
   ServiceDiscoveryClient,
   type EndpointMethod,
 } from "./client";
+import { assertSafePayload, inspectPayload } from "./sanitize";
 import type { JsonObject } from "./types";
+
+/** Maximum string length accepted for a free-form value. */
+const MAX_VALUE_LENGTH = 4096;
+/** Maximum nesting depth accepted for a free-form value. */
+const MAX_VALUE_DEPTH = 8;
+/** Maximum array length accepted for a free-form value. */
+const MAX_VALUE_ITEMS = 256;
+/** Maximum number of members accepted in a free-form map. */
+const MAX_MAP_KEYS = 128;
 
 const resourceIdSchema = z
   .string()
@@ -55,8 +66,24 @@ const tagKeysSchema = z
   .max(200)
   .describe("Tag keys to remove from the resource.");
 
+/** Bounded free-form value: no unbounded recursion, arrays or strings. */
+const boundedValueSchema: z.ZodTypeAny = z.lazy(() =>
+  z.union([
+    z.string().max(MAX_VALUE_LENGTH),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(boundedValueSchema).max(MAX_VALUE_ITEMS),
+    z.record(z.string().max(256), boundedValueSchema),
+  ])
+);
+
+/** Bounded string map used for attributes and query parameters. */
 const attributesSchema = z
   .record(z.string().max(255), z.string().max(1024))
+  .refine((value) => Object.keys(value).length <= MAX_MAP_KEYS, {
+    message: "Too many attribute entries",
+  })
   .describe("Attribute map for the instance, e.g. AWS_INSTANCE_IPV4 or AWS_INSTANCE_PORT.");
 
 const nextTokenSchema = z
@@ -72,8 +99,15 @@ const maxResultsSchema = z
   .max(100)
   .describe("Maximum number of items to return in one page.");
 
+/** Structured object member; depth and prototype keys are checked on parse. */
 const jsonObjectSchema = z
-  .record(z.string(), z.unknown())
+  .record(z.string().max(256), boundedValueSchema)
+  .superRefine((value, ctx) => {
+    const issue = inspectPayload(value);
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  })
   .describe("Structured Cloud Map object; see the AWS Cloud Map API reference.");
 
 /** Schema of one request member, keyed by its OpenAPI name. */
@@ -113,9 +147,9 @@ function fieldSchema(key: string): z.ZodTypeAny {
     case "HealthStatus":
       return z.enum(["HEALTHY", "UNHEALTHY", "ALL", "HEALTHY_OR_ELSE_ALL"]);
     case "Instances":
-      return z.array(resourceIdSchema).min(1);
+      return z.array(resourceIdSchema).min(1).max(100);
     case "Filters":
-      return z.array(jsonObjectSchema);
+      return z.array(jsonObjectSchema).max(10);
     default:
       return jsonObjectSchema;
   }
@@ -175,6 +209,24 @@ const OPTIONAL: Record<string, readonly string[]> = {
   UpdatePublicDnsNamespace: ["UpdaterRequestId"],
 };
 
+/** Operations whose change object may be sent inline instead of nested. */
+const INLINE_CHANGE: Record<string, readonly string[]> = {
+  UpdateHttpNamespace: ["Description"],
+  UpdatePrivateDnsNamespace: ["Description", "Properties"],
+  UpdatePublicDnsNamespace: ["Description", "Properties"],
+  UpdateService: ["Description", "DnsConfig", "HealthCheckConfig"],
+};
+
+/** Wraps a schema with the shared payload safety check. */
+function withSafetyGuard(schema: z.ZodTypeAny): z.ZodTypeAny {
+  return schema.superRefine((value, ctx) => {
+    const issue = inspectPayload(value);
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  });
+}
+
 /** Builds the strict Zod object schema of one operation. */
 function inputSchemaFor(operationId: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
@@ -184,7 +236,19 @@ function inputSchemaFor(operationId: string): z.ZodTypeAny {
   for (const key of OPTIONAL[operationId] ?? []) {
     shape[key] = fieldSchema(key).optional();
   }
-  return z.object(shape).describe(`Input of the ${operationId} Cloud Map operation.`);
+  const nested = z.object(shape).describe(`Input of the ${operationId} Cloud Map operation.`);
+  const inlineKeys = INLINE_CHANGE[operationId];
+  if (inlineKeys === undefined) {
+    return withSafetyGuard(nested);
+  }
+  const flatShape: Record<string, z.ZodTypeAny> = {};
+  for (const key of inlineKeys) {
+    flatShape[key] = fieldSchema(key).optional();
+  }
+  const flat = z
+    .object(flatShape)
+    .describe(`Input of the ${operationId} Cloud Map operation, with the change sent inline.`);
+  return withSafetyGuard(z.union([nested, flat]));
 }
 
 /** Context handed to every MCP tool handler. */
@@ -226,6 +290,7 @@ function defineTool(operationId: string, method: string, path: string): McpTool 
     inputSchema,
     handler: (input: unknown, client?: ServiceDiscoveryClient): Promise<unknown> => {
       const parsed = inputSchema.parse(input) as JsonObject;
+      assertSafePayload(parsed);
       const active = client ?? getSharedClient();
       const table = active as unknown as Record<string, EndpointMethod>;
       const fn = table[methodName(operationId)];
@@ -247,12 +312,18 @@ export function findTool(name: string): McpTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name);
 }
 
+/** Tool names are short identifiers; anything else is rejected up front. */
+const TOOL_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+
 /** Invokes a tool by name with raw input, validating it against its Zod schema. */
 export async function callTool(
   name: string,
   input: JsonObject,
   client?: ServiceDiscoveryClient
 ): Promise<unknown> {
+  if (!TOOL_NAME.test(name)) {
+    throw new Error("Unknown MCP tool");
+  }
   const tool = findTool(name);
   if (tool === undefined) {
     throw new Error(`Unknown MCP tool: ${name}`);

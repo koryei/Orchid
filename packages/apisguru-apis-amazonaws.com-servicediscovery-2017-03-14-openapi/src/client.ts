@@ -10,6 +10,13 @@
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
 import { ENDPOINT_ROWS, OPERATION_IDS, SERVICE_TARGET_PREFIX, operationPath } from "./endpoint-table";
+import {
+  UnsafeRequestError,
+  assertSafePayload,
+  collectSecrets,
+  redactError,
+  sanitizeHeaders,
+} from "./sanitize";
 import type { EndpointSpec, JsonObject, RequestOptions, ServiceDiscoveryClientConfig } from "./types";
 
 /** Error thrown for every non-2xx response. */
@@ -29,7 +36,7 @@ export class ServiceDiscoveryApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://servicediscovery.${DEFAULT_REGION}.amazonaws.com`;
-export { SERVICE_TARGET_PREFIX, OPERATION_IDS, operationPath };
+export { SERVICE_TARGET_PREFIX, OPERATION_IDS, operationPath, UnsafeRequestError };
 export type { EndpointSpec, JsonObject, RequestOptions, ServiceDiscoveryClientConfig };
 
 /** Every (method, path) pair exposed by this SDK. */
@@ -123,7 +130,7 @@ export class ServiceDiscoveryClient {
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...sanitizeHeaders(config.headers),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -149,7 +156,15 @@ export class ServiceDiscoveryClient {
     query?: Record<string, string | number | undefined>
   ): Promise<T> {
     const url = this.buildUrl(appendQuery(operationPath(operationId), query ?? {}));
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const requestHeaders = sanitizeHeaders(options?.headers);
+    const secrets = [
+      ...collectSecrets(this.defaultHeaders),
+      ...collectSecrets(requestHeaders),
+    ];
     const external = options?.signal ?? this.signal;
 
     for (let attempt = 0; ; attempt += 1) {
@@ -165,7 +180,7 @@ export class ServiceDiscoveryClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(requestHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -196,11 +211,14 @@ export class ServiceDiscoveryClient {
         if (error instanceof ServiceDiscoveryApiError || external?.aborted === true) {
           throw error;
         }
+        if (error instanceof UnsafeRequestError) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw redactError(error, secrets);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

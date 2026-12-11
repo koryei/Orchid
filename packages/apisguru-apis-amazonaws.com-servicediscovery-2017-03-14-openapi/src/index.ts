@@ -130,3 +130,13 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  PAYLOAD_LIMITS,
+  UnsafeRequestError,
+  assertSafePayload,
+  inspectPayload,
+  isForbiddenKey,
+  isUnsafePath,
+  sanitizeHeaders,
+} from "./sanitize";
