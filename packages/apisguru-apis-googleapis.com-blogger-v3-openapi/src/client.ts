@@ -593,78 +593,49 @@ export class ApiError extends Error {
 /** Query value accepted by {@link BloggerClient.buildUrl}. */
 type UrlQueryValue = QueryValue | readonly string[];
 
-/** Compact route record: `[method, path, operationId, methodName]`. */
-type Route = readonly [method: string, path: string, operationId: string, name: string];
+/** Generated method signature for one table-driven route. */
+type Caller = (params: object, second?: unknown, third?: RequestOptions) => Promise<unknown>;
+
+/**
+ * Compact route table: `[method, path, operationId, methodName, takesBody?]`.
+ * The optional fifth entry marks operations with a request body.
+ */
+type Route = readonly [method: string, path: string, operationId: string, name: string, body?: 1];
 
 const ROUTES: readonly Route[] = [
   ["GET", "/v3/blogs/byurl", "blogger.blogs.getByUrl", "blogsGetByUrl"],
   ["GET", "/v3/blogs/{blogId}", "blogger.blogs.get", "blogsGet"],
   ["GET", "/v3/blogs/{blogId}/comments", "blogger.comments.listByBlog", "commentsListByBlog"],
   ["GET", "/v3/blogs/{blogId}/pages", "blogger.pages.list", "pagesList"],
-  ["POST", "/v3/blogs/{blogId}/pages", "blogger.pages.insert", "pagesInsert"],
+  ["POST", "/v3/blogs/{blogId}/pages", "blogger.pages.insert", "pagesInsert", 1],
   ["DELETE", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.delete", "pagesDelete"],
   ["GET", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.get", "pagesGet"],
-  ["PATCH", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.patch", "pagesPatch"],
-  ["PUT", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.update", "pagesUpdate"],
+  ["PATCH", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.patch", "pagesPatch", 1],
+  ["PUT", "/v3/blogs/{blogId}/pages/{pageId}", "blogger.pages.update", "pagesUpdate", 1],
   ["POST", "/v3/blogs/{blogId}/pages/{pageId}/publish", "blogger.pages.publish", "pagesPublish"],
   ["POST", "/v3/blogs/{blogId}/pages/{pageId}/revert", "blogger.pages.revert", "pagesRevert"],
   ["GET", "/v3/blogs/{blogId}/pageviews", "blogger.pageViews.get", "pageViewsGet"],
   ["GET", "/v3/blogs/{blogId}/posts", "blogger.posts.list", "postsList"],
-  ["POST", "/v3/blogs/{blogId}/posts", "blogger.posts.insert", "postsInsert"],
+  ["POST", "/v3/blogs/{blogId}/posts", "blogger.posts.insert", "postsInsert", 1],
   ["GET", "/v3/blogs/{blogId}/posts/bypath", "blogger.posts.getByPath", "postsGetByPath"],
   ["GET", "/v3/blogs/{blogId}/posts/search", "blogger.posts.search", "postsSearch"],
   ["DELETE", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.delete", "postsDelete"],
   ["GET", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.get", "postsGet"],
-  ["PATCH", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.patch", "postsPatch"],
-  ["PUT", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.update", "postsUpdate"],
+  ["PATCH", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.patch", "postsPatch", 1],
+  ["PUT", "/v3/blogs/{blogId}/posts/{postId}", "blogger.posts.update", "postsUpdate", 1],
   ["GET", "/v3/blogs/{blogId}/posts/{postId}/comments", "blogger.comments.list", "commentsList"],
-  [
-    "DELETE",
-    "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}",
-    "blogger.comments.delete",
-    "commentsDelete",
-  ],
-  [
-    "GET",
-    "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}",
-    "blogger.comments.get",
-    "commentsGet",
-  ],
-  [
-    "POST",
-    "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/approve",
-    "blogger.comments.approve",
-    "commentsApprove",
-  ],
-  [
-    "POST",
-    "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/removecontent",
-    "blogger.comments.removeContent",
-    "commentsRemoveContent",
-  ],
-  [
-    "POST",
-    "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/spam",
-    "blogger.comments.markAsSpam",
-    "commentsMarkAsSpam",
-  ],
+  ["DELETE", "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}", "blogger.comments.delete", "commentsDelete"],
+  ["GET", "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}", "blogger.comments.get", "commentsGet"],
+  ["POST", "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/approve", "blogger.comments.approve", "commentsApprove"],
+  ["POST", "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/removecontent", "blogger.comments.removeContent", "commentsRemoveContent"],
+  ["POST", "/v3/blogs/{blogId}/posts/{postId}/comments/{commentId}/spam", "blogger.comments.markAsSpam", "commentsMarkAsSpam"],
   ["POST", "/v3/blogs/{blogId}/posts/{postId}/publish", "blogger.posts.publish", "postsPublish"],
   ["POST", "/v3/blogs/{blogId}/posts/{postId}/revert", "blogger.posts.revert", "postsRevert"],
   ["GET", "/v3/users/{userId}", "blogger.users.get", "usersGet"],
   ["GET", "/v3/users/{userId}/blogs", "blogger.blogs.listByUser", "blogsListByUser"],
   ["GET", "/v3/users/{userId}/blogs/{blogId}", "blogger.blogUserInfos.get", "blogUserInfosGet"],
-  [
-    "GET",
-    "/v3/users/{userId}/blogs/{blogId}/posts",
-    "blogger.postUserInfos.list",
-    "postUserInfosList",
-  ],
-  [
-    "GET",
-    "/v3/users/{userId}/blogs/{blogId}/posts/{postId}",
-    "blogger.postUserInfos.get",
-    "postUserInfosGet",
-  ],
+  ["GET", "/v3/users/{userId}/blogs/{blogId}/posts", "blogger.postUserInfos.list", "postUserInfosList"],
+  ["GET", "/v3/users/{userId}/blogs/{blogId}/posts/{postId}", "blogger.postUserInfos.get", "postUserInfosGet"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -673,16 +644,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path,
   path,
   operationId,
 }));
-
-const ROUTE_BY_NAME = new Map(ROUTES.map((route) => [route[3], route]));
-
-function findRoute(name: string): Route {
-  const route = ROUTE_BY_NAME.get(name);
-  if (!route) {
-    throw new Error(`Unknown route: ${name}`);
-  }
-  return route;
-}
 
 const DEFAULT_BASE_URL = "https://blogger.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
@@ -833,6 +794,75 @@ export function redactError(error: unknown): Error {
  * const client = new BloggerClient({ accessToken: process.env.BLOGGER_TOKEN });
  * const blog = await client.blogsGet({ blogId: "1234" });
  */
+export interface BloggerClient {
+  /** `GET /v3/blogs/byurl` - gets a blog by url. */
+  blogsGetByUrl(params: BlogsGetByUrlParams, options?: RequestOptions): Promise<Blog>;
+  /** `GET /v3/blogs/{blogId}` - gets a blog by id. */
+  blogsGet(params: BlogsGetParams, options?: RequestOptions): Promise<Blog>;
+  /** `GET /v3/blogs/{blogId}/comments` - lists comments by blog. */
+  commentsListByBlog(params: CommentsListByBlogParams, options?: RequestOptions): Promise<CommentList>;
+  /** `GET /v3/blogs/{blogId}/pages` - lists pages. */
+  pagesList(params: PagesListParams, options?: RequestOptions): Promise<PageList>;
+  /** `POST /v3/blogs/{blogId}/pages` - inserts a page. */
+  pagesInsert(params: PagesInsertParams, body: Page, options?: RequestOptions): Promise<Page>;
+  /** `DELETE /v3/blogs/{blogId}/pages/{pageId}` - deletes a page. */
+  pagesDelete(params: PagesDeleteParams, options?: RequestOptions): Promise<void>;
+  /** `GET /v3/blogs/{blogId}/pages/{pageId}` - gets a page. */
+  pagesGet(params: PagesGetParams, options?: RequestOptions): Promise<Page>;
+  /** `PATCH /v3/blogs/{blogId}/pages/{pageId}` - patches a page. */
+  pagesPatch(params: PagesPatchParams, body: Page, options?: RequestOptions): Promise<Page>;
+  /** `PUT /v3/blogs/{blogId}/pages/{pageId}` - updates a page. */
+  pagesUpdate(params: PagesUpdateParams, body: Page, options?: RequestOptions): Promise<Page>;
+  /** `POST /v3/blogs/{blogId}/pages/{pageId}/publish` - publishes a page. */
+  pagesPublish(params: PagesPublishParams, options?: RequestOptions): Promise<Page>;
+  /** `POST /v3/blogs/{blogId}/pages/{pageId}/revert` - reverts a page to draft. */
+  pagesRevert(params: PagesRevertParams, options?: RequestOptions): Promise<Page>;
+  /** `GET /v3/blogs/{blogId}/pageviews` - gets page views by blog id. */
+  pageViewsGet(params: PageViewsGetParams, options?: RequestOptions): Promise<Pageviews>;
+  /** `GET /v3/blogs/{blogId}/posts` - lists posts. */
+  postsList(params: PostsListParams, options?: RequestOptions): Promise<PostList>;
+  /** `POST /v3/blogs/{blogId}/posts` - inserts a post. */
+  postsInsert(params: PostsInsertParams, body: Post, options?: RequestOptions): Promise<Post>;
+  /** `GET /v3/blogs/{blogId}/posts/bypath` - gets a post by path. */
+  postsGetByPath(params: PostsGetByPathParams, options?: RequestOptions): Promise<Post>;
+  /** `GET /v3/blogs/{blogId}/posts/search` - searches posts. */
+  postsSearch(params: PostsSearchParams, options?: RequestOptions): Promise<PostList>;
+  /** `DELETE /v3/blogs/{blogId}/posts/{postId}` - deletes a post. */
+  postsDelete(params: PostsDeleteParams, options?: RequestOptions): Promise<void>;
+  /** `GET /v3/blogs/{blogId}/posts/{postId}` - gets a post. */
+  postsGet(params: PostsGetParams, options?: RequestOptions): Promise<Post>;
+  /** `PATCH /v3/blogs/{blogId}/posts/{postId}` - patches a post. */
+  postsPatch(params: PostsPatchParams, body: Post, options?: RequestOptions): Promise<Post>;
+  /** `PUT /v3/blogs/{blogId}/posts/{postId}` - updates a post. */
+  postsUpdate(params: PostsUpdateParams, body: Post, options?: RequestOptions): Promise<Post>;
+  /** `GET /v3/blogs/{blogId}/posts/{postId}/comments` - lists comments. */
+  commentsList(params: CommentsListParams, options?: RequestOptions): Promise<CommentList>;
+  /** `DELETE /v3/blogs/{blogId}/posts/{postId}/comments/{commentId}` - deletes a comment. */
+  commentsDelete(params: CommentsDeleteParams, options?: RequestOptions): Promise<void>;
+  /** `GET /v3/blogs/{blogId}/posts/{postId}/comments/{commentId}` - gets a comment. */
+  commentsGet(params: CommentsGetParams, options?: RequestOptions): Promise<Comment>;
+  /** `POST .../comments/{commentId}/approve` - marks a comment as not spam. */
+  commentsApprove(params: CommentsApproveParams, options?: RequestOptions): Promise<Comment>;
+  /** `POST .../comments/{commentId}/removecontent` - removes the content of a comment. */
+  commentsRemoveContent(params: CommentsRemoveContentParams, options?: RequestOptions): Promise<Comment>;
+  /** `POST .../comments/{commentId}/spam` - marks a comment as spam. */
+  commentsMarkAsSpam(params: CommentsMarkAsSpamParams, options?: RequestOptions): Promise<Comment>;
+  /** `POST /v3/blogs/{blogId}/posts/{postId}/publish` - publishes a post. */
+  postsPublish(params: PostsPublishParams, options?: RequestOptions): Promise<Post>;
+  /** `POST /v3/blogs/{blogId}/posts/{postId}/revert` - reverts a post to draft. */
+  postsRevert(params: PostsRevertParams, options?: RequestOptions): Promise<Post>;
+  /** `GET /v3/users/{userId}` - gets one user. */
+  usersGet(params: UsersGetParams, options?: RequestOptions): Promise<User>;
+  /** `GET /v3/users/{userId}/blogs` - lists blogs by user. */
+  blogsListByUser(params: BlogsListByUserParams, options?: RequestOptions): Promise<BlogList>;
+  /** `GET /v3/users/{userId}/blogs/{blogId}` - gets one blog and user info pair. */
+  blogUserInfosGet(params: BlogUserInfosGetParams, options?: RequestOptions): Promise<BlogUserInfo>;
+  /** `GET /v3/users/{userId}/blogs/{blogId}/posts` - lists post and user info pairs. */
+  postUserInfosList(params: PostUserInfosListParams, options?: RequestOptions): Promise<PostUserInfosList>;
+  /** `GET /v3/users/{userId}/blogs/{blogId}/posts/{postId}` - gets one post and user info pair. */
+  postUserInfosGet(params: PostUserInfosGetParams, options?: RequestOptions): Promise<PostUserInfo>;
+}
+
 export class BloggerClient {
   readonly baseUrl: string;
   private readonly accessToken: string | undefined;
@@ -855,6 +885,13 @@ export class BloggerClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const self = this as unknown as Record<string, Caller>;
+    for (const [method, path, , name, takesBody] of ROUTES) {
+      self[name] = takesBody
+        ? (params, body, callOptions) => this.call(method, path, params, callOptions ?? {}, body)
+        : (params, callOptions) =>
+            this.call(method, path, params, (callOptions ?? {}) as RequestOptions);
+    }
   }
 
   /**
@@ -915,203 +952,17 @@ export class BloggerClient {
     return url;
   }
 
-  /** `GET /v3/blogs/byurl` - gets a blog by url. */
-  blogsGetByUrl(params: BlogsGetByUrlParams, options: RequestOptions = {}): Promise<Blog> {
-    return this.call<Blog>("blogsGetByUrl", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}` - gets a blog by id. */
-  blogsGet(params: BlogsGetParams, options: RequestOptions = {}): Promise<Blog> {
-    return this.call<Blog>("blogsGet", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/comments` - lists comments by blog. */
-  commentsListByBlog(
-    params: CommentsListByBlogParams,
-    options: RequestOptions = {}
-  ): Promise<CommentList> {
-    return this.call<CommentList>("commentsListByBlog", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/pages` - lists pages. */
-  pagesList(params: PagesListParams, options: RequestOptions = {}): Promise<PageList> {
-    return this.call<PageList>("pagesList", params, options);
-  }
-
-  /** `POST /v3/blogs/{blogId}/pages` - inserts a page. */
-  pagesInsert(params: PagesInsertParams, body: Page, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesInsert", params, options, body);
-  }
-
-  /** `DELETE /v3/blogs/{blogId}/pages/{pageId}` - deletes a page. */
-  async pagesDelete(params: PagesDeleteParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<undefined>("pagesDelete", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/pages/{pageId}` - gets a page. */
-  pagesGet(params: PagesGetParams, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesGet", params, options);
-  }
-
-  /** `PATCH /v3/blogs/{blogId}/pages/{pageId}` - patches a page. */
-  pagesPatch(params: PagesPatchParams, body: Page, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesPatch", params, options, body);
-  }
-
-  /** `PUT /v3/blogs/{blogId}/pages/{pageId}` - updates a page. */
-  pagesUpdate(params: PagesUpdateParams, body: Page, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesUpdate", params, options, body);
-  }
-
-  /** `POST /v3/blogs/{blogId}/pages/{pageId}/publish` - publishes a page. */
-  pagesPublish(params: PagesPublishParams, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesPublish", params, options);
-  }
-
-  /** `POST /v3/blogs/{blogId}/pages/{pageId}/revert` - reverts a page to draft. */
-  pagesRevert(params: PagesRevertParams, options: RequestOptions = {}): Promise<Page> {
-    return this.call<Page>("pagesRevert", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/pageviews` - gets page views by blog id. */
-  pageViewsGet(params: PageViewsGetParams, options: RequestOptions = {}): Promise<Pageviews> {
-    return this.call<Pageviews>("pageViewsGet", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts` - lists posts. */
-  postsList(params: PostsListParams, options: RequestOptions = {}): Promise<PostList> {
-    return this.call<PostList>("postsList", params, options);
-  }
-
-  /** `POST /v3/blogs/{blogId}/posts` - inserts a post. */
-  postsInsert(params: PostsInsertParams, body: Post, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsInsert", params, options, body);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts/bypath` - gets a post by path. */
-  postsGetByPath(params: PostsGetByPathParams, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsGetByPath", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts/search` - searches posts. */
-  postsSearch(params: PostsSearchParams, options: RequestOptions = {}): Promise<PostList> {
-    return this.call<PostList>("postsSearch", params, options);
-  }
-
-  /** `DELETE /v3/blogs/{blogId}/posts/{postId}` - deletes a post. */
-  async postsDelete(params: PostsDeleteParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<undefined>("postsDelete", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts/{postId}` - gets a post. */
-  postsGet(params: PostsGetParams, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsGet", params, options);
-  }
-
-  /** `PATCH /v3/blogs/{blogId}/posts/{postId}` - patches a post. */
-  postsPatch(params: PostsPatchParams, body: Post, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsPatch", params, options, body);
-  }
-
-  /** `PUT /v3/blogs/{blogId}/posts/{postId}` - updates a post. */
-  postsUpdate(params: PostsUpdateParams, body: Post, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsUpdate", params, options, body);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts/{postId}/comments` - lists comments. */
-  commentsList(params: CommentsListParams, options: RequestOptions = {}): Promise<CommentList> {
-    return this.call<CommentList>("commentsList", params, options);
-  }
-
-  /** `DELETE /v3/blogs/{blogId}/posts/{postId}/comments/{commentId}` - deletes a comment. */
-  async commentsDelete(
-    params: CommentsDeleteParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.call<undefined>("commentsDelete", params, options);
-  }
-
-  /** `GET /v3/blogs/{blogId}/posts/{postId}/comments/{commentId}` - gets a comment. */
-  commentsGet(params: CommentsGetParams, options: RequestOptions = {}): Promise<Comment> {
-    return this.call<Comment>("commentsGet", params, options);
-  }
-
-  /** `POST .../comments/{commentId}/approve` - marks a comment as not spam. */
-  commentsApprove(params: CommentsApproveParams, options: RequestOptions = {}): Promise<Comment> {
-    return this.call<Comment>("commentsApprove", params, options);
-  }
-
-  /** `POST .../comments/{commentId}/removecontent` - removes the content of a comment. */
-  commentsRemoveContent(
-    params: CommentsRemoveContentParams,
-    options: RequestOptions = {}
-  ): Promise<Comment> {
-    return this.call<Comment>("commentsRemoveContent", params, options);
-  }
-
-  /** `POST .../comments/{commentId}/spam` - marks a comment as spam. */
-  commentsMarkAsSpam(
-    params: CommentsMarkAsSpamParams,
-    options: RequestOptions = {}
-  ): Promise<Comment> {
-    return this.call<Comment>("commentsMarkAsSpam", params, options);
-  }
-
-  /** `POST /v3/blogs/{blogId}/posts/{postId}/publish` - publishes a post. */
-  postsPublish(params: PostsPublishParams, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsPublish", params, options);
-  }
-
-  /** `POST /v3/blogs/{blogId}/posts/{postId}/revert` - reverts a post to draft. */
-  postsRevert(params: PostsRevertParams, options: RequestOptions = {}): Promise<Post> {
-    return this.call<Post>("postsRevert", params, options);
-  }
-
-  /** `GET /v3/users/{userId}` - gets one user. */
-  usersGet(params: UsersGetParams, options: RequestOptions = {}): Promise<User> {
-    return this.call<User>("usersGet", params, options);
-  }
-
-  /** `GET /v3/users/{userId}/blogs` - lists blogs by user. */
-  blogsListByUser(params: BlogsListByUserParams, options: RequestOptions = {}): Promise<BlogList> {
-    return this.call<BlogList>("blogsListByUser", params, options);
-  }
-
-  /** `GET /v3/users/{userId}/blogs/{blogId}` - gets one blog and user info pair. */
-  blogUserInfosGet(
-    params: BlogUserInfosGetParams,
-    options: RequestOptions = {}
-  ): Promise<BlogUserInfo> {
-    return this.call<BlogUserInfo>("blogUserInfosGet", params, options);
-  }
-
-  /** `GET /v3/users/{userId}/blogs/{blogId}/posts` - lists post and user info pairs. */
-  postUserInfosList(
-    params: PostUserInfosListParams,
-    options: RequestOptions = {}
-  ): Promise<PostUserInfosList> {
-    return this.call<PostUserInfosList>("postUserInfosList", params, options);
-  }
-
-  /** `GET /v3/users/{userId}/blogs/{blogId}/posts/{postId}` - gets one post and user info pair. */
-  postUserInfosGet(
-    params: PostUserInfosGetParams,
-    options: RequestOptions = {}
-  ): Promise<PostUserInfo> {
-    return this.call<PostUserInfo>("postUserInfosGet", params, options);
-  }
-
   /**
-   * Dispatch one named route: path parameters are read straight from the route
+   * Dispatch one route: path parameters are read straight from the route
    * template, every other parameter becomes a query string value.
    */
   private call<T>(
-    name: string,
+    method: string,
+    path: string,
     params: object,
     options: RequestOptions,
     body?: unknown
   ): Promise<T> {
-    const [method, path] = findRoute(name);
     const pathParams: Record<string, PathValue> = {};
     const query: Record<string, UrlQueryValue> = {};
     for (const [key, value] of Object.entries(params) as [string, UrlQueryValue][]) {
