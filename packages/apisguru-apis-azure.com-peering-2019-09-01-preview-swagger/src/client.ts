@@ -380,6 +380,15 @@ export interface CheckServiceProviderAvailabilityInput {
 /** Availability answer returned by the check operation. */
 export type ServiceProviderAvailability = "Available" | "Unavailable";
 
+/**
+ * OAuth2 credential source. `token` is called on every request that needs a
+ * bearer token; the SDK coalesces concurrent calls into a single in-flight
+ * refresh (single-flight), so a rotated token is fetched exactly once.
+ */
+export interface TokenProvider {
+  token(): string | Promise<string>;
+}
+
 /** Constructor options for {@link PeeringClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -388,6 +397,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** OAuth2 credential source with single-flight refresh, takes precedence over `token`. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -427,6 +438,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+function parseRetryAfter(value: string | null): number {
+  if (value === null || value.length === 0) {
+    return 0;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const at = Date.parse(value);
+  if (!Number.isNaN(at)) {
+    const delta = at - Date.now();
+    return delta > 0 ? Math.min(delta, MAX_RETRY_AFTER_MS) : 0;
+  }
+  return 0;
 }
 
 function fillPath(template: string, params: readonly string[]): string {
@@ -470,6 +498,7 @@ export class PeeringClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly config: ClientOptions;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.config = options;
@@ -495,6 +524,25 @@ export class PeeringClient {
       }
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer token, coalescing concurrent refreshes into one
+   * in-flight promise so a rotating OAuth2 token is fetched exactly once.
+   */
+  private async currentToken(): Promise<string | undefined> {
+    const provider = this.config.tokenProvider;
+    if (provider === undefined) {
+      return this.config.token;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = Promise.resolve()
+        .then(() => provider.token())
+        .finally(() => {
+          this.pendingToken = null;
+        });
+    }
+    return this.pendingToken;
   }
 
   /** `GET /providers/Microsoft.Peering/operations` - list every peering REST operation. */
@@ -774,19 +822,27 @@ export class PeeringClient {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
     const bodyText = body === undefined ? undefined : serializeRequestBody(body);
     const {
-      token,
       headers: extra,
       fetch: fetchImpl = globalThis.fetch,
       maxRetries = 2,
       baseDelayMs = 50,
       timeoutMs = 15000,
     } = this.config;
+    const signal: AbortSignal | undefined = options.signal;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (signal !== undefined && signal.aborted) {
+        throw new Error(`Request aborted before dispatch: ${method} ${path}`);
+      }
+      const token = await this.currentToken();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(extra ?? {})) {
@@ -815,14 +871,24 @@ export class PeeringClient {
           return data as T;
         }
         if (RETRYABLE.has(response.status) && attempt < maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS) : baseDelayMs * (attempt + 1));
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(retryAfter > 0 ? retryAfter : baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(redactSecret(`HTTP ${response.status} for ${method} ${path}`, token), response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (signal !== undefined && signal.aborted) {
+          throw new Error(redactSecret(`Request aborted: ${method} ${path}`, token));
+        }
+        if (timedOut) {
+          if (attempt < maxRetries) {
+            await sleep(baseDelayMs * (attempt + 1));
+            continue;
+          }
+          throw new Error(redactSecret(`Request timed out after ${timeoutMs}ms: ${method} ${path}`, token));
         }
         if (attempt < maxRetries) {
           await sleep(baseDelayMs * (attempt + 1));
@@ -831,7 +897,7 @@ export class PeeringClient {
         throw error instanceof Error ? new Error(redactSecret(error.message, token)) : error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
   }

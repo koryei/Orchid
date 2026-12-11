@@ -51,6 +51,7 @@ export {
   type ResourceTags,
   type ServiceProviderAvailability,
   type SubResource,
+  type TokenProvider,
 } from "./client";
 
 export {
