@@ -12,67 +12,80 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "PUT", path: "/portals/{portalArn}/browserSettings#browserSettingsArn", operationId: "AssociateBrowserSettings" },
-  { method: "PUT", path: "/portals/{portalArn}/ipAccessSettings#ipAccessSettingsArn", operationId: "AssociateIpAccessSettings" },
-  { method: "PUT", path: "/portals/{portalArn}/networkSettings#networkSettingsArn", operationId: "AssociateNetworkSettings" },
-  { method: "PUT", path: "/portals/{portalArn}/trustStores#trustStoreArn", operationId: "AssociateTrustStore" },
-  { method: "PUT", path: "/portals/{portalArn}/userAccessLoggingSettings#userAccessLoggingSettingsArn", operationId: "AssociateUserAccessLoggingSettings" },
-  { method: "PUT", path: "/portals/{portalArn}/userSettings#userSettingsArn", operationId: "AssociateUserSettings" },
-  { method: "POST", path: "/browserSettings", operationId: "CreateBrowserSettings" },
-  { method: "GET", path: "/browserSettings", operationId: "ListBrowserSettings" },
-  { method: "POST", path: "/identityProviders", operationId: "CreateIdentityProvider" },
-  { method: "POST", path: "/ipAccessSettings", operationId: "CreateIpAccessSettings" },
-  { method: "GET", path: "/ipAccessSettings", operationId: "ListIpAccessSettings" },
-  { method: "POST", path: "/networkSettings", operationId: "CreateNetworkSettings" },
-  { method: "GET", path: "/networkSettings", operationId: "ListNetworkSettings" },
-  { method: "POST", path: "/portals", operationId: "CreatePortal" },
-  { method: "GET", path: "/portals", operationId: "ListPortals" },
-  { method: "POST", path: "/trustStores", operationId: "CreateTrustStore" },
-  { method: "GET", path: "/trustStores", operationId: "ListTrustStores" },
-  { method: "POST", path: "/userAccessLoggingSettings", operationId: "CreateUserAccessLoggingSettings" },
-  { method: "GET", path: "/userAccessLoggingSettings", operationId: "ListUserAccessLoggingSettings" },
-  { method: "POST", path: "/userSettings", operationId: "CreateUserSettings" },
-  { method: "GET", path: "/userSettings", operationId: "ListUserSettings" },
-  { method: "DELETE", path: "/browserSettings/{browserSettingsArn}", operationId: "DeleteBrowserSettings" },
-  { method: "GET", path: "/browserSettings/{browserSettingsArn}", operationId: "GetBrowserSettings" },
-  { method: "PATCH", path: "/browserSettings/{browserSettingsArn}", operationId: "UpdateBrowserSettings" },
-  { method: "DELETE", path: "/identityProviders/{identityProviderArn}", operationId: "DeleteIdentityProvider" },
-  { method: "GET", path: "/identityProviders/{identityProviderArn}", operationId: "GetIdentityProvider" },
-  { method: "PATCH", path: "/identityProviders/{identityProviderArn}", operationId: "UpdateIdentityProvider" },
-  { method: "DELETE", path: "/ipAccessSettings/{ipAccessSettingsArn}", operationId: "DeleteIpAccessSettings" },
-  { method: "GET", path: "/ipAccessSettings/{ipAccessSettingsArn}", operationId: "GetIpAccessSettings" },
-  { method: "PATCH", path: "/ipAccessSettings/{ipAccessSettingsArn}", operationId: "UpdateIpAccessSettings" },
-  { method: "DELETE", path: "/networkSettings/{networkSettingsArn}", operationId: "DeleteNetworkSettings" },
-  { method: "GET", path: "/networkSettings/{networkSettingsArn}", operationId: "GetNetworkSettings" },
-  { method: "PATCH", path: "/networkSettings/{networkSettingsArn}", operationId: "UpdateNetworkSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}", operationId: "DeletePortal" },
-  { method: "GET", path: "/portals/{portalArn}", operationId: "GetPortal" },
-  { method: "PUT", path: "/portals/{portalArn}", operationId: "UpdatePortal" },
-  { method: "DELETE", path: "/trustStores/{trustStoreArn}", operationId: "DeleteTrustStore" },
-  { method: "GET", path: "/trustStores/{trustStoreArn}", operationId: "GetTrustStore" },
-  { method: "PATCH", path: "/trustStores/{trustStoreArn}", operationId: "UpdateTrustStore" },
-  { method: "DELETE", path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", operationId: "DeleteUserAccessLoggingSettings" },
-  { method: "GET", path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", operationId: "GetUserAccessLoggingSettings" },
-  { method: "PATCH", path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", operationId: "UpdateUserAccessLoggingSettings" },
-  { method: "DELETE", path: "/userSettings/{userSettingsArn}", operationId: "DeleteUserSettings" },
-  { method: "GET", path: "/userSettings/{userSettingsArn}", operationId: "GetUserSettings" },
-  { method: "PATCH", path: "/userSettings/{userSettingsArn}", operationId: "UpdateUserSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}/browserSettings", operationId: "DisassociateBrowserSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}/ipAccessSettings", operationId: "DisassociateIpAccessSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}/networkSettings", operationId: "DisassociateNetworkSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}/trustStores", operationId: "DisassociateTrustStore" },
-  { method: "DELETE", path: "/portals/{portalArn}/userAccessLoggingSettings", operationId: "DisassociateUserAccessLoggingSettings" },
-  { method: "DELETE", path: "/portals/{portalArn}/userSettings", operationId: "DisassociateUserSettings" },
-  { method: "GET", path: "/portalIdp/{portalArn}", operationId: "GetPortalServiceProviderMetadata" },
-  { method: "GET", path: "/trustStores/{trustStoreArn}/certificate#thumbprint", operationId: "GetTrustStoreCertificate" },
-  { method: "GET", path: "/portals/{portalArn}/identityProviders", operationId: "ListIdentityProviders" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "GET", path: "/trustStores/{trustStoreArn}/certificates", operationId: "ListTrustStoreCertificates" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
+/**
+ * Compact route table: `[method, path template]`.
+ *
+ * Every typed method dispatches through this table by index, so each path
+ * template exists exactly once in the bundle and the operation id is derived
+ * from the pair instead of being stored as a literal.
+ */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["PUT", "/portals/{portalArn}/browserSettings#browserSettingsArn"],
+  ["PUT", "/portals/{portalArn}/ipAccessSettings#ipAccessSettingsArn"],
+  ["PUT", "/portals/{portalArn}/networkSettings#networkSettingsArn"],
+  ["PUT", "/portals/{portalArn}/trustStores#trustStoreArn"],
+  ["PUT", "/portals/{portalArn}/userAccessLoggingSettings#userAccessLoggingSettingsArn"],
+  ["PUT", "/portals/{portalArn}/userSettings#userSettingsArn"],
+  ["POST", "/browserSettings"],
+  ["GET", "/browserSettings"],
+  ["POST", "/identityProviders"],
+  ["POST", "/ipAccessSettings"],
+  ["GET", "/ipAccessSettings"],
+  ["POST", "/networkSettings"],
+  ["GET", "/networkSettings"],
+  ["POST", "/portals"],
+  ["GET", "/portals"],
+  ["POST", "/trustStores"],
+  ["GET", "/trustStores"],
+  ["POST", "/userAccessLoggingSettings"],
+  ["GET", "/userAccessLoggingSettings"],
+  ["POST", "/userSettings"],
+  ["GET", "/userSettings"],
+  ["DELETE", "/browserSettings/{browserSettingsArn}"],
+  ["GET", "/browserSettings/{browserSettingsArn}"],
+  ["PATCH", "/browserSettings/{browserSettingsArn}"],
+  ["DELETE", "/identityProviders/{identityProviderArn}"],
+  ["GET", "/identityProviders/{identityProviderArn}"],
+  ["PATCH", "/identityProviders/{identityProviderArn}"],
+  ["DELETE", "/ipAccessSettings/{ipAccessSettingsArn}"],
+  ["GET", "/ipAccessSettings/{ipAccessSettingsArn}"],
+  ["PATCH", "/ipAccessSettings/{ipAccessSettingsArn}"],
+  ["DELETE", "/networkSettings/{networkSettingsArn}"],
+  ["GET", "/networkSettings/{networkSettingsArn}"],
+  ["PATCH", "/networkSettings/{networkSettingsArn}"],
+  ["DELETE", "/portals/{portalArn}"],
+  ["GET", "/portals/{portalArn}"],
+  ["PUT", "/portals/{portalArn}"],
+  ["DELETE", "/trustStores/{trustStoreArn}"],
+  ["GET", "/trustStores/{trustStoreArn}"],
+  ["PATCH", "/trustStores/{trustStoreArn}"],
+  ["DELETE", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}"],
+  ["GET", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}"],
+  ["PATCH", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}"],
+  ["DELETE", "/userSettings/{userSettingsArn}"],
+  ["GET", "/userSettings/{userSettingsArn}"],
+  ["PATCH", "/userSettings/{userSettingsArn}"],
+  ["DELETE", "/portals/{portalArn}/browserSettings"],
+  ["DELETE", "/portals/{portalArn}/ipAccessSettings"],
+  ["DELETE", "/portals/{portalArn}/networkSettings"],
+  ["DELETE", "/portals/{portalArn}/trustStores"],
+  ["DELETE", "/portals/{portalArn}/userAccessLoggingSettings"],
+  ["DELETE", "/portals/{portalArn}/userSettings"],
+  ["GET", "/portalIdp/{portalArn}"],
+  ["GET", "/trustStores/{trustStoreArn}/certificate#thumbprint"],
+  ["GET", "/portals/{portalArn}/identityProviders"],
+  ["GET", "/tags/{resourceArn}"],
+  ["POST", "/tags/{resourceArn}"],
+  ["GET", "/trustStores/{trustStoreArn}/certificates"],
+  ["DELETE", "/tags/{resourceArn}#tagKeys"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path]) => ({
+  method,
+  path,
+  operationId: `${method}:${path}`,
+}));
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | readonly string[] | null | undefined;
@@ -330,6 +343,12 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_REGION = "us-east-1";
+const RETRYABLE = new Set<number>([429, 500, 502, 503, 504]);
+const CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
+const SLOT = /\{([^}]+)\}/;
+
 interface SendOptions {
   readonly pathParams?: Readonly<Record<string, PathParam>>;
   readonly query?: Readonly<Record<string, QueryValue>>;
@@ -338,27 +357,17 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-const DEFAULT_REGION = "us-east-1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const MAX_BODY_DEPTH = 16;
-
-function defaultBaseUrl(region: string): string {
-  return `https://workspaces-web.${region}.amazonaws.com`;
-}
-
-function sanitizeHeaderValue(value: string): string {
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in header value");
+  if (CTRL.test(value)) {
+    throw new Error("Bad character in header value");
   }
   return value;
 }
 
-function sanitizeHeaderName(name: string): string {
+function headerName(name: string): string {
   if (/[\s\r\n]/.test(name) || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
     throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
@@ -382,14 +391,7 @@ function decodeFully(value: string): string {
   return current;
 }
 
-function hasTraversal(value: string): boolean {
-  if (value.includes("..") || value.includes("\\")) {
-    return true;
-  }
-  return decodeFully(value).split(/[/\\]/).some((segment) => segment === "..");
-}
-
-function encodePathParam(value: PathParam): string {
+function pathSegment(value: PathParam): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Path parameter must not be empty");
@@ -397,34 +399,22 @@ function encodePathParam(value: PathParam): string {
   if (/[\r\n]/.test(raw)) {
     throw new Error("Invalid CRLF sequence in path parameter");
   }
-  if (CONTROL_CHARS.test(raw)) {
-    throw new Error("Invalid control character in path parameter");
+  if (CTRL.test(raw)) {
+    throw new Error("Bad character in path parameter");
   }
-  if (hasTraversal(raw) || raw.startsWith(".")) {
+  if (
+    raw.startsWith(".") ||
+    raw.includes("..") ||
+    raw.includes("\\") ||
+    decodeFully(raw).split(/[/\\]/).some((part) => part === "..")
+  ) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
 }
 
-function sanitizeQueryKey(key: string): string {
-  if (UNSAFE_KEYS.has(key)) {
-    throw new Error(`Unsafe query parameter name: ${key}`);
-  }
-  if (CONTROL_CHARS.test(key)) {
-    throw new Error("Invalid control character in query parameter name");
-  }
-  return key;
-}
-
-function sanitizeQueryValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in query parameter value");
-  }
-  return value;
-}
-
 function sanitizeBody(value: unknown, depth = 0): unknown {
-  if (depth > MAX_BODY_DEPTH) {
+  if (depth > 16) {
     throw new Error("Request body nesting too deep");
   }
   if (value === null || typeof value !== "object") {
@@ -436,10 +426,9 @@ function sanitizeBody(value: unknown, depth = 0): unknown {
   const source = value as Record<string, unknown>;
   const target: Record<string, unknown> = {};
   for (const key of Object.keys(source)) {
-    if (UNSAFE_KEYS.has(key)) {
-      continue;
+    if (!UNSAFE.has(key)) {
+      target[key] = sanitizeBody(source[key], depth + 1);
     }
-    target[key] = sanitizeBody(source[key], depth + 1);
   }
   return target;
 }
@@ -472,16 +461,13 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function errorCode(body: unknown): string {
-  if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    for (const key of ["__type", "code", "Code"]) {
-      const value = record[key];
-      if (typeof value === "string" && value.length > 0) {
-        return value;
-      }
-    }
-  }
-  return "";
+  const record = (body ?? {}) as Record<string, unknown>;
+  const value = record.__type ?? record.code ?? record.Code;
+  return typeof value === "string" ? value : "";
+}
+
+function page(input: Pagination): Readonly<Record<string, QueryValue>> {
+  return { maxResults: input.maxResults, nextToken: input.nextToken };
 }
 
 /**
@@ -512,7 +498,7 @@ export class WorkSpacesWebClient {
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? defaultBaseUrl(this.region);
+    this.baseUrl = options.baseUrl ?? `https://workspaces-web.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.getAuthHeader = options.getAuthHeader;
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -542,7 +528,7 @@ export class WorkSpacesWebClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodePathParam(value);
+      return pathSegment(value);
     });
     const hashIndex = resolved.indexOf("#");
     const pathPart = hashIndex >= 0 ? resolved.slice(0, hashIndex) : resolved;
@@ -550,9 +536,8 @@ export class WorkSpacesWebClient {
     if (pathPart.includes("\\") || decodeFully(pathPart).split("/").includes("..")) {
       throw new Error(`Unsafe path template: ${pathTemplate}`);
     }
-    const basePath = origin.pathname.replace(/\/+$/, "");
     const url = new URL(origin.origin);
-    url.pathname = `${basePath}${pathPart.startsWith("/") ? pathPart : `/${pathPart}`}`;
+    url.pathname = `${origin.pathname.replace(/\/+$/, "")}${pathPart.startsWith("/") ? pathPart : `/${pathPart}`}`;
     if (hashPart.length > 0) {
       url.hash = hashPart;
     }
@@ -563,13 +548,14 @@ export class WorkSpacesWebClient {
       if (value === undefined || value === null || value === "") {
         continue;
       }
-      const safeKey = sanitizeQueryKey(key);
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          url.searchParams.append(safeKey, sanitizeQueryValue(String(item)));
+      if (UNSAFE.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
+      for (const item of Array.isArray(value) ? value.map(String) : [String(value)]) {
+        if (CTRL.test(key) || CTRL.test(item)) {
+          throw new Error("Bad character in query parameter");
         }
-      } else {
-        url.searchParams.set(safeKey, sanitizeQueryValue(String(value)));
+        url.searchParams.append(key, item);
       }
     }
     return url;
@@ -580,12 +566,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly browserSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send("PUT", "/portals/{portalArn}/browserSettings#browserSettingsArn", {
-      pathParams: { portalArn: input.portalArn },
-      query: { browserSettingsArn: input.browserSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(0, input.portalArn, { browserSettingsArn: input.browserSettingsArn }, undefined, options);
   }
 
   /** `AssociateIpAccessSettings` - associates an IP access settings resource with a web portal. */
@@ -593,12 +574,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly ipAccessSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send("PUT", "/portals/{portalArn}/ipAccessSettings#ipAccessSettingsArn", {
-      pathParams: { portalArn: input.portalArn },
-      query: { ipAccessSettingsArn: input.ipAccessSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(1, input.portalArn, { ipAccessSettingsArn: input.ipAccessSettingsArn }, undefined, options);
   }
 
   /** `AssociateNetworkSettings` - associates a network settings resource with a web portal. */
@@ -606,12 +582,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly networkSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send("PUT", "/portals/{portalArn}/networkSettings#networkSettingsArn", {
-      pathParams: { portalArn: input.portalArn },
-      query: { networkSettingsArn: input.networkSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(2, input.portalArn, { networkSettingsArn: input.networkSettingsArn }, undefined, options);
   }
 
   /** `AssociateTrustStore` - associates a trust store with a web portal. */
@@ -619,12 +590,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly trustStoreArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send("PUT", "/portals/{portalArn}/trustStores#trustStoreArn", {
-      pathParams: { portalArn: input.portalArn },
-      query: { trustStoreArn: input.trustStoreArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(3, input.portalArn, { trustStoreArn: input.trustStoreArn }, undefined, options);
   }
 
   /** `AssociateUserAccessLoggingSettings` - associates user access logging settings with a web portal. */
@@ -632,15 +598,12 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly userAccessLoggingSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send(
-      "PUT",
-      "/portals/{portalArn}/userAccessLoggingSettings#userAccessLoggingSettingsArn",
-      {
-        pathParams: { portalArn: input.portalArn },
-        query: { userAccessLoggingSettingsArn: input.userAccessLoggingSettingsArn },
-        headers: options.headers,
-        signal: options.signal,
-      }
+    return this.call(
+      4,
+      input.portalArn,
+      { userAccessLoggingSettingsArn: input.userAccessLoggingSettingsArn },
+      undefined,
+      options
     );
   }
 
@@ -649,12 +612,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string; readonly userSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<AssociateResponse> {
-    return this.send("PUT", "/portals/{portalArn}/userSettings#userSettingsArn", {
-      pathParams: { portalArn: input.portalArn },
-      query: { userSettingsArn: input.userSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(5, input.portalArn, { userSettingsArn: input.userSettingsArn }, undefined, options);
   }
 
   /** `CreateBrowserSettings` - creates a browser settings resource. */
@@ -668,11 +626,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/browserSettings", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(6, undefined, undefined, input, options);
   }
 
   /** `ListBrowserSettings` - retrieves a list of browser settings. */
@@ -680,11 +634,7 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly browserSettings?: readonly BrowserSettingsSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/browserSettings", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(7, undefined, page(input), undefined, options);
   }
 
   /** `CreateIdentityProvider` - creates an identity provider resource. */
@@ -698,11 +648,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/identityProviders", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(8, undefined, undefined, input, options);
   }
 
   /** `CreateIpAccessSettings` - creates an IP access settings resource. */
@@ -718,11 +664,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/ipAccessSettings", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(9, undefined, undefined, input, options);
   }
 
   /** `ListIpAccessSettings` - retrieves a list of IP access settings. */
@@ -730,11 +672,7 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly ipAccessSettings?: readonly IpAccessSettingsSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/ipAccessSettings", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(10, undefined, page(input), undefined, options);
   }
 
   /** `CreateNetworkSettings` - creates a network settings resource. */
@@ -748,11 +686,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/networkSettings", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(11, undefined, undefined, input, options);
   }
 
   /** `ListNetworkSettings` - retrieves a list of network settings. */
@@ -760,11 +694,7 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly networkSettings?: readonly NetworkSettingsSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/networkSettings", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(12, undefined, page(input), undefined, options);
   }
 
   /** `CreatePortal` - creates a web portal. */
@@ -779,11 +709,7 @@ export class WorkSpacesWebClient {
     } = {},
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/portals", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(13, undefined, undefined, input, options);
   }
 
   /** `ListPortals` - retrieves a list of web portals. */
@@ -791,11 +717,7 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly portals?: readonly PortalSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/portals", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(14, undefined, page(input), undefined, options);
   }
 
   /** `CreateTrustStore` - creates a trust store holding CA certificates. */
@@ -807,11 +729,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/trustStores", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(15, undefined, undefined, input, options);
   }
 
   /** `ListTrustStores` - retrieves a list of trust stores. */
@@ -819,11 +737,7 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly trustStores?: readonly TrustStoreSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/trustStores", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(16, undefined, page(input), undefined, options);
   }
 
   /** `CreateUserAccessLoggingSettings` - creates a user access logging settings resource. */
@@ -835,11 +749,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/userAccessLoggingSettings", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(17, undefined, undefined, input, options);
   }
 
   /** `ListUserAccessLoggingSettings` - retrieves a list of user access logging settings. */
@@ -850,11 +760,7 @@ export class WorkSpacesWebClient {
     readonly userAccessLoggingSettings?: readonly UserAccessLoggingSettingsSummary[];
     readonly nextToken?: string;
   }> {
-    return this.send("GET", "/userAccessLoggingSettings", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(18, undefined, page(input), undefined, options);
   }
 
   /** `CreateUserSettings` - creates a user settings resource. */
@@ -872,11 +778,7 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<CreatedResource> {
-    return this.send("POST", "/userSettings", {
-      body: input,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(19, undefined, undefined, input, options);
   }
 
   /** `ListUserSettings` - retrieves a list of user settings. */
@@ -884,23 +786,15 @@ export class WorkSpacesWebClient {
     input: Pagination = {},
     options: RequestOptions = {}
   ): Promise<{ readonly userSettings?: readonly UserSettingsSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/userSettings", {
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(20, undefined, page(input), undefined, options);
   }
 
   /** `DeleteBrowserSettings` - deletes browser settings. */
-  async deleteBrowserSettings(
+  deleteBrowserSettings(
     input: { readonly browserSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/browserSettings/{browserSettingsArn}", {
-      pathParams: { browserSettingsArn: input.browserSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(21, input.browserSettingsArn, undefined, undefined, options);
   }
 
   /** `GetBrowserSettings` - gets browser settings. */
@@ -908,11 +802,7 @@ export class WorkSpacesWebClient {
     input: { readonly browserSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly browserSettings?: BrowserSettings }> {
-    return this.send("GET", "/browserSettings/{browserSettingsArn}", {
-      pathParams: { browserSettingsArn: input.browserSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(22, input.browserSettingsArn, undefined, undefined, options);
   }
 
   /** `UpdateBrowserSettings` - updates browser settings. */
@@ -924,25 +814,21 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly browserSettings?: BrowserSettings }> {
-    const { browserSettingsArn, ...body } = input;
-    return this.send("PATCH", "/browserSettings/{browserSettingsArn}", {
-      pathParams: { browserSettingsArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      23,
+      input.browserSettingsArn,
+      undefined,
+      { browserPolicy: input.browserPolicy, clientToken: input.clientToken },
+      options
+    );
   }
 
   /** `DeleteIdentityProvider` - deletes the identity provider. */
-  async deleteIdentityProvider(
+  deleteIdentityProvider(
     input: { readonly identityProviderArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/identityProviders/{identityProviderArn}", {
-      pathParams: { identityProviderArn: input.identityProviderArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(24, input.identityProviderArn, undefined, undefined, options);
   }
 
   /** `GetIdentityProvider` - gets the identity provider. */
@@ -950,11 +836,7 @@ export class WorkSpacesWebClient {
     input: { readonly identityProviderArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly identityProvider?: IdentityProvider }> {
-    return this.send("GET", "/identityProviders/{identityProviderArn}", {
-      pathParams: { identityProviderArn: input.identityProviderArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(25, input.identityProviderArn, undefined, undefined, options);
   }
 
   /** `UpdateIdentityProvider` - updates the identity provider. */
@@ -968,25 +850,26 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly identityProvider?: IdentityProvider }> {
-    const { identityProviderArn, ...body } = input;
-    return this.send("PATCH", "/identityProviders/{identityProviderArn}", {
-      pathParams: { identityProviderArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      26,
+      input.identityProviderArn,
+      undefined,
+      {
+        clientToken: input.clientToken,
+        identityProviderDetails: input.identityProviderDetails,
+        identityProviderName: input.identityProviderName,
+        identityProviderType: input.identityProviderType,
+      },
+      options
+    );
   }
 
   /** `DeleteIpAccessSettings` - deletes IP access settings. */
-  async deleteIpAccessSettings(
+  deleteIpAccessSettings(
     input: { readonly ipAccessSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/ipAccessSettings/{ipAccessSettingsArn}", {
-      pathParams: { ipAccessSettingsArn: input.ipAccessSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(27, input.ipAccessSettingsArn, undefined, undefined, options);
   }
 
   /** `GetIpAccessSettings` - gets the IP access settings. */
@@ -994,11 +877,7 @@ export class WorkSpacesWebClient {
     input: { readonly ipAccessSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly ipAccessSettings?: IpAccessSettings }> {
-    return this.send("GET", "/ipAccessSettings/{ipAccessSettingsArn}", {
-      pathParams: { ipAccessSettingsArn: input.ipAccessSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(28, input.ipAccessSettingsArn, undefined, undefined, options);
   }
 
   /** `UpdateIpAccessSettings` - updates IP access settings. */
@@ -1012,25 +891,26 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly ipAccessSettings?: IpAccessSettings }> {
-    const { ipAccessSettingsArn, ...body } = input;
-    return this.send("PATCH", "/ipAccessSettings/{ipAccessSettingsArn}", {
-      pathParams: { ipAccessSettingsArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      29,
+      input.ipAccessSettingsArn,
+      undefined,
+      {
+        clientToken: input.clientToken,
+        description: input.description,
+        displayName: input.displayName,
+        ipRules: input.ipRules,
+      },
+      options
+    );
   }
 
   /** `DeleteNetworkSettings` - deletes network settings. */
-  async deleteNetworkSettings(
+  deleteNetworkSettings(
     input: { readonly networkSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/networkSettings/{networkSettingsArn}", {
-      pathParams: { networkSettingsArn: input.networkSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(30, input.networkSettingsArn, undefined, undefined, options);
   }
 
   /** `GetNetworkSettings` - gets the network settings. */
@@ -1038,11 +918,7 @@ export class WorkSpacesWebClient {
     input: { readonly networkSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly networkSettings?: NetworkSettings }> {
-    return this.send("GET", "/networkSettings/{networkSettingsArn}", {
-      pathParams: { networkSettingsArn: input.networkSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(31, input.networkSettingsArn, undefined, undefined, options);
   }
 
   /** `UpdateNetworkSettings` - updates network settings. */
@@ -1056,25 +932,23 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly networkSettings?: NetworkSettings }> {
-    const { networkSettingsArn, ...body } = input;
-    return this.send("PATCH", "/networkSettings/{networkSettingsArn}", {
-      pathParams: { networkSettingsArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      32,
+      input.networkSettingsArn,
+      undefined,
+      {
+        clientToken: input.clientToken,
+        securityGroupIds: input.securityGroupIds,
+        subnetIds: input.subnetIds,
+        vpcId: input.vpcId,
+      },
+      options
+    );
   }
 
   /** `DeletePortal` - deletes a web portal. */
-  async deletePortal(
-    input: { readonly portalArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+  deletePortal(input: { readonly portalArn: string }, options: RequestOptions = {}): Promise<void> {
+    return this.call(33, input.portalArn, undefined, undefined, options);
   }
 
   /** `GetPortal` - gets the web portal. */
@@ -1082,11 +956,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly portal?: Portal }> {
-    return this.send("GET", "/portals/{portalArn}", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(34, input.portalArn, undefined, undefined, options);
   }
 
   /** `UpdatePortal` - updates a web portal. */
@@ -1098,25 +968,21 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly portal?: Portal }> {
-    const { portalArn, ...body } = input;
-    return this.send("PUT", "/portals/{portalArn}", {
-      pathParams: { portalArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      35,
+      input.portalArn,
+      undefined,
+      { authenticationType: input.authenticationType, displayName: input.displayName },
+      options
+    );
   }
 
   /** `DeleteTrustStore` - deletes the trust store. */
-  async deleteTrustStore(
+  deleteTrustStore(
     input: { readonly trustStoreArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/trustStores/{trustStoreArn}", {
-      pathParams: { trustStoreArn: input.trustStoreArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(36, input.trustStoreArn, undefined, undefined, options);
   }
 
   /** `GetTrustStore` - gets the trust store. */
@@ -1124,11 +990,7 @@ export class WorkSpacesWebClient {
     input: { readonly trustStoreArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly trustStore?: TrustStore }> {
-    return this.send("GET", "/trustStores/{trustStoreArn}", {
-      pathParams: { trustStoreArn: input.trustStoreArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(37, input.trustStoreArn, undefined, undefined, options);
   }
 
   /** `UpdateTrustStore` - updates the trust store. */
@@ -1141,25 +1003,25 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly trustStoreArn?: string }> {
-    const { trustStoreArn, ...body } = input;
-    return this.send("PATCH", "/trustStores/{trustStoreArn}", {
-      pathParams: { trustStoreArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      38,
+      input.trustStoreArn,
+      undefined,
+      {
+        certificatesToAdd: input.certificatesToAdd,
+        certificatesToDelete: input.certificatesToDelete,
+        clientToken: input.clientToken,
+      },
+      options
+    );
   }
 
   /** `DeleteUserAccessLoggingSettings` - deletes user access logging settings. */
-  async deleteUserAccessLoggingSettings(
+  deleteUserAccessLoggingSettings(
     input: { readonly userAccessLoggingSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", {
-      pathParams: { userAccessLoggingSettingsArn: input.userAccessLoggingSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(39, input.userAccessLoggingSettingsArn, undefined, undefined, options);
   }
 
   /** `GetUserAccessLoggingSettings` - gets user access logging settings. */
@@ -1167,11 +1029,7 @@ export class WorkSpacesWebClient {
     input: { readonly userAccessLoggingSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly userAccessLoggingSettings?: UserAccessLoggingSettings }> {
-    return this.send("GET", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", {
-      pathParams: { userAccessLoggingSettingsArn: input.userAccessLoggingSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(40, input.userAccessLoggingSettingsArn, undefined, undefined, options);
   }
 
   /** `UpdateUserAccessLoggingSettings` - updates the user access logging settings. */
@@ -1183,25 +1041,21 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly userAccessLoggingSettings?: UserAccessLoggingSettings }> {
-    const { userAccessLoggingSettingsArn, ...body } = input;
-    return this.send("PATCH", "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}", {
-      pathParams: { userAccessLoggingSettingsArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      41,
+      input.userAccessLoggingSettingsArn,
+      undefined,
+      { clientToken: input.clientToken, kinesisStreamArn: input.kinesisStreamArn },
+      options
+    );
   }
 
   /** `DeleteUserSettings` - deletes user settings. */
-  async deleteUserSettings(
+  deleteUserSettings(
     input: { readonly userSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/userSettings/{userSettingsArn}", {
-      pathParams: { userSettingsArn: input.userSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(42, input.userSettingsArn, undefined, undefined, options);
   }
 
   /** `GetUserSettings` - gets user settings. */
@@ -1209,11 +1063,7 @@ export class WorkSpacesWebClient {
     input: { readonly userSettingsArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly userSettings?: UserSettings }> {
-    return this.send("GET", "/userSettings/{userSettingsArn}", {
-      pathParams: { userSettingsArn: input.userSettingsArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(43, input.userSettingsArn, undefined, undefined, options);
   }
 
   /** `UpdateUserSettings` - updates the user settings. */
@@ -1231,85 +1081,70 @@ export class WorkSpacesWebClient {
     },
     options: RequestOptions = {}
   ): Promise<{ readonly userSettings?: UserSettings }> {
-    const { userSettingsArn, ...body } = input;
-    return this.send("PATCH", "/userSettings/{userSettingsArn}", {
-      pathParams: { userSettingsArn },
-      body,
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      44,
+      input.userSettingsArn,
+      undefined,
+      {
+        clientToken: input.clientToken,
+        copyAllowed: input.copyAllowed,
+        disconnectTimeoutInMinutes: input.disconnectTimeoutInMinutes,
+        downloadAllowed: input.downloadAllowed,
+        idleDisconnectTimeoutInMinutes: input.idleDisconnectTimeoutInMinutes,
+        pasteAllowed: input.pasteAllowed,
+        printAllowed: input.printAllowed,
+        uploadAllowed: input.uploadAllowed,
+      },
+      options
+    );
   }
 
   /** `DisassociateBrowserSettings` - disassociates browser settings from a web portal. */
-  async disassociateBrowserSettings(
+  disassociateBrowserSettings(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/browserSettings", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(45, input.portalArn, undefined, undefined, options);
   }
 
   /** `DisassociateIpAccessSettings` - disassociates IP access settings from a web portal. */
-  async disassociateIpAccessSettings(
+  disassociateIpAccessSettings(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/ipAccessSettings", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(46, input.portalArn, undefined, undefined, options);
   }
 
   /** `DisassociateNetworkSettings` - disassociates network settings from a web portal. */
-  async disassociateNetworkSettings(
+  disassociateNetworkSettings(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/networkSettings", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(47, input.portalArn, undefined, undefined, options);
   }
 
   /** `DisassociateTrustStore` - disassociates a trust store from a web portal. */
-  async disassociateTrustStore(
+  disassociateTrustStore(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/trustStores", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(48, input.portalArn, undefined, undefined, options);
   }
 
   /** `DisassociateUserAccessLoggingSettings` - disassociates user access logging settings from a web portal. */
-  async disassociateUserAccessLoggingSettings(
+  disassociateUserAccessLoggingSettings(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/userAccessLoggingSettings", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(49, input.portalArn, undefined, undefined, options);
   }
 
   /** `DisassociateUserSettings` - disassociates user settings from a web portal. */
-  async disassociateUserSettings(
+  disassociateUserSettings(
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/portals/{portalArn}/userSettings", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(50, input.portalArn, undefined, undefined, options);
   }
 
   /** `GetPortalServiceProviderMetadata` - gets the service provider metadata. */
@@ -1317,11 +1152,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly portalArn?: string; readonly serviceProviderSamlMetadata?: string }> {
-    return this.send("GET", "/portalIdp/{portalArn}", {
-      pathParams: { portalArn: input.portalArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(51, input.portalArn, undefined, undefined, options);
   }
 
   /** `GetTrustStoreCertificate` - gets the trust store certificate. */
@@ -1329,12 +1160,7 @@ export class WorkSpacesWebClient {
     input: { readonly trustStoreArn: string; readonly thumbprint: string },
     options: RequestOptions = {}
   ): Promise<{ readonly certificate?: Certificate; readonly trustStoreArn?: string }> {
-    return this.send("GET", "/trustStores/{trustStoreArn}/certificate#thumbprint", {
-      pathParams: { trustStoreArn: input.trustStoreArn },
-      query: { thumbprint: input.thumbprint },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(52, input.trustStoreArn, { thumbprint: input.thumbprint }, undefined, options);
   }
 
   /** `ListIdentityProviders` - retrieves a list of identity providers for a web portal. */
@@ -1342,12 +1168,7 @@ export class WorkSpacesWebClient {
     input: { readonly portalArn: string } & Pagination,
     options: RequestOptions = {}
   ): Promise<{ readonly identityProviders?: readonly IdentityProviderSummary[]; readonly nextToken?: string }> {
-    return this.send("GET", "/portals/{portalArn}/identityProviders", {
-      pathParams: { portalArn: input.portalArn },
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(53, input.portalArn, page(input), undefined, options);
   }
 
   /** `ListTagsForResource` - retrieves a list of tags for a resource. */
@@ -1355,24 +1176,21 @@ export class WorkSpacesWebClient {
     input: { readonly resourceArn: string },
     options: RequestOptions = {}
   ): Promise<{ readonly tags?: readonly Tag[] }> {
-    return this.send("GET", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: input.resourceArn },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(54, input.resourceArn, undefined, undefined, options);
   }
 
   /** `TagResource` - adds or overwrites one or more tags for the specified resource. */
-  async tagResource(
+  tagResource(
     input: { readonly resourceArn: string; readonly tags: readonly Tag[]; readonly clientToken?: string },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("POST", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: input.resourceArn },
-      body: { tags: input.tags, clientToken: input.clientToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(
+      55,
+      input.resourceArn,
+      undefined,
+      { tags: input.tags, clientToken: input.clientToken },
+      options
+    );
   }
 
   /** `ListTrustStoreCertificates` - retrieves a list of trust store certificates. */
@@ -1384,22 +1202,30 @@ export class WorkSpacesWebClient {
     readonly nextToken?: string;
     readonly trustStoreArn?: string;
   }> {
-    return this.send("GET", "/trustStores/{trustStoreArn}/certificates", {
-      pathParams: { trustStoreArn: input.trustStoreArn },
-      query: { maxResults: input.maxResults, nextToken: input.nextToken },
-      headers: options.headers,
-      signal: options.signal,
-    });
+    return this.call(56, input.trustStoreArn, page(input), undefined, options);
   }
 
   /** `UntagResource` - removes one or more tags from the specified resource. */
-  async untagResource(
+  untagResource(
     input: { readonly resourceArn: string; readonly tagKeys: readonly string[] },
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.send("DELETE", "/tags/{resourceArn}#tagKeys", {
-      pathParams: { resourceArn: input.resourceArn },
-      query: { tagKeys: input.tagKeys },
+    return this.call(57, input.resourceArn, { tagKeys: input.tagKeys }, undefined, options);
+  }
+
+  private call<T>(
+    route: number,
+    pathValue?: PathParam,
+    query?: Readonly<Record<string, QueryValue>>,
+    body?: unknown,
+    options: RequestOptions = {}
+  ): Promise<T> {
+    const [method = "", path = ""] = ROUTES[route] ?? [];
+    const key = pathValue === undefined ? undefined : SLOT.exec(path)?.[1];
+    return this.send<T>(method, path, {
+      pathParams: key === undefined || pathValue === undefined ? undefined : { [key]: pathValue },
+      query,
+      body,
       headers: options.headers,
       signal: options.signal,
     });
@@ -1421,8 +1247,7 @@ export class WorkSpacesWebClient {
 
   private async send<T>(method: string, path: string, init: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
-    const payload =
-      init.body === undefined ? undefined : JSON.stringify(sanitizeBody(init.body));
+    const payload = init.body === undefined ? undefined : JSON.stringify(sanitizeBody(init.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1434,14 +1259,14 @@ export class WorkSpacesWebClient {
         const headers = new Headers();
         const merged: Record<string, string> = { ...this.headers, ...(init.headers ?? {}) };
         for (const key of Object.keys(merged)) {
-          if (UNSAFE_KEYS.has(key)) {
+          if (UNSAFE.has(key)) {
             throw new Error(`Unsafe header name: ${key}`);
           }
           const value = merged[key];
           if (value === undefined) {
             continue;
           }
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers.set(headerName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -1449,7 +1274,7 @@ export class WorkSpacesWebClient {
         }
         const auth = await this.authHeader();
         if (auth) {
-          headers.set("Authorization", sanitizeHeaderValue(auth));
+          headers.set("Authorization", headerValue(auth));
         }
 
         const response = await this.fetchFn(url, {
@@ -1458,21 +1283,18 @@ export class WorkSpacesWebClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         const code = errorCode(parsed);
         throw new ApiError(
-          redactSecrets(
-            `${method} ${path} failed with HTTP ${response.status}${code ? ` (${code})` : ""}`
-          ),
+          redactSecrets(`${method} ${path} failed with HTTP ${response.status}${code ? ` (${code})` : ""}`),
           response.status,
           parsed,
           code
