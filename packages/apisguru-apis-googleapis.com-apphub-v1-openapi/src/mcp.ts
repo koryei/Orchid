@@ -3,10 +3,13 @@
  *
  * Every OpenAPI operation is exposed as an MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Both are generated from the compact row table in `./endpoints`, so adding an
+ * operation never means writing a tool by hand.
  */
 import { z } from "zod";
 import type { AppHubClient } from "./client";
 import { AppHubClient as AppHubClientImpl } from "./client";
+import { ROWS, templateKeys } from "./endpoints";
 import { MCP_JSON_LIMITS, assertSafeJson } from "./security";
 
 /** Upper bound for free-form query strings. */
@@ -22,38 +25,7 @@ function hasNoCrlf(value: string): boolean {
   return !/[\r\n]/.test(value);
 }
 
-/** Bounded, CRLF-free free-form text. */
 const safeText = z.string().max(MAX_TEXT).refine(hasNoCrlf, "must not contain CRLF");
-
-/** Optional bounded text. */
-const optionalText = safeText.optional();
-
-/** A single resource-name path parameter. */
-const pathParam = z.string().min(1).max(MAX_PATH_PARAM).refine(hasNoCrlf, "must not contain CRLF");
-
-/** Query parameters accepted by every App Hub operation. */
-const commonQueryShape = {
-  "$.xgafv": z.enum(["1", "2"]).optional(),
-  access_token: optionalText,
-  alt: z.enum(["json", "media", "proto"]).optional(),
-  callback: optionalText,
-  fields: optionalText,
-  key: optionalText,
-  oauth_token: optionalText,
-  prettyPrint: z.boolean().optional(),
-  quotaUser: optionalText,
-  upload_protocol: optionalText,
-  uploadType: optionalText,
-};
-
-/** Standard list paging parameters. */
-const pagingShape = {
-  pageSize: z.number().int().positive().max(1000).optional(),
-  pageToken: optionalText,
-};
-
-/** Optional request id used for idempotent retries. */
-const requestIdSchema = z.string().max(64).uuid().optional();
 
 /** Contact information of stakeholders. */
 export const contactInfoSchema = z
@@ -187,7 +159,9 @@ export const policySchema = z
               .array(
                 z
                   .object({
-                    logType: z.enum(["LOG_TYPE_UNSPECIFIED", "ADMIN_READ", "DATA_WRITE", "DATA_READ"]).optional(),
+                    logType: z
+                      .enum(["LOG_TYPE_UNSPECIFIED", "ADMIN_READ", "DATA_WRITE", "DATA_READ"])
+                      .optional(),
                     exemptedMembers: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).optional(),
                   })
                   .strict(),
@@ -213,452 +187,133 @@ export const testIamPermissionsRequestSchema = z
   .object({ permissions: z.array(z.string().max(256)).max(MAX_ARRAY).optional() })
   .strict();
 
-/** Request message for `CancelOperation`. */
-export const cancelOperationRequestSchema = z.object({}).strict();
-
-/** Request message for `DetachServiceProjectAttachment`. */
-export const detachServiceProjectAttachmentRequestSchema = z.object({}).strict();
-
-/** Schema for tools that take no request body. */
+/** Empty request message used by body-carrying operations without fields. */
 export const emptyInputSchema = z.object({}).strict();
 
 /** A single MCP tool definition. */
 export interface McpTool {
   readonly name: string;
   readonly description: string;
-  /** HTTP method of the underlying OpenAPI operation. */
   readonly method: string;
-  /** Path template of the underlying OpenAPI operation. */
   readonly path: string;
   readonly operationId: string;
   readonly inputSchema: z.ZodType<unknown, z.ZodTypeDef, unknown>;
-  /** Executes the tool against a configured SDK client. */
   readonly handler: (client: AppHubClient, args: unknown) => Promise<unknown>;
 }
 
-const deleteServiceProjectAttachmentInput = z
-  .object({ name: pathParam, requestId: requestIdSchema, ...commonQueryShape })
-  .strict();
+/** Body schema for each operation that accepts one. */
+const BODY_SCHEMAS: Record<string, z.ZodType<unknown, z.ZodTypeDef, unknown>> = {
+  patch_workload: workloadSchema,
+  cancel_operation: emptyInputSchema,
+  detach_service_project_attachment: emptyInputSchema,
+  create_application: applicationSchema,
+  create_service_project_attachment: serviceProjectAttachmentSchema,
+  create_service: serviceSchema,
+  create_workload: workloadSchema,
+  set_iam_policy: setIamPolicyRequestSchema,
+  test_iam_permissions: testIamPermissionsRequestSchema,
+};
 
-const getServiceProjectAttachmentInput = z
-  .object({ name: pathParam, ...commonQueryShape })
-  .strict();
+/** Nominal type of a request body carried by an MCP tool argument. */
+interface RequestBody {
+  readonly [key: string]: unknown;
+}
 
-const patchWorkloadInput = z
-  .object({
-    name: pathParam,
-    requestId: requestIdSchema,
-    updateMask: optionalText,
-    workload: workloadSchema,
-    ...commonQueryShape,
-  })
-  .strict();
+/** Argument name carrying the request body for each operation. */
+const BODY_ARG: Record<string, string> = {
+  patch_workload: "workload",
+  create_application: "application",
+  create_service_project_attachment: "serviceProjectAttachment",
+  create_service: "service",
+  create_workload: "workload",
+};
 
-const listLocationsInput = z
-  .object({
-    name: pathParam,
-    filter: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
+/** Optional operation-specific fields beyond the path and common ones. */
+function extraShape(name: string): Record<string, z.ZodTypeAny> {
+  if (name.startsWith("list_")) {
+    return {
+      filter: safeText.optional(),
+      orderBy: safeText.optional(),
+      pageSize: z.number().int().positive().max(1000).optional(),
+      pageToken: safeText.optional(),
+    };
+  }
+  if (name.startsWith("create_")) {
+    const idField = `${name.slice("create_".length)}Id`;
+    return { [idField]: safeText.optional(), requestId: z.string().max(64).uuid().optional() };
+  }
+  if (name === "delete_service_project_attachment") {
+    return { requestId: z.string().max(64).uuid().optional() };
+  }
+  if (name === "patch_workload") {
+    return { requestId: z.string().max(64).uuid().optional(), updateMask: safeText.optional() };
+  }
+  if (name === "get_iam_policy") {
+    return { "options.requestedPolicyVersion": z.number().int().min(0).max(3).optional() };
+  }
+  return {};
+}
 
-const listOperationsInput = z
-  .object({
-    name: pathParam,
-    filter: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
+/** Query parameters accepted by every operation. */
+const COMMON_SHAPE = {
+  "$.xgafv": z.enum(["1", "2"]).optional(),
+  access_token: safeText.optional(),
+  alt: z.enum(["json", "media", "proto"]).optional(),
+  callback: safeText.optional(),
+  fields: safeText.optional(),
+  key: safeText.optional(),
+  oauth_token: safeText.optional(),
+  prettyPrint: z.boolean().optional(),
+  quotaUser: safeText.optional(),
+  upload_protocol: safeText.optional(),
+  uploadType: safeText.optional(),
+};
 
-const cancelOperationInput = z
-  .object({ name: pathParam, body: cancelOperationRequestSchema.optional(), ...commonQueryShape })
-  .strict();
+function buildInputSchema(name: string, path: string): z.ZodType<unknown, z.ZodTypeDef, unknown> {
+  const shape: Record<string, z.ZodTypeAny> = { ...COMMON_SHAPE, ...extraShape(name) };
+  for (const key of templateKeys(path)) {
+    shape[key] = z.string().min(1).max(MAX_PATH_PARAM).refine(hasNoCrlf, "must not contain CRLF");
+  }
+  const bodySchema = BODY_SCHEMAS[name];
+  if (bodySchema) shape[BODY_ARG[name] ?? "body"] = bodySchema.optional();
+  return z.object(shape).strict() as unknown as z.ZodType<unknown, z.ZodTypeDef, unknown>;
+}
 
-const detachServiceProjectAttachmentInput = z
-  .object({
-    name: pathParam,
-    body: detachServiceProjectAttachmentRequestSchema.optional(),
-    ...commonQueryShape,
-  })
-  .strict();
-
-const lookupServiceProjectAttachmentInput = z
-  .object({ name: pathParam, ...commonQueryShape })
-  .strict();
-
-const listApplicationsInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const createApplicationInput = z
-  .object({
-    parent: pathParam,
-    applicationId: optionalText,
-    requestId: requestIdSchema,
-    application: applicationSchema,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const listDiscoveredServicesInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const listDiscoveredWorkloadsInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const listServiceProjectAttachmentsInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const createServiceProjectAttachmentInput = z
-  .object({
-    parent: pathParam,
-    serviceProjectAttachmentId: optionalText,
-    requestId: requestIdSchema,
-    serviceProjectAttachment: serviceProjectAttachmentSchema,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const listServicesInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const createServiceInput = z
-  .object({
-    parent: pathParam,
-    serviceId: optionalText,
-    requestId: requestIdSchema,
-    service: serviceSchema,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const listWorkloadsInput = z
-  .object({
-    parent: pathParam,
-    filter: optionalText,
-    orderBy: optionalText,
-    ...pagingShape,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const createWorkloadInput = z
-  .object({
-    parent: pathParam,
-    workloadId: optionalText,
-    requestId: requestIdSchema,
-    workload: workloadSchema,
-    ...commonQueryShape,
-  })
-  .strict();
-
-const getIamPolicyInput = z
-  .object({
-    resource: pathParam,
-    "options.requestedPolicyVersion": z.number().int().min(0).max(3).optional(),
-    ...commonQueryShape,
-  })
-  .strict();
-
-const setIamPolicyInput = z
-  .object({ resource: pathParam, body: setIamPolicyRequestSchema, ...commonQueryShape })
-  .strict();
-
-const testIamPermissionsInput = z
-  .object({ resource: pathParam, body: testIamPermissionsRequestSchema, ...commonQueryShape })
-  .strict();
+function buildTool(method: string, path: string, name: string): McpTool {
+  const inputSchema = buildInputSchema(name, path);
+  const keys = templateKeys(path);
+  const bodyArg = BODY_ARG[name] ?? "body";
+  const takesBody = Boolean(BODY_SCHEMAS[name]);
+  return {
+    name,
+    description: `App Hub operation \`${name}\` (${name.replace(/_/g, " ")}).`,
+    method,
+    path,
+    operationId: `apphub.projects.locations.${name.replace(/_/g, ".")}`,
+    inputSchema,
+    handler: async (client, args) => {
+      const parsed = inputSchema.parse(args) as Record<string, unknown>;
+      const query: Record<string, unknown> = {};
+      const pathParams: Record<string, string> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (takesBody && key === bodyArg) continue;
+        if (keys.includes(key)) {
+          if (typeof value === "string") pathParams[key] = value;
+          continue;
+        }
+        query[key] = value;
+      }
+      const body = takesBody ? ((parsed[bodyArg] as RequestBody | undefined) ?? {}) : undefined;
+      return client.request<unknown>(
+        { method, path, operationId: name },
+        { pathParams, query, body },
+      );
+    },
+  };
+}
 
 /** Manifest of every MCP tool exposed by this server. */
-export const MCP_TOOLS: readonly McpTool[] = [
-  {
-    name: "delete_service_project_attachment",
-    description: "Deletes a service project attached to the host project.",
-    method: "DELETE",
-    path: "/v1/{name}",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.delete",
-    inputSchema: deleteServiceProjectAttachmentInput,
-    handler: async (client, args) => {
-      const { name, ...query } = deleteServiceProjectAttachmentInput.parse(args);
-      return client.deleteServiceProjectAttachment({ name, ...query });
-    },
-  },
-  {
-    name: "get_service_project_attachment",
-    description: "Gets a service project attached to the host project.",
-    method: "GET",
-    path: "/v1/{name}",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.get",
-    inputSchema: getServiceProjectAttachmentInput,
-    handler: async (client, args) => {
-      const { name, ...query } = getServiceProjectAttachmentInput.parse(args);
-      return client.getServiceProjectAttachment({ name, ...query });
-    },
-  },
-  {
-    name: "patch_workload",
-    description: "Updates a Workload in an Application using the supplied field mask.",
-    method: "PATCH",
-    path: "/v1/{name}",
-    operationId: "apphub.projects.locations.applications.workloads.patch",
-    inputSchema: patchWorkloadInput,
-    handler: async (client, args) => {
-      const { name, workload, ...query } = patchWorkloadInput.parse(args);
-      return client.patchWorkload({ name, ...query }, workload);
-    },
-  },
-  {
-    name: "list_locations",
-    description: "Lists information about the supported locations for this service.",
-    method: "GET",
-    path: "/v1/{name}/locations",
-    operationId: "apphub.projects.locations.list",
-    inputSchema: listLocationsInput,
-    handler: async (client, args) => {
-      const { name, ...query } = listLocationsInput.parse(args);
-      return client.listLocations({ name, ...query });
-    },
-  },
-  {
-    name: "list_operations",
-    description: "Lists operations that match the specified filter in the request.",
-    method: "GET",
-    path: "/v1/{name}/operations",
-    operationId: "apphub.projects.locations.operations.list",
-    inputSchema: listOperationsInput,
-    handler: async (client, args) => {
-      const { name, ...query } = listOperationsInput.parse(args);
-      return client.listOperations({ name, ...query });
-    },
-  },
-  {
-    name: "cancel_operation",
-    description: "Starts asynchronous cancellation on a long-running operation.",
-    method: "POST",
-    path: "/v1/{name}:cancel",
-    operationId: "apphub.projects.locations.operations.cancel",
-    inputSchema: cancelOperationInput,
-    handler: async (client, args) => {
-      const { name, body, ...query } = cancelOperationInput.parse(args);
-      return client.cancelOperation({ name, ...query }, body ?? {});
-    },
-  },
-  {
-    name: "detach_service_project_attachment",
-    description: "Detaches a service project from a host project.",
-    method: "POST",
-    path: "/v1/{name}:detachServiceProjectAttachment",
-    operationId: "apphub.projects.locations.detachServiceProjectAttachment",
-    inputSchema: detachServiceProjectAttachmentInput,
-    handler: async (client, args) => {
-      const { name, body, ...query } = detachServiceProjectAttachmentInput.parse(args);
-      return client.detachServiceProjectAttachment({ name, ...query }, body ?? {});
-    },
-  },
-  {
-    name: "lookup_service_project_attachment",
-    description: "Looks up a service project attachment from either a host or service project.",
-    method: "GET",
-    path: "/v1/{name}:lookupServiceProjectAttachment",
-    operationId: "apphub.projects.locations.lookupServiceProjectAttachment",
-    inputSchema: lookupServiceProjectAttachmentInput,
-    handler: async (client, args) => {
-      const { name, ...query } = lookupServiceProjectAttachmentInput.parse(args);
-      return client.lookupServiceProjectAttachment({ name, ...query });
-    },
-  },
-  {
-    name: "list_applications",
-    description: "Lists Applications in a host project and location.",
-    method: "GET",
-    path: "/v1/{parent}/applications",
-    operationId: "apphub.projects.locations.applications.list",
-    inputSchema: listApplicationsInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listApplicationsInput.parse(args);
-      return client.listApplications({ parent, ...query });
-    },
-  },
-  {
-    name: "create_application",
-    description: "Creates an Application in a host project and location.",
-    method: "POST",
-    path: "/v1/{parent}/applications",
-    operationId: "apphub.projects.locations.applications.create",
-    inputSchema: createApplicationInput,
-    handler: async (client, args) => {
-      const { parent, application, ...query } = createApplicationInput.parse(args);
-      return client.createApplication({ parent, ...query }, application);
-    },
-  },
-  {
-    name: "list_discovered_services",
-    description: "Lists discovered services that can be added to an application.",
-    method: "GET",
-    path: "/v1/{parent}/discoveredServices",
-    operationId: "apphub.projects.locations.discoveredServices.list",
-    inputSchema: listDiscoveredServicesInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listDiscoveredServicesInput.parse(args);
-      return client.listDiscoveredServices({ parent, ...query });
-    },
-  },
-  {
-    name: "list_discovered_workloads",
-    description: "Lists discovered workloads that can be added to an application.",
-    method: "GET",
-    path: "/v1/{parent}/discoveredWorkloads",
-    operationId: "apphub.projects.locations.discoveredWorkloads.list",
-    inputSchema: listDiscoveredWorkloadsInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listDiscoveredWorkloadsInput.parse(args);
-      return client.listDiscoveredWorkloads({ parent, ...query });
-    },
-  },
-  {
-    name: "list_service_project_attachments",
-    description: "Lists service projects attached to the host project.",
-    method: "GET",
-    path: "/v1/{parent}/serviceProjectAttachments",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.list",
-    inputSchema: listServiceProjectAttachmentsInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listServiceProjectAttachmentsInput.parse(args);
-      return client.listServiceProjectAttachments({ parent, ...query });
-    },
-  },
-  {
-    name: "create_service_project_attachment",
-    description: "Attaches a service project to the host project.",
-    method: "POST",
-    path: "/v1/{parent}/serviceProjectAttachments",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.create",
-    inputSchema: createServiceProjectAttachmentInput,
-    handler: async (client, args) => {
-      const { parent, serviceProjectAttachment, ...query } = createServiceProjectAttachmentInput.parse(args);
-      return client.createServiceProjectAttachment({ parent, ...query }, serviceProjectAttachment);
-    },
-  },
-  {
-    name: "list_services",
-    description: "Lists Services in an Application.",
-    method: "GET",
-    path: "/v1/{parent}/services",
-    operationId: "apphub.projects.locations.applications.services.list",
-    inputSchema: listServicesInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listServicesInput.parse(args);
-      return client.listServices({ parent, ...query });
-    },
-  },
-  {
-    name: "create_service",
-    description: "Creates a Service in an Application.",
-    method: "POST",
-    path: "/v1/{parent}/services",
-    operationId: "apphub.projects.locations.applications.services.create",
-    inputSchema: createServiceInput,
-    handler: async (client, args) => {
-      const { parent, service, ...query } = createServiceInput.parse(args);
-      return client.createService({ parent, ...query }, service);
-    },
-  },
-  {
-    name: "list_workloads",
-    description: "Lists Workloads in an Application.",
-    method: "GET",
-    path: "/v1/{parent}/workloads",
-    operationId: "apphub.projects.locations.applications.workloads.list",
-    inputSchema: listWorkloadsInput,
-    handler: async (client, args) => {
-      const { parent, ...query } = listWorkloadsInput.parse(args);
-      return client.listWorkloads({ parent, ...query });
-    },
-  },
-  {
-    name: "create_workload",
-    description: "Creates a Workload in an Application.",
-    method: "POST",
-    path: "/v1/{parent}/workloads",
-    operationId: "apphub.projects.locations.applications.workloads.create",
-    inputSchema: createWorkloadInput,
-    handler: async (client, args) => {
-      const { parent, workload, ...query } = createWorkloadInput.parse(args);
-      return client.createWorkload({ parent, ...query }, workload);
-    },
-  },
-  {
-    name: "get_iam_policy",
-    description: "Gets the access control policy for a resource.",
-    method: "GET",
-    path: "/v1/{resource}:getIamPolicy",
-    operationId: "apphub.projects.locations.applications.getIamPolicy",
-    inputSchema: getIamPolicyInput,
-    handler: async (client, args) => {
-      const { resource, ...query } = getIamPolicyInput.parse(args);
-      return client.getIamPolicy({ resource, ...query });
-    },
-  },
-  {
-    name: "set_iam_policy",
-    description: "Sets the access control policy on the specified resource, replacing any existing policy.",
-    method: "POST",
-    path: "/v1/{resource}:setIamPolicy",
-    operationId: "apphub.projects.locations.applications.setIamPolicy",
-    inputSchema: setIamPolicyInput,
-    handler: async (client, args) => {
-      const { resource, body, ...query } = setIamPolicyInput.parse(args);
-      return client.setIamPolicy({ resource, ...query }, body);
-    },
-  },
-  {
-    name: "test_iam_permissions",
-    description: "Returns permissions that a caller has on the specified resource.",
-    method: "POST",
-    path: "/v1/{resource}:testIamPermissions",
-    operationId: "apphub.projects.locations.applications.testIamPermissions",
-    inputSchema: testIamPermissionsInput,
-    handler: async (client, args) => {
-      const { resource, body, ...query } = testIamPermissionsInput.parse(args);
-      return client.testIamPermissions({ resource, ...query }, body);
-    },
-  },
-];
+export const MCP_TOOLS: readonly McpTool[] = ROWS.map((row) => buildTool(row[0], row[1], row[2]));
 
 /** Look up a tool by its MCP name. */
 export function findTool(name: string): McpTool | undefined {
@@ -673,9 +328,7 @@ export function findTool(name: string): McpTool | undefined {
  */
 export async function callTool(client: AppHubClient, name: string, args: unknown): Promise<unknown> {
   const tool = findTool(name);
-  if (!tool) {
-    throw new Error(`Unknown MCP tool: ${name}`);
-  }
+  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
   assertSafeJson(args, MCP_JSON_LIMITS);
   return tool.handler(client, args);
 }
