@@ -621,9 +621,21 @@ function gateway(p: ApplicationGatewayParams): string {
   return `${group(p)}/${seg(p.applicationGatewayName, "applicationGatewayName")}`;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Abortable backoff; rejects as soon as `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted === true) {
+    return Promise.reject(new Error("Request aborted by caller"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted by caller"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -821,6 +833,9 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, query);
     for (let attempt = 0; ; attempt += 1) {
+      if (options.signal?.aborted === true) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const relay = (): void => controller.abort();
@@ -845,7 +860,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.delay(response, attempt));
+          await sleep(this.delay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -853,7 +868,7 @@ export class OrchidClient {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(this.baseDelayMs * (attempt + 1), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", relay);
