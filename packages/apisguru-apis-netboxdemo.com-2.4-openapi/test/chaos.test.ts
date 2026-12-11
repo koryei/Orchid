@@ -226,11 +226,13 @@ describe("stateful chaos mock: payload edge cases", () => {
     route("/chaos/concurrent", (_req, attempt) => json({ attempt }));
     const client = createClient({ baseUrl });
     const results = await Promise.all([
-      client.request("GET", "/chaos/concurrent"),
-      client.request("GET", "/chaos/concurrent"),
-      client.request("GET", "/chaos/concurrent"),
+      client.request<{ attempt: number }>("GET", "/chaos/concurrent"),
+      client.request<{ attempt: number }>("GET", "/chaos/concurrent"),
+      client.request<{ attempt: number }>("GET", "/chaos/concurrent"),
     ]);
-    expect(results).toEqual([{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }]);
+    const observed = results.map((entry) => entry.attempt).sort((a, b) => a - b);
+    expect(observed).toEqual([1, 2, 3]);
+    expect(new Set(observed).size).toBe(3);
   });
 
   test("path parameters are encoded into the request URL", async () => {

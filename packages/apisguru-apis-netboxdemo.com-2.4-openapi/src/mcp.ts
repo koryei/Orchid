@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type EndpointSpec } from "./client";
+import { assertSafePayload, isHostilePathValue, redact } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,22 +36,61 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-netboxdemo.com-2.4-openapi";
 const SERVER_VERSION = "2.4";
+const MAX_PATH_PARAMS = 8;
+const MAX_QUERY_KEYS = 64;
+const MAX_QUERY_VALUE = 2_048;
+const MAX_TOOL_NAME = 200;
+const MAX_MESSAGE = 300;
 
 const pathParams = (path: string): string[] =>
-  [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((name) => name.length > 0);
+  [...path.matchAll(/\{([^}]+)\}/g)]
+    .map((match) => match[1] ?? "")
+    .filter((name) => name.length > 0)
+    .slice(0, MAX_PATH_PARAMS);
 
-const queryValue = z.union([z.string(), z.number(), z.boolean()]);
+const safeString = (label: string, max: number, min = 0): z.ZodType<string> =>
+  z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !/[\r\n\u0000]/.test(value), `${label} must not contain control characters`);
+
+const queryValue = z.union([safeString("query value", MAX_QUERY_VALUE), z.number(), z.boolean()]);
+
+const queryKey = safeString("query key", 128).refine(
+  (key) => key !== "__proto__" && key !== "constructor" && key !== "prototype",
+  { message: "Illegal query key" }
+);
+
+const pathValue = z
+  .union([safeString("path value", 512, 1), z.number()])
+  .refine((value) => !isHostilePathValue(String(value)), { message: "Illegal path parameter" });
+
+const queryRecord = z.record(queryKey, queryValue).refine((record) => Object.keys(record).length <= MAX_QUERY_KEYS, {
+  message: "Too many query parameters",
+});
+
+const jsonBody = z
+  .union([z.record(z.string(), z.unknown()), z.array(z.unknown())])
+  .refine((value) => {
+    try {
+      assertSafePayload(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Unsafe JSON payload");
 
 function schemaFor(path: string): z.ZodTypeAny {
   const names = pathParams(path);
   const pathShape: Record<string, z.ZodTypeAny> = {};
   for (const name of names) {
-    pathShape[name] = z.union([z.string().min(1), z.number()]).describe(`Path parameter ${name}`);
+    pathShape[name] = pathValue.describe(`Path parameter ${name}`);
   }
   const base = z
     .object({
-      query: z.record(z.string(), queryValue).optional().describe("Query string parameters"),
-      body: z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional().describe("JSON request body"),
+      query: queryRecord.optional().describe("Query string parameters"),
+      body: jsonBody.optional().describe("JSON request body"),
     })
     .strict();
   return names.length === 0 ? base : base.extend({ path: z.object(pathShape).strict() }).strict();
@@ -72,16 +112,18 @@ function textResult(data: unknown): McpToolResult {
   } else if (data === undefined || data === null) {
     text = "OK";
   } else {
-    text = JSON.stringify(data);
+    text = JSON.stringify(data) ?? "OK";
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: text.slice(0, MAX_QUERY_VALUE) }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/** Error envelope that never echoes credentials or control characters. */
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const clean = redact(raw.replace(/[\r\n\t]+/g, " ").trim(), secrets).slice(0, MAX_MESSAGE);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${clean}` : clean }],
     isError: true,
   };
 }
@@ -106,7 +148,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       handler: async (input: unknown): Promise<McpToolResult> => {
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(parsed.error);
+          return errorResult(new Error("Invalid tool input"));
         }
         const value = parsed.data as ParsedInput;
         try {
@@ -140,9 +182,9 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name: string, input: unknown): Promise<McpToolResult> => {
-      const tool = byName.get(name);
+      const tool = typeof name === "string" && name.length <= MAX_TOOL_NAME ? byName.get(name) : undefined;
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

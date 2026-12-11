@@ -3,8 +3,11 @@
  * (`apisguru-apis-netboxdemo.com-2.4-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (base URL, path parameters, query values, headers,
+ * JSON bodies, tokens) passes through the pure guards in `./guard`.
  */
 import { isAborted } from "./signal";
+import { assertHeader, assertHeaders, assertQueryValue, assertSafePayload, assertSameOrigin, encodePathValue, hasControlChars, redact } from "./guard";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -83,7 +86,7 @@ export class TimeoutError extends Error {
 
 const DEFAULT_BASE_URL = "http://netboxdemo.com/api";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const CRLF = /\r\n|\r|\n/;
+const MAX_DETAIL_CHARS = 200;
 
 /**
  * Operation table generated from the OpenAPI document: `METHOD path operationId`
@@ -479,6 +482,31 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function normalizeBaseUrl(value: string): URL {
+  const url = new URL(value);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("Unsupported protocol");
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("URL credentials are not allowed");
+  }
+  return url;
+}
+
+/** Short, sanitised, credential-free description of an upstream error body. */
+function describeBody(body: unknown, secrets: readonly string[]): string {
+  let text: string;
+  if (typeof body === "string") {
+    text = body;
+  } else if (body === undefined) {
+    text = "";
+  } else {
+    text = JSON.stringify(body) ?? "";
+  }
+  const flat = text.replace(/[\r\n\t]+/g, " ").trim();
+  return redact(flat.slice(0, MAX_DETAIL_CHARS), secrets);
+}
+
 /**
  * Typed client for the NetBox API.
  *
@@ -488,6 +516,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -497,36 +526,32 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
+    const base = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.origin = base.origin;
+    if (options.token !== undefined && hasControlChars(options.token)) {
+      throw new Error("Invalid token");
+    }
     this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.headers = assertHeaders(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
-    for (const [key, value] of Object.entries(this.headers)) {
-      if (CRLF.test(key) || CRLF.test(value)) {
-        throw new Error("Invalid CRLF sequence in header");
-      }
-    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/\s/.test(path) || path.includes("\\")) {
+      throw new Error("Illegal characters in request path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const origin = new URL(base).origin;
-    const url = new URL(`${base}${relative}`);
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
+    const url = assertSameOrigin(new URL(`${base}${relative}`), this.origin);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(assertQueryValue(key, key), assertQueryValue(key, String(value)));
       }
     }
     return url;
@@ -539,7 +564,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      return encodePathValue(value);
     });
   }
 
@@ -550,6 +575,12 @@ export class OrchidClient {
     params: OperationParams = {},
     options: RequestOptions = {}
   ): Promise<T> {
+    if (!/^[A-Za-z]+$/.test(method)) {
+      throw new Error("Invalid HTTP method");
+    }
+    if (params.body !== undefined) {
+      assertSafePayload(params.body);
+    }
     const target = this.expandPath(path, params.path);
     const url = this.buildUrl(target, params.query);
     const upperMethod = method.toUpperCase();
@@ -570,11 +601,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, value);
+          headers.set(assertHeader(key, value), value);
         }
         headers.set("Accept", "application/json");
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${this.token}`);
+          headers.set("Authorization", `Bearer ${assertHeader("Authorization", this.token)}`);
         }
         let payload: string | undefined;
         if (params.body !== undefined) {
@@ -598,7 +629,9 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${upperMethod} ${target}`, response.status, parsed);
+        const detail = describeBody(parsed, this.secretList());
+        const suffix = detail.length > 0 ? `: ${detail}` : "";
+        throw new ApiError(`HTTP ${response.status} for ${upperMethod} ${target}${suffix}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -638,6 +671,19 @@ export class OrchidClient {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     return this.request<T>(endpoint.method, endpoint.path, params, options);
+  }
+
+  private secretList(): readonly string[] {
+    const secrets: string[] = [];
+    if (this.token !== undefined) {
+      secrets.push(this.token);
+    }
+    for (const value of Object.values(this.headers)) {
+      if (value.length >= 4) {
+        secrets.push(value);
+      }
+    }
+    return secrets;
   }
 
   private backoff(attempt: number): number {
