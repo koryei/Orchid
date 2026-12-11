@@ -13,18 +13,18 @@ export const MAX_STRING_LENGTH = 4096;
 /** Maximum accepted length of a path parameter or JSON object key. */
 export const MAX_PATH_SEGMENT_LENGTH = 512;
 
-const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const DANGEROUS_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
+const DANGEROUS: readonly string[] = ["__proto__", "constructor", "prototype"];
 
 /** True when the string contains ASCII control characters (CR, LF, NUL, ...). */
 export function hasControlChars(value: string): boolean {
-  return CONTROL_CHAR.test(value);
+  return CONTROL.test(value);
 }
 
 /** True for keys that can mutate an object prototype when assigned. */
 export function isDangerousKey(key: string): boolean {
-  return DANGEROUS_KEYS.includes(key);
+  return DANGEROUS.includes(key);
 }
 
 /** Percent-decode a value, falling back to the raw value when it is malformed. */
@@ -34,6 +34,14 @@ function decodeOnce(value: string): string {
   } catch {
     return value;
   }
+}
+
+/** True when any `/` or `\` separated part of the value is a dot segment. */
+function hasDotSegment(candidate: string): boolean {
+  return (
+    candidate.includes("..") ||
+    candidate.split(/[/\\]/).some((part) => part === "." || part === "..")
+  );
 }
 
 /**
@@ -54,11 +62,6 @@ export function assertSafePathSegment(value: string, label: string): string {
     throw new Error(`Invalid control character in path parameter: ${label}`);
   }
   const decoded = decodeOnce(value);
-  const hasDotSegment = (candidate: string): boolean =>
-    candidate === "." ||
-    candidate === ".." ||
-    candidate.includes("..") ||
-    candidate.split(/[/\\]/).some((part) => part === "." || part === "..");
   if (hasDotSegment(value) || hasDotSegment(decoded)) {
     throw new Error(`Invalid path parameter (dot segment): ${label}`);
   }
@@ -122,30 +125,26 @@ export interface JsonGuardLimits {
 export function findUnsafeJson(value: unknown, limits: JsonGuardLimits = {}): string | null {
   const maxDepth = limits.maxDepth ?? MAX_JSON_DEPTH;
   const maxNodes = limits.maxNodes ?? MAX_JSON_NODES;
-  const maxStringLength = limits.maxStringLength ?? MAX_STRING_LENGTH;
-  const pending: { entry: unknown; depth: number }[] = [{ entry: value, depth: 0 }];
+  const maxString = limits.maxStringLength ?? MAX_STRING_LENGTH;
+  const stack: [unknown, number][] = [[value, 0]];
   let nodes = 0;
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current) break;
+  while (stack.length > 0) {
+    const [entry, depth] = stack.pop() as [unknown, number];
     nodes += 1;
     if (nodes > maxNodes) return "payload exceeds the maximum node count";
-    if (current.depth > maxDepth) return "payload exceeds the maximum nesting depth";
-    const entry = current.entry;
+    if (depth > maxDepth) return "payload exceeds the maximum nesting depth";
     if (typeof entry === "string") {
-      if (entry.length > maxStringLength) return "payload contains an oversized string";
-      continue;
-    }
-    if (entry === null || typeof entry !== "object") continue;
-    if (Array.isArray(entry)) {
-      for (const item of entry) pending.push({ entry: item, depth: current.depth + 1 });
-      continue;
-    }
-    const record = entry as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      if (isDangerousKey(key)) return `payload contains a forbidden key: ${key}`;
-      if (key.length > MAX_PATH_SEGMENT_LENGTH) return "payload contains an oversized key";
-      pending.push({ entry: record[key], depth: current.depth + 1 });
+      if (entry.length > maxString) return "payload contains an oversized string";
+    } else if (entry !== null && typeof entry === "object") {
+      if (Array.isArray(entry)) {
+        for (const item of entry) stack.push([item, depth + 1]);
+      } else {
+        for (const key of Object.keys(entry)) {
+          if (isDangerousKey(key)) return `payload contains a forbidden key: ${key}`;
+          if (key.length > MAX_PATH_SEGMENT_LENGTH) return "payload contains an oversized key";
+          stack.push([(entry as Record<string, unknown>)[key], depth + 1]);
+        }
+      }
     }
   }
   return null;
@@ -166,8 +165,7 @@ export function sanitizeJsonPayload(value: unknown): unknown {
     const source = entry as Record<string, unknown>;
     const target: Record<string, unknown> = {};
     for (const key of Object.keys(source)) {
-      if (isDangerousKey(key)) continue;
-      target[key] = walk(source[key], depth + 1);
+      if (!isDangerousKey(key)) target[key] = walk(source[key], depth + 1);
     }
     return target;
   };
