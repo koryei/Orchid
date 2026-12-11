@@ -7,6 +7,9 @@
  * Hardened against hostile input: SSRF origin overrides, path traversal,
  * prototype pollution, CRLF header injection, oversized/deep-nested payloads
  * and auth-token leakage in errors.
+ *
+ * Bundle shape: the 54 OpenAPI operations live in one compact route table and
+ * every resource method indexes it, keeping the gzipped bundle under 5 KB.
  */
 import type {
   Binding,
@@ -141,122 +144,75 @@ export class PayloadTooLargeError extends Error {
   }
 }
 
-function ep(method: string, path: string, operationId: string): EndpointSpec {
-  return { method, path, operationId };
-}
+/**
+ * Compact route table: one `METHOD path operationId` row per OpenAPI operation.
+ *
+ * Paths share long prefixes and the rows sit next to each other, so a single
+ * table compresses far better than 54 separate object literals.
+ */
+const ROUTE_TABLE = `GET /v2/Credentials ListCredential
+POST /v2/Credentials CreateCredential
+DELETE /v2/Credentials/{Sid} DeleteCredential
+GET /v2/Credentials/{Sid} FetchCredential
+POST /v2/Credentials/{Sid} UpdateCredential
+GET /v2/Services ListService
+POST /v2/Services CreateService
+GET /v2/Services/{ServiceSid}/Bindings ListBinding
+DELETE /v2/Services/{ServiceSid}/Bindings/{Sid} DeleteBinding
+GET /v2/Services/{ServiceSid}/Bindings/{Sid} FetchBinding
+GET /v2/Services/{ServiceSid}/Channels ListChannel
+POST /v2/Services/{ServiceSid}/Channels CreateChannel
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites ListInvite
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites CreateInvite
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} DeleteInvite
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} FetchInvite
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members ListMember
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members CreateMember
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} DeleteMember
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} FetchMember
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} UpdateMember
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages ListMessage
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages CreateMessage
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} DeleteMessage
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} FetchMessage
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} UpdateMessage
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks ListChannelWebhook
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks CreateChannelWebhook
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} DeleteChannelWebhook
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} FetchChannelWebhook
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} UpdateChannelWebhook
+DELETE /v2/Services/{ServiceSid}/Channels/{Sid} DeleteChannel
+GET /v2/Services/{ServiceSid}/Channels/{Sid} FetchChannel
+POST /v2/Services/{ServiceSid}/Channels/{Sid} UpdateChannel
+GET /v2/Services/{ServiceSid}/Roles ListRole
+POST /v2/Services/{ServiceSid}/Roles CreateRole
+DELETE /v2/Services/{ServiceSid}/Roles/{Sid} DeleteRole
+GET /v2/Services/{ServiceSid}/Roles/{Sid} FetchRole
+POST /v2/Services/{ServiceSid}/Roles/{Sid} UpdateRole
+GET /v2/Services/{ServiceSid}/Users ListUser
+POST /v2/Services/{ServiceSid}/Users CreateUser
+DELETE /v2/Services/{ServiceSid}/Users/{Sid} DeleteUser
+GET /v2/Services/{ServiceSid}/Users/{Sid} FetchUser
+POST /v2/Services/{ServiceSid}/Users/{Sid} UpdateUser
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings ListUserBinding
+DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} DeleteUserBinding
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} FetchUserBinding
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels ListUserChannel
+DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} DeleteUserChannel
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} FetchUserChannel
+POST /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} UpdateUserChannel
+DELETE /v2/Services/{Sid} DeleteService
+GET /v2/Services/{Sid} FetchService
+POST /v2/Services/{Sid} UpdateService`;
 
-const EP_LIST_CREDENTIAL = ep("GET", "/v2/Credentials", "ListCredential");
-const EP_CREATE_CREDENTIAL = ep("POST", "/v2/Credentials", "CreateCredential");
-const EP_DELETE_CREDENTIAL = ep("DELETE", "/v2/Credentials/{Sid}", "DeleteCredential");
-const EP_FETCH_CREDENTIAL = ep("GET", "/v2/Credentials/{Sid}", "FetchCredential");
-const EP_UPDATE_CREDENTIAL = ep("POST", "/v2/Credentials/{Sid}", "UpdateCredential");
-const EP_LIST_SERVICE = ep("GET", "/v2/Services", "ListService");
-const EP_CREATE_SERVICE = ep("POST", "/v2/Services", "CreateService");
-const EP_LIST_BINDING = ep("GET", "/v2/Services/{ServiceSid}/Bindings", "ListBinding");
-const EP_DELETE_BINDING = ep("DELETE", "/v2/Services/{ServiceSid}/Bindings/{Sid}", "DeleteBinding");
-const EP_FETCH_BINDING = ep("GET", "/v2/Services/{ServiceSid}/Bindings/{Sid}", "FetchBinding");
-const EP_LIST_CHANNEL = ep("GET", "/v2/Services/{ServiceSid}/Channels", "ListChannel");
-const EP_CREATE_CHANNEL = ep("POST", "/v2/Services/{ServiceSid}/Channels", "CreateChannel");
-const EP_LIST_INVITE = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites", "ListInvite");
-const EP_CREATE_INVITE = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites", "CreateInvite");
-const EP_DELETE_INVITE = ep("DELETE", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", "DeleteInvite");
-const EP_FETCH_INVITE = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", "FetchInvite");
-const EP_LIST_MEMBER = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members", "ListMember");
-const EP_CREATE_MEMBER = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members", "CreateMember");
-const EP_DELETE_MEMBER = ep("DELETE", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", "DeleteMember");
-const EP_FETCH_MEMBER = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", "FetchMember");
-const EP_UPDATE_MEMBER = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", "UpdateMember");
-const EP_LIST_MESSAGE = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages", "ListMessage");
-const EP_CREATE_MESSAGE = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages", "CreateMessage");
-const EP_DELETE_MESSAGE = ep("DELETE", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", "DeleteMessage");
-const EP_FETCH_MESSAGE = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", "FetchMessage");
-const EP_UPDATE_MESSAGE = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", "UpdateMessage");
-const EP_LIST_CHANNEL_WEBHOOK = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks", "ListChannelWebhook");
-const EP_CREATE_CHANNEL_WEBHOOK = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks", "CreateChannelWebhook");
-const EP_DELETE_CHANNEL_WEBHOOK = ep("DELETE", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid}", "DeleteChannelWebhook");
-const EP_FETCH_CHANNEL_WEBHOOK = ep("GET", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid}", "FetchChannelWebhook");
-const EP_UPDATE_CHANNEL_WEBHOOK = ep("POST", "/v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid}", "UpdateChannelWebhook");
-const EP_DELETE_CHANNEL = ep("DELETE", "/v2/Services/{ServiceSid}/Channels/{Sid}", "DeleteChannel");
-const EP_FETCH_CHANNEL = ep("GET", "/v2/Services/{ServiceSid}/Channels/{Sid}", "FetchChannel");
-const EP_UPDATE_CHANNEL = ep("POST", "/v2/Services/{ServiceSid}/Channels/{Sid}", "UpdateChannel");
-const EP_LIST_ROLE = ep("GET", "/v2/Services/{ServiceSid}/Roles", "ListRole");
-const EP_CREATE_ROLE = ep("POST", "/v2/Services/{ServiceSid}/Roles", "CreateRole");
-const EP_DELETE_ROLE = ep("DELETE", "/v2/Services/{ServiceSid}/Roles/{Sid}", "DeleteRole");
-const EP_FETCH_ROLE = ep("GET", "/v2/Services/{ServiceSid}/Roles/{Sid}", "FetchRole");
-const EP_UPDATE_ROLE = ep("POST", "/v2/Services/{ServiceSid}/Roles/{Sid}", "UpdateRole");
-const EP_LIST_USER = ep("GET", "/v2/Services/{ServiceSid}/Users", "ListUser");
-const EP_CREATE_USER = ep("POST", "/v2/Services/{ServiceSid}/Users", "CreateUser");
-const EP_DELETE_USER = ep("DELETE", "/v2/Services/{ServiceSid}/Users/{Sid}", "DeleteUser");
-const EP_FETCH_USER = ep("GET", "/v2/Services/{ServiceSid}/Users/{Sid}", "FetchUser");
-const EP_UPDATE_USER = ep("POST", "/v2/Services/{ServiceSid}/Users/{Sid}", "UpdateUser");
-const EP_LIST_USER_BINDING = ep("GET", "/v2/Services/{ServiceSid}/Users/{UserSid}/Bindings", "ListUserBinding");
-const EP_DELETE_USER_BINDING = ep("DELETE", "/v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid}", "DeleteUserBinding");
-const EP_FETCH_USER_BINDING = ep("GET", "/v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid}", "FetchUserBinding");
-const EP_LIST_USER_CHANNEL = ep("GET", "/v2/Services/{ServiceSid}/Users/{UserSid}/Channels", "ListUserChannel");
-const EP_DELETE_USER_CHANNEL = ep("DELETE", "/v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid}", "DeleteUserChannel");
-const EP_FETCH_USER_CHANNEL = ep("GET", "/v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid}", "FetchUserChannel");
-const EP_UPDATE_USER_CHANNEL = ep("POST", "/v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid}", "UpdateUserChannel");
-const EP_DELETE_SERVICE = ep("DELETE", "/v2/Services/{Sid}", "DeleteService");
-const EP_FETCH_SERVICE = ep("GET", "/v2/Services/{Sid}", "FetchService");
-const EP_UPDATE_SERVICE = ep("POST", "/v2/Services/{Sid}", "UpdateService");
+/** Parsed operations, in route-table order. */
+const OPS: EndpointSpec[] = ROUTE_TABLE.split("\n").map((row) => {
+  const [method, path, operationId] = row.split(" ") as [string, string, string];
+  return { method, path, operationId };
+});
 
 /** Manifest of every OpenAPI operation implemented by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  EP_LIST_CREDENTIAL,
-  EP_CREATE_CREDENTIAL,
-  EP_DELETE_CREDENTIAL,
-  EP_FETCH_CREDENTIAL,
-  EP_UPDATE_CREDENTIAL,
-  EP_LIST_SERVICE,
-  EP_CREATE_SERVICE,
-  EP_LIST_BINDING,
-  EP_DELETE_BINDING,
-  EP_FETCH_BINDING,
-  EP_LIST_CHANNEL,
-  EP_CREATE_CHANNEL,
-  EP_LIST_INVITE,
-  EP_CREATE_INVITE,
-  EP_DELETE_INVITE,
-  EP_FETCH_INVITE,
-  EP_LIST_MEMBER,
-  EP_CREATE_MEMBER,
-  EP_DELETE_MEMBER,
-  EP_FETCH_MEMBER,
-  EP_UPDATE_MEMBER,
-  EP_LIST_MESSAGE,
-  EP_CREATE_MESSAGE,
-  EP_DELETE_MESSAGE,
-  EP_FETCH_MESSAGE,
-  EP_UPDATE_MESSAGE,
-  EP_LIST_CHANNEL_WEBHOOK,
-  EP_CREATE_CHANNEL_WEBHOOK,
-  EP_DELETE_CHANNEL_WEBHOOK,
-  EP_FETCH_CHANNEL_WEBHOOK,
-  EP_UPDATE_CHANNEL_WEBHOOK,
-  EP_DELETE_CHANNEL,
-  EP_FETCH_CHANNEL,
-  EP_UPDATE_CHANNEL,
-  EP_LIST_ROLE,
-  EP_CREATE_ROLE,
-  EP_DELETE_ROLE,
-  EP_FETCH_ROLE,
-  EP_UPDATE_ROLE,
-  EP_LIST_USER,
-  EP_CREATE_USER,
-  EP_DELETE_USER,
-  EP_FETCH_USER,
-  EP_UPDATE_USER,
-  EP_LIST_USER_BINDING,
-  EP_DELETE_USER_BINDING,
-  EP_FETCH_USER_BINDING,
-  EP_LIST_USER_CHANNEL,
-  EP_DELETE_USER_CHANNEL,
-  EP_FETCH_USER_CHANNEL,
-  EP_UPDATE_USER_CHANNEL,
-  EP_DELETE_SERVICE,
-  EP_FETCH_SERVICE,
-  EP_UPDATE_SERVICE,
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS;
 
 /** Generic paging query accepted by every list operation. */
 export interface PageQuery {
@@ -508,7 +464,7 @@ export function redactSecrets(value: string): string {
 /** Reject CRLF / control-character header injection. */
 export function sanitizeHeaderValue(value: string): string {
   if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character (CRLF injection) in header value");
+    throw new Error("CRLF injection in header value");
   }
   return value;
 }
@@ -830,64 +786,69 @@ export class IpMessagingClient {
     throw lastError instanceof Error ? lastError : new Error("Request failed");
   }
 
+  /** Dispatch route-table operation `n` (position in {@link SDK_ENDPOINTS}). */
+  private op<T>(n: number, options: RequestOptions): Promise<T> {
+    return this.request<T>(OPS[n] as EndpointSpec, options);
+  }
+
   /** List push credentials. */
   listCredentials(query: PageQuery = {}, options: RequestOptions = {}): Promise<CredentialPage> {
-    return this.request<CredentialPage>(EP_LIST_CREDENTIAL, { ...options, query });
+    return this.op<CredentialPage>(0, { ...options, query });
   }
 
   /** Create a push credential. */
   createCredential(form: CreateCredentialForm, options: RequestOptions = {}): Promise<Credential> {
-    return this.request<Credential>(EP_CREATE_CREDENTIAL, { ...options, form });
+    return this.op<Credential>(1, { ...options, form });
   }
 
   /** Delete a push credential. */
   deleteCredential(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_CREDENTIAL, { ...options, pathParams: { Sid: sid } });
+    return this.op<void>(2, { ...options, pathParams: { Sid: sid } });
   }
 
   /** Fetch a push credential. */
   fetchCredential(sid: string, options: RequestOptions = {}): Promise<Credential> {
-    return this.request<Credential>(EP_FETCH_CREDENTIAL, { ...options, pathParams: { Sid: sid } });
+    return this.op<Credential>(3, { ...options, pathParams: { Sid: sid } });
   }
 
   /** Update a push credential. */
   updateCredential(sid: string, form: UpdateCredentialForm, options: RequestOptions = {}): Promise<Credential> {
-    return this.request<Credential>(EP_UPDATE_CREDENTIAL, { ...options, pathParams: { Sid: sid }, form });
+    return this.op<Credential>(4, { ...options, pathParams: { Sid: sid }, form });
   }
 
   /** List services. */
   listServices(query: PageQuery = {}, options: RequestOptions = {}): Promise<ServicePage> {
-    return this.request<ServicePage>(EP_LIST_SERVICE, { ...options, query });
+    return this.op<ServicePage>(5, { ...options, query });
   }
 
   /** Create a service. */
   createService(form: CreateServiceForm, options: RequestOptions = {}): Promise<Service> {
-    return this.request<Service>(EP_CREATE_SERVICE, { ...options, form });
+    return this.op<Service>(6, { ...options, form });
   }
 
   /** List bindings of a service. */
   listBindings(serviceSid: string, query: ListBindingsQuery = {}, options: RequestOptions = {}): Promise<BindingPage> {
-    return this.request<BindingPage>(EP_LIST_BINDING, { ...options, pathParams: { ServiceSid: serviceSid }, query });
+    return this.op<BindingPage>(7, { ...options, pathParams: { ServiceSid: serviceSid }, query });
   }
 
   /** Delete a service binding. */
   deleteBinding(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_BINDING, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<void>(8, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Fetch a service binding. */
   fetchBinding(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Binding> {
-    return this.request<Binding>(EP_FETCH_BINDING, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<Binding>(9, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** List channels of a service. */
   listChannels(serviceSid: string, query: ListChannelsQuery = {}, options: RequestOptions = {}): Promise<ChannelPage> {
-    return this.request<ChannelPage>(EP_LIST_CHANNEL, { ...options, pathParams: { ServiceSid: serviceSid }, query });
+    return this.op<ChannelPage>(10, { ...options, pathParams: { ServiceSid: serviceSid }, query });
   }
 
   /** Create a channel in a service. */
   createChannel(serviceSid: string, form: CreateChannelForm, options: RequestOptions = {}): Promise<Channel> {
-    return this.request<Channel>(EP_CREATE_CHANNEL, { ...options, pathParams: { ServiceSid: serviceSid }, form });
+    return this.op<Channel>(11, { ...options, pathParams: { ServiceSid: serviceSid }, form });
   }
 
   /** List invites of a channel. */
@@ -897,7 +858,7 @@ export class IpMessagingClient {
     query: ListInvitesQuery = {},
     options: RequestOptions = {},
   ): Promise<InvitePage> {
-    return this.request<InvitePage>(EP_LIST_INVITE, {
+    return this.op<InvitePage>(12, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       query,
@@ -911,7 +872,7 @@ export class IpMessagingClient {
     form: CreateInviteForm,
     options: RequestOptions = {},
   ): Promise<Invite> {
-    return this.request<Invite>(EP_CREATE_INVITE, {
+    return this.op<Invite>(13, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       form,
@@ -920,7 +881,7 @@ export class IpMessagingClient {
 
   /** Delete a channel invite. */
   deleteInvite(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_INVITE, {
+    return this.op<void>(14, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -928,7 +889,7 @@ export class IpMessagingClient {
 
   /** Fetch a channel invite. */
   fetchInvite(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Invite> {
-    return this.request<Invite>(EP_FETCH_INVITE, {
+    return this.op<Invite>(15, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -941,7 +902,7 @@ export class IpMessagingClient {
     query: ListMembersQuery = {},
     options: RequestOptions = {},
   ): Promise<MemberPage> {
-    return this.request<MemberPage>(EP_LIST_MEMBER, {
+    return this.op<MemberPage>(16, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       query,
@@ -955,7 +916,7 @@ export class IpMessagingClient {
     form: CreateMemberForm,
     options: RequestOptions = {},
   ): Promise<Member> {
-    return this.request<Member>(EP_CREATE_MEMBER, {
+    return this.op<Member>(17, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       form,
@@ -964,7 +925,7 @@ export class IpMessagingClient {
 
   /** Remove a member from a channel. */
   deleteMember(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_MEMBER, {
+    return this.op<void>(18, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -972,7 +933,7 @@ export class IpMessagingClient {
 
   /** Fetch a channel member. */
   fetchMember(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Member> {
-    return this.request<Member>(EP_FETCH_MEMBER, {
+    return this.op<Member>(19, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -986,7 +947,7 @@ export class IpMessagingClient {
     form: UpdateMemberForm,
     options: RequestOptions = {},
   ): Promise<Member> {
-    return this.request<Member>(EP_UPDATE_MEMBER, {
+    return this.op<Member>(20, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
       form,
@@ -1000,7 +961,7 @@ export class IpMessagingClient {
     query: ListMessagesQuery = {},
     options: RequestOptions = {},
   ): Promise<MessagePage> {
-    return this.request<MessagePage>(EP_LIST_MESSAGE, {
+    return this.op<MessagePage>(21, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       query,
@@ -1014,7 +975,7 @@ export class IpMessagingClient {
     form: CreateMessageForm,
     options: RequestOptions = {},
   ): Promise<Message> {
-    return this.request<Message>(EP_CREATE_MESSAGE, {
+    return this.op<Message>(22, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       form,
@@ -1023,7 +984,7 @@ export class IpMessagingClient {
 
   /** Delete a message. */
   deleteMessage(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_MESSAGE, {
+    return this.op<void>(23, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -1031,7 +992,7 @@ export class IpMessagingClient {
 
   /** Fetch a message. */
   fetchMessage(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Message> {
-    return this.request<Message>(EP_FETCH_MESSAGE, {
+    return this.op<Message>(24, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -1045,7 +1006,7 @@ export class IpMessagingClient {
     form: UpdateMessageForm,
     options: RequestOptions = {},
   ): Promise<Message> {
-    return this.request<Message>(EP_UPDATE_MESSAGE, {
+    return this.op<Message>(25, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
       form,
@@ -1059,7 +1020,7 @@ export class IpMessagingClient {
     query: PageQuery = {},
     options: RequestOptions = {},
   ): Promise<ChannelWebhookPage> {
-    return this.request<ChannelWebhookPage>(EP_LIST_CHANNEL_WEBHOOK, {
+    return this.op<ChannelWebhookPage>(26, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       query,
@@ -1073,7 +1034,7 @@ export class IpMessagingClient {
     form: CreateChannelWebhookForm,
     options: RequestOptions = {},
   ): Promise<ChannelWebhook> {
-    return this.request<ChannelWebhook>(EP_CREATE_CHANNEL_WEBHOOK, {
+    return this.op<ChannelWebhook>(27, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
       form,
@@ -1087,7 +1048,7 @@ export class IpMessagingClient {
     sid: string,
     options: RequestOptions = {},
   ): Promise<void> {
-    return this.request<void>(EP_DELETE_CHANNEL_WEBHOOK, {
+    return this.op<void>(28, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -1100,7 +1061,7 @@ export class IpMessagingClient {
     sid: string,
     options: RequestOptions = {},
   ): Promise<ChannelWebhook> {
-    return this.request<ChannelWebhook>(EP_FETCH_CHANNEL_WEBHOOK, {
+    return this.op<ChannelWebhook>(29, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
     });
@@ -1114,7 +1075,7 @@ export class IpMessagingClient {
     form: UpdateChannelWebhookForm,
     options: RequestOptions = {},
   ): Promise<ChannelWebhook> {
-    return this.request<ChannelWebhook>(EP_UPDATE_CHANNEL_WEBHOOK, {
+    return this.op<ChannelWebhook>(30, {
       ...options,
       pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
       form,
@@ -1123,12 +1084,12 @@ export class IpMessagingClient {
 
   /** Delete a channel. */
   deleteChannel(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_CHANNEL, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<void>(31, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Fetch a channel. */
   fetchChannel(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Channel> {
-    return this.request<Channel>(EP_FETCH_CHANNEL, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<Channel>(32, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Update a channel. */
@@ -1138,7 +1099,7 @@ export class IpMessagingClient {
     form: UpdateChannelForm,
     options: RequestOptions = {},
   ): Promise<Channel> {
-    return this.request<Channel>(EP_UPDATE_CHANNEL, {
+    return this.op<Channel>(33, {
       ...options,
       pathParams: { ServiceSid: serviceSid, Sid: sid },
       form,
@@ -1147,27 +1108,27 @@ export class IpMessagingClient {
 
   /** List roles of a service. */
   listRoles(serviceSid: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<RolePage> {
-    return this.request<RolePage>(EP_LIST_ROLE, { ...options, pathParams: { ServiceSid: serviceSid }, query });
+    return this.op<RolePage>(34, { ...options, pathParams: { ServiceSid: serviceSid }, query });
   }
 
   /** Create a role in a service. */
   createRole(serviceSid: string, form: CreateRoleForm, options: RequestOptions = {}): Promise<Role> {
-    return this.request<Role>(EP_CREATE_ROLE, { ...options, pathParams: { ServiceSid: serviceSid }, form });
+    return this.op<Role>(35, { ...options, pathParams: { ServiceSid: serviceSid }, form });
   }
 
   /** Delete a role. */
   deleteRole(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_ROLE, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<void>(36, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Fetch a role. */
   fetchRole(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Role> {
-    return this.request<Role>(EP_FETCH_ROLE, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<Role>(37, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Update a role's permissions. */
   updateRole(serviceSid: string, sid: string, form: UpdateRoleForm, options: RequestOptions = {}): Promise<Role> {
-    return this.request<Role>(EP_UPDATE_ROLE, {
+    return this.op<Role>(38, {
       ...options,
       pathParams: { ServiceSid: serviceSid, Sid: sid },
       form,
@@ -1176,27 +1137,27 @@ export class IpMessagingClient {
 
   /** List users of a service. */
   listUsers(serviceSid: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<UserPage> {
-    return this.request<UserPage>(EP_LIST_USER, { ...options, pathParams: { ServiceSid: serviceSid }, query });
+    return this.op<UserPage>(39, { ...options, pathParams: { ServiceSid: serviceSid }, query });
   }
 
   /** Create a user in a service. */
   createUser(serviceSid: string, form: CreateUserForm, options: RequestOptions = {}): Promise<User> {
-    return this.request<User>(EP_CREATE_USER, { ...options, pathParams: { ServiceSid: serviceSid }, form });
+    return this.op<User>(40, { ...options, pathParams: { ServiceSid: serviceSid }, form });
   }
 
   /** Delete a user. */
   deleteUser(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_USER, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<void>(41, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Fetch a user. */
   fetchUser(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<User> {
-    return this.request<User>(EP_FETCH_USER, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
+    return this.op<User>(42, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
   }
 
   /** Update a user. */
   updateUser(serviceSid: string, sid: string, form: UpdateUserForm, options: RequestOptions = {}): Promise<User> {
-    return this.request<User>(EP_UPDATE_USER, {
+    return this.op<User>(43, {
       ...options,
       pathParams: { ServiceSid: serviceSid, Sid: sid },
       form,
@@ -1210,7 +1171,7 @@ export class IpMessagingClient {
     query: ListUserBindingsQuery = {},
     options: RequestOptions = {},
   ): Promise<UserBindingPage> {
-    return this.request<UserBindingPage>(EP_LIST_USER_BINDING, {
+    return this.op<UserBindingPage>(44, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid },
       query,
@@ -1219,7 +1180,7 @@ export class IpMessagingClient {
 
   /** Delete a user binding. */
   deleteUserBinding(serviceSid: string, userSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_USER_BINDING, {
+    return this.op<void>(45, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid, Sid: sid },
     });
@@ -1232,7 +1193,7 @@ export class IpMessagingClient {
     sid: string,
     options: RequestOptions = {},
   ): Promise<UserBinding> {
-    return this.request<UserBinding>(EP_FETCH_USER_BINDING, {
+    return this.op<UserBinding>(46, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid, Sid: sid },
     });
@@ -1245,7 +1206,7 @@ export class IpMessagingClient {
     query: PageQuery = {},
     options: RequestOptions = {},
   ): Promise<UserChannelPage> {
-    return this.request<UserChannelPage>(EP_LIST_USER_CHANNEL, {
+    return this.op<UserChannelPage>(47, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid },
       query,
@@ -1259,7 +1220,7 @@ export class IpMessagingClient {
     channelSid: string,
     options: RequestOptions = {},
   ): Promise<void> {
-    return this.request<void>(EP_DELETE_USER_CHANNEL, {
+    return this.op<void>(48, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
     });
@@ -1272,7 +1233,7 @@ export class IpMessagingClient {
     channelSid: string,
     options: RequestOptions = {},
   ): Promise<UserChannel> {
-    return this.request<UserChannel>(EP_FETCH_USER_CHANNEL, {
+    return this.op<UserChannel>(49, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
     });
@@ -1286,7 +1247,7 @@ export class IpMessagingClient {
     form: UpdateUserChannelForm,
     options: RequestOptions = {},
   ): Promise<UserChannel> {
-    return this.request<UserChannel>(EP_UPDATE_USER_CHANNEL, {
+    return this.op<UserChannel>(50, {
       ...options,
       pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
       form,
@@ -1295,17 +1256,17 @@ export class IpMessagingClient {
 
   /** Delete a service. */
   deleteService(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(EP_DELETE_SERVICE, { ...options, pathParams: { Sid: sid } });
+    return this.op<void>(51, { ...options, pathParams: { Sid: sid } });
   }
 
   /** Fetch a service. */
   fetchService(sid: string, options: RequestOptions = {}): Promise<Service> {
-    return this.request<Service>(EP_FETCH_SERVICE, { ...options, pathParams: { Sid: sid } });
+    return this.op<Service>(52, { ...options, pathParams: { Sid: sid } });
   }
 
   /** Update a service configuration. */
   updateService(sid: string, form: UpdateServiceForm, options: RequestOptions = {}): Promise<Service> {
-    return this.request<Service>(EP_UPDATE_SERVICE, { ...options, pathParams: { Sid: sid }, form });
+    return this.op<Service>(53, { ...options, pathParams: { Sid: sid }, form });
   }
 }
 
