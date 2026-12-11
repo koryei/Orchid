@@ -2,9 +2,23 @@
  * Zero-dependency TypeScript SDK for the PocketSmith API v2.
  *
  * Every operation goes through one generic {@link PocketSmithClient.request}
- * function; the typed methods below are thin wrappers over it.
+ * function; the typed methods below are thin wrappers over it. All untrusted
+ * input (base URL, path parameters, query keys, headers, JSON bodies) is
+ * validated by the helpers in `core.ts` before a request is sent.
  */
-import { ApiError, BASE_URL, RETRYABLE, UNSAFE, buildUrl, parseBody, parseRetryAfter, sleep } from "./core.js";
+import {
+  ApiError,
+  BASE_URL,
+  RETRYABLE,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  buildUrl,
+  parseBody,
+  parseRetryAfter,
+  sanitizeJson,
+  sleep,
+} from "./core.js";
 import type {
   Account,
   Attachment,
@@ -52,7 +66,15 @@ import type {
   UserUpdate,
 } from "./types.js";
 
-export { ApiError, BASE_URL, RETRYABLE, SDK_ENDPOINTS, buildUrl, parseBody, parseRetryAfter } from "./core.js";
+export {
+  ApiError,
+  BASE_URL,
+  RETRYABLE,
+  SDK_ENDPOINTS,
+  buildUrl,
+  parseBody,
+  parseRetryAfter,
+} from "./core.js";
 
 export class PocketSmithClient {
   readonly baseUrl: string;
@@ -63,7 +85,7 @@ export class PocketSmithClient {
   private readonly d: number;
 
   constructor(c: ClientConfig = {}) {
-    this.baseUrl = c.baseUrl ?? BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(c.baseUrl ?? BASE_URL).toString().replace(/\/+$/, "");
     this.f = c.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.t = c.timeoutMs ?? 15_000;
     this.r = c.maxRetries ?? 2;
@@ -71,9 +93,7 @@ export class PocketSmithClient {
     const h: { [key: string]: string } = { Accept: "application/json", ...c.headers };
     if (c.developerKey) h["X-Developer-Key"] = c.developerKey;
     else if (c.token) h.Authorization = `Bearer ${c.token}`;
-    for (const [key, value] of Object.entries(h)) {
-      if (UNSAFE.test(value)) throw new Error(`Unsafe characters in header ${key}`);
-    }
+    for (const [key, value] of Object.entries(h)) assertSafeHeader(key, value);
     this.h = h;
   }
 
@@ -85,17 +105,18 @@ export class PocketSmithClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = buildUrl(this.baseUrl, path, params, options?.query);
+    let body: string | undefined;
+    if (options?.body !== undefined) {
+      assertSafeJson(options.body);
+      body = JSON.stringify(sanitizeJson(options.body));
+    }
     for (let attempt = 0; ; attempt++) {
       const headers = new Headers(this.h);
       for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        if (UNSAFE.test(value)) throw new Error(`Unsafe characters in header ${key}`);
+        assertSafeHeader(key, value);
         headers.set(key, value);
       }
-      let body: string | undefined;
-      if (options?.body !== undefined) {
-        headers.set("Content-Type", "application/json");
-        body = JSON.stringify(options.body);
-      }
+      if (body !== undefined) headers.set("Content-Type", "application/json");
       const aborter = new AbortController();
       const timer = setTimeout(() => aborter.abort(), this.t);
       const signal = options?.signal;

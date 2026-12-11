@@ -2,7 +2,21 @@
  * Public entry point for the PocketSmith SDK, MCP server and OAuth refresh helpers.
  */
 export { PocketSmithClient, createClient } from "./client.js";
-export { ApiError, BASE_URL, RETRYABLE, SDK_ENDPOINTS, buildUrl, parseBody, parseRetryAfter } from "./core.js";
+export {
+  ApiError,
+  BASE_URL,
+  RETRYABLE,
+  SDK_ENDPOINTS,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafeKey,
+  assertSafePathParam,
+  buildUrl,
+  parseBody,
+  parseRetryAfter,
+  sanitizeJson,
+} from "./core.js";
 export { ENDPOINT_TABLE } from "./endpoints/index.js";
 export { createRefreshFetch, createRefreshingClient, createSingleFlight } from "./auth.js";
 export type { RefreshingClientConfig, RefreshOptions, TokenRefresh } from "./auth.js";

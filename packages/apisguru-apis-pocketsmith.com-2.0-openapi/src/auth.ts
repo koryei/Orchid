@@ -6,10 +6,12 @@
  * waiting on the same refresh receive the same token promise, which prevents the
  * classic thundering-herd of parallel refresh calls (and the token races they
  * cause) when many requests fail at once.
+ *
+ * A refreshed token is validated before it is written into a header, and the
+ * value itself is never placed in an error message.
  */
 import { PocketSmithClient, type ClientConfig, type FetchLike } from "./client.js";
-
-const UNSAFE = /[\r\n\0]/;
+import { assertSafeHeader } from "./core.js";
 
 /** Produces a fresh access token. */
 export type TokenRefresh = () => Promise<string>;
@@ -56,15 +58,17 @@ export function createRefreshFetch(
   const single = createSingleFlight(refresh);
   const headerName = options.headerName ?? "authorization";
   const scheme = options.scheme ?? "Bearer";
+  assertSafeHeader(headerName, "");
   return async (input, init) => {
     const first = await base(input, init);
     if (first.status !== 401) return first;
     const token = await single();
     if (!token) return first;
-    if (UNSAFE.test(token)) throw new Error("Unsafe characters in refreshed token");
+    const value = `${scheme} ${token}`.trim();
+    assertSafeHeader(headerName, value);
     await discard(first);
     const headers = new Headers(init?.headers);
-    headers.set(headerName, `${scheme} ${token}`.trim());
+    headers.set(headerName, value);
     return base(input, { ...init, headers });
   };
 }
