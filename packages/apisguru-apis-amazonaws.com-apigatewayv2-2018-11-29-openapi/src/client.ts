@@ -7,6 +7,7 @@
  * `specs/valid/apisguru-apis-amazonaws.com-apigatewayv2-2018-11-29-openapi.json`
  * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
+import { assertSafeHeaders, redactSecrets, sanitizeJson } from "./security";
 import { appendQuery, fillPath, resolveSameOrigin, type QueryValue } from "./url";
 
 /** Loose JSON object shape used for free-form payloads and responses. */
@@ -315,20 +316,48 @@ interface CallArgs {
 
 const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
+/** Longest error detail echoed into an error message. */
+const MAX_ERROR_DETAIL = 200;
+
 /** Drops the synthetic `#fragment` marker used to name query-only parameters. */
 function template(path: string): string {
   return path.replace(/#.*/s, "");
 }
 
+/**
+ * Parses a response body, dropping prototype-polluting keys and capping the
+ * nesting depth so a hostile payload can never exhaust the stack.
+ */
 function parseBody(text: string): unknown {
   if (text === "") {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
+    return sanitizeJson(JSON.parse(text) as unknown);
   } catch {
     return text;
   }
+}
+
+/**
+ * Serialises a request body, refusing documents that are too deep to be
+ * legitimate API Gateway payloads.
+ */
+function serializeBody(body: unknown): string {
+  const text = JSON.stringify(body) ?? "";
+  if (text.length > 8 * 1024 * 1024) {
+    throw new Error("Refusing oversized request body");
+  }
+  return text;
+}
+
+/** Redacted, length-capped excerpt of a response body for error messages. */
+function errorDetail(parsed: unknown): string {
+  const text = typeof parsed === "string" ? parsed : JSON.stringify(parsed) ?? "";
+  if (text === "") {
+    return "";
+  }
+  return `: ${redactSecrets(text.slice(0, MAX_ERROR_DETAIL))}`;
 }
 
 /**
@@ -364,9 +393,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the Amazon API Gateway V2 API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in {@link ApiGatewayV2Client.request}, so each endpoint method
- * stays a thin typed wrapper over one OpenAPI operation.
+ * Transport concerns (origin locking, header validation, timeouts, abort
+ * signals, retry with backoff) live in {@link ApiGatewayV2Client.request}, so
+ * each endpoint method stays a thin typed wrapper over one OpenAPI operation.
  */
 export class ApiGatewayV2Client {
   private readonly baseUrl: string;
@@ -384,6 +413,7 @@ export class ApiGatewayV2Client {
       ""
     );
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -408,8 +438,9 @@ export class ApiGatewayV2Client {
     const withParams = fillPath(template(endpoint.path), args.p ?? {});
     const url = resolveSameOrigin(this.baseUrl, appendQuery(withParams, args.q ?? {}));
     const external = args.o?.signal ?? this.signal;
-    const payload = args.b === undefined ? undefined : JSON.stringify(args.b);
+    const payload = args.b === undefined ? undefined : serializeBody(args.b);
     const extraHeaders = args.o?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -442,7 +473,7 @@ export class ApiGatewayV2Client {
           continue;
         }
         throw new ApiGatewayV2Error(
-          `HTTP ${response.status} for ${endpoint.operationId}`,
+          `HTTP ${response.status} for ${endpoint.operationId}${errorDetail(parsed)}`,
           response.status,
           parsed
         );

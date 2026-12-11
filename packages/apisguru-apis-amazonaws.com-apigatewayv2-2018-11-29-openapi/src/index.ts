@@ -12,6 +12,16 @@ export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url
 
 export type { QueryValue } from "./url";
 
+export {
+  MAX_JSON_DEPTH,
+  POLLUTING_KEYS,
+  assertSafeHeaders,
+  assertSafeToken,
+  redactSecrets,
+  safeErrorMessage,
+  sanitizeJson,
+} from "./security";
+
 export { TokenManager } from "./auth";
 
 export type { TokenManagerOptions, TokenProvider, TokenSet } from "./auth";
@@ -64,6 +74,16 @@ export type {
   UpdateVpcLinkRequest,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MAX_INPUT_DEPTH,
+  MCP_TOOLS,
+  assertToolHeaders,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+  safeInput,
+  scrubToolInput,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

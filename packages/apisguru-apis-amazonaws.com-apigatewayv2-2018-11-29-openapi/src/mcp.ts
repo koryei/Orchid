@@ -4,8 +4,13 @@
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict Zod
  * input schema and an executable handler wired to the zero-dependency SDK
  * client, so `MCP_TOOLS` covers 100% of the documented endpoint surface.
+ *
+ * Hostile input is rejected before it reaches the network: schemas are strict,
+ * bounded and non-recursive, and every handler input is deep-probed for
+ * prototype-polluting keys and excessive nesting.
  */
 import { z } from "zod";
+import { assertSafeHeaders, POLLUTING_KEYS, sanitizeJson } from "./security";
 import {
   ApiGatewayV2Client,
   type CreateApiMappingRequest,
@@ -36,6 +41,36 @@ import {
   type UpdateStageRequest,
   type UpdateVpcLinkRequest,
 } from "./client";
+
+/** Deepest MCP input document accepted. */
+export const MAX_INPUT_DEPTH = 16;
+
+const hasPollutingKey = (value: unknown, depth: number, maxDepth: number): boolean => {
+  if (depth > maxDepth) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => hasPollutingKey(item, depth + 1, maxDepth));
+  }
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  return Object.entries(value as Record<string, unknown>).some(
+    ([key, item]) => POLLUTING_KEYS.includes(key) || hasPollutingKey(item, depth + 1, maxDepth)
+  );
+};
+
+/** Refuses prototype-polluting keys and pathologically deep input documents. */
+export const safeInput = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (hasPollutingKey(value, 0, MAX_INPUT_DEPTH)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Input rejected: unsafe key or excessive nesting",
+      });
+    }
+  });
 
 const idSchema = z
   .string()
@@ -108,6 +143,10 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: ApiGatewayV2Client): Promise<unknown> => {
+      const guard = safeInput.safeParse(input);
+      if (!guard.success) {
+        return Promise.reject(new Error("Input rejected: unsafe key or excessive nesting"));
+      }
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
@@ -776,7 +815,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       apiId: idSchema,
       routeId: idSchema,
-      requestParameterKey: z.string().min(1).describe("The route request parameter key."),
+      requestParameterKey: z.string().min(1),
     }),
     handler: (input, client) =>
       client.deleteRouteRequestParameter(input.apiId, input.routeId, input.requestParameterKey),
@@ -977,4 +1016,14 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     description: tool.description,
     inputSchema: tool.inputSchema,
   }));
+}
+
+/** Returns `value` with polluting keys dropped, for callers building tool input. */
+export function scrubToolInput(value: unknown): unknown {
+  return sanitizeJson(value);
+}
+
+/** Validates caller-supplied transport headers before they reach the SDK. */
+export function assertToolHeaders(headers: Record<string, string>): void {
+  assertSafeHeaders(headers);
 }

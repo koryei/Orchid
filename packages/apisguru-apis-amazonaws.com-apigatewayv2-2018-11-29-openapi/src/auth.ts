@@ -4,6 +4,7 @@
  * Concurrent callers that need a token share exactly one in-flight refresh, so
  * a burst of 401 responses can never stampede the token endpoint.
  */
+import { assertSafeToken, redactSecrets } from "./security";
 
 /** A freshly minted access token and its optional lifetime. */
 export interface TokenSet {
@@ -68,20 +69,28 @@ export class TokenManager {
     return this.inflight;
   }
 
-  /** Discards `token` (e.g. after a 401) so the next call refreshes. */
+  /**
+   * Discards `token` (e.g. after a 401) so the next call refreshes.
+   *
+   * A stale value is ignored, so an attacker replaying an old token cannot
+   * force a refresh storm.
+   */
   invalidate(token: string): void {
-    if (this.token === token) {
+    if (this.token !== null && this.token === token) {
       this.token = null;
       this.expiresAt = 0;
     }
   }
 
+  /** Redacted view of the cached token, safe to log. */
+  describe(): string {
+    return this.token === null ? "no token" : redactSecrets(`Bearer ${this.token}`);
+  }
+
   private async load(): Promise<string> {
     this.tokenFetches += 1;
     const set = await this.provider.fetchToken();
-    if (set.accessToken.length === 0) {
-      throw new Error("Token provider returned an empty access token");
-    }
+    assertSafeToken(set.accessToken);
     this.token = set.accessToken;
     this.expiresAt =
       set.expiresInSeconds === undefined
