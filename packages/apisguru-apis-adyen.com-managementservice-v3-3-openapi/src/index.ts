@@ -3,6 +3,7 @@ export {
   ManagementApiError,
   ManagementServiceClient,
   SDK_ENDPOINTS,
+  TokenProvider,
   createClient,
   findEndpoint,
 } from "./client";
@@ -15,6 +16,25 @@ export type {
   ParameterSpec,
   RequestOptions,
 } from "./client";
+
+export {
+  DEFAULT_JSON_LIMITS,
+  assertBoundedJson,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeKey,
+  assertSafePath,
+  boundedJsonProblem,
+  createSingleFlight,
+  encodePathParam,
+  isSafePath,
+  isSafePathParam,
+  isSafeQueryValue,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
+
+export type { BoundedJsonLimits } from "./security";
 
 export { MCP_TOOLS, callTool, configureSharedClient, findTool, getSharedClient, listTools } from "./mcp";
 

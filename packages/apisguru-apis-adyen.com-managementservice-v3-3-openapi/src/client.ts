@@ -5,6 +5,17 @@
  * Every operation declared in the OpenAPI document is reachable through
  * {@link ManagementServiceClient.call} and described by {@link SDK_ENDPOINTS}.
  */
+import {
+  assertBoundedJson,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  createSingleFlight,
+  encodePathParam,
+  isSafePath,
+  isSafeQueryValue,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** Loose JSON object shape used for free-form Adyen payloads. */
 export interface JsonObject {
@@ -50,6 +61,8 @@ export interface ManagementServiceClientConfig {
   maxRetries?: number;
   /** Signal that aborts every request of this client. */
   signal?: AbortSignal;
+  /** Optional OAuth-style bearer token provider with single-flight refresh. */
+  tokenProvider?: TokenProvider;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -616,6 +629,41 @@ export interface CallOptions extends RequestOptions {
   body?: JsonObject;
 }
 
+/**
+ * Caches a bearer token and collapses concurrent refreshes into a single
+ * in-flight request, so parallel calls can never race a token refresh.
+ */
+export class TokenProvider {
+  private token: string | null = null;
+  private readonly refreshTask: () => Promise<string>;
+  private readonly headerName: string;
+
+  constructor(refresh: () => Promise<string>, headerName = "Authorization") {
+    this.refreshTask = createSingleFlight(refresh);
+    this.headerName = headerName;
+  }
+
+  /** Header name the token is sent under. */
+  get header(): string {
+    return this.headerName;
+  }
+
+  /** Returns the cached token, refreshing it at most once concurrently. */
+  async getToken(): Promise<string> {
+    if (this.token !== null) {
+      return this.token;
+    }
+    const fresh = await this.refreshTask();
+    this.token = fresh;
+    return fresh;
+  }
+
+  /** Drops the cached token so the next call refreshes it. */
+  invalidate(): void {
+    this.token = null;
+  }
+}
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -645,43 +693,66 @@ function sleep(ms: number): Promise<void> {
  * Client for the Adyen Management API v3.
  *
  * All transport concerns (URL building, timeouts, abort signals, retry with
- * backoff) live here, so operation metadata stays declarative.
+ * backoff) live here, so operation metadata stays declarative. Every
+ * attacker-controlled input (base URL, path, path parameters, query values,
+ * headers, JSON body, error text) is validated or escaped before use.
  */
 export class ManagementServiceClient {
-  private readonly baseUrl: string;
+  private readonly base: URL;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private readonly secrets: readonly string[];
 
   constructor(config: ManagementServiceClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    this.base = assertSafeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
+    const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...(config.apiKey === undefined ? {} : { "X-API-Key": config.apiKey }),
-      ...config.headers,
     };
+    if (config.apiKey !== undefined) {
+      assertSafeHeaderName("X-API-Key");
+      headers["X-API-Key"] = sanitizeHeaderValue("X-API-Key", config.apiKey);
+    }
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeaderName(name);
+      headers[name] = sanitizeHeaderValue(name, value);
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenProvider;
+    this.secrets = config.apiKey === undefined ? [] : [config.apiKey];
+  }
+
+  /** Origin this client is pinned to; requests can never leave it. */
+  get origin(): string {
+    return this.base.origin;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string, query?: Record<string, string | number | boolean | undefined>): string {
-    const base = new URL(this.baseUrl);
     if (!path.startsWith("/")) {
       throw new Error(`Endpoint path must start with "/": ${path}`);
     }
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${path}`);
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
-      }
+    if (!isSafePath(path)) {
+      throw new Error("Refusing to build a URL from an unsafe endpoint path");
     }
-    if (url.origin !== base.origin) {
+    const prefix = this.base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${this.base.origin}${prefix}${path}`);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value === undefined) continue;
+      if (!isSafeQueryValue(value)) {
+        throw new Error(`Unsafe query parameter: ${key}`);
+      }
+      url.searchParams.set(key, String(value));
+    }
+    if (url.origin !== this.base.origin || !url.pathname.startsWith(prefix)) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
     return url.toString();
@@ -689,13 +760,17 @@ export class ManagementServiceClient {
 
   /** Substitutes `{name}` path parameters and rejects missing or unsafe values. */
   static fillPath(path: string, params: Record<string, string>): string {
-    return path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const filled = path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = params[name];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return encodeURIComponent(value);
+      return encodePathParam(name, value);
     });
+    if (!isSafePath(filled)) {
+      throw new Error("Refusing to use a path that escapes the pinned origin");
+    }
+    return filled;
   }
 
   /** Performs one API request with retries and returns the parsed response body. */
@@ -706,6 +781,9 @@ export class ManagementServiceClient {
   ): Promise<T> {
     const resolvedPath = ManagementServiceClient.fillPath(path, options.pathParams ?? {});
     const url = this.buildUrl(resolvedPath, options.query);
+    if (options.body !== undefined) {
+      assertBoundedJson(options.body);
+    }
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const external = options.signal ?? this.signal;
     let lastError: unknown;
@@ -717,8 +795,13 @@ export class ManagementServiceClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
+        if (this.tokenProvider !== undefined) {
+          const token = await this.tokenProvider.getToken();
+          headers.set(this.tokenProvider.header, sanitizeHeaderValue(this.tokenProvider.header, token));
+        }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, value);
+          assertSafeHeaderName(key);
+          headers.set(key, sanitizeHeaderValue(key, value));
         }
         const response = await this.fetchImpl(url, {
           method: method.toUpperCase(),
@@ -736,7 +819,7 @@ export class ManagementServiceClient {
           continue;
         }
         throw new ManagementApiError(
-          `HTTP ${response.status} for ${method.toUpperCase()} ${resolvedPath}`,
+          redactSecrets(`HTTP ${response.status} for ${method.toUpperCase()} ${resolvedPath}`, this.secrets),
           response.status,
           parsed
         );

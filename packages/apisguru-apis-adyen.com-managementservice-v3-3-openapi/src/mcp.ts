@@ -12,6 +12,7 @@ import {
   type JsonObject,
   type ManagementServiceClientConfig,
 } from "./client";
+import { boundedJsonProblem, isSafePathParam, isSafeQueryValue } from "./security";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -44,6 +45,46 @@ export function configureSharedClient(config: ManagementServiceClientConfig): Ma
   return sharedClient;
 }
 
+/** Path parameters: bounded, traversal-free, CRLF-free strings. */
+const pathParamSchema = (name: string): z.ZodTypeAny =>
+  z
+    .string()
+    .min(1)
+    .max(256)
+    .refine(isSafePathParam, { message: `Unsafe path parameter ${name}` })
+    .describe(`Path parameter ${name}`);
+
+/** Query values: bounded scalars without control bytes. */
+const queryValueSchema = (name: string): z.ZodTypeAny =>
+  z
+    .union([z.string().max(2048), z.number(), z.boolean()])
+    .refine(isSafeQueryValue, { message: `Unsafe query parameter ${name}` })
+    .describe(`Query parameter ${name}`);
+
+/** Header values: bounded and CRLF-free. */
+const headerValueSchema = (name: string): z.ZodTypeAny =>
+  z
+    .string()
+    .max(8192)
+    .refine((value) => !/[\r\n\u0000]/.test(value), { message: `Unsafe header value ${name}` })
+    .describe(`Header parameter ${name}`);
+
+/**
+ * JSON bodies: inspected before Zod copies them, so prototype-polluting keys
+ * (`__proto__`, `constructor`, `prototype`) cannot slip through object parsing.
+ */
+const bodySchema = (): z.ZodTypeAny =>
+  z
+    .custom<JsonObject>(
+      (value) =>
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value) &&
+        boundedJsonProblem(value) === null,
+      { message: "JSON body exceeds limits or contains forbidden keys" }
+    )
+    .describe("JSON request body");
+
 /**
  * Builds the strict Zod input schema of an operation: required path
  * parameters, optional query parameters and an optional JSON body.
@@ -52,16 +93,16 @@ function buildInputSchema(endpoint: EndpointSpec): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const param of endpoint.params) {
     if (param.in === "path") {
-      shape[param.name] = z.string().min(1).describe(`Path parameter ${param.name}`);
+      shape[param.name] = pathParamSchema(param.name);
     } else if (param.in === "query") {
-      const base = param.required ? z.union([z.string(), z.number(), z.boolean()]) : z.union([z.string(), z.number(), z.boolean()]).optional();
-      shape[param.name] = base.describe(`Query parameter ${param.name}`);
+      const base = queryValueSchema(param.name);
+      shape[param.name] = param.required ? base : base.optional();
     } else {
-      shape[param.name] = z.string().optional().describe(`Header parameter ${param.name}`);
+      shape[param.name] = headerValueSchema(param.name).optional();
     }
   }
   if (endpoint.hasBody) {
-    shape["body"] = z.record(z.unknown()).optional().describe("JSON request body");
+    shape["body"] = bodySchema().optional();
   }
   return z.object(shape).strict();
 }
