@@ -1,0 +1,19 @@
+  /** Attach one implementation per route behind the declared methods. */
+  private install(): void {
+    const methods = this as unknown as Record<string, unknown>;
+    for (const [method, template, action] of OPS) {
+      const carriesBody = method === "PUT" || method === "PATCH" || method === "POST";
+      methods[action] = (
+        params?: object,
+        second?: unknown,
+        third?: RequestOptions
+      ): Promise<unknown> =>
+        this.request(
+          method,
+          fill(template, (params ?? {}) as Record<string, string | undefined>),
+          this.query(params as ApiVersionParams | undefined),
+          carriesBody ? second : undefined,
+          (carriesBody ? third : (second as RequestOptions | undefined)) ?? {}
+        );
+    }
+  }
