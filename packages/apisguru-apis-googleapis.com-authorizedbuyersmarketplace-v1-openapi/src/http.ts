@@ -1,6 +1,10 @@
 /**
  * Web-Standards HTTP core of the Authorized Buyers Marketplace SDK: input
  * guards, credential redaction, path encoding and error types.
+ *
+ * Every guard has a cheap fast path so the hot request loop allocates nothing
+ * it does not need: regular expressions only run when the input could match,
+ * and the shared `TextEncoder` is created once.
  */
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -31,17 +35,30 @@ export const MAX_NESTING_DEPTH = 32;
 export const REDACTED = "[REDACTED]";
 const SECRET_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+const CRLF_RE = /[\r\n\u0000]/;
 const SECRET_PATTERN =
   /(access_token|oauth_token|id_token|refresh_token|api_key|apikey|client_secret|password|authorization|token|key)(\s*[=:]\s*|\s+)(Bearer\s+)?[^\s&,;"']+/gi;
 const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+/**
+ * Cheap pre-filter: every match of `SECRET_PATTERN` or `BEARER_PATTERN`
+ * contains one of these words, so text without them is already clean.
+ */
+const SECRET_HINT = /token|key|secret|password|authorization|bearer/i;
 const TRAVERSAL_RE = /(^|[/\\])\.\.?([/\\]|$)/;
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
+const DOUBLE_SLASH_RE = /^[/\\]{2}/;
 
 /**
  * Remove credentials from any text that may surface in errors, logs or MCP
  * tool results.
  */
 export function redactSecrets(text: string): string {
-  return text.replace(SECRET_PATTERN, (_match, name: string) => `${name}=${REDACTED}`).replace(BEARER_PATTERN, `Bearer ${REDACTED}`);
+  if (!SECRET_HINT.test(text)) {
+    return text;
+  }
+  return text
+    .replace(SECRET_PATTERN, (_match, name: string) => `${name}=${REDACTED}`)
+    .replace(BEARER_PATTERN, `Bearer ${REDACTED}`);
 }
 
 /** Validate header names/values against CRLF and control-character injection. */
@@ -49,7 +66,7 @@ export function sanitizeHeader(name: string, value: string): { name: string; val
   if (!HEADER_NAME_RE.test(name)) {
     throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
-  if (/[\r\n\u0000]/.test(value)) {
+  if (CRLF_RE.test(value)) {
     throw new Error(`Invalid CRLF sequence in header value for ${name}`);
   }
   return { name, value };
@@ -102,21 +119,42 @@ function hasTraversalSegment(value: string): boolean {
 
 /** Encode one path parameter, rejecting traversal, absolute URLs and CRLF. */
 export function encodePathParam(key: string, value: string): string {
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error(`Invalid control character in path parameter: ${key}`);
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) {
+      throw new Error(`Invalid control character in path parameter: ${key}`);
+    }
   }
-  if (hasTraversalSegment(value)) {
+  if ((value.indexOf(".") >= 0 || value.indexOf("%") >= 0) && hasTraversalSegment(value)) {
     throw new Error(`Path traversal blocked in path parameter: ${key}`);
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^[/\\]{2}/.test(value)) {
+  const first = value.charCodeAt(0);
+  if (
+    (value.indexOf("://") >= 0 && SCHEME_RE.test(value)) ||
+    ((first === 0x2f || first === 0x5c) && DOUBLE_SLASH_RE.test(value))
+  ) {
     throw new Error(`Absolute URL blocked in path parameter: ${key}`);
   }
   return encodeURIComponent(value);
 }
 
-/** UTF-8 byte length of a string. */
+/** UTF-8 byte length of a string, without allocating an intermediate buffer. */
 export function byteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      bytes += 4;
+      index += 1;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 /** Resolve after `ms` milliseconds. */

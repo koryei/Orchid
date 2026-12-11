@@ -6,7 +6,7 @@
  * Every operation is one tuple of a table; a single generic request path
  * drives all of them.
  */
-import { buildUrl, pathKeys } from "./buildurl.part";
+import { buildUrl, buildUrlString, pathKeys } from "./buildurl.part";
 import { PART_1 } from "./endpoints/part-1";
 import { PART_2 } from "./endpoints/part-2";
 import {
@@ -135,6 +135,12 @@ export interface ClientOptions {
 
 const DEFAULT_BASE_URL = "https://authorizedbuyersmarketplace.googleapis.com";
 
+const ACCEPT_ONLY: Readonly<Record<string, string>> = Object.freeze({ Accept: "application/json" });
+const ACCEPT_JSON: Readonly<Record<string, string>> = Object.freeze({
+  Accept: "application/json",
+  "Content-Type": "application/json",
+});
+
 /** Signature shared by every generated SDK method. */
 type EndpointMethod = (params: PathParams | string, a?: unknown, b?: unknown, c?: unknown) => Promise<unknown>;
 
@@ -147,7 +153,7 @@ type EndpointMethod = (params: PathParams | string, a?: unknown, b?: unknown, c?
  */
 export class AuthorizedBuyersMarketplaceClient {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headerList: readonly (readonly [string, string])[];
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -155,7 +161,7 @@ export class AuthorizedBuyersMarketplaceClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? {};
+    this.headerList = Object.entries(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -167,6 +173,11 @@ export class AuthorizedBuyersMarketplaceClient {
     return buildUrl(this.baseUrl, path, pathParams, query);
   }
 
+  /** Serialized form of {@link buildUrl}, allocated only when needed. */
+  buildUrlString(path: string, pathParams: PathParams = {}, query: QueryParams = {}): string {
+    return buildUrlString(this.baseUrl, path, pathParams, query);
+  }
+
   /**
    * Dispatch one table row. `params` is either the full path-parameter map or
    * the single value of a one-parameter path. For body-carrying methods the
@@ -174,7 +185,7 @@ export class AuthorizedBuyersMarketplaceClient {
    * `(params, query, options)`.
    */
   call<T>(row: EndpointRow, params: PathParams | string, a?: unknown, b?: unknown, c?: unknown): Promise<T> {
-    const read = row[0][0] !== "P";
+    const read = row[0].charCodeAt(0) !== 80;
     const options = (read ? b : c) as RequestOptions | undefined;
     const pathParams = typeof params === "string" ? { [pathKeys(row[1])[0] ?? ""]: params } : params;
     return this.request<T>(row[0], row[1], {
@@ -187,17 +198,11 @@ export class AuthorizedBuyersMarketplaceClient {
 
   /** Low-level typed request used by every SDK method and MCP tool. */
   async request<T>(method: string, path: string, call: CallOptions = {}): Promise<T> {
-    const { signal } = call;
-    if (signal?.aborted) {
+    const signal = call.signal;
+    if (signal !== undefined && signal.aborted) {
       throw abortError();
     }
-    const url = this.buildUrl(path, call.pathParams, call.query);
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      const safe = sanitizeHeader(key, value);
-      headers.set(safe.name, safe.value);
-    }
-    headers.set("Accept", "application/json");
+    const url = buildUrlString(this.baseUrl, path, call.pathParams, call.query);
     let payload: string | undefined;
     if (call.body !== undefined) {
       assertSafePayload(call.body);
@@ -205,7 +210,20 @@ export class AuthorizedBuyersMarketplaceClient {
       if (byteLength(payload) > MAX_PAYLOAD_BYTES) {
         throw new Error("Request payload too large");
       }
-      headers.set("Content-Type", "application/json");
+    }
+    let headers: Readonly<Record<string, string>>;
+    if (this.headerList.length === 0) {
+      headers = payload === undefined ? ACCEPT_ONLY : ACCEPT_JSON;
+    } else {
+      const merged: Record<string, string> = { Accept: "application/json" };
+      for (const [key, value] of this.headerList) {
+        const safe = sanitizeHeader(key, value);
+        merged[safe.name] = safe.value;
+      }
+      if (payload !== undefined) {
+        merged["Content-Type"] = "application/json";
+      }
+      headers = merged;
     }
 
     for (let attempt = 0; ; attempt += 1) {
@@ -216,7 +234,7 @@ export class AuthorizedBuyersMarketplaceClient {
           method,
           headers,
           body: payload,
-          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+          signal: signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]),
         });
         const text = await response.text();
         if (text.length > MAX_RESPONSE_BYTES) {
@@ -235,7 +253,7 @@ export class AuthorizedBuyersMarketplaceClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (signal?.aborted) {
+        if (signal !== undefined && signal.aborted) {
           throw abortError();
         }
         if (attempt === this.maxRetries) {

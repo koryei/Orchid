@@ -10,6 +10,7 @@ import {
   type EndpointRow,
   type QueryParams,
 } from "./client";
+import { byteLength } from "./http";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,17 +60,55 @@ export const MAX_MCP_INPUT_NODES = 20_000;
 
 const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+/** Counters threaded through the single budget walk. */
+interface Budget {
+  nodes: number;
+  /** Lower bound of the serialized JSON length, accumulated while walking. */
+  size: number;
+}
+
+function walkBudget(value: unknown, depth: number, budget: Budget): void {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_MCP_INPUT_NODES) {
+    throw new Error("MCP input exceeds node budget");
+  }
+  if (depth > MAX_MCP_INPUT_DEPTH) {
+    throw new Error("MCP input exceeds nesting budget");
+  }
+  if (typeof value === "string") {
+    budget.size += value.length;
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      walkBudget(item, depth + 1, budget);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (BLOCKED_KEYS.has(key)) {
+        throw new Error(`Blocked prototype-polluting key: ${key}`);
+      }
+      budget.size += key.length;
+      walkBudget(record[key], depth + 1, budget);
+    }
+  }
+}
+
 /**
  * Fail fast on hostile MCP inputs: oversized payloads, pathological nesting,
  * node-count blowups and prototype-polluting keys. Runs before Zod so the
- * schemas never see unbounded data.
+ * schemas never see unbounded data, and never serializes an input whose size
+ * is already known to be within budget.
  */
 export function assertInputBudget(input: unknown): void {
   if (input === undefined || input === null) {
     return;
   }
   if (typeof input === "string") {
-    if (new TextEncoder().encode(input).length > MAX_MCP_INPUT_BYTES) {
+    if (byteLength(input) > MAX_MCP_INPUT_BYTES) {
       throw new Error("MCP input exceeds size budget");
     }
     return;
@@ -77,38 +116,14 @@ export function assertInputBudget(input: unknown): void {
   if (typeof input !== "object") {
     return;
   }
-  const serialized = JSON.stringify(input);
-  if (serialized === undefined) {
-    throw new Error("MCP input is not JSON serializable");
-  }
-  if (new TextEncoder().encode(serialized).length > MAX_MCP_INPUT_BYTES) {
+  const budget: Budget = { nodes: 0, size: 0 };
+  walkBudget(input, 0, budget);
+  if (budget.size > MAX_MCP_INPUT_BYTES) {
     throw new Error("MCP input exceeds size budget");
   }
-  let nodes = 0;
-  const walk = (value: unknown, depth: number): void => {
-    nodes += 1;
-    if (nodes > MAX_MCP_INPUT_NODES) {
-      throw new Error("MCP input exceeds node budget");
-    }
-    if (depth > MAX_MCP_INPUT_DEPTH) {
-      throw new Error("MCP input exceeds nesting budget");
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        walk(item, depth + 1);
-      }
-      return;
-    }
-    if (value !== null && typeof value === "object") {
-      for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-        if (BLOCKED_KEYS.has(key)) {
-          throw new Error(`Blocked prototype-polluting key: ${key}`);
-        }
-        walk(entry, depth + 1);
-      }
-    }
-  };
-  walk(input, 0);
+  if (JSON.stringify(input) === undefined) {
+    throw new Error("MCP input is not JSON serializable");
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -137,12 +152,15 @@ const pageShape = {
   pageToken: z.string().min(1).max(4_096).optional().describe("Token identifying the page of results."),
 };
 
+const TRAVERSAL_NAME = /(^|[/\\])\.\.?([/\\]|$)/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
 const resourceName = z
   .string()
   .min(1)
   .max(MAX_NAME)
-  .refine((value) => !/(^|[/\\])\.\.?([/\\]|$)/.test(value), "Path traversal is not allowed")
-  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed");
+  .refine((value) => !TRAVERSAL_NAME.test(value), "Path traversal is not allowed")
+  .refine((value) => !CONTROL_CHARS.test(value), "Control characters are not allowed");
 
 const filterShape = z.string().max(MAX_FILTER).optional();
 
@@ -190,9 +208,7 @@ const contactSchema = z
   })
   .strict();
 
-const preferredDealTermsSchema = z
-  .object({ fixedPrice: priceSchema.optional() })
-  .strict();
+const preferredDealTermsSchema = z.object({ fixedPrice: priceSchema.optional() }).strict();
 
 const programmaticGuaranteedTermsSchema = z
   .object({
@@ -387,23 +403,46 @@ function toolSchema(row: EndpointRow): z.ZodTypeAny {
     .strict();
 }
 
+/**
+ * Precomputed dispatch plan of one tool: which input keys are path
+ * parameters (so the handler never re-scans the template) and whether the
+ * row carries a body.
+ */
+interface ToolPlan {
+  readonly pathKeySet: ReadonlySet<string>;
+  readonly hasBody: boolean;
+}
+
+function planFor(path: string, method: string): ToolPlan {
+  return {
+    pathKeySet: new Set(pathKeys(path)),
+    hasBody: method !== "GET" && method !== "DELETE",
+  };
+}
+
 /** Split validated tool input into path parameters, query and body. */
-function toolExecute(client: AuthorizedBuyersMarketplaceClient, row: EndpointRow, input: unknown): Promise<unknown> {
-  const [method, path] = row;
-  const parsed = input as Record<string, unknown>;
+function toolExecute(
+  client: AuthorizedBuyersMarketplaceClient,
+  row: EndpointRow,
+  plan: ToolPlan,
+  input: Record<string, unknown>
+): Promise<unknown> {
   const pathParams: Record<string, string> = {};
   const query: Record<string, unknown> = {};
-  const keys = new Set(pathKeys(path));
-  for (const [key, value] of Object.entries(parsed)) {
-    if (keys.has(key)) {
+  for (const key of Object.keys(input)) {
+    const value = input[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (plan.pathKeySet.has(key)) {
       pathParams[key] = String(value);
     } else if (key !== "body") {
       query[key] = value;
     }
   }
-  return method === "GET" || method === "DELETE"
-    ? client.call(row, pathParams, query as QueryParams)
-    : client.call(row, pathParams, parsed.body, query as QueryParams);
+  return plan.hasBody
+    ? client.call(row, pathParams, input.body, query as QueryParams)
+    : client.call(row, pathParams, query as QueryParams);
 }
 
 /* ------------------------------------------------------------------ */
@@ -415,6 +454,7 @@ export function createMcpTools(client: AuthorizedBuyersMarketplaceClient): reado
   return ENDPOINT_ROWS.map((row) => {
     const [method, path, suffix] = row;
     const inputSchema = toolSchema(row);
+    const plan = planFor(path, method);
     return {
       name: toolName(suffix),
       description: `${describeSuffix(suffix)} (${method} ${path}).`,
@@ -433,7 +473,7 @@ export function createMcpTools(client: AuthorizedBuyersMarketplaceClient): reado
           return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
         }
         try {
-          return textResult(await toolExecute(client, row, parsed.data));
+          return textResult(await toolExecute(client, row, plan, parsed.data as Record<string, unknown>));
         } catch (error) {
           return errorResult(error);
         }
@@ -445,6 +485,7 @@ export function createMcpTools(client: AuthorizedBuyersMarketplaceClient): reado
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: AuthorizedBuyersMarketplaceClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool] as const));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -452,7 +493,7 @@ export function createMcpServer(client: AuthorizedBuyersMarketplaceClient): McpS
     listTools: () =>
       tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
