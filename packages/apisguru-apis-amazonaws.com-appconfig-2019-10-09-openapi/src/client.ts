@@ -280,11 +280,19 @@ const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_DEPTH = 32;
 const MAX_NODES = 50_000;
 const MAX_QUERY_VALUE_LENGTH = 8_192;
+const ABORT_MESSAGE = "The operation was aborted";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Throw a redaction-safe abort error when the caller signal is already aborted. */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal !== undefined && signal.aborted) {
+    throw new Error(ABORT_MESSAGE);
+  }
 }
 
 function parseBody(text: string): unknown {
@@ -577,6 +585,7 @@ export class AppConfigClient {
     }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      throwIfAborted(options.signal);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
@@ -626,6 +635,7 @@ export class AppConfigClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        throwIfAborted(options.signal);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
