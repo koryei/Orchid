@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type JsonValue } from "./client";
+import { assertSafeStructure, MAX_INPUT_DEPTH } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -240,6 +241,19 @@ const messageEventSchema = z
   })
   .strict();
 
+/**
+ * Parse untrusted tool input: structural guards (prototype pollution keys and
+ * nesting depth) run first, so a hostile payload is refused before the
+ * recursive Zod schema ever walks it.
+ */
+export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
+  assertSafeStructure(input);
+  return schema.parse(input) as z.infer<S>;
+}
+
+/** Maximum nesting depth accepted by {@link parseToolInput}. */
+export const MAX_TOOL_INPUT_DEPTH = MAX_INPUT_DEPTH;
+
 interface ToolDefinition {
   readonly name: string;
   readonly description: string;
@@ -259,7 +273,7 @@ function defineTool<S extends z.ZodTypeAny>(
     ...meta,
     inputSchema: schema,
     invoke: async (client, input) => {
-      const parsed = schema.parse(input);
+      const parsed = parseToolInput(schema, input);
       return execute(client, parsed);
     },
   };
@@ -766,6 +780,10 @@ function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   if (error instanceof ApiError) {
     return { content: [{ type: "text", text: `${error.status}: ${message}` }], isError: true };
+  }
+  if (error instanceof z.ZodError) {
+    const issues = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+    return { content: [{ type: "text", text: `Invalid input: ${issues.join("; ")}` }], isError: true };
   }
   return { content: [{ type: "text", text: message }], isError: true };
 }

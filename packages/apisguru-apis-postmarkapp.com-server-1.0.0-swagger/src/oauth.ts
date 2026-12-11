@@ -4,15 +4,16 @@
  * Concurrent callers share one in-flight refresh request (no stampede), the
  * cached token is reused until it expires, `429`/`502`/`503`/`504` responses are
  * retried with `Retry-After` backoff, and every attempt is bounded by an
- * `AbortController` timeout.
+ * `AbortController` timeout. Token material never appears in an error message.
  */
 import type { FetchLike } from "./client";
+import { redact } from "./guards";
 
 /** Options accepted by {@link OAuthTokenProvider}. */
 export interface TokenProviderOptions {
   /** Fetch implementation used for the token endpoint. */
   fetch: FetchLike;
-  /** Absolute token endpoint URL. */
+  /** Absolute token endpoint URL (http or https only). */
   tokenUrl: string;
   /** OAuth client identifier. */
   clientId: string;
@@ -56,6 +57,7 @@ export class OAuthError extends Error {
 }
 
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -67,7 +69,7 @@ function retryAfterMs(headers: Headers, attempt: number, baseDelayMs: number): n
   const raw = headers.get("Retry-After");
   const seconds = Number(raw ?? "0");
   if (raw !== null && Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2_000);
+    return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
   }
   return baseDelayMs * (attempt + 1);
 }
@@ -84,6 +86,10 @@ export class OAuthTokenProvider {
   private refreshToken: string;
 
   constructor(options: TokenProviderOptions) {
+    const endpoint = new URL(options.tokenUrl);
+    if (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") {
+      throw new OAuthError(`Unsupported token endpoint protocol: ${endpoint.protocol}`, 0);
+    }
     this.options = options;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -104,6 +110,15 @@ export class OAuthTokenProvider {
   /** Whether the cached token is still valid. */
   get cached(): boolean {
     return this.tokens !== null && Date.now() < this.expiresAt;
+  }
+
+  /** Credentials that must never appear in an error message. */
+  private secrets(): string[] {
+    const list = [this.options.clientSecret, this.refreshToken];
+    if (this.tokens !== null) {
+      list.push(this.tokens.accessToken);
+    }
+    return list;
   }
 
   /**
@@ -166,13 +181,19 @@ export class OAuthTokenProvider {
         if (signal?.aborted) {
           throw new OAuthError("Token refresh aborted", 0);
         }
-        throw error instanceof Error ? error : new OAuthError("Token refresh failed", 0);
+        throw this.redactError(error);
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forward);
       }
     }
     throw new OAuthError("Token refresh exhausted retries", 0);
+  }
+
+  /** Rebuild a transport error without any credential in its message. */
+  private redactError(error: unknown): OAuthError {
+    const raw = error instanceof Error ? error.message : "Token refresh failed";
+    return new OAuthError(redact(raw, this.secrets()), 0);
   }
 
   private store(text: string): TokenSet {

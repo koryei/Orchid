@@ -1,0 +1,42 @@
+Hardening notes for this package (vector -> guard -> regression suite)
+
+1. SSRF / origin override
+   src/client.ts buildUrl() parses the base once, compares url.origin with the
+   configured origin, rejects non-HTTP(S) protocols and refuses paths that
+   escape a configured base path prefix. Scheme-relative ("//evil.test/x"),
+   absolute ("https://evil.test") and userinfo ("user@evil.test") inputs all
+   stay on the configured host.
+   Tests: test/origin.test.ts, test/redteam.test.ts.
+
+2. Path traversal
+   src/guards.ts assertSafePath() rejects control characters, backslashes and
+   dot segments in any spelling ("..", ".", "%2e%2e", ".%2e", "%2e."), before
+   the URL is built. Path parameters are always encodeURIComponent()-ed, so
+   encoded traversal stays one opaque segment.
+   Tests: test/redteam.test.ts.
+
+3. Prototype pollution
+   src/guards.ts assertSafeStructure() walks arrays and objects refusing
+   __proto__, prototype and constructor keys; it runs on every SDK request body
+   (OrchidClient.serialize) and on every MCP tool input (parseToolInput).
+   Tests: test/redteam.test.ts.
+
+4. CRLF / header injection
+   src/guards.ts sanitizeHeader() validates the header name grammar, refuses
+   control characters (CR/LF) and caps the value length. Applied to custom
+   headers and to the server token in src/client.ts.
+   Tests: test/sdk.test.ts, test/redteam.test.ts.
+
+5. ReDoS / oversized payloads
+   assertSafeStructure() bounds nesting (MAX_INPUT_DEPTH) and total entries
+   (MAX_INPUT_NODES), assertPayloadSize() bounds serialised bodies, query and
+   header values are capped at MAX_TEXT_LENGTH. The Zod schemas are iterative
+   field validators with no nested quantifiers.
+   Tests: test/redteam.test.ts.
+
+6. Auth token leakage and refresh races
+   src/client.ts redacts every configured credential from transport errors;
+   src/oauth.ts keeps a single in-flight refresh promise, redacts the client
+   secret, refresh token and access token from OAuth errors, and never echoes
+   a token endpoint body.
+   Tests: test/redteam-oauth.test.ts, test/chaos-oauth.test.ts.

@@ -3,7 +3,19 @@
  * (`apisguru-apis-postmarkapp.com-server-1.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound request is hardened: the origin cannot be overridden, dot
+ * segments are refused, headers are CRLF-checked, payloads are depth- and
+ * size-bounded, prototype polluting keys are rejected and error messages never
+ * contain credentials.
  */
+import {
+  assertPayloadSize,
+  assertSafePath,
+  assertSafeStructure,
+  MAX_TEXT_LENGTH,
+  redact,
+  sanitizeHeader,
+} from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -393,13 +405,7 @@ export type MessageDumpResponse = { Body?: string };
 
 const DEFAULT_BASE_URL = "https://api.postmarkapp.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -454,21 +460,50 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Credentials that must never appear in an error message or a log line. */
+  private secrets(): string[] {
+    const list: string[] = [];
+    if (this.serverToken !== undefined) {
+      list.push(this.serverToken);
+    }
+    for (const value of Object.values(this.headers)) {
+      list.push(value);
+    }
+    return list;
+  }
+
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects non-HTTP protocols, origin overrides, control characters, back
+   * slashes and dot segments, and validates every query key and value.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    assertSafePath(relative);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    const parsedBase = new URL(base);
+    if (url.origin !== parsedBase.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    const prefix = parsedBase.pathname.replace(/\/+$/, "");
+    if (prefix.length > 0 && url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
+      throw new Error("URL path escapes the configured base path");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        if (!QUERY_KEY.test(key)) {
+          throw new Error("Invalid query parameter name");
+        }
+        const text = String(value);
+        if (text.length > MAX_TEXT_LENGTH) {
+          throw new Error("Query parameter too long");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -813,6 +848,17 @@ export class OrchidClient {
     });
   }
 
+  /** Serialise and validate a request payload before it leaves the process. */
+  private serialize(body: unknown): string | undefined {
+    if (body === undefined) {
+      return undefined;
+    }
+    assertSafeStructure(body);
+    const payload = JSON.stringify(body);
+    assertPayloadSize(payload);
+    return payload;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -820,7 +866,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(this.fillPath(path, init.pathParams), init.query);
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const payload = this.serialize(init.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -831,11 +877,13 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          const safe = sanitizeHeader(key, value);
+          headers.set(safe.name, safe.value);
         }
         headers.set("Accept", "application/json");
         if (this.serverToken !== undefined) {
-          headers.set("X-Postmark-Server-Token", sanitizeHeaderValue(this.serverToken));
+          const safe = sanitizeHeader("X-Postmark-Server-Token", this.serverToken);
+          headers.set(safe.name, safe.value);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -867,7 +915,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.redactError(error, method, path);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -875,9 +923,19 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.redactError(lastError, method, path);
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /**
+   * Rebuild a transport error so that neither the message nor the cause can
+   * carry a credential out of the process.
+   */
+  private redactError(error: unknown, method: string, path: string): Error {
+    const raw = error instanceof Error ? error.message : "Request failed";
+    const message = redact(raw, this.secrets());
+    return new Error(`${message} (${method} ${path})`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
