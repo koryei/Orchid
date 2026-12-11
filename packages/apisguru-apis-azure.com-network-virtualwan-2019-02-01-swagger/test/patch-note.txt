@@ -1,0 +1,2 @@
+The endpoint table in `src/endpoints.ts` holds 43 operations, matching the
+OpenAPI document one row per `(METHOD, path)` pair.
