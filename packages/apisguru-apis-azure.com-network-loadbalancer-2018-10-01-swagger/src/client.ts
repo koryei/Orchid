@@ -3,7 +3,18 @@
  * (`apisguru-apis-azure.com-network-loadbalancer-2018-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted input is funnelled through the hardening primitives of
+ * `./security` (path traversal, CRLF/header injection, prototype pollution,
+ * oversized payloads and secret redaction).
  */
+import {
+  SecurityError,
+  assertSafePayload,
+  encodePathSegment,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -402,20 +413,8 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-10-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
+const MAX_RETRY_AFTER_SECONDS = 30;
+const MAX_QUERY_VALUE = 1_024;
 
 function pick(entries: Record<string, QueryValue>): Record<string, QueryValue> {
   const out: Record<string, QueryValue> = {};
@@ -458,16 +457,19 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string | undefined>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refresh: Promise<string | undefined> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.getToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -477,6 +479,9 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\u0000-\u001f\u007f]/.test(path) || path.includes("\\") || /(^|\/)\.\.(\/|$)/.test(path)) {
+      throw new SecurityError("Illegal path rejected (traversal or control characters)");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -484,36 +489,54 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (/[\u0000-\u001f\u007f]/.test(text)) {
+          throw new SecurityError(`Illegal control character in query parameter: ${key}`);
+        }
+        if (text.length > MAX_QUERY_VALUE) {
+          throw new SecurityError(`Query parameter is too long: ${key}`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
   }
 
   private subscription(subscriptionId: string): string {
-    return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
+    return `/subscriptions/${encodePathSegment(subscriptionId, "subscriptionId")}`;
   }
 
   private resourceGroup(params: ResourceGroupParams): string {
     return (
       `${this.subscription(params.subscriptionId)}/resourceGroups/` +
-      encodeSegment(params.resourceGroupName, "resourceGroupName")
+      encodePathSegment(params.resourceGroupName, "resourceGroupName")
     );
   }
 
   private loadBalancer(params: LoadBalancerParams): string {
     return (
       `${this.resourceGroup(params)}/providers/${LB}/` +
-      encodeSegment(params.loadBalancerName, "loadBalancerName")
+      encodePathSegment(params.loadBalancerName, "loadBalancerName")
     );
   }
 
   private version(params: SubscriptionParams): string {
     return params.apiVersion ?? this.apiVersion;
+  }
+
+  /** Single-flight token resolution: concurrent callers share one refresh. */
+  private async currentToken(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return this.accessToken;
+    }
+    this.refresh ??= this.tokenProvider().finally(() => {
+      this.refresh = undefined;
+    });
+    return this.refresh;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers` */
@@ -619,7 +642,7 @@ export class OrchidClient {
     return this.request<BackendAddressPool>(
       "GET",
       `${this.loadBalancer(params)}/backendAddressPools/` +
-        encodeSegment(params.backendAddressPoolName, "backendAddressPoolName"),
+        encodePathSegment(params.backendAddressPoolName, "backendAddressPoolName"),
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -648,7 +671,7 @@ export class OrchidClient {
     return this.request<FrontendIPConfiguration>(
       "GET",
       `${this.loadBalancer(params)}/frontendIPConfigurations/` +
-        encodeSegment(params.frontendIPConfigurationName, "frontendIPConfigurationName"),
+        encodePathSegment(params.frontendIPConfigurationName, "frontendIPConfigurationName"),
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -677,7 +700,7 @@ export class OrchidClient {
     await this.request<unknown>(
       "DELETE",
       `${this.loadBalancer(params)}/inboundNatRules/` +
-        encodeSegment(params.inboundNatRuleName, "inboundNatRuleName"),
+        encodePathSegment(params.inboundNatRuleName, "inboundNatRuleName"),
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -692,7 +715,7 @@ export class OrchidClient {
     return this.request<InboundNatRule>(
       "GET",
       `${this.loadBalancer(params)}/inboundNatRules/` +
-        encodeSegment(params.inboundNatRuleName, "inboundNatRuleName"),
+        encodePathSegment(params.inboundNatRuleName, "inboundNatRuleName"),
       pick({ "api-version": this.version(params), $expand: params.expand }),
       undefined,
       options
@@ -707,7 +730,7 @@ export class OrchidClient {
     return this.request<InboundNatRule>(
       "PUT",
       `${this.loadBalancer(params)}/inboundNatRules/` +
-        encodeSegment(params.inboundNatRuleName, "inboundNatRuleName"),
+        encodePathSegment(params.inboundNatRuleName, "inboundNatRuleName"),
       pick({ "api-version": this.version(params) }),
       params.body,
       options
@@ -736,7 +759,7 @@ export class OrchidClient {
     return this.request<LoadBalancingRule>(
       "GET",
       `${this.loadBalancer(params)}/loadBalancingRules/` +
-        encodeSegment(params.loadBalancingRuleName, "loadBalancingRuleName"),
+        encodePathSegment(params.loadBalancingRuleName, "loadBalancingRuleName"),
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -779,7 +802,7 @@ export class OrchidClient {
     return this.request<OutboundRule>(
       "GET",
       `${this.loadBalancer(params)}/outboundRules/` +
-        encodeSegment(params.outboundRuleName, "outboundRuleName"),
+        encodePathSegment(params.outboundRuleName, "outboundRuleName"),
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -804,7 +827,7 @@ export class OrchidClient {
   async probesGet(params: ProbeParams, options: RequestOptions = {}): Promise<Probe> {
     return this.request<Probe>(
       "GET",
-      `${this.loadBalancer(params)}/probes/${encodeSegment(params.probeName, "probeName")}`,
+      `${this.loadBalancer(params)}/probes/${encodePathSegment(params.probeName, "probeName")}`,
       pick({ "api-version": this.version(params) }),
       undefined,
       options
@@ -819,25 +842,30 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (payload !== undefined) {
+      assertSafePayload(body);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const token = await this.currentToken();
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -851,7 +879,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, [token]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -860,7 +892,12 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new SecurityError(
+          redactSecrets(
+            `Request failed: ${method} ${path}: ${error instanceof Error ? error.message : "unknown error"}`,
+            [token]
+          )
+        );
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -873,10 +910,20 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter, MAX_RETRY_AFTER_SECONDS) * 1000;
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/**
+ * Constructor options merged into {@link ClientOptions}: an asynchronous token
+ * supplier that is resolved with single-flight semantics so concurrent requests
+ * can never start more than one OAuth refresh.
+ */
+export interface ClientOptions {
+  /** Async access-token supplier (single-flight across concurrent requests). */
+  getToken?: () => Promise<string | undefined>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
