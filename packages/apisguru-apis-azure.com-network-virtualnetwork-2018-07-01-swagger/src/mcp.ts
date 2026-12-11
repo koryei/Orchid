@@ -1,37 +1,53 @@
 import { z } from "zod";
+import { VirtualNetworkClient } from "./client-core.js";
 import {
-  ApiError,
-  VirtualNetworkClient,
-  type IPAddressAvailabilityResult,
-  type Subnet,
-  type SubnetListResult,
-  type VirtualNetwork,
-  type VirtualNetworkListResult,
-  type VirtualNetworkListUsageResult,
-  type VirtualNetworkPeering,
-  type VirtualNetworkPeeringListResult,
-} from "./client.js";
+  checkIpAddressAvailabilitySchema,
+  peeringKeySchema,
+  peeringWithBodySchema,
+  redactToken,
+  resourceGroupScopeSchema,
+  run,
+  subnetKeySchema,
+  subnetWithBodySchema,
+  subnetWithExpandSchema,
+  subscriptionScopeSchema,
+  virtualNetworkKeySchema,
+  virtualNetworkWithBodySchema,
+  virtualNetworkWithExpandSchema,
+  virtualNetworkWithTagsSchema,
+  type McpTextContent,
+  type McpToolResult,
+} from "./mcp-schemas.js";
 
-/** Text content block returned by an MCP tool handler. */
-export interface McpTextContent {
-  readonly type: "text";
-  readonly text: string;
-}
-
-/** Result envelope returned by an MCP tool handler. */
-export interface McpToolResult {
-  readonly content: readonly McpTextContent[];
-  readonly isError?: boolean;
-}
+export {
+  checkIpAddressAvailabilitySchema,
+  errorResult,
+  peeringKeySchema,
+  peeringWithBodySchema,
+  redactToken,
+  resourceGroupScopeSchema,
+  run,
+  subnetKeySchema,
+  subnetWithBodySchema,
+  subnetWithExpandSchema,
+  subscriptionScopeSchema,
+  textResult,
+  virtualNetworkKeySchema,
+  virtualNetworkWithBodySchema,
+  virtualNetworkWithExpandSchema,
+  virtualNetworkWithTagsSchema,
+  type McpTextContent,
+  type McpToolResult,
+} from "./mcp-schemas.js";
 
 /** A semantic MCP tool bound to one OpenAPI operation. */
-export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
+export interface McpTool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   readonly name: string;
   readonly description: string;
   readonly method: string;
   readonly path: string;
   readonly operationId: string;
-  readonly inputSchema: Schema;
+  readonly inputSchema: S;
   readonly handler: (input: unknown) => Promise<McpToolResult>;
 }
 
@@ -47,521 +63,259 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetwork-2018-07-01-swagger";
 const SERVER_VERSION = "0.1.0";
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group.");
-const virtualNetworkNameSchema = z.string().min(1).describe("The name of the virtual network.");
-const subnetNameSchema = z.string().min(1).describe("The name of the subnet.");
-const virtualNetworkPeeringNameSchema = z.string().min(1).describe("The name of the virtual network peering.");
-const expandSchema = z.string().optional().describe("Expands referenced resources.");
-const ipAddressSchema = z.string().optional().describe("The private IP address to be verified.");
+const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
+const VNET_BASE = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}`;
+const VNET_COLLECTION = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks`;
 
-const addressSpaceSchema = z
-  .object({
-    addressPrefixes: z
-      .array(z.string())
-      .optional()
-      .describe("A list of address blocks reserved for this virtual network in CIDR notation."),
-  })
-  .strict();
-
-const dhcpOptionsSchema = z
-  .object({
-    dnsServers: z.array(z.string()).optional().describe("The list of DNS servers IP addresses."),
-  })
-  .strict();
-
-const subResourceSchema = z.object({ id: z.string().optional().describe("Resource ID.") }).strict();
-
-const serviceEndpointSchema = z
-  .object({
-    locations: z.array(z.string()).optional().describe("A list of locations."),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource."),
-    service: z.string().optional().describe("The type of the endpoint service."),
-  })
-  .strict();
-
-const subnetPropertiesSchema = z
-  .object({
-    addressPrefix: z.string().optional().describe("The address prefix for the subnet."),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource."),
-    serviceEndpoints: z.array(serviceEndpointSchema).optional().describe("An array of service endpoints."),
-  })
-  .strict();
-
-const subnetSchema: z.ZodType<Subnet> = z
-  .object({
-    etag: z
-      .string()
-      .optional()
-      .describe("A unique read-only string that changes whenever the resource is updated."),
-    id: z.string().optional().describe("Resource ID."),
-    name: z.string().optional().describe("The name of the resource that is unique within a resource group."),
-    properties: subnetPropertiesSchema.optional().describe("Properties of the subnet."),
-  })
-  .strict();
-
-const virtualNetworkPropertiesSchema = z
-  .object({
-    addressSpace: addressSpaceSchema.optional().describe("The address space of the virtual network."),
-    dhcpOptions: dhcpOptionsSchema.optional().describe("The DHCP options of the virtual network."),
-    enableDdosProtection: z.boolean().optional().describe("Indicates if DDoS protection is enabled."),
-    enableVmProtection: z.boolean().optional().describe("Indicates if VM protection is enabled."),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource."),
-    resourceGuid: z.string().optional().describe("The resourceGuid property of the Virtual Network resource."),
-    subnets: z.array(subnetSchema).optional().describe("A list of subnets in a Virtual Network."),
-  })
-  .strict();
-
-const virtualNetworkSchema: z.ZodType<VirtualNetwork> = z
-  .object({
-    etag: z
-      .string()
-      .optional()
-      .describe("Gets a unique read-only string that changes whenever the resource is updated."),
-    id: z.string().optional().describe("Resource ID."),
-    location: z.string().optional().describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
-    properties: virtualNetworkPropertiesSchema.optional().describe("Properties of the virtual network."),
-    tags: z.record(z.string()).optional().describe("Resource tags."),
-    type: z.string().optional().describe("Resource type."),
-  })
-  .strict();
-
-const tagsObjectSchema = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags.") })
-  .strict();
-
-const peeringPropertiesSchema = z
-  .object({
-    allowForwardedTraffic: z
-      .boolean()
-      .optional()
-      .describe("Whether forwarded traffic from remote VMs is allowed."),
-    allowGatewayTransit: z
-      .boolean()
-      .optional()
-      .describe("If gateway links can be used in remote virtual networking."),
-    allowVirtualNetworkAccess: z
-      .boolean()
-      .optional()
-      .describe("Whether the VMs in the linked space can access the local space."),
-    peeringState: z
-      .enum(["Initiated", "Connected", "Disconnected"])
-      .optional()
-      .describe("The status of the virtual network peering."),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource."),
-    remoteAddressSpace: addressSpaceSchema
-      .optional()
-      .describe("The reference to the remote virtual network address space."),
-    remoteVirtualNetwork: subResourceSchema
-      .optional()
-      .describe("The reference to the remote virtual network."),
-    useRemoteGateways: z.boolean().optional().describe("If remote gateways can be used on this virtual network."),
-  })
-  .strict();
-
-const peeringSchema: z.ZodType<VirtualNetworkPeering> = z
-  .object({
-    etag: z
-      .string()
-      .optional()
-      .describe("A unique read-only string that changes whenever the resource is updated."),
-    id: z.string().optional().describe("Resource ID."),
-    name: z.string().optional().describe("The name of the resource that is unique within a resource group."),
-    properties: peeringPropertiesSchema.optional().describe("Properties of the virtual network peering."),
-  })
-  .strict();
-
-const subscriptionScopeSchema = z.object({ subscriptionId: subscriptionIdSchema }).strict();
-
-const resourceGroupScopeSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-  .strict();
-
-const virtualNetworkKeySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkName: virtualNetworkNameSchema,
-  })
-  .strict();
-
-const virtualNetworkWithExpandSchema = virtualNetworkKeySchema.extend({ expand: expandSchema }).strict();
-
-const virtualNetworkWithTagsSchema = virtualNetworkKeySchema
-  .extend({
-    body: tagsObjectSchema.describe("Parameters supplied to update virtual network tags."),
-  })
-  .strict();
-
-const virtualNetworkWithBodySchema = virtualNetworkKeySchema
-  .extend({
-    body: virtualNetworkSchema.describe("Parameters supplied to the create or update virtual network operation."),
-  })
-  .strict();
-
-const checkIpAddressAvailabilitySchema = virtualNetworkKeySchema
-  .extend({ ipAddress: ipAddressSchema })
-  .strict();
-
-const subnetKeySchema = virtualNetworkKeySchema.extend({ subnetName: subnetNameSchema }).strict();
-
-const subnetWithExpandSchema = subnetKeySchema.extend({ expand: expandSchema }).strict();
-
-const subnetWithBodySchema = subnetKeySchema
-  .extend({
-    body: subnetSchema.describe("Parameters supplied to the create or update subnet operation."),
-  })
-  .strict();
-
-const peeringKeySchema = virtualNetworkKeySchema
-  .extend({ virtualNetworkPeeringName: virtualNetworkPeeringNameSchema })
-  .strict();
-
-const peeringWithBodySchema = peeringKeySchema
-  .extend({
-    body: peeringSchema.describe(
-      "Parameters supplied to the create or update virtual network peering operation."
-    ),
-  })
-  .strict();
-
-function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+interface ToolSpec<S extends z.ZodTypeAny, Out> {
+  readonly name: string;
+  readonly description: string;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly schema: S;
+  readonly execute: (parsed: z.infer<S>) => Promise<Out>;
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
+function define<S extends z.ZodTypeAny, Out>(spec: ToolSpec<S, Out>): McpTool<S> {
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
+    name: spec.name,
+    description: spec.description,
+    method: spec.method,
+    path: spec.path,
+    operationId: spec.operationId,
+    inputSchema: spec.schema,
+    handler: (input) => run(spec.schema, input, spec.execute),
   };
-}
-
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
-  }
-  try {
-    return textResult(await execute(parsed.data));
-  } catch (error) {
-    return errorResult(error);
-  }
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: VirtualNetworkClient): readonly McpTool[] {
-  return [
-    {
+  const tools: McpTool[] = [
+    define({
       name: "virtual_networks_list_all",
       description: "Gets all virtual networks in a subscription.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks",
+      path: `${SUBSCRIPTIONS}/providers/Microsoft.Network/virtualNetworks`,
       operationId: "VirtualNetworks_ListAll",
-      inputSchema: subscriptionScopeSchema,
-      handler: (input) =>
-        run(
-          subscriptionScopeSchema,
-          input,
-          async (parsed): Promise<VirtualNetworkListResult> =>
-            client.listAllVirtualNetworks(parsed.subscriptionId)
-        ),
-    },
-    {
+      schema: subscriptionScopeSchema,
+      execute: (parsed) => client.listAllVirtualNetworks(parsed.subscriptionId),
+    }),
+    define({
       name: "virtual_networks_list",
       description: "Gets all virtual networks in a resource group.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
+      path: VNET_COLLECTION,
       operationId: "VirtualNetworks_List",
-      inputSchema: resourceGroupScopeSchema,
-      handler: (input) =>
-        run(
-          resourceGroupScopeSchema,
-          input,
-          async (parsed): Promise<VirtualNetworkListResult> =>
-            client.listVirtualNetworks(parsed.subscriptionId, parsed.resourceGroupName)
-        ),
-    },
-    {
+      schema: resourceGroupScopeSchema,
+      execute: (parsed) => client.listVirtualNetworks(parsed.subscriptionId, parsed.resourceGroupName),
+    }),
+    define({
       name: "virtual_networks_delete",
       description: "Deletes the specified virtual network.",
       method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
+      path: VNET_BASE,
       operationId: "VirtualNetworks_Delete",
-      inputSchema: virtualNetworkKeySchema,
-      handler: (input) =>
-        run(virtualNetworkKeySchema, input, async (parsed): Promise<null> => {
-          await client.deleteVirtualNetwork(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.virtualNetworkName
-          );
-          return null;
-        }),
-    },
-    {
+      schema: virtualNetworkKeySchema,
+      execute: async (parsed) => {
+        await client.deleteVirtualNetwork(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName
+        );
+        return null;
+      },
+    }),
+    define({
       name: "virtual_networks_get",
       description: "Gets the specified virtual network by resource group.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
+      path: VNET_BASE,
       operationId: "VirtualNetworks_Get",
-      inputSchema: virtualNetworkWithExpandSchema,
-      handler: (input) =>
-        run(
-          virtualNetworkWithExpandSchema,
-          input,
-          async (parsed): Promise<VirtualNetwork> =>
-            client.getVirtualNetwork(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              { expand: parsed.expand }
-            )
-        ),
-    },
-    {
+      schema: virtualNetworkWithExpandSchema,
+      execute: (parsed) =>
+        client.getVirtualNetwork(parsed.subscriptionId, parsed.resourceGroupName, parsed.virtualNetworkName, {
+          expand: parsed.expand,
+        }),
+    }),
+    define({
       name: "virtual_networks_update_tags",
       description: "Updates a virtual network tags.",
       method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
+      path: VNET_BASE,
       operationId: "VirtualNetworks_UpdateTags",
-      inputSchema: virtualNetworkWithTagsSchema,
-      handler: (input) =>
-        run(
-          virtualNetworkWithTagsSchema,
-          input,
-          async (parsed): Promise<VirtualNetwork> =>
-            client.updateVirtualNetworkTags(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.body
-            )
+      schema: virtualNetworkWithTagsSchema,
+      execute: (parsed) =>
+        client.updateVirtualNetworkTags(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.body
         ),
-    },
-    {
+    }),
+    define({
       name: "virtual_networks_create_or_update",
       description: "Creates or updates a virtual network in the specified resource group.",
       method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
+      path: VNET_BASE,
       operationId: "VirtualNetworks_CreateOrUpdate",
-      inputSchema: virtualNetworkWithBodySchema,
-      handler: (input) =>
-        run(
-          virtualNetworkWithBodySchema,
-          input,
-          async (parsed): Promise<VirtualNetwork> =>
-            client.createOrUpdateVirtualNetwork(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.body
-            )
+      schema: virtualNetworkWithBodySchema,
+      execute: (parsed) =>
+        client.createOrUpdateVirtualNetwork(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.body
         ),
-    },
-    {
+    }),
+    define({
       name: "virtual_networks_check_ip_address_availability",
       description: "Checks whether a private IP address is available for use.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability",
+      path: `${VNET_BASE}/CheckIPAddressAvailability`,
       operationId: "VirtualNetworks_CheckIPAddressAvailability",
-      inputSchema: checkIpAddressAvailabilitySchema,
-      handler: (input) =>
-        run(
-          checkIpAddressAvailabilitySchema,
-          input,
-          async (parsed): Promise<IPAddressAvailabilityResult> =>
-            client.checkIpAddressAvailability(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              { ipAddress: parsed.ipAddress }
-            )
+      schema: checkIpAddressAvailabilitySchema,
+      execute: (parsed) =>
+        client.checkIpAddressAvailability(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          { ipAddress: parsed.ipAddress }
         ),
-    },
-    {
+    }),
+    define({
       name: "subnets_list",
       description: "Gets all subnets in a virtual network.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets",
+      path: `${VNET_BASE}/subnets`,
       operationId: "Subnets_List",
-      inputSchema: virtualNetworkKeySchema,
-      handler: (input) =>
-        run(
-          virtualNetworkKeySchema,
-          input,
-          async (parsed): Promise<SubnetListResult> =>
-            client.listSubnets(parsed.subscriptionId, parsed.resourceGroupName, parsed.virtualNetworkName)
-        ),
-    },
-    {
+      schema: virtualNetworkKeySchema,
+      execute: (parsed) =>
+        client.listSubnets(parsed.subscriptionId, parsed.resourceGroupName, parsed.virtualNetworkName),
+    }),
+    define({
       name: "subnets_delete",
       description: "Deletes the specified subnet.",
       method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
+      path: `${VNET_BASE}/subnets/{subnetName}`,
       operationId: "Subnets_Delete",
-      inputSchema: subnetKeySchema,
-      handler: (input) =>
-        run(subnetKeySchema, input, async (parsed): Promise<null> => {
-          await client.deleteSubnet(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.virtualNetworkName,
-            parsed.subnetName
-          );
-          return null;
-        }),
-    },
-    {
+      schema: subnetKeySchema,
+      execute: async (parsed) => {
+        await client.deleteSubnet(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.subnetName
+        );
+        return null;
+      },
+    }),
+    define({
       name: "subnets_get",
       description: "Gets the specified subnet by virtual network and resource group.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
+      path: `${VNET_BASE}/subnets/{subnetName}`,
       operationId: "Subnets_Get",
-      inputSchema: subnetWithExpandSchema,
-      handler: (input) =>
-        run(
-          subnetWithExpandSchema,
-          input,
-          async (parsed): Promise<Subnet> =>
-            client.getSubnet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.subnetName,
-              { expand: parsed.expand }
-            )
+      schema: subnetWithExpandSchema,
+      execute: (parsed) =>
+        client.getSubnet(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.subnetName,
+          { expand: parsed.expand }
         ),
-    },
-    {
+    }),
+    define({
       name: "subnets_create_or_update",
       description: "Creates or updates a subnet in the specified virtual network.",
       method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
+      path: `${VNET_BASE}/subnets/{subnetName}`,
       operationId: "Subnets_CreateOrUpdate",
-      inputSchema: subnetWithBodySchema,
-      handler: (input) =>
-        run(
-          subnetWithBodySchema,
-          input,
-          async (parsed): Promise<Subnet> =>
-            client.createOrUpdateSubnet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.subnetName,
-              parsed.body
-            )
+      schema: subnetWithBodySchema,
+      execute: (parsed) =>
+        client.createOrUpdateSubnet(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.subnetName,
+          parsed.body
         ),
-    },
-    {
+    }),
+    define({
       name: "virtual_networks_list_usage",
       description: "Lists usage stats.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages",
+      path: `${VNET_BASE}/usages`,
       operationId: "VirtualNetworks_ListUsage",
-      inputSchema: virtualNetworkKeySchema,
-      handler: (input) =>
-        run(
-          virtualNetworkKeySchema,
-          input,
-          async (parsed): Promise<VirtualNetworkListUsageResult> =>
-            client.listVirtualNetworkUsage(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName
-            )
-        ),
-    },
-    {
+      schema: virtualNetworkKeySchema,
+      execute: (parsed) =>
+        client.listVirtualNetworkUsage(parsed.subscriptionId, parsed.resourceGroupName, parsed.virtualNetworkName),
+    }),
+    define({
       name: "virtual_network_peerings_list",
       description: "Gets all virtual network peerings in a virtual network.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings",
+      path: `${VNET_BASE}/virtualNetworkPeerings`,
       operationId: "VirtualNetworkPeerings_List",
-      inputSchema: virtualNetworkKeySchema,
-      handler: (input) =>
-        run(
-          virtualNetworkKeySchema,
-          input,
-          async (parsed): Promise<VirtualNetworkPeeringListResult> =>
-            client.listVirtualNetworkPeerings(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName
-            )
+      schema: virtualNetworkKeySchema,
+      execute: (parsed) =>
+        client.listVirtualNetworkPeerings(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName
         ),
-    },
-    {
+    }),
+    define({
       name: "virtual_network_peerings_delete",
       description: "Deletes the specified virtual network peering.",
       method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
+      path: `${VNET_BASE}/virtualNetworkPeerings/{virtualNetworkPeeringName}`,
       operationId: "VirtualNetworkPeerings_Delete",
-      inputSchema: peeringKeySchema,
-      handler: (input) =>
-        run(peeringKeySchema, input, async (parsed): Promise<null> => {
-          await client.deleteVirtualNetworkPeering(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.virtualNetworkName,
-            parsed.virtualNetworkPeeringName
-          );
-          return null;
-        }),
-    },
-    {
+      schema: peeringKeySchema,
+      execute: async (parsed) => {
+        await client.deleteVirtualNetworkPeering(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.virtualNetworkPeeringName
+        );
+        return null;
+      },
+    }),
+    define({
       name: "virtual_network_peerings_get",
       description: "Gets the specified virtual network peering.",
       method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
+      path: `${VNET_BASE}/virtualNetworkPeerings/{virtualNetworkPeeringName}`,
       operationId: "VirtualNetworkPeerings_Get",
-      inputSchema: peeringKeySchema,
-      handler: (input) =>
-        run(
-          peeringKeySchema,
-          input,
-          async (parsed): Promise<VirtualNetworkPeering> =>
-            client.getVirtualNetworkPeering(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.virtualNetworkPeeringName
-            )
+      schema: peeringKeySchema,
+      execute: (parsed) =>
+        client.getVirtualNetworkPeering(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.virtualNetworkPeeringName
         ),
-    },
-    {
+    }),
+    define({
       name: "virtual_network_peerings_create_or_update",
       description: "Creates or updates a peering in the specified virtual network.",
       method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
+      path: `${VNET_BASE}/virtualNetworkPeerings/{virtualNetworkPeeringName}`,
       operationId: "VirtualNetworkPeerings_CreateOrUpdate",
-      inputSchema: peeringWithBodySchema,
-      handler: (input) =>
-        run(
-          peeringWithBodySchema,
-          input,
-          async (parsed): Promise<VirtualNetworkPeering> =>
-            client.createOrUpdateVirtualNetworkPeering(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.virtualNetworkName,
-              parsed.virtualNetworkPeeringName,
-              parsed.body
-            )
+      schema: peeringWithBodySchema,
+      execute: (parsed) =>
+        client.createOrUpdateVirtualNetworkPeering(
+          parsed.subscriptionId,
+          parsed.resourceGroupName,
+          parsed.virtualNetworkName,
+          parsed.virtualNetworkPeeringName,
+          parsed.body
         ),
-    },
+    }),
   ];
+  return tools;
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -580,7 +334,7 @@ export function createMcpServer(client: VirtualNetworkClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactToken(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
