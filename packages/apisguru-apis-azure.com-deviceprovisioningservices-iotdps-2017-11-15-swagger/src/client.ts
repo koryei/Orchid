@@ -809,14 +809,21 @@ export class IotDpsClient {
       assertSafeJson(body);
     }
     const url = this.buildUrl(path, query);
+    const callerAborted = (): boolean => options.signal !== undefined && options.signal.aborted;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (callerAborted()) {
+        throw new Error("Request aborted by the caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const token = await this.currentToken();
+        if (controller.signal.aborted) {
+          throw new Error("Request aborted before dispatch");
+        }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           assertSafeHeaderName(key);
@@ -855,11 +862,10 @@ export class IotDpsClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (callerAborted() || attempt >= this.maxRetries) {
+          throw this.redactError(error);
         }
-        throw this.redactError(error);
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
