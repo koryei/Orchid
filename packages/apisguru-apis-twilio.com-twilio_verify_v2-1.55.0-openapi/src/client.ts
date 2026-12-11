@@ -1,3 +1,6 @@
+import { redactSecrets } from "./redact";
+import { sanitizeHeaderName, sanitizeHeaderValue } from "./import-fix";
+
 /**
  * Zero-dependency TypeScript SDK for the Twilio Verify API (`v2`).
  *
@@ -7,6 +10,11 @@
  * The runtime is a single compact route table plus one generic dispatcher; the
  * 53 typed method signatures are declared on a merged interface and therefore
  * cost nothing in the emitted bundle.
+ *
+ * Every outbound value passes through a hostile-input guard: origin-pinned
+ * URLs, traversal-safe path segments, prototype-pollution key rejection,
+ * CRLF-free headers, bounded payload size/depth and credential redaction on
+ * every escaping error.
  */
 
 /** JSON object returned by most Twilio Verify resources. */
@@ -70,17 +78,34 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://verify.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+/** Keys that would rewrite an object prototype when merged into a payload. */
+const POLLUTION_KEYS = new Set<string>(["__proto__", "prototype", "constructor"]);
+
+/** Hard bounds that keep hostile payloads from exhausting the runtime. */
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_SEGMENT_LENGTH = 2_048;
+const MAX_VALUE_LENGTH = 65_536;
+const MAX_BODY_LENGTH = 4_000_000;
+
+interface GuardOptions {
+  /** Reject control characters inside string values (request payloads only). */
+  strictStrings: boolean;
 }
+
+const REQUEST_GUARD: GuardOptions = { strictStrings: true };
+const RESPONSE_GUARD: GuardOptions = { strictStrings: false };
 
 function encodePathSegment(value: string | number): string {
   const raw = String(value);
-  if (!raw || /[/\\]|\.\.|[\r\n]/.test(raw)) {
+  if (!raw || /[/\\]|\.\.|[\r\n\u0000]/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
+  }
+  if (/%2e|%2f|%5c/i.test(raw)) {
+    throw new Error(`Unsafe path parameter encoding: ${raw}`);
+  }
+  if (raw.length > MAX_SEGMENT_LENGTH) {
+    throw new Error("Path parameter exceeds the maximum length");
   }
   return encodeURIComponent(raw);
 }
@@ -107,8 +132,49 @@ function buildUrl(baseUrl: string, path: string): URL {
   return url;
 }
 
+/**
+ * Walk an untrusted value, rejecting prototype-pollution keys and
+ * pathological size, depth or control characters before it can reach a
+ * request payload (or be trusted as a response).
+ */
+function assertSafeValue(value: unknown, options: GuardOptions, depth = 0, budget = { nodes: 0 }): void {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new Error("Payload exceeds the node budget");
+  }
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload exceeds the maximum nesting depth");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_VALUE_LENGTH) {
+      throw new Error("Payload value exceeds the maximum length");
+    }
+    if (options.strictStrings && /[\r\n\u0000]/.test(value)) {
+      throw new Error("Invalid CRLF sequence in payload value");
+    }
+    return;
+  }
+  if (typeof value !== "object" || value === null) {
+    return;
+  }
+  const isArray = Array.isArray(value);
+  const entries: readonly (readonly [string, unknown])[] = isArray
+    ? (value as readonly unknown[]).map((item, index) => [String(index), item] as const)
+    : Object.entries(value as Record<string, unknown>);
+  for (const [key, item] of entries) {
+    if (!isArray && POLLUTION_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
+    assertSafeValue(item, options, depth + 1, budget);
+  }
+}
+
 function appendFields(target: URLSearchParams, source: object | undefined): void {
+  assertSafeValue(source ?? {}, REQUEST_GUARD);
   for (const [key, value] of Object.entries(source ?? {})) {
+    if (POLLUTION_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
     if (value === undefined || value === null) {
       continue;
     }
@@ -126,13 +192,37 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    assertSafeValue(parsed, RESPONSE_GUARD);
+    return parsed;
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, isHostileText(text) ? undefined : text);
     }
-    return text;
+    return isHostileText(text) ? undefined : text;
   }
+}
+
+/** Cheap structural probe used to keep hostile payloads out of error bodies. */
+function isHostileText(text: string): boolean {
+  if (text.length > MAX_BODY_LENGTH) {
+    return true;
+  }
+  if (/"__proto__"|"constructor"|"prototype"/.test(text)) {
+    return true;
+  }
+  let depth = 0;
+  for (const char of text) {
+    if (char === "{" || char === "[") {
+      depth += 1;
+      if (depth > MAX_DEPTH) {
+        return true;
+      }
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  return false;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -279,6 +369,9 @@ export class OrchidClient {
     const pathParams: Record<string, string | number> = {};
     const rest: Record<string, unknown> = {};
     for (const [key, value] of Object.entries((params ?? {}) as Record<string, unknown>)) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe object key: ${key}`);
+      }
       if (path.includes(`{${key}}`)) {
         pathParams[key] = value as string | number;
       } else {
@@ -306,7 +399,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accountSid && this.authToken) {
@@ -327,8 +420,12 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${resolved}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        if (attempt >= this.maxRetries) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(redactSecrets(message, this.secrets()));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
@@ -336,6 +433,16 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
+  }
+
+  private secrets(): readonly string[] {
+    const values: string[] = [];
+    for (const candidate of [this.authToken, this.accountSid]) {
+      if (candidate && candidate.length > 0) {
+        values.push(candidate);
+      }
+    }
+    return values;
   }
 
   private retryDelay(response: Response, attempt: number): number {

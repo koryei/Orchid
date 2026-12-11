@@ -75,3 +75,21 @@ export {
   type McpToolDescriptor,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  CRLF_VECTORS,
+  MAX_ARRAY_LENGTH,
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_TEXT_LENGTH,
+  PATH_TRAVERSAL_VECTORS,
+  POLLUTION_KEYS,
+  REDACTED,
+  SSRF_VECTORS,
+  exceedsBudget,
+  hasControlChars,
+  hasCrlf,
+  isOversized,
+  redactSecrets,
+  sanitizeInput,
+} from "./redact-re-export";
