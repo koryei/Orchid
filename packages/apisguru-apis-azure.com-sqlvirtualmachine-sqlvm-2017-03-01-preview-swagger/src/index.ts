@@ -48,6 +48,12 @@ export {
 } from "./client";
 
 export {
+  createAuthenticatedFetch,
+  type AuthFetchOptions,
+  type AuthenticatedFetch,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
