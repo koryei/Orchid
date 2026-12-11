@@ -6,9 +6,9 @@ import {
   type DimensionsListResult,
   type OperationListResult,
   type QueryResult,
-  type ReportConfigDefinition,
-  type ReportConfigFilter,
 } from "./client";
+import { assertInputLimits, redact } from "./security";
+import { dimensionsSchema, operationsListSchema, reportSchema } from "./schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -72,145 +72,14 @@ const RESOURCE_GROUP_QUERY_PATH = `${RESOURCE_GROUP}/providers/Microsoft.CostMan
 const RESOURCE_GROUP_FORECAST_PATH = `${RESOURCE_GROUP}/providers/Microsoft.CostManagement/Forecast`;
 const RESOURCE_GROUP_DIMENSIONS_PATH = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}/providers/Microsoft.CostManagement/dimensions`;
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Client API version query parameter, e.g. 2018-12-01-preview");
+const idSchema = z.string().min(1).max(512);
 
-const billingAccountIdSchema = z.string().min(1).describe("Billing Account ID");
-const departmentIdSchema = z.string().min(1).describe("Department ID");
-const enrollmentAccountIdSchema = z.string().min(1).describe("Enrollment Account ID");
-const managementGroupIdSchema = z.string().min(1).describe("Management Group ID");
-const subscriptionIdSchema = z.string().min(1).describe("Azure Subscription ID");
-const resourceGroupNameSchema = z.string().min(1).describe("Azure Resource Group Name");
-
-const filterSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe(
-    "Filter dimensions by properties/category, properties/usageStart or properties/usageEnd. Supported operators are 'eq', 'lt', 'gt', 'le', 'ge'."
-  );
-const expandSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Expand the properties/data within a dimension category. By default data is not included.");
-const skiptokenSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Continuation token taken from the nextLink of a previous partial result.");
-const topSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(1000)
-  .optional()
-  .describe("Limit the number of results to the most recent N dimension data.");
-
-const dimensionsSchema = z
-  .object({
-    filter: filterSchema,
-    expand: expandSchema,
-    skiptoken: skiptokenSchema,
-    top: topSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const operationsListSchema = z
-  .object({
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const comparisonExpressionSchema = z
-  .object({
-    name: z.string().min(1).describe("The name of the column to use in comparison."),
-    operator: z.enum(["In", "Contains"]).describe("The operator to use for comparison."),
-    values: z.array(z.string()).min(1).describe("Array of values to use for comparison."),
-  })
-  .strict();
-
-const reportFilterSchema: z.ZodType<ReportConfigFilter> = z.lazy(() =>
-  z
-    .object({
-      and: z.array(reportFilterSchema).min(2).optional().describe("The logical AND expression."),
-      dimension: comparisonExpressionSchema.optional(),
-      not: reportFilterSchema.optional(),
-      or: z.array(reportFilterSchema).min(2).optional().describe("The logical OR expression."),
-      tag: comparisonExpressionSchema.optional(),
-    })
-    .strict()
-);
-
-const aggregationSchema = z
-  .object({
-    function: z.enum(["Sum"]).describe("The name of the aggregation function to use."),
-    name: z.string().min(1).describe("The name of the column to aggregate."),
-  })
-  .strict();
-
-const datasetConfigurationSchema = z
-  .object({
-    columns: z.array(z.string()).optional().describe("Array of column names to include in the report."),
-  })
-  .strict();
-
-const groupingSchema = z
-  .object({
-    name: z.string().min(1).describe("The name of the column to group."),
-    type: z.enum(["Tag", "Dimension"]).describe("The type of the column in the report."),
-  })
-  .strict();
-
-const sortingSchema = z
-  .object({
-    direction: z.enum(["Ascending", "Descending"]).optional().describe("Direction of sort."),
-    name: z.string().min(1).describe("The name of the column to sort."),
-  })
-  .strict();
-
-const datasetSchema = z
-  .object({
-    aggregation: z
-      .record(aggregationSchema)
-      .optional()
-      .describe("Dictionary of aggregation expressions, keyed by the aggregated column alias."),
-    configuration: datasetConfigurationSchema.optional(),
-    filter: reportFilterSchema.optional(),
-    granularity: z.enum(["Daily", "Monthly"]).optional().describe("The granularity of rows in the report."),
-    grouping: z.array(groupingSchema).max(2).optional().describe("Array of group by expressions."),
-    sorting: z.array(sortingSchema).optional().describe("Array of order by expressions."),
-  })
-  .strict();
-
-const timePeriodSchema = z
-  .object({
-    from: z.string().min(1).describe("The start date to pull data from (ISO 8601 date-time)."),
-    to: z.string().min(1).describe("The end date to pull data to (ISO 8601 date-time)."),
-  })
-  .strict();
-
-const reportConfigDefinitionSchema: z.ZodType<ReportConfigDefinition> = z
-  .object({
-    dataset: datasetSchema.optional(),
-    timePeriod: timePeriodSchema.optional(),
-    timeframe: z
-      .enum(["WeekToDate", "MonthToDate", "YearToDate", "Custom"])
-      .describe("The time frame for pulling data for the report."),
-    type: z.enum(["Usage"]).describe("The type of the report."),
-  })
-  .strict();
-
-const reportSchema = z
-  .object({
-    body: reportConfigDefinitionSchema.describe("Parameters supplied to the Query or Forecast operation."),
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const billingAccountIdSchema = idSchema.describe("Billing Account ID");
+const departmentIdSchema = idSchema.describe("Department ID");
+const enrollmentAccountIdSchema = idSchema.describe("Enrollment Account ID");
+const managementGroupIdSchema = idSchema.describe("Management Group ID");
+const subscriptionIdSchema = idSchema.describe("Azure Subscription ID");
+const resourceGroupNameSchema = idSchema.describe("Azure Resource Group Name");
 
 /** Query-string parameters shared by the dimension listing operations. */
 interface DimensionsQueryArgs {
@@ -233,12 +102,15 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redact(`Invalid input: ${detail.join("; ")}`, secrets) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error", secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -249,18 +121,24 @@ function errorResult(error: unknown): McpToolResult {
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
+  secrets: readonly string[],
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertInputLimits(input);
+  } catch (error) {
+    return errorResult(error, secrets);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, secrets);
   }
   try {
     return textResult(await execute(parsed));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, secrets);
   }
 }
 
@@ -303,6 +181,7 @@ interface DimensionsToolConfig {
   readonly path: string;
   readonly operationId: string;
   readonly schema: z.ZodTypeAny;
+  readonly secrets: readonly string[];
   readonly call: (record: Record<string, unknown>, query: DimensionsQueryArgs) => Promise<DimensionsListResult>;
 }
 
@@ -315,7 +194,7 @@ function dimensionsTool(config: DimensionsToolConfig): McpTool {
     operationId: config.operationId,
     inputSchema: config.schema,
     handler: (input) =>
-      run(config.schema, input, async (parsed): Promise<DimensionsListResult> => {
+      run(config.schema, input, config.secrets, async (parsed): Promise<DimensionsListResult> => {
         const record = parsed as Record<string, unknown>;
         return config.call(record, dimensionsQuery(record));
       }),
@@ -323,7 +202,7 @@ function dimensionsTool(config: DimensionsToolConfig): McpTool {
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+export function createMcpTools(client: OrchidClient, secrets: readonly string[] = []): readonly McpTool[] {
   const billingAccountReport = reportSchema.extend({ billingAccountId: billingAccountIdSchema }).strict();
   const departmentReport = billingAccountReport.extend({ departmentId: departmentIdSchema }).strict();
   const enrollmentReport = billingAccountReport
@@ -351,7 +230,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Operations_List",
       inputSchema: operationsListSchema,
       handler: (input) =>
-        run(operationsListSchema, input, async (parsed): Promise<OperationListResult> =>
+        run(operationsListSchema, input, secrets, async (parsed): Promise<OperationListResult> =>
           client.operationsList({ apiVersion: parsed.apiVersion })
         ),
     },
@@ -363,7 +242,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageByBillingAccount",
       inputSchema: billingAccountReport,
       handler: (input) =>
-        run(billingAccountReport, input, async (parsed): Promise<QueryResult> =>
+        run(billingAccountReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageByBillingAccount({
             billingAccountId: parsed.billingAccountId,
             body: parsed.body,
@@ -379,7 +258,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageByBillingAccount",
       inputSchema: billingAccountReport,
       handler: (input) =>
-        run(billingAccountReport, input, async (parsed): Promise<QueryResult> =>
+        run(billingAccountReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageByBillingAccount({
             billingAccountId: parsed.billingAccountId,
             body: parsed.body,
@@ -393,6 +272,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: BILLING_ACCOUNT_DIMENSIONS_PATH,
       operationId: "Dimensions_ListByBillingAccount",
       schema: billingAccountDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListByBillingAccount({
           billingAccountId: requiredString(record, "billingAccountId"),
@@ -407,7 +287,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageByDepartment",
       inputSchema: departmentReport,
       handler: (input) =>
-        run(departmentReport, input, async (parsed): Promise<QueryResult> =>
+        run(departmentReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageByDepartment({
             billingAccountId: parsed.billingAccountId,
             departmentId: parsed.departmentId,
@@ -424,7 +304,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageByDepartment",
       inputSchema: departmentReport,
       handler: (input) =>
-        run(departmentReport, input, async (parsed): Promise<QueryResult> =>
+        run(departmentReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageByDepartment({
             billingAccountId: parsed.billingAccountId,
             departmentId: parsed.departmentId,
@@ -439,6 +319,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: DEPARTMENT_DIMENSIONS_PATH,
       operationId: "Dimensions_ListByDepartment",
       schema: departmentDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListByDepartment({
           billingAccountId: requiredString(record, "billingAccountId"),
@@ -454,7 +335,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageByEnrollmentAccount",
       inputSchema: enrollmentReport,
       handler: (input) =>
-        run(enrollmentReport, input, async (parsed): Promise<QueryResult> =>
+        run(enrollmentReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageByEnrollmentAccount({
             billingAccountId: parsed.billingAccountId,
             enrollmentAccountId: parsed.enrollmentAccountId,
@@ -471,7 +352,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageByEnrollmentAccount",
       inputSchema: enrollmentReport,
       handler: (input) =>
-        run(enrollmentReport, input, async (parsed): Promise<QueryResult> =>
+        run(enrollmentReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageByEnrollmentAccount({
             billingAccountId: parsed.billingAccountId,
             enrollmentAccountId: parsed.enrollmentAccountId,
@@ -486,6 +367,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: ENROLLMENT_ACCOUNT_DIMENSIONS_PATH,
       operationId: "Dimensions_ListByEnrollmentAccount",
       schema: enrollmentDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListByEnrollmentAccount({
           billingAccountId: requiredString(record, "billingAccountId"),
@@ -501,7 +383,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageByManagmentGroup",
       inputSchema: managementGroupReport,
       handler: (input) =>
-        run(managementGroupReport, input, async (parsed): Promise<QueryResult> =>
+        run(managementGroupReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageByManagementGroup({
             managementGroupId: parsed.managementGroupId,
             body: parsed.body,
@@ -517,7 +399,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageByManagmentGroup",
       inputSchema: managementGroupReport,
       handler: (input) =>
-        run(managementGroupReport, input, async (parsed): Promise<QueryResult> =>
+        run(managementGroupReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageByManagementGroup({
             managementGroupId: parsed.managementGroupId,
             body: parsed.body,
@@ -531,6 +413,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: MANAGEMENT_GROUP_DIMENSIONS_PATH,
       operationId: "Dimensions_ListByManagementGroup",
       schema: managementGroupDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListByManagementGroup({
           managementGroupId: requiredString(record, "managementGroupId"),
@@ -545,7 +428,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageBySubscription",
       inputSchema: subscriptionReport,
       handler: (input) =>
-        run(subscriptionReport, input, async (parsed): Promise<QueryResult> =>
+        run(subscriptionReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageBySubscription({
             subscriptionId: parsed.subscriptionId,
             body: parsed.body,
@@ -561,7 +444,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageBySubscription",
       inputSchema: subscriptionReport,
       handler: (input) =>
-        run(subscriptionReport, input, async (parsed): Promise<QueryResult> =>
+        run(subscriptionReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageBySubscription({
             subscriptionId: parsed.subscriptionId,
             body: parsed.body,
@@ -575,6 +458,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: SUBSCRIPTION_DIMENSIONS_PATH,
       operationId: "Dimensions_ListBySubscription",
       schema: subscriptionDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListBySubscription({
           subscriptionId: requiredString(record, "subscriptionId"),
@@ -587,6 +471,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: RESOURCE_GROUP_DIMENSIONS_PATH,
       operationId: "Dimensions_ListByResourceGroup",
       schema: resourceGroupDimensions,
+      secrets,
       call: (record, query) =>
         client.dimensionsListByResourceGroup({
           subscriptionId: requiredString(record, "subscriptionId"),
@@ -602,7 +487,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Query_UsageByResourceGroup",
       inputSchema: resourceGroupReport,
       handler: (input) =>
-        run(resourceGroupReport, input, async (parsed): Promise<QueryResult> =>
+        run(resourceGroupReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.queryUsageByResourceGroup({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -619,7 +504,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Forecast_UsageByResourceGroup",
       inputSchema: resourceGroupReport,
       handler: (input) =>
-        run(resourceGroupReport, input, async (parsed): Promise<QueryResult> =>
+        run(resourceGroupReport, input, secrets, async (parsed): Promise<QueryResult> =>
           client.forecastUsageByResourceGroup({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -632,8 +517,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 }
 
 /** Build a semantic MCP server over an SDK client. */
-export function createMcpServer(client: OrchidClient): McpServer {
-  const tools = createMcpTools(client);
+export function createMcpServer(client: OrchidClient, secrets: readonly string[] = []): McpServer {
+  const tools = createMcpTools(client, secrets);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,

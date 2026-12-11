@@ -5,6 +5,20 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertBaseUrlShape,
+  encodeSegment,
+  normalizeRequestPath,
+  parseBaseUrl,
+  pathSegmentCount,
+  redact,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
+
+export { encodeSegment, sanitizeHeaderName, sanitizeHeaderValue } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -415,19 +429,8 @@ const BILLING_ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts";
 const COST_MANAGEMENT = "/providers/Microsoft.CostManagement";
 const MANAGEMENT_GROUPS = "/providers/Microsoft.Management/managementGroups";
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
+/** Responses above this size are refused instead of buffered. */
+const MAX_RESPONSE_LENGTH = 8_000_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -478,6 +481,7 @@ export class OrchidClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    parseBaseUrl(this.baseUrl);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -487,16 +491,29 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The path is normalised (no protocol-relative or backslash tricks) and the
+   * resolved URL must keep the configured origin and every path segment, which
+   * refuses origin overrides and dot-segment traversal.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const relative = normalizeRequestPath(path);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    const baseOrigin = parseBaseUrl(base).origin;
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not contain credentials (SSRF blocked)");
+    }
+    if (pathSegmentCount(url.pathname) !== pathSegmentCount(relative)) {
+      throw new Error("Path traversal blocked");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -787,6 +804,10 @@ export class OrchidClient {
     );
   }
 
+  private secrets(): readonly string[] {
+    return this.accessToken === undefined ? [] : [this.accessToken];
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -795,6 +816,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : sanitizeJson(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -805,20 +827,23 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(payload);
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (text.length > MAX_RESPONSE_LENGTH) {
+          throw new ApiError("Response payload too large", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -838,7 +863,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redact(message, this.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -846,7 +872,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redact(lastError.message, this.secrets()));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
