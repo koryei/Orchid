@@ -4,14 +4,19 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers`, `AbortController`, `btoa`.
  * No runtime npm dependencies.
  *
- * Every operation of the OpenAPI document is implemented here and declared in
- * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
- * `specs/valid/apisguru-apis-airbyte.local-config-1.0.0-openapi.json`.
+ * The API surface is table driven: every operation is one row in
+ * `./endpoints/part-1` / `./endpoints/part-2` (`"<M> <path>|<operationId>"`),
+ * and the typed client methods are installed on the prototype from that table.
+ * That keeps 100% `(METHOD, path)` parity with
+ * `specs/valid/apisguru-apis-airbyte.local-config-1.0.0-openapi.json` while
+ * storing each path exactly once.
  *
  * Hardened against hostile input: origin escapes (SSRF), path traversal,
  * header injection, prototype-polluting or oversized bodies, credential
  * leakage in error messages, and concurrent auth-refresh stampedes.
  */
+import { PART1 } from "./endpoints/part-1";
+import { PART2 } from "./endpoints/part-2";
 import type {
   ActorCatalogWithUpdatedAt,
   AttemptNormalizationStatusReadList,
@@ -296,621 +301,149 @@ export class AirbyteClient {
       clearTimeout(timer);
     }
   }
-
-  private post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>("POST", path, body);
-  }
-
-  // ---- attempt (internal worker API) --------------------------------------
-
-  saveStats(body: JsonObject): Promise<InternalOperationResult> {
-    return this.post("/v1/attempt/save_stats", body);
-  }
-
-  saveSyncConfig(body: JsonObject): Promise<InternalOperationResult> {
-    return this.post("/v1/attempt/save_sync_config", body);
-  }
-
-  setWorkflowInAttempt(body: JsonObject): Promise<InternalOperationResult> {
-    return this.post("/v1/attempt/set_workflow_in_attempt", body);
-  }
-
-  // ---- connections -------------------------------------------------------
-
-  createConnection(body: JsonObject): Promise<ConnectionRead> {
-    return this.post("/v1/connections/create", body);
-  }
-
-  deleteConnection(body: JsonObject): Promise<void> {
-    return this.post("/v1/connections/delete", body);
-  }
-
-  getConnection(body: JsonObject): Promise<ConnectionRead> {
-    return this.post("/v1/connections/get", body);
-  }
-
-  listConnectionsForWorkspace(body: JsonObject): Promise<ConnectionReadList> {
-    return this.post("/v1/connections/list", body);
-  }
-
-  listAllConnectionsForWorkspace(body: JsonObject): Promise<ConnectionReadList> {
-    return this.post("/v1/connections/list_all", body);
-  }
-
-  resetConnection(body: JsonObject): Promise<JobInfoRead> {
-    return this.post("/v1/connections/reset", body);
-  }
-
-  searchConnections(body: JsonObject): Promise<ConnectionReadList> {
-    return this.post("/v1/connections/search", body);
-  }
-
-  syncConnection(body: JsonObject): Promise<JobInfoRead> {
-    return this.post("/v1/connections/sync", body);
-  }
-
-  updateConnection(body: JsonObject): Promise<ConnectionRead> {
-    return this.post("/v1/connections/update", body);
-  }
-
-  // ---- destination definitions ------------------------------------------
-
-  getDestinationDefinitionSpecification(body: JsonObject): Promise<DestinationDefinitionSpecificationRead> {
-    return this.post("/v1/destination_definition_specifications/get", body);
-  }
-
-  createCustomDestinationDefinition(body: JsonObject = {}): Promise<DestinationDefinitionRead> {
-    return this.post("/v1/destination_definitions/create_custom", body);
-  }
-
-  deleteDestinationDefinition(body: JsonObject): Promise<void> {
-    return this.post("/v1/destination_definitions/delete", body);
-  }
-
-  getDestinationDefinition(body: JsonObject): Promise<DestinationDefinitionRead> {
-    return this.post("/v1/destination_definitions/get", body);
-  }
-
-  getDestinationDefinitionForWorkspace(body: JsonObject): Promise<DestinationDefinitionRead> {
-    return this.post("/v1/destination_definitions/get_for_workspace", body);
-  }
-
-  grantDestinationDefinitionToWorkspace(body: JsonObject): Promise<PrivateDestinationDefinitionRead> {
-    return this.post("/v1/destination_definitions/grant_definition", body);
-  }
-
-  listDestinationDefinitions(): Promise<DestinationDefinitionReadList> {
-    return this.post("/v1/destination_definitions/list");
-  }
-
-  listDestinationDefinitionsForWorkspace(body: JsonObject = {}): Promise<DestinationDefinitionReadList> {
-    return this.post("/v1/destination_definitions/list_for_workspace", body);
-  }
-
-  listLatestDestinationDefinitions(): Promise<DestinationDefinitionReadList> {
-    return this.post("/v1/destination_definitions/list_latest");
-  }
-
-  listPrivateDestinationDefinitions(body: JsonObject = {}): Promise<PrivateDestinationDefinitionReadList> {
-    return this.post("/v1/destination_definitions/list_private", body);
-  }
-
-  revokeDestinationDefinitionFromWorkspace(body: JsonObject): Promise<void> {
-    return this.post("/v1/destination_definitions/revoke_definition", body);
-  }
-
-  updateDestinationDefinition(body: JsonObject): Promise<DestinationDefinitionRead> {
-    return this.post("/v1/destination_definitions/update", body);
-  }
-
-  // ---- destination OAuth -------------------------------------------------
-
-  completeDestinationOAuth(body: JsonObject): Promise<CompleteOAuthResponse> {
-    return this.post("/v1/destination_oauths/complete_oauth", body);
-  }
-
-  getDestinationOAuthConsent(body: JsonObject): Promise<OAuthConsentRead> {
-    return this.post("/v1/destination_oauths/get_consent_url", body);
-  }
-
-  setInstancewideDestinationOauthParams(body: JsonObject): Promise<void> {
-    return this.post("/v1/destination_oauths/oauth_params/create", body);
-  }
-
-  // ---- destinations ------------------------------------------------------
-
-  checkConnectionToDestination(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/destinations/check_connection", body);
-  }
-
-  checkConnectionToDestinationForUpdate(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/destinations/check_connection_for_update", body);
-  }
-
-  cloneDestination(body: JsonObject): Promise<DestinationRead> {
-    return this.post("/v1/destinations/clone", body);
-  }
-
-  createDestination(body: JsonObject): Promise<DestinationRead> {
-    return this.post("/v1/destinations/create", body);
-  }
-
-  deleteDestination(body: JsonObject): Promise<void> {
-    return this.post("/v1/destinations/delete", body);
-  }
-
-  getDestination(body: JsonObject): Promise<DestinationRead> {
-    return this.post("/v1/destinations/get", body);
-  }
-
-  listDestinationsForWorkspace(body: JsonObject): Promise<DestinationReadList> {
-    return this.post("/v1/destinations/list", body);
-  }
-
-  searchDestinations(body: JsonObject): Promise<DestinationReadList> {
-    return this.post("/v1/destinations/search", body);
-  }
-
-  updateDestination(body: JsonObject): Promise<DestinationRead> {
-    return this.post("/v1/destinations/update", body);
-  }
-
-  // ---- health ------------------------------------------------------------
-
-  getHealthCheck(): Promise<HealthCheckRead> {
-    return this.request("GET", "/v1/health");
-  }
-
-  // ---- jobs --------------------------------------------------------------
-
-  cancelJob(body: JsonObject): Promise<JobInfoRead> {
-    return this.post("/v1/jobs/cancel", body);
-  }
-
-  getJobInfo(body: JsonObject): Promise<JobInfoRead> {
-    return this.post("/v1/jobs/get", body);
-  }
-
-  getJobDebugInfo(body: JsonObject): Promise<JobDebugInfoRead> {
-    return this.post("/v1/jobs/get_debug_info", body);
-  }
-
-  getLastReplicationJob(body: JsonObject): Promise<JobOptionalRead> {
-    return this.post("/v1/jobs/get_last_replication_job", body);
-  }
-
-  getJobInfoLight(body: JsonObject): Promise<JobInfoLightRead> {
-    return this.post("/v1/jobs/get_light", body);
-  }
-
-  getAttemptNormalizationStatusesForJob(body: JsonObject = {}): Promise<AttemptNormalizationStatusReadList> {
-    return this.post("/v1/jobs/get_normalization_status", body);
-  }
-
-  listJobsFor(body: JsonObject): Promise<JobReadList> {
-    return this.post("/v1/jobs/list", body);
-  }
-
-  // ---- logs --------------------------------------------------------------
-
-  getLogs(body: JsonObject): Promise<string> {
-    return this.post("/v1/logs/get", body);
-  }
-
-  // ---- notifications -----------------------------------------------------
-
-  tryNotificationConfig(body: JsonObject): Promise<NotificationRead> {
-    return this.post("/v1/notifications/try", body);
-  }
-
-  // ---- openapi -----------------------------------------------------------
-
-  getOpenApiSpec(): Promise<string> {
-    return this.request("GET", "/v1/openapi");
-  }
-
-  // ---- operations --------------------------------------------------------
-
-  checkOperation(body: JsonObject): Promise<CheckOperationRead> {
-    return this.post("/v1/operations/check", body);
-  }
-
-  createOperation(body: JsonObject): Promise<OperationRead> {
-    return this.post("/v1/operations/create", body);
-  }
-
-  deleteOperation(body: JsonObject): Promise<void> {
-    return this.post("/v1/operations/delete", body);
-  }
-
-  getOperation(body: JsonObject): Promise<OperationRead> {
-    return this.post("/v1/operations/get", body);
-  }
-
-  listOperationsForConnection(body: JsonObject): Promise<OperationReadList> {
-    return this.post("/v1/operations/list", body);
-  }
-
-  updateOperation(body: JsonObject): Promise<OperationRead> {
-    return this.post("/v1/operations/update", body);
-  }
-
-  // ---- scheduler ---------------------------------------------------------
-
-  executeDestinationCheckConnection(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/scheduler/destinations/check_connection", body);
-  }
-
-  executeSourceCheckConnection(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/scheduler/sources/check_connection", body);
-  }
-
-  executeSourceDiscoverSchema(body: JsonObject): Promise<JsonObject> {
-    return this.post("/v1/scheduler/sources/discover_schema", body);
-  }
-
-  // ---- source definitions ------------------------------------------------
-
-  getSourceDefinitionSpecification(body: JsonObject): Promise<SourceDefinitionSpecificationRead> {
-    return this.post("/v1/source_definition_specifications/get", body);
-  }
-
-  createCustomSourceDefinition(body: JsonObject = {}): Promise<SourceDefinitionRead> {
-    return this.post("/v1/source_definitions/create_custom", body);
-  }
-
-  deleteSourceDefinition(body: JsonObject): Promise<void> {
-    return this.post("/v1/source_definitions/delete", body);
-  }
-
-  getSourceDefinition(body: JsonObject): Promise<SourceDefinitionRead> {
-    return this.post("/v1/source_definitions/get", body);
-  }
-
-  getSourceDefinitionForWorkspace(body: JsonObject): Promise<SourceDefinitionRead> {
-    return this.post("/v1/source_definitions/get_for_workspace", body);
-  }
-
-  grantSourceDefinitionToWorkspace(body: JsonObject): Promise<PrivateSourceDefinitionRead> {
-    return this.post("/v1/source_definitions/grant_definition", body);
-  }
-
-  listSourceDefinitions(): Promise<SourceDefinitionReadList> {
-    return this.post("/v1/source_definitions/list");
-  }
-
-  listSourceDefinitionsForWorkspace(body: JsonObject = {}): Promise<SourceDefinitionReadList> {
-    return this.post("/v1/source_definitions/list_for_workspace", body);
-  }
-
-  listLatestSourceDefinitions(): Promise<SourceDefinitionReadList> {
-    return this.post("/v1/source_definitions/list_latest");
-  }
-
-  listPrivateSourceDefinitions(body: JsonObject = {}): Promise<PrivateSourceDefinitionReadList> {
-    return this.post("/v1/source_definitions/list_private", body);
-  }
-
-  revokeSourceDefinitionFromWorkspace(body: JsonObject): Promise<void> {
-    return this.post("/v1/source_definitions/revoke_definition", body);
-  }
-
-  updateSourceDefinition(body: JsonObject = {}): Promise<SourceDefinitionRead> {
-    return this.post("/v1/source_definitions/update", body);
-  }
-
-  // ---- source OAuth ------------------------------------------------------
-
-  completeSourceOAuth(body: JsonObject): Promise<CompleteOAuthResponse> {
-    return this.post("/v1/source_oauths/complete_oauth", body);
-  }
-
-  getSourceOAuthConsent(body: JsonObject): Promise<OAuthConsentRead> {
-    return this.post("/v1/source_oauths/get_consent_url", body);
-  }
-
-  setInstancewideSourceOauthParams(body: JsonObject): Promise<void> {
-    return this.post("/v1/source_oauths/oauth_params/create", body);
-  }
-
-  // ---- sources -----------------------------------------------------------
-
-  checkConnectionToSource(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/sources/check_connection", body);
-  }
-
-  checkConnectionToSourceForUpdate(body: JsonObject): Promise<CheckConnectionRead> {
-    return this.post("/v1/sources/check_connection_for_update", body);
-  }
-
-  cloneSource(body: JsonObject): Promise<SourceRead> {
-    return this.post("/v1/sources/clone", body);
-  }
-
-  createSource(body: JsonObject): Promise<SourceRead> {
-    return this.post("/v1/sources/create", body);
-  }
-
-  deleteSource(body: JsonObject): Promise<void> {
-    return this.post("/v1/sources/delete", body);
-  }
-
-  discoverSchemaForSource(body: JsonObject): Promise<JsonObject> {
-    return this.post("/v1/sources/discover_schema", body);
-  }
-
-  getSource(body: JsonObject): Promise<SourceRead> {
-    return this.post("/v1/sources/get", body);
-  }
-
-  listSourcesForWorkspace(body: JsonObject): Promise<SourceReadList> {
-    return this.post("/v1/sources/list", body);
-  }
-
-  getMostRecentSourceActorCatalog(body: JsonObject): Promise<ActorCatalogWithUpdatedAt> {
-    return this.post("/v1/sources/most_recent_source_actor_catalog", body);
-  }
-
-  searchSources(body: JsonObject): Promise<SourceReadList> {
-    return this.post("/v1/sources/search", body);
-  }
-
-  updateSource(body: JsonObject): Promise<SourceRead> {
-    return this.post("/v1/sources/update", body);
-  }
-
-  writeDiscoverCatalogResult(body: JsonObject): Promise<DiscoverCatalogResult> {
-    return this.post("/v1/sources/write_discover_catalog_result", body);
-  }
-
-  // ---- state -------------------------------------------------------------
-
-  createOrUpdateState(body: JsonObject): Promise<ConnectionState> {
-    return this.post("/v1/state/create_or_update", body);
-  }
-
-  getState(body: JsonObject): Promise<ConnectionState> {
-    return this.post("/v1/state/get", body);
-  }
-
-  // ---- web backend -------------------------------------------------------
-
-  webBackendCheckUpdates(): Promise<WebBackendCheckUpdatesRead> {
-    return this.post("/v1/web_backend/check_updates");
-  }
-
-  webBackendCreateConnection(body: JsonObject): Promise<WebBackendConnectionRead> {
-    return this.post("/v1/web_backend/connections/create", body);
-  }
-
-  webBackendGetConnection(body: JsonObject): Promise<WebBackendConnectionRead> {
-    return this.post("/v1/web_backend/connections/get", body);
-  }
-
-  webBackendListConnectionsForWorkspace(body: JsonObject): Promise<WebBackendConnectionReadList> {
-    return this.post("/v1/web_backend/connections/list", body);
-  }
-
-  webBackendUpdateConnection(body: JsonObject): Promise<WebBackendConnectionRead> {
-    return this.post("/v1/web_backend/connections/update", body);
-  }
-
-  webBackendListGeographies(): Promise<WebBackendGeographiesListResult> {
-    return this.post("/v1/web_backend/geographies/list");
-  }
-
-  getStateType(body: JsonObject): Promise<string> {
-    return this.post("/v1/web_backend/state/get_type", body);
-  }
-
-  webBackendGetWorkspaceState(body: JsonObject = {}): Promise<WebBackendWorkspaceStateResult> {
-    return this.post("/v1/web_backend/workspace/state", body);
-  }
-
-  // ---- workspaces --------------------------------------------------------
-
-  createWorkspace(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/create", body);
-  }
-
-  deleteWorkspace(body: JsonObject): Promise<void> {
-    return this.post("/v1/workspaces/delete", body);
-  }
-
-  getWorkspace(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/get", body);
-  }
-
-  getWorkspaceByConnectionId(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/get_by_connection_id", body);
-  }
-
-  getWorkspaceBySlug(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/get_by_slug", body);
-  }
-
-  listWorkspaces(): Promise<WorkspaceReadList> {
-    return this.post("/v1/workspaces/list");
-  }
-
-  updateWorkspaceFeedback(body: JsonObject): Promise<void> {
-    return this.post("/v1/workspaces/tag_feedback_status_as_done", body);
-  }
-
-  updateWorkspace(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/update", body);
-  }
-
-  updateWorkspaceName(body: JsonObject): Promise<WorkspaceRead> {
-    return this.post("/v1/workspaces/update_name", body);
-  }
 }
+
+/**
+ * Return type of every operation, keyed by `operationId`. Used to derive the
+ * typed client surface; it is erased at runtime.
+ */
+interface Returns {
+  saveStats: InternalOperationResult;
+  saveSyncConfig: InternalOperationResult;
+  setWorkflowInAttempt: InternalOperationResult;
+  createConnection: ConnectionRead;
+  deleteConnection: void;
+  getConnection: ConnectionRead;
+  listConnectionsForWorkspace: ConnectionReadList;
+  listAllConnectionsForWorkspace: ConnectionReadList;
+  resetConnection: JobInfoRead;
+  searchConnections: ConnectionReadList;
+  syncConnection: JobInfoRead;
+  updateConnection: ConnectionRead;
+  getDestinationDefinitionSpecification: DestinationDefinitionSpecificationRead;
+  createCustomDestinationDefinition: DestinationDefinitionRead;
+  deleteDestinationDefinition: void;
+  getDestinationDefinition: DestinationDefinitionRead;
+  getDestinationDefinitionForWorkspace: DestinationDefinitionRead;
+  grantDestinationDefinitionToWorkspace: PrivateDestinationDefinitionRead;
+  listDestinationDefinitions: DestinationDefinitionReadList;
+  listDestinationDefinitionsForWorkspace: DestinationDefinitionReadList;
+  listLatestDestinationDefinitions: DestinationDefinitionReadList;
+  listPrivateDestinationDefinitions: PrivateDestinationDefinitionReadList;
+  revokeDestinationDefinitionFromWorkspace: void;
+  updateDestinationDefinition: DestinationDefinitionRead;
+  completeDestinationOAuth: CompleteOAuthResponse;
+  getDestinationOAuthConsent: OAuthConsentRead;
+  setInstancewideDestinationOauthParams: void;
+  checkConnectionToDestination: CheckConnectionRead;
+  checkConnectionToDestinationForUpdate: CheckConnectionRead;
+  cloneDestination: DestinationRead;
+  createDestination: DestinationRead;
+  deleteDestination: void;
+  getDestination: DestinationRead;
+  listDestinationsForWorkspace: DestinationReadList;
+  searchDestinations: DestinationReadList;
+  updateDestination: DestinationRead;
+  getHealthCheck: HealthCheckRead;
+  cancelJob: JobInfoRead;
+  getJobInfo: JobInfoRead;
+  getJobDebugInfo: JobDebugInfoRead;
+  getLastReplicationJob: JobOptionalRead;
+  getJobInfoLight: JobInfoLightRead;
+  getAttemptNormalizationStatusesForJob: AttemptNormalizationStatusReadList;
+  listJobsFor: JobReadList;
+  getLogs: string;
+  tryNotificationConfig: NotificationRead;
+  getOpenApiSpec: string;
+  checkOperation: CheckOperationRead;
+  createOperation: OperationRead;
+  deleteOperation: void;
+  getOperation: OperationRead;
+  listOperationsForConnection: OperationReadList;
+  updateOperation: OperationRead;
+  executeDestinationCheckConnection: CheckConnectionRead;
+  executeSourceCheckConnection: CheckConnectionRead;
+  executeSourceDiscoverSchema: JsonObject;
+  getSourceDefinitionSpecification: SourceDefinitionSpecificationRead;
+  createCustomSourceDefinition: SourceDefinitionRead;
+  deleteSourceDefinition: void;
+  getSourceDefinition: SourceDefinitionRead;
+  getSourceDefinitionForWorkspace: SourceDefinitionRead;
+  grantSourceDefinitionToWorkspace: PrivateSourceDefinitionRead;
+  listSourceDefinitions: SourceDefinitionReadList;
+  listSourceDefinitionsForWorkspace: SourceDefinitionReadList;
+  listLatestSourceDefinitions: SourceDefinitionReadList;
+  listPrivateSourceDefinitions: PrivateSourceDefinitionReadList;
+  revokeSourceDefinitionFromWorkspace: void;
+  updateSourceDefinition: SourceDefinitionRead;
+  completeSourceOAuth: CompleteOAuthResponse;
+  getSourceOAuthConsent: OAuthConsentRead;
+  setInstancewideSourceOauthParams: void;
+  checkConnectionToSource: CheckConnectionRead;
+  checkConnectionToSourceForUpdate: CheckConnectionRead;
+  cloneSource: SourceRead;
+  createSource: SourceRead;
+  deleteSource: void;
+  discoverSchemaForSource: JsonObject;
+  getSource: SourceRead;
+  listSourcesForWorkspace: SourceReadList;
+  getMostRecentSourceActorCatalog: ActorCatalogWithUpdatedAt;
+  searchSources: SourceReadList;
+  updateSource: SourceRead;
+  writeDiscoverCatalogResult: DiscoverCatalogResult;
+  createOrUpdateState: ConnectionState;
+  getState: ConnectionState;
+  webBackendCheckUpdates: WebBackendCheckUpdatesRead;
+  webBackendCreateConnection: WebBackendConnectionRead;
+  webBackendGetConnection: WebBackendConnectionRead;
+  webBackendListConnectionsForWorkspace: WebBackendConnectionReadList;
+  webBackendUpdateConnection: WebBackendConnectionRead;
+  webBackendListGeographies: WebBackendGeographiesListResult;
+  getStateType: string;
+  webBackendGetWorkspaceState: WebBackendWorkspaceStateResult;
+  createWorkspace: WorkspaceRead;
+  deleteWorkspace: void;
+  getWorkspace: WorkspaceRead;
+  getWorkspaceByConnectionId: WorkspaceRead;
+  getWorkspaceBySlug: WorkspaceRead;
+  listWorkspaces: WorkspaceReadList;
+  updateWorkspaceFeedback: void;
+  updateWorkspace: WorkspaceRead;
+  updateWorkspaceName: WorkspaceRead;
+}
+
+/**
+ * One typed method per operation: the optional argument is the JSON request
+ * body (`{ workspaceId }`, `{ id }`, ... as documented per endpoint).
+ */
+type ClientMethods = { [K in keyof Returns]: (body?: JsonObject) => Promise<Returns[K]> };
+
+// The generated prototype methods are declared here so consumers keep full
+// IntelliSense and strict typing even though they are installed at runtime.
+export interface AirbyteClient extends ClientMethods {}
+
+/** The endpoint table, one row per OpenAPI operation. */
+const TABLE: readonly string[] = [...PART1, ...PART2];
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "POST", path: "/v1/attempt/save_stats", operationId: "saveStats" },
-  { method: "POST", path: "/v1/attempt/save_sync_config", operationId: "saveSyncConfig" },
-  { method: "POST", path: "/v1/attempt/set_workflow_in_attempt", operationId: "setWorkflowInAttempt" },
-  { method: "POST", path: "/v1/connections/create", operationId: "createConnection" },
-  { method: "POST", path: "/v1/connections/delete", operationId: "deleteConnection" },
-  { method: "POST", path: "/v1/connections/get", operationId: "getConnection" },
-  { method: "POST", path: "/v1/connections/list", operationId: "listConnectionsForWorkspace" },
-  { method: "POST", path: "/v1/connections/list_all", operationId: "listAllConnectionsForWorkspace" },
-  { method: "POST", path: "/v1/connections/reset", operationId: "resetConnection" },
-  { method: "POST", path: "/v1/connections/search", operationId: "searchConnections" },
-  { method: "POST", path: "/v1/connections/sync", operationId: "syncConnection" },
-  { method: "POST", path: "/v1/connections/update", operationId: "updateConnection" },
-  {
-    method: "POST",
-    path: "/v1/destination_definition_specifications/get",
-    operationId: "getDestinationDefinitionSpecification",
-  },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/create_custom",
-    operationId: "createCustomDestinationDefinition",
-  },
-  { method: "POST", path: "/v1/destination_definitions/delete", operationId: "deleteDestinationDefinition" },
-  { method: "POST", path: "/v1/destination_definitions/get", operationId: "getDestinationDefinition" },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/get_for_workspace",
-    operationId: "getDestinationDefinitionForWorkspace",
-  },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/grant_definition",
-    operationId: "grantDestinationDefinitionToWorkspace",
-  },
-  { method: "POST", path: "/v1/destination_definitions/list", operationId: "listDestinationDefinitions" },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/list_for_workspace",
-    operationId: "listDestinationDefinitionsForWorkspace",
-  },
-  { method: "POST", path: "/v1/destination_definitions/list_latest", operationId: "listLatestDestinationDefinitions" },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/list_private",
-    operationId: "listPrivateDestinationDefinitions",
-  },
-  {
-    method: "POST",
-    path: "/v1/destination_definitions/revoke_definition",
-    operationId: "revokeDestinationDefinitionFromWorkspace",
-  },
-  { method: "POST", path: "/v1/destination_definitions/update", operationId: "updateDestinationDefinition" },
-  { method: "POST", path: "/v1/destination_oauths/complete_oauth", operationId: "completeDestinationOAuth" },
-  { method: "POST", path: "/v1/destination_oauths/get_consent_url", operationId: "getDestinationOAuthConsent" },
-  {
-    method: "POST",
-    path: "/v1/destination_oauths/oauth_params/create",
-    operationId: "setInstancewideDestinationOauthParams",
-  },
-  { method: "POST", path: "/v1/destinations/check_connection", operationId: "checkConnectionToDestination" },
-  {
-    method: "POST",
-    path: "/v1/destinations/check_connection_for_update",
-    operationId: "checkConnectionToDestinationForUpdate",
-  },
-  { method: "POST", path: "/v1/destinations/clone", operationId: "cloneDestination" },
-  { method: "POST", path: "/v1/destinations/create", operationId: "createDestination" },
-  { method: "POST", path: "/v1/destinations/delete", operationId: "deleteDestination" },
-  { method: "POST", path: "/v1/destinations/get", operationId: "getDestination" },
-  { method: "POST", path: "/v1/destinations/list", operationId: "listDestinationsForWorkspace" },
-  { method: "POST", path: "/v1/destinations/search", operationId: "searchDestinations" },
-  { method: "POST", path: "/v1/destinations/update", operationId: "updateDestination" },
-  { method: "GET", path: "/v1/health", operationId: "getHealthCheck" },
-  { method: "POST", path: "/v1/jobs/cancel", operationId: "cancelJob" },
-  { method: "POST", path: "/v1/jobs/get", operationId: "getJobInfo" },
-  { method: "POST", path: "/v1/jobs/get_debug_info", operationId: "getJobDebugInfo" },
-  { method: "POST", path: "/v1/jobs/get_last_replication_job", operationId: "getLastReplicationJob" },
-  { method: "POST", path: "/v1/jobs/get_light", operationId: "getJobInfoLight" },
-  {
-    method: "POST",
-    path: "/v1/jobs/get_normalization_status",
-    operationId: "getAttemptNormalizationStatusesForJob",
-  },
-  { method: "POST", path: "/v1/jobs/list", operationId: "listJobsFor" },
-  { method: "POST", path: "/v1/logs/get", operationId: "getLogs" },
-  { method: "POST", path: "/v1/notifications/try", operationId: "tryNotificationConfig" },
-  { method: "GET", path: "/v1/openapi", operationId: "getOpenApiSpec" },
-  { method: "POST", path: "/v1/operations/check", operationId: "checkOperation" },
-  { method: "POST", path: "/v1/operations/create", operationId: "createOperation" },
-  { method: "POST", path: "/v1/operations/delete", operationId: "deleteOperation" },
-  { method: "POST", path: "/v1/operations/get", operationId: "getOperation" },
-  { method: "POST", path: "/v1/operations/list", operationId: "listOperationsForConnection" },
-  { method: "POST", path: "/v1/operations/update", operationId: "updateOperation" },
-  {
-    method: "POST",
-    path: "/v1/scheduler/destinations/check_connection",
-    operationId: "executeDestinationCheckConnection",
-  },
-  { method: "POST", path: "/v1/scheduler/sources/check_connection", operationId: "executeSourceCheckConnection" },
-  { method: "POST", path: "/v1/scheduler/sources/discover_schema", operationId: "executeSourceDiscoverSchema" },
-  {
-    method: "POST",
-    path: "/v1/source_definition_specifications/get",
-    operationId: "getSourceDefinitionSpecification",
-  },
-  { method: "POST", path: "/v1/source_definitions/create_custom", operationId: "createCustomSourceDefinition" },
-  { method: "POST", path: "/v1/source_definitions/delete", operationId: "deleteSourceDefinition" },
-  { method: "POST", path: "/v1/source_definitions/get", operationId: "getSourceDefinition" },
-  { method: "POST", path: "/v1/source_definitions/get_for_workspace", operationId: "getSourceDefinitionForWorkspace" },
-  { method: "POST", path: "/v1/source_definitions/grant_definition", operationId: "grantSourceDefinitionToWorkspace" },
-  { method: "POST", path: "/v1/source_definitions/list", operationId: "listSourceDefinitions" },
-  {
-    method: "POST",
-    path: "/v1/source_definitions/list_for_workspace",
-    operationId: "listSourceDefinitionsForWorkspace",
-  },
-  { method: "POST", path: "/v1/source_definitions/list_latest", operationId: "listLatestSourceDefinitions" },
-  { method: "POST", path: "/v1/source_definitions/list_private", operationId: "listPrivateSourceDefinitions" },
-  {
-    method: "POST",
-    path: "/v1/source_definitions/revoke_definition",
-    operationId: "revokeSourceDefinitionFromWorkspace",
-  },
-  { method: "POST", path: "/v1/source_definitions/update", operationId: "updateSourceDefinition" },
-  { method: "POST", path: "/v1/source_oauths/complete_oauth", operationId: "completeSourceOAuth" },
-  { method: "POST", path: "/v1/source_oauths/get_consent_url", operationId: "getSourceOAuthConsent" },
-  { method: "POST", path: "/v1/source_oauths/oauth_params/create", operationId: "setInstancewideSourceOauthParams" },
-  { method: "POST", path: "/v1/sources/check_connection", operationId: "checkConnectionToSource" },
-  { method: "POST", path: "/v1/sources/check_connection_for_update", operationId: "checkConnectionToSourceForUpdate" },
-  { method: "POST", path: "/v1/sources/clone", operationId: "cloneSource" },
-  { method: "POST", path: "/v1/sources/create", operationId: "createSource" },
-  { method: "POST", path: "/v1/sources/delete", operationId: "deleteSource" },
-  { method: "POST", path: "/v1/sources/discover_schema", operationId: "discoverSchemaForSource" },
-  { method: "POST", path: "/v1/sources/get", operationId: "getSource" },
-  { method: "POST", path: "/v1/sources/list", operationId: "listSourcesForWorkspace" },
-  {
-    method: "POST",
-    path: "/v1/sources/most_recent_source_actor_catalog",
-    operationId: "getMostRecentSourceActorCatalog",
-  },
-  { method: "POST", path: "/v1/sources/search", operationId: "searchSources" },
-  { method: "POST", path: "/v1/sources/update", operationId: "updateSource" },
-  { method: "POST", path: "/v1/sources/write_discover_catalog_result", operationId: "writeDiscoverCatalogResult" },
-  { method: "POST", path: "/v1/state/create_or_update", operationId: "createOrUpdateState" },
-  { method: "POST", path: "/v1/state/get", operationId: "getState" },
-  { method: "POST", path: "/v1/web_backend/check_updates", operationId: "webBackendCheckUpdates" },
-  { method: "POST", path: "/v1/web_backend/connections/create", operationId: "webBackendCreateConnection" },
-  { method: "POST", path: "/v1/web_backend/connections/get", operationId: "webBackendGetConnection" },
-  { method: "POST", path: "/v1/web_backend/connections/list", operationId: "webBackendListConnectionsForWorkspace" },
-  { method: "POST", path: "/v1/web_backend/connections/update", operationId: "webBackendUpdateConnection" },
-  { method: "POST", path: "/v1/web_backend/geographies/list", operationId: "webBackendListGeographies" },
-  { method: "POST", path: "/v1/web_backend/state/get_type", operationId: "getStateType" },
-  { method: "POST", path: "/v1/web_backend/workspace/state", operationId: "webBackendGetWorkspaceState" },
-  { method: "POST", path: "/v1/workspaces/create", operationId: "createWorkspace" },
-  { method: "POST", path: "/v1/workspaces/delete", operationId: "deleteWorkspace" },
-  { method: "POST", path: "/v1/workspaces/get", operationId: "getWorkspace" },
-  { method: "POST", path: "/v1/workspaces/get_by_connection_id", operationId: "getWorkspaceByConnectionId" },
-  { method: "POST", path: "/v1/workspaces/get_by_slug", operationId: "getWorkspaceBySlug" },
-  { method: "POST", path: "/v1/workspaces/list", operationId: "listWorkspaces" },
-  { method: "POST", path: "/v1/workspaces/tag_feedback_status_as_done", operationId: "updateWorkspaceFeedback" },
-  { method: "POST", path: "/v1/workspaces/update", operationId: "updateWorkspace" },
-  { method: "POST", path: "/v1/workspaces/update_name", operationId: "updateWorkspaceName" },
-];
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = TABLE.map((row) => {
+  const sep = row.indexOf("|");
+  return {
+    method: row.charAt(0) === "P" ? "POST" : "GET",
+    path: row.slice(2, sep),
+    operationId: row.slice(sep + 1),
+  };
+});
+
+for (const endpoint of SDK_ENDPOINTS) {
+  Object.defineProperty(AirbyteClient.prototype, endpoint.operationId, {
+    value: function (this: AirbyteClient, body?: unknown): Promise<unknown> {
+      return this.request(endpoint.method, endpoint.path, body);
+    },
+    writable: true,
+    configurable: true,
+  });
+}
