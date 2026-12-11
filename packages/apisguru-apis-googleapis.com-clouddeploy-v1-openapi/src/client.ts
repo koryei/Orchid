@@ -15,39 +15,213 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "DELETE", path: "/v1/{name}", operationId: "clouddeploy.projects.locations.targets.delete" },
-  { method: "GET", path: "/v1/{name}", operationId: "clouddeploy.projects.locations.targets.get" },
-  { method: "PATCH", path: "/v1/{name}", operationId: "clouddeploy.projects.locations.targets.patch" },
-  { method: "GET", path: "/v1/{name}/locations", operationId: "clouddeploy.projects.locations.list" },
-  { method: "GET", path: "/v1/{name}/operations", operationId: "clouddeploy.projects.locations.operations.list" },
-  { method: "POST", path: "/v1/{name}:abandon", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.abandon" },
-  { method: "POST", path: "/v1/{name}:advance", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.advance" },
-  { method: "POST", path: "/v1/{name}:approve", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.approve" },
-  { method: "POST", path: "/v1/{name}:cancel", operationId: "clouddeploy.projects.locations.operations.cancel" },
-  { method: "POST", path: "/v1/{name}:rollbackTarget", operationId: "clouddeploy.projects.locations.deliveryPipelines.rollbackTarget" },
-  { method: "POST", path: "/v1/{name}:terminate", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.jobRuns.terminate" },
-  { method: "GET", path: "/v1/{parent}/automationRuns", operationId: "clouddeploy.projects.locations.deliveryPipelines.automationRuns.list" },
-  { method: "GET", path: "/v1/{parent}/automations", operationId: "clouddeploy.projects.locations.deliveryPipelines.automations.list" },
-  { method: "POST", path: "/v1/{parent}/automations", operationId: "clouddeploy.projects.locations.deliveryPipelines.automations.create" },
-  { method: "GET", path: "/v1/{parent}/customTargetTypes", operationId: "clouddeploy.projects.locations.customTargetTypes.list" },
-  { method: "POST", path: "/v1/{parent}/customTargetTypes", operationId: "clouddeploy.projects.locations.customTargetTypes.create" },
-  { method: "GET", path: "/v1/{parent}/deliveryPipelines", operationId: "clouddeploy.projects.locations.deliveryPipelines.list" },
-  { method: "POST", path: "/v1/{parent}/deliveryPipelines", operationId: "clouddeploy.projects.locations.deliveryPipelines.create" },
-  { method: "GET", path: "/v1/{parent}/jobRuns", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.jobRuns.list" },
-  { method: "GET", path: "/v1/{parent}/releases", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.list" },
-  { method: "POST", path: "/v1/{parent}/releases", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.create" },
-  { method: "GET", path: "/v1/{parent}/rollouts", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.list" },
-  { method: "POST", path: "/v1/{parent}/rollouts", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.create" },
-  { method: "GET", path: "/v1/{parent}/targets", operationId: "clouddeploy.projects.locations.targets.list" },
-  { method: "POST", path: "/v1/{parent}/targets", operationId: "clouddeploy.projects.locations.targets.create" },
-  { method: "GET", path: "/v1/{resource}:getIamPolicy", operationId: "clouddeploy.projects.locations.targets.getIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:setIamPolicy", operationId: "clouddeploy.projects.locations.targets.setIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:testIamPermissions", operationId: "clouddeploy.projects.locations.targets.testIamPermissions" },
-  { method: "POST", path: "/v1/{rollout}:ignoreJob", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.ignoreJob" },
-  { method: "POST", path: "/v1/{rollout}:retryJob", operationId: "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.retryJob" },
+/**
+ * Single source of truth for every operation: the SDK method name, the HTTP
+ * method, the path template, the path parameter, the OpenAPI operation id and
+ * whether the operation accepts a request body.
+ */
+type Route = readonly [
+  name: string,
+  method: string,
+  path: string,
+  param: string,
+  operationId: string,
+  hasBody: boolean,
 ];
+
+const ROUTES: readonly Route[] = [
+  ["deleteTarget", "DELETE", "/v1/{name}", "name", "clouddeploy.projects.locations.targets.delete", false],
+  ["getTarget", "GET", "/v1/{name}", "name", "clouddeploy.projects.locations.targets.get", false],
+  ["patchTarget", "PATCH", "/v1/{name}", "name", "clouddeploy.projects.locations.targets.patch", true],
+  ["listLocations", "GET", "/v1/{name}/locations", "name", "clouddeploy.projects.locations.list", false],
+  ["listOperations", "GET", "/v1/{name}/operations", "name", "clouddeploy.projects.locations.operations.list", false],
+  [
+    "abandonRelease",
+    "POST",
+    "/v1/{name}:abandon",
+    "name",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.abandon",
+    true,
+  ],
+  [
+    "advanceRollout",
+    "POST",
+    "/v1/{name}:advance",
+    "name",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.advance",
+    true,
+  ],
+  [
+    "approveRollout",
+    "POST",
+    "/v1/{name}:approve",
+    "name",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.approve",
+    true,
+  ],
+  ["cancelOperation", "POST", "/v1/{name}:cancel", "name", "clouddeploy.projects.locations.operations.cancel", true],
+  [
+    "rollbackTarget",
+    "POST",
+    "/v1/{name}:rollbackTarget",
+    "name",
+    "clouddeploy.projects.locations.deliveryPipelines.rollbackTarget",
+    true,
+  ],
+  [
+    "terminateJobRun",
+    "POST",
+    "/v1/{name}:terminate",
+    "name",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.jobRuns.terminate",
+    true,
+  ],
+  [
+    "listAutomationRuns",
+    "GET",
+    "/v1/{parent}/automationRuns",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.automationRuns.list",
+    false,
+  ],
+  [
+    "listAutomations",
+    "GET",
+    "/v1/{parent}/automations",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.automations.list",
+    false,
+  ],
+  [
+    "createAutomation",
+    "POST",
+    "/v1/{parent}/automations",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.automations.create",
+    true,
+  ],
+  [
+    "listCustomTargetTypes",
+    "GET",
+    "/v1/{parent}/customTargetTypes",
+    "parent",
+    "clouddeploy.projects.locations.customTargetTypes.list",
+    false,
+  ],
+  [
+    "createCustomTargetType",
+    "POST",
+    "/v1/{parent}/customTargetTypes",
+    "parent",
+    "clouddeploy.projects.locations.customTargetTypes.create",
+    true,
+  ],
+  [
+    "listDeliveryPipelines",
+    "GET",
+    "/v1/{parent}/deliveryPipelines",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.list",
+    false,
+  ],
+  [
+    "createDeliveryPipeline",
+    "POST",
+    "/v1/{parent}/deliveryPipelines",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.create",
+    true,
+  ],
+  [
+    "listJobRuns",
+    "GET",
+    "/v1/{parent}/jobRuns",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.jobRuns.list",
+    false,
+  ],
+  [
+    "listReleases",
+    "GET",
+    "/v1/{parent}/releases",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.list",
+    false,
+  ],
+  [
+    "createRelease",
+    "POST",
+    "/v1/{parent}/releases",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.create",
+    true,
+  ],
+  [
+    "listRollouts",
+    "GET",
+    "/v1/{parent}/rollouts",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.list",
+    false,
+  ],
+  [
+    "createRollout",
+    "POST",
+    "/v1/{parent}/rollouts",
+    "parent",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.create",
+    true,
+  ],
+  ["listTargets", "GET", "/v1/{parent}/targets", "parent", "clouddeploy.projects.locations.targets.list", false],
+  ["createTarget", "POST", "/v1/{parent}/targets", "parent", "clouddeploy.projects.locations.targets.create", true],
+  [
+    "getIamPolicy",
+    "GET",
+    "/v1/{resource}:getIamPolicy",
+    "resource",
+    "clouddeploy.projects.locations.targets.getIamPolicy",
+    false,
+  ],
+  [
+    "setIamPolicy",
+    "POST",
+    "/v1/{resource}:setIamPolicy",
+    "resource",
+    "clouddeploy.projects.locations.targets.setIamPolicy",
+    true,
+  ],
+  [
+    "testIamPermissions",
+    "POST",
+    "/v1/{resource}:testIamPermissions",
+    "resource",
+    "clouddeploy.projects.locations.targets.testIamPermissions",
+    true,
+  ],
+  [
+    "ignoreJob",
+    "POST",
+    "/v1/{rollout}:ignoreJob",
+    "rollout",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.ignoreJob",
+    true,
+  ],
+  [
+    "retryJob",
+    "POST",
+    "/v1/{rollout}:retryJob",
+    "rollout",
+    "clouddeploy.projects.locations.deliveryPipelines.releases.rollouts.retryJob",
+    true,
+  ],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, path, , operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -554,9 +728,8 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== new URL(base).origin) {
+      throw new Error("URL origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -635,273 +808,135 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /** `DELETE /v1/{name}` — deletes a single Target. */
-  deleteTarget(name: string, query: DeleteTargetQuery = {}, options: RequestOptions = {}): Promise<Operation> {
-    return this.request<Operation>("DELETE", "/v1/{name}", { path: { name }, query, ...options });
-  }
-
-  /** `GET /v1/{name}` — gets details of a single Target. */
-  getTarget(name: string, options: RequestOptions = {}): Promise<Target> {
-    return this.request<Target>("GET", "/v1/{name}", { path: { name }, ...options });
-  }
-
-  /** `PATCH /v1/{name}` — updates the parameters of a single Target. */
-  patchTarget(
-    name: string,
-    body: Target,
-    query: PatchTargetQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("PATCH", "/v1/{name}", { path: { name }, query, body, ...options });
-  }
-
-  /** `GET /v1/{name}/locations` — lists information about the supported locations. */
-  listLocations(name: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListLocationsResponse> {
-    return this.request<ListLocationsResponse>("GET", "/v1/{name}/locations", { path: { name }, query, ...options });
-  }
-
-  /** `GET /v1/{name}/operations` — lists operations matching a filter. */
-  listOperations(name: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListOperationsResponse> {
-    return this.request<ListOperationsResponse>("GET", "/v1/{name}/operations", { path: { name }, query, ...options });
-  }
-
-  /** `POST /v1/{name}:abandon` — abandons a Release in the Delivery Pipeline. */
+/**
+ * Typed surface of every route-backed SDK method. The declarations are erased
+ * at build time; the implementations are installed on the prototype from
+ * {@link ROUTES} below so each operation is described exactly once.
+ */
+export interface OrchidClient {
+  deleteTarget(name: string, query?: DeleteTargetQuery, options?: RequestOptions): Promise<Operation>;
+  getTarget(name: string, options?: RequestOptions): Promise<Target>;
+  patchTarget(name: string, body: Target, query?: PatchTargetQuery, options?: RequestOptions): Promise<Operation>;
+  listLocations(name: string, query?: PageQuery, options?: RequestOptions): Promise<ListLocationsResponse>;
+  listOperations(name: string, query?: PageQuery, options?: RequestOptions): Promise<ListOperationsResponse>;
   abandonRelease(
     name: string,
     body: AbandonReleaseRequest,
-    options: RequestOptions = {}
-  ): Promise<AbandonReleaseResponse> {
-    return this.request<AbandonReleaseResponse>("POST", "/v1/{name}:abandon", { path: { name }, body, ...options });
-  }
-
-  /** `POST /v1/{name}:advance` — advances a Rollout in a given project and location. */
+    options?: RequestOptions
+  ): Promise<AbandonReleaseResponse>;
   advanceRollout(
     name: string,
     body: AdvanceRolloutRequest,
-    options: RequestOptions = {}
-  ): Promise<AdvanceRolloutResponse> {
-    return this.request<AdvanceRolloutResponse>("POST", "/v1/{name}:advance", { path: { name }, body, ...options });
-  }
-
-  /** `POST /v1/{name}:approve` — approves a Rollout. */
+    options?: RequestOptions
+  ): Promise<AdvanceRolloutResponse>;
   approveRollout(
     name: string,
     body: ApproveRolloutRequest,
-    options: RequestOptions = {}
-  ): Promise<ApproveRolloutResponse> {
-    return this.request<ApproveRolloutResponse>("POST", "/v1/{name}:approve", { path: { name }, body, ...options });
-  }
-
-  /** `POST /v1/{name}:cancel` — starts asynchronous cancellation on an operation. */
-  cancelOperation(name: string, body: CancelOperationRequest, options: RequestOptions = {}): Promise<Empty> {
-    return this.request<Empty>("POST", "/v1/{name}:cancel", { path: { name }, body, ...options });
-  }
-
-  /** `POST /v1/{name}:rollbackTarget` — creates a Rollout to roll back the specified target. */
+    options?: RequestOptions
+  ): Promise<ApproveRolloutResponse>;
+  cancelOperation(name: string, body: CancelOperationRequest, options?: RequestOptions): Promise<Empty>;
   rollbackTarget(
     name: string,
     body: RollbackTargetRequest,
-    options: RequestOptions = {}
-  ): Promise<RollbackTargetResponse> {
-    return this.request<RollbackTargetResponse>("POST", "/v1/{name}:rollbackTarget", {
-      path: { name },
-      body,
-      ...options,
-    });
-  }
-
-  /** `POST /v1/{name}:terminate` — terminates a Job Run. */
+    options?: RequestOptions
+  ): Promise<RollbackTargetResponse>;
   terminateJobRun(
     name: string,
     body: TerminateJobRunRequest,
-    options: RequestOptions = {}
-  ): Promise<TerminateJobRunResponse> {
-    return this.request<TerminateJobRunResponse>("POST", "/v1/{name}:terminate", { path: { name }, body, ...options });
-  }
-
-  /** `GET /v1/{parent}/automationRuns` — lists AutomationRuns. */
+    options?: RequestOptions
+  ): Promise<TerminateJobRunResponse>;
   listAutomationRuns(
     parent: string,
-    query: PageQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListAutomationRunsResponse> {
-    return this.request<ListAutomationRunsResponse>("GET", "/v1/{parent}/automationRuns", {
-      path: { parent },
-      query,
-      ...options,
-    });
-  }
-
-  /** `GET /v1/{parent}/automations` — lists Automations. */
-  listAutomations(
-    parent: string,
-    query: PageQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListAutomationsResponse> {
-    return this.request<ListAutomationsResponse>("GET", "/v1/{parent}/automations", {
-      path: { parent },
-      query,
-      ...options,
-    });
-  }
-
-  /** `POST /v1/{parent}/automations` — creates a new Automation. */
+    query?: PageQuery,
+    options?: RequestOptions
+  ): Promise<ListAutomationRunsResponse>;
+  listAutomations(parent: string, query?: PageQuery, options?: RequestOptions): Promise<ListAutomationsResponse>;
   createAutomation(
     parent: string,
     body: Automation,
-    query: CreateAutomationQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/automations", { path: { parent }, query, body, ...options });
-  }
-
-  /** `GET /v1/{parent}/customTargetTypes` — lists CustomTargetTypes. */
+    query?: CreateAutomationQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
   listCustomTargetTypes(
     parent: string,
-    query: PageQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListCustomTargetTypesResponse> {
-    return this.request<ListCustomTargetTypesResponse>("GET", "/v1/{parent}/customTargetTypes", {
-      path: { parent },
-      query,
-      ...options,
-    });
-  }
-
-  /** `POST /v1/{parent}/customTargetTypes` — creates a new CustomTargetType. */
+    query?: PageQuery,
+    options?: RequestOptions
+  ): Promise<ListCustomTargetTypesResponse>;
   createCustomTargetType(
     parent: string,
     body: CustomTargetType,
-    query: CreateCustomTargetTypeQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/customTargetTypes", {
-      path: { parent },
-      query,
-      body,
-      ...options,
-    });
-  }
-
-  /** `GET /v1/{parent}/deliveryPipelines` — lists DeliveryPipelines. */
+    query?: CreateCustomTargetTypeQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
   listDeliveryPipelines(
     parent: string,
-    query: PageQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListDeliveryPipelinesResponse> {
-    return this.request<ListDeliveryPipelinesResponse>("GET", "/v1/{parent}/deliveryPipelines", {
-      path: { parent },
-      query,
-      ...options,
-    });
-  }
-
-  /** `POST /v1/{parent}/deliveryPipelines` — creates a new DeliveryPipeline. */
+    query?: PageQuery,
+    options?: RequestOptions
+  ): Promise<ListDeliveryPipelinesResponse>;
   createDeliveryPipeline(
     parent: string,
     body: DeliveryPipeline,
-    query: CreateDeliveryPipelineQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/deliveryPipelines", {
-      path: { parent },
-      query,
-      body,
-      ...options,
-    });
-  }
-
-  /** `GET /v1/{parent}/jobRuns` — lists JobRuns. */
-  listJobRuns(parent: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListJobRunsResponse> {
-    return this.request<ListJobRunsResponse>("GET", "/v1/{parent}/jobRuns", { path: { parent }, query, ...options });
-  }
-
-  /** `GET /v1/{parent}/releases` — lists Releases. */
-  listReleases(parent: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListReleasesResponse> {
-    return this.request<ListReleasesResponse>("GET", "/v1/{parent}/releases", { path: { parent }, query, ...options });
-  }
-
-  /** `POST /v1/{parent}/releases` — creates a new Release. */
+    query?: CreateDeliveryPipelineQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listJobRuns(parent: string, query?: PageQuery, options?: RequestOptions): Promise<ListJobRunsResponse>;
+  listReleases(parent: string, query?: PageQuery, options?: RequestOptions): Promise<ListReleasesResponse>;
   createRelease(
     parent: string,
     body: Release,
-    query: CreateReleaseQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/releases", { path: { parent }, query, body, ...options });
-  }
-
-  /** `GET /v1/{parent}/rollouts` — lists Rollouts. */
-  listRollouts(parent: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListRolloutsResponse> {
-    return this.request<ListRolloutsResponse>("GET", "/v1/{parent}/rollouts", { path: { parent }, query, ...options });
-  }
-
-  /** `POST /v1/{parent}/rollouts` — creates a new Rollout. */
+    query?: CreateReleaseQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listRollouts(parent: string, query?: PageQuery, options?: RequestOptions): Promise<ListRolloutsResponse>;
   createRollout(
     parent: string,
     body: Rollout,
-    query: CreateRolloutQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/rollouts", { path: { parent }, query, body, ...options });
-  }
-
-  /** `GET /v1/{parent}/targets` — lists Targets. */
-  listTargets(parent: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<ListTargetsResponse> {
-    return this.request<ListTargetsResponse>("GET", "/v1/{parent}/targets", { path: { parent }, query, ...options });
-  }
-
-  /** `POST /v1/{parent}/targets` — creates a new Target. */
+    query?: CreateRolloutQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listTargets(parent: string, query?: PageQuery, options?: RequestOptions): Promise<ListTargetsResponse>;
   createTarget(
     parent: string,
     body: Target,
-    query: CreateTargetQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/targets", { path: { parent }, query, body, ...options });
-  }
-
-  /** `GET /v1/{resource}:getIamPolicy` — gets the access control policy for a resource. */
-  getIamPolicy(resource: string, query: GetIamPolicyQuery = {}, options: RequestOptions = {}): Promise<Policy> {
-    return this.request<Policy>("GET", "/v1/{resource}:getIamPolicy", { path: { resource }, query, ...options });
-  }
-
-  /** `POST /v1/{resource}:setIamPolicy` — sets the access control policy on a resource. */
-  setIamPolicy(resource: string, body: SetIamPolicyRequest, options: RequestOptions = {}): Promise<Policy> {
-    return this.request<Policy>("POST", "/v1/{resource}:setIamPolicy", { path: { resource }, body, ...options });
-  }
-
-  /** `POST /v1/{resource}:testIamPermissions` — returns permissions a caller has on a resource. */
+    query?: CreateTargetQuery,
+    options?: RequestOptions
+  ): Promise<Operation>;
+  getIamPolicy(resource: string, query?: GetIamPolicyQuery, options?: RequestOptions): Promise<Policy>;
+  setIamPolicy(resource: string, body: SetIamPolicyRequest, options?: RequestOptions): Promise<Policy>;
   testIamPermissions(
     resource: string,
     body: TestIamPermissionsRequest,
-    options: RequestOptions = {}
-  ): Promise<TestIamPermissionsResponse> {
-    return this.request<TestIamPermissionsResponse>("POST", "/v1/{resource}:testIamPermissions", {
-      path: { resource },
-      body,
-      ...options,
-    });
-  }
+    options?: RequestOptions
+  ): Promise<TestIamPermissionsResponse>;
+  ignoreJob(rollout: string, body: IgnoreJobRequest, options?: RequestOptions): Promise<IgnoreJobResponse>;
+  retryJob(rollout: string, body: RetryJobRequest, options?: RequestOptions): Promise<RetryJobResponse>;
+}
 
-  /** `POST /v1/{rollout}:ignoreJob` — ignores the specified Job in a Rollout. */
-  ignoreJob(rollout: string, body: IgnoreJobRequest, options: RequestOptions = {}): Promise<IgnoreJobResponse> {
-    return this.request<IgnoreJobResponse>("POST", "/v1/{rollout}:ignoreJob", {
-      path: { rollout },
-      body,
-      ...options,
-    });
-  }
+type RouteMethod = (id: string, ...rest: unknown[]) => Promise<unknown>;
 
-  /** `POST /v1/{rollout}:retryJob` — retries the specified Job in a Rollout. */
-  retryJob(rollout: string, body: RetryJobRequest, options: RequestOptions = {}): Promise<RetryJobResponse> {
-    return this.request<RetryJobResponse>("POST", "/v1/{rollout}:retryJob", {
-      path: { rollout },
-      body,
-      ...options,
-    });
-  }
+const prototype = OrchidClient.prototype as unknown as Record<string, RouteMethod>;
+
+for (const [name, method, path, param, , hasBody] of ROUTES) {
+  prototype[name] = function routeMethod(this: OrchidClient, id: string, ...rest: unknown[]): Promise<unknown> {
+    const input: { path: PathParams; query?: QueryParams; body?: unknown; signal?: AbortSignal } = {
+      path: { [param]: id },
+    };
+    const offset = hasBody ? 1 : 0;
+    if (hasBody) {
+      input.body = rest[0];
+    }
+    const query = rest[offset];
+    if (query !== undefined) {
+      input.query = query as QueryParams;
+    }
+    const options = rest[offset + 1];
+    if (options !== undefined) {
+      Object.assign(input, options);
+    }
+    return this.request(method, path, input);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
