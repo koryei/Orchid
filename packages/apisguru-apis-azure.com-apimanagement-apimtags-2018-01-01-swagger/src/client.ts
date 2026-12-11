@@ -923,9 +923,14 @@ export class OrchidClient {
     if (config.body !== undefined) {
       assertSafeStructure(config.body);
     }
+    const abortedError = (): Error => new Error(this.redact(`Request aborted: ${method} ${pathTemplate}`));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      // A caller abort is terminal: never retry a request nobody is waiting for.
+      if (options.signal?.aborted) {
+        throw abortedError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -974,6 +979,9 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (options.signal?.aborted) {
+          throw abortedError();
         }
         lastError = error;
         if (attempt < this.maxRetries) {

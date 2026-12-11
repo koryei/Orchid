@@ -51,11 +51,18 @@ export function redactDeep(value: unknown, secret: string | undefined, depth = 0
  * Single-flight token gate: concurrent callers share one refresh promise, so a
  * burst of parallel requests can never trigger a refresh stampede or leak
  * multiple in-flight tokens.
+ *
+ * A refresh that was started before {@link TokenGate.invalidate} must never
+ * re-cache its (already revoked) token afterwards, so every refresh captures
+ * the current generation and only publishes its result when that generation is
+ * still current. Otherwise a 401 arriving while a refresh is in flight would
+ * resurrect the stale token for every later request.
  */
 export class TokenGate {
   private readonly source: () => string | Promise<string>;
   private cached: string | null = null;
   private inFlight: Promise<string> | null = null;
+  private generation = 0;
   private refreshCount = 0;
 
   constructor(source: () => string | Promise<string>) {
@@ -76,21 +83,28 @@ export class TokenGate {
       return this.inFlight;
     }
     this.refreshCount += 1;
+    const generation = this.generation;
     const pending: Promise<string> = Promise.resolve()
       .then(() => this.source())
       .then((token) => {
-        this.cached = token;
+        if (generation === this.generation) {
+          this.cached = token;
+        }
         return token;
       })
       .finally(() => {
-        this.inFlight = null;
+        if (generation === this.generation) {
+          this.inFlight = null;
+        }
       });
     this.inFlight = pending;
     return pending;
   }
 
-  /** Drop the cached token (for example after a 401). */
+  /** Drop the cached token (for example after a 401) and retire in-flight refreshes. */
   invalidate(): void {
+    this.generation += 1;
     this.cached = null;
+    this.inFlight = null;
   }
 }
