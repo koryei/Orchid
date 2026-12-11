@@ -12,13 +12,13 @@
  * operation name is ever duplicated in the bundle.
  */
 import {
+  MAX_INPUT_BYTES,
   assertSafeBaseUrl,
   assertSafeHeader,
-  assertSafeInput,
   redactSecrets,
   sanitizeJson,
 } from "./security";
-import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
+import { appendQuery, fillPath, type QueryParams } from "./url";
 import type { TokenSource } from "./auth";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -70,7 +70,10 @@ export class Inspector2ApiError extends Error {
 }
 
 export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://inspector2.${DEFAULT_REGION}.amazonaws.com`;
+
+const hostFor = (region: string): string => `https://inspector2.${region}.amazonaws.com`;
+
+export const DEFAULT_BASE_URL = hostFor(DEFAULT_REGION);
 
 /** 12-digit Amazon Web Services account ID. */
 export type AccountId = string;
@@ -501,12 +504,7 @@ const ROUTES: ReadonlyArray<readonly [string, string, string, string]> = [
   ["batchGetFindingDetails", "POST", "/findings/details/batch/get", "b"],
   ["batchGetFreeTrialInfo", "POST", "/freetrialinfo/batchget", "b"],
   ["batchGetMemberEc2DeepInspectionStatus", "POST", "/ec2deepinspectionstatus/member/batch/get", "b"],
-  [
-    "batchUpdateMemberEc2DeepInspectionStatus",
-    "POST",
-    "/ec2deepinspectionstatus/member/batch/update",
-    "b",
-  ],
+  ["batchUpdateMemberEc2DeepInspectionStatus", "POST", "/ec2deepinspectionstatus/member/batch/update", "b"],
   ["cancelFindingsReport", "POST", "/reporting/cancel", "b"],
   ["cancelSbomExport", "POST", "/sbomexport/cancel", "b"],
   ["createFilter", "POST", "/filters/create", "b"],
@@ -548,11 +546,13 @@ const ROUTES: ReadonlyArray<readonly [string, string, string, string]> = [
   ["updateOrganizationConfiguration", "POST", "/organizationconfiguration/update", "b"],
 ];
 
+const operationIdOf = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
+
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([name, method, path]) => ({
   method,
   path,
-  operationId: name.charAt(0).toUpperCase() + name.slice(1),
+  operationId: operationIdOf(name),
 }));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
@@ -611,11 +611,7 @@ export interface Inspector2Client {
     options?: RequestOptions
   ): Promise<{ arn: FilterArn }>;
   createFindingsReport(
-    input: {
-      reportFormat: ReportFormat;
-      s3Destination: Destination;
-      filterCriteria?: FilterCriteria;
-    },
+    input: { reportFormat: ReportFormat; s3Destination: Destination; filterCriteria?: FilterCriteria },
     options?: RequestOptions
   ): Promise<{ reportId?: ReportId }>;
   createSbomExport(
@@ -654,9 +650,7 @@ export interface Inspector2Client {
     options?: RequestOptions
   ): Promise<{ delegatedAdminAccountId: AccountId }>;
   getConfiguration(options?: RequestOptions): Promise<{ ecrConfiguration?: EcrConfigurationState }>;
-  getDelegatedAdminAccount(
-    options?: RequestOptions
-  ): Promise<{
+  getDelegatedAdminAccount(options?: RequestOptions): Promise<{
     delegatedAdmin?: { accountId?: AccountId; relationshipStatus?: RelationshipStatus };
   }>;
   getEc2DeepInspectionConfiguration(options?: RequestOptions): Promise<{
@@ -680,10 +674,7 @@ export interface Inspector2Client {
     reportId?: ReportId;
     status?: "SUCCEEDED" | "IN_PROGRESS" | "CANCELLED" | "FAILED";
   }>;
-  getMember(
-    input: { accountId: AccountId },
-    options?: RequestOptions
-  ): Promise<{ member?: Member }>;
+  getMember(input: { accountId: AccountId }, options?: RequestOptions): Promise<{ member?: Member }>;
   getSbomExport(
     input: { reportId: ReportId },
     options?: RequestOptions
@@ -754,10 +745,7 @@ export interface Inspector2Client {
     input: { resourceArn: ResourceArn },
     options?: RequestOptions
   ): Promise<{ tags?: TagMap }>;
-  tagResource(
-    input: { resourceArn: ResourceArn; tags: TagMap },
-    options?: RequestOptions
-  ): Promise<JsonObject>;
+  tagResource(input: { resourceArn: ResourceArn; tags: TagMap }, options?: RequestOptions): Promise<JsonObject>;
   listUsageTotals(
     input?: { accountIds?: string[]; maxResults?: number; nextToken?: NextToken },
     options?: RequestOptions
@@ -812,11 +800,11 @@ export interface Inspector2Client {
   ): Promise<{ autoEnable: AutoEnable }>;
 }
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const DEFAULT_RETRY_BASE_MS = 50;
-const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
+const RETRYABLE = [429, 500, 502, 503, 504];
+const FOREIGN = "Refusing to send a request to a foreign origin";
+const TOO_LARGE = "Input payload exceeds the maximum size";
 
-function parseBody(text: string): unknown {
+function parseJson(text: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -827,56 +815,28 @@ function parseBody(text: string): unknown {
   }
 }
 
-/**
- * Parses a successful response body.
- *
- * An empty body (204 No Content, or any empty payload) resolves to
- * `undefined`; a non-empty body that is not JSON is a hard error rather than a
- * silently mistyped string, because every Inspector2 success response is
- * JSON.
- */
-function parseSuccess<T>(text: string, operationId: string): T {
-  if (text.length === 0) {
-    return undefined as T;
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new Error(`${operationId} returned a malformed JSON response`);
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
 /**
  * Converts a `Retry-After` header (delta-seconds or HTTP-date) plus the
  * exponential backoff for `attempt` into a bounded delay in milliseconds.
  */
-function backoffMs(
-  attempt: number,
-  baseDelayMs: number,
-  maxDelayMs: number,
-  retryAfter: string | null
-): number {
+function backoffMs(attempt: number, base: number, max: number, retryAfter: string | null): number {
   if (retryAfter !== null) {
     const trimmed = retryAfter.trim();
     const seconds = Number(trimmed);
-    if (trimmed.length > 0 && Number.isFinite(seconds) && seconds >= 0) {
-      return Math.min(seconds * 1000, maxDelayMs);
+    if (trimmed.length > 0 && Number.isFinite(seconds)) {
+      return Math.min(seconds * 1000, max);
     }
     const at = Date.parse(trimmed);
     if (Number.isFinite(at)) {
-      return Math.min(Math.max(at - Date.now(), 0), maxDelayMs);
+      return Math.min(Math.max(at - Date.now(), 0), max);
     }
   }
-  return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+  return Math.min(base * 2 ** attempt, max);
 }
 
 /**
@@ -915,9 +875,8 @@ export class Inspector2Client {
   }
 
   constructor(config: Inspector2ClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = assertSafeBaseUrl(
-      config.baseUrl ?? `https://inspector2.${region}.amazonaws.com`
+      config.baseUrl ?? hostFor(config.region ?? DEFAULT_REGION)
     );
     this.defaultHeaders = { Accept: "application/json" };
     for (const [name, value] of Object.entries(config.headers ?? {})) {
@@ -927,15 +886,20 @@ export class Inspector2Client {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
-    this.retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
-    this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+    this.retryBaseMs = config.retryBaseMs ?? 50;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? 2_000;
     this.signal = config.signal;
     this.tokenSource = config.tokenSource ?? null;
   }
 
   /** Resolves a concrete request path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
-    return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
+    const base = new URL(this.baseUrl);
+    const url = new URL(appendQuery(path, query ?? {}), base);
+    if (url.origin !== base.origin) {
+      throw new Error(FOREIGN);
+    }
+    return url.toString();
   }
 
   /** Maps one route-table entry onto a transport call. */
@@ -947,9 +911,7 @@ export class Inspector2Client {
     input?: JsonObject,
     options?: RequestOptions
   ): Promise<unknown> {
-    const call: CallOptions = {
-      ...(mode === "n" ? (input as RequestOptions | undefined) : options),
-    };
+    const call: CallOptions = { ...(mode === "n" ? (input as RequestOptions | undefined) : options) };
     const rest: JsonObject = mode === "n" ? {} : { ...input };
     if (mode.includes("p")) {
       const params: Record<string, string | number | boolean> = {};
@@ -976,7 +938,7 @@ export class Inspector2Client {
     if (mode === "b" || mode === "pb") {
       call.body = rest;
     }
-    return this.request(method, name.charAt(0).toUpperCase() + name.slice(1), path, call);
+    return this.request(method, operationIdOf(name), path, call);
   }
 
   private async request<T>(
@@ -985,25 +947,31 @@ export class Inspector2Client {
     template: string,
     options: CallOptions = {}
   ): Promise<T> {
-    const parts = splitTemplate(template);
+    const hashAt = template.indexOf("#");
     const query: QueryParams = { ...options.query };
-    for (const key of parts.fragmentKeys) {
-      const value = query[key];
-      if (value === undefined || value === null) {
-        throw new Error(`Missing required query parameter: ${key}`);
+    if (hashAt >= 0) {
+      for (const key of template.slice(hashAt + 1).split("&")) {
+        if (query[key] === undefined || query[key] === null) {
+          throw new Error(`Missing required query parameter: ${key}`);
+        }
       }
     }
-    const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
+    const url = this.buildUrl(
+      fillPath(hashAt < 0 ? template : template.slice(0, hashAt), options.pathParams ?? {}),
+      query
+    );
     const safeBody = options.body === undefined ? undefined : sanitizeJson(options.body);
-    if (safeBody !== undefined) {
-      assertSafeInput(safeBody);
-    }
     const payload = safeBody === undefined ? undefined : JSON.stringify(safeBody);
+    if (payload !== undefined && payload.length > MAX_INPUT_BYTES) {
+      throw new Error(TOO_LARGE);
+    }
     const external = options.signal ?? this.signal;
+    const aborted = (): Error =>
+      new Error(redactSecrets(`${operationId} request aborted by the caller`));
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (external !== undefined && external.aborted) {
-        throw new Error(redactSecrets(`${operationId} request aborted by the caller`));
+        throw aborted();
       }
       const headers = new Headers(this.defaultHeaders);
       if (payload !== undefined) {
@@ -1014,8 +982,7 @@ export class Inspector2Client {
         headers.set(key, value);
       }
       if (this.tokenSource !== null) {
-        const token = await this.tokenSource.getToken();
-        headers.set("Authorization", `Bearer ${token}`);
+        headers.set("Authorization", `Bearer ${await this.tokenSource.getToken()}`);
       }
 
       const controller = new AbortController();
@@ -1037,7 +1004,7 @@ export class Inspector2Client {
         });
       } catch (error) {
         if (external !== undefined && external.aborted) {
-          throw new Error(redactSecrets(`${operationId} request aborted by the caller`));
+          throw aborted();
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, null));
@@ -1058,7 +1025,7 @@ export class Inspector2Client {
         await sleep(backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, null));
         continue;
       }
-      if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+      if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
         await sleep(
           backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, response.headers.get("Retry-After"))
         );
@@ -1068,10 +1035,14 @@ export class Inspector2Client {
         throw new Inspector2ApiError(
           `HTTP ${response.status} for ${operationId}`,
           response.status,
-          parseBody(text)
+          parseJson(text)
         );
       }
-      return parseSuccess<T>(text, operationId);
+      const data = parseJson(text);
+      if (typeof data === "string") {
+        throw new Error(`${operationId} returned a malformed JSON response`);
+      }
+      return data as T;
     }
     throw new Error(redactSecrets(`${operationId} exhausted all retry attempts`));
   }
