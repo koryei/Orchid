@@ -20,7 +20,7 @@ export class TimeoutError extends Error {
   readonly timeoutMs: number;
 
   constructor(timeoutMs: number, message?: string) {
-    super(message ?? `Request timed out after ${timeoutMs}ms`);
+    super(message ?? `timed out after ${timeoutMs}ms`);
     this.name = "TimeoutError";
     this.timeoutMs = timeoutMs;
   }
@@ -38,28 +38,26 @@ export function sleep(ms: number): Promise<void> {
  * retry backoff never outlives the caller's cancellation.
  */
 export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  const delay = ms > 0 ? ms : 0;
   return new Promise((resolve, reject) => {
-    if (signal?.aborted === true) {
-      reject(new Error("Aborted before backoff"));
-      return;
-    }
     const onAbort = (): void => {
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      reject(new Error("Aborted during backoff"));
+      reject(new Error("Aborted"));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
-    }, delay);
-    signal?.addEventListener("abort", onAbort, { once: true });
+    }, ms > 0 ? ms : 0);
+    if (signal?.aborted === true) {
+      onAbort();
+    } else {
+      signal?.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 
 /** True when a caller supplied an `AbortSignal` that has already been aborted. */
 export function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
+  return signal?.aborted === true;
 }
 
 /**
@@ -83,12 +81,6 @@ export function retryDelay(
   if (Number.isFinite(seconds) && seconds >= 0) {
     return Math.min(Math.round(seconds * 1000), MAX_RETRY_AFTER_MS);
   }
-  const date = Date.parse(raw);
-  if (!Number.isNaN(date)) {
-    const delta = date - Date.now();
-    if (delta > 0) {
-      return Math.min(delta, MAX_RETRY_AFTER_MS);
-    }
-  }
-  return fallback;
+  const delta = Date.parse(raw) - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_RETRY_AFTER_MS) : fallback;
 }

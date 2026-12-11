@@ -30,10 +30,10 @@ const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "
 /** Reject CRLF and other control characters in an HTTP header value. */
 export function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
-    throw new SecurityError("HEADER_CRLF", "Invalid CRLF sequence in header value");
+    throw new SecurityError("HEADER_CRLF", "Invalid CRLF sequence");
   }
   if (CONTROL_CHARS.test(value)) {
-    throw new SecurityError("HEADER_CONTROL", "Invalid control character in header value");
+    throw new SecurityError("HEADER_CONTROL", "Invalid control character");
   }
   return value.trim();
 }
@@ -54,20 +54,14 @@ function decodeOnce(value: string): string {
  */
 export function sanitizePathSegment(name: string, value: string): string {
   if (value.length === 0) {
-    throw new SecurityError("PATH_EMPTY", `Path parameter "${name}" must not be empty`);
+    throw new SecurityError("PATH_EMPTY", `Empty path parameter ${name}`);
   }
   if (CONTROL_CHARS.test(value)) {
-    throw new SecurityError("PATH_CONTROL", `Path parameter "${name}" contains control characters`);
+    throw new SecurityError("PATH_CONTROL", `Control characters in path parameter ${name}`);
   }
-  let probe = value;
-  for (let pass = 0; pass < 2; pass += 1) {
-    probe = decodeOnce(probe);
-  }
+  const probe = decodeOnce(decodeOnce(value));
   if (CONTROL_CHARS.test(probe) || probe.includes("..") || probe.includes("\\")) {
-    throw new SecurityError(
-      "PATH_TRAVERSAL",
-      `Path parameter "${name}" contains a path traversal sequence`
-    );
+    throw new SecurityError("PATH_TRAVERSAL", `path traversal in path parameter ${name}`);
   }
   return encodeURIComponent(value);
 }
@@ -87,10 +81,10 @@ export function assertSafeUrl(base: string, path: string): URL {
     url = new URL(`${normalizedBase}${relative}`);
     baseUrl = new URL(normalizedBase);
   } catch {
-    throw new SecurityError("URL_INVALID", "Invalid request URL");
+    throw new SecurityError("URL_INVALID", "Invalid URL");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new SecurityError("URL_PROTOCOL", `Unsupported protocol: ${url.protocol}`);
+    throw new SecurityError("URL_PROTOCOL", `Unsupported protocol ${url.protocol}`);
   }
   if (
     relative.includes("\\") ||
@@ -98,16 +92,13 @@ export function assertSafeUrl(base: string, path: string): URL {
     DOT_SEGMENT.test(relative) ||
     url.pathname.includes("//")
   ) {
-    throw new SecurityError("URL_PATH", "Endpoint path contains an unsafe sequence");
+    throw new SecurityError("URL_PATH", "unsafe sequence in endpoint path");
   }
   if (url.origin !== baseUrl.origin) {
-    throw new SecurityError("URL_ORIGIN", "URL origin mismatch (SSRF blocked)");
+    throw new SecurityError("URL_ORIGIN", "Origin mismatch");
   }
-  if (url.username.length > 0 || url.password.length > 0) {
-    throw new SecurityError("URL_CREDENTIALS", "URL must not embed credentials");
-  }
-  if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
-    throw new SecurityError("URL_CREDENTIALS", "Base URL must not embed credentials");
+  if (url.username || url.password || baseUrl.username || baseUrl.password) {
+    throw new SecurityError("URL_CREDENTIALS", "Embedded credentials");
   }
   return url;
 }
@@ -136,13 +127,13 @@ export function assertSafeJson(value: unknown, maxDepth: number = MAX_JSON_DEPTH
   const seen = new Set<object>();
   const walk = (node: unknown, depth: number): void => {
     if (depth > maxDepth) {
-      throw new SecurityError("JSON_DEPTH", `JSON payload exceeds maximum depth of ${maxDepth}`);
+      throw new SecurityError("JSON_DEPTH", `JSON depth above ${maxDepth}`);
     }
     if (node === null || typeof node !== "object") {
       return;
     }
     if (seen.has(node)) {
-      throw new SecurityError("JSON_CYCLE", "JSON payload contains a circular reference");
+      throw new SecurityError("JSON_CYCLE", "Circular JSON reference");
     }
     seen.add(node);
     if (Array.isArray(node)) {
@@ -152,7 +143,7 @@ export function assertSafeJson(value: unknown, maxDepth: number = MAX_JSON_DEPTH
     } else {
       for (const [key, child] of Object.entries(node)) {
         if (DANGEROUS_KEYS.has(key)) {
-          throw new SecurityError("JSON_POLLUTION", `JSON payload contains forbidden key "${key}"`);
+          throw new SecurityError("JSON_POLLUTION", `forbidden key "${key}"`);
         }
         walk(child, depth + 1);
       }
@@ -165,6 +156,6 @@ export function assertSafeJson(value: unknown, maxDepth: number = MAX_JSON_DEPTH
 /** Reject serialized bodies larger than {@link MAX_BODY_BYTES}. */
 export function assertSafeBodySize(body: string): void {
   if (body.length > MAX_BODY_BYTES) {
-    throw new SecurityError("BODY_TOO_LARGE", `Request body exceeds ${MAX_BODY_BYTES} bytes`);
+    throw new SecurityError("BODY_TOO_LARGE", `Body above ${MAX_BODY_BYTES} bytes`);
   }
 }

@@ -3,6 +3,8 @@ import {
   ApiError,
   OPERATIONS,
   ProductClient,
+  SDK_ENDPOINTS,
+  methodName,
   type AnyParams,
   type AnyResult,
   type ClientOptions,
@@ -113,6 +115,11 @@ const EXTRA_FIELDS = {
     .describe("JSON request body for create, update or policy operations"),
 };
 
+/** Path template of every operation, keyed by operation id. */
+const PATH_BY_OPERATION: ReadonlyMap<string, string> = new Map(
+  SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint.path])
+);
+
 /** Build a strict Zod schema from the path template of one operation. */
 function schemaFor(path: string): z.ZodType<AnyParams> {
   const shape: Record<string, z.ZodTypeAny> = { resourceGroupName, serviceName };
@@ -132,14 +139,6 @@ function toolName(operationId: string): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/_+/g, "_")
     .toLowerCase();
-}
-
-/** `Product_ListByService` -> `productListByService`. */
-function methodName(operationId: string): string {
-  return operationId
-    .split("_")
-    .map((part, index) => (index === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part))
-    .join("");
 }
 
 /** Bound untrusted MCP input by depth and node count before schema parsing. */
@@ -195,7 +194,8 @@ type Caller = (params: AnyParams) => Promise<AnyResult>;
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: ProductClient): readonly McpTool[] {
   const calls = client as unknown as Record<string, Caller | undefined>;
-  return OPERATIONS.map(([method, path, operationId]) => {
+  return OPERATIONS.map(([method, , operationId]) => {
+    const path = PATH_BY_OPERATION.get(operationId) ?? "";
     const inputSchema = schemaFor(path);
     return {
       name: toolName(operationId),

@@ -43,39 +43,36 @@ const SUBSCRIPTIONS = PRODUCT + "/subscriptions";
 const TAGS = PRODUCT + "/tags";
 const TAG = TAGS + "/{tagId}";
 
-/**
- * Every operation of the OpenAPI document as one compact row:
- * `[method, path, operationId, sdkMethodName, requiresIfMatch]`.
- */
-type Row = readonly [string, string, string, string, 1?];
+/** `[method, path, operationId, requiresIfMatch?]`. */
+type Row = readonly [string, string, string, 1?];
 
 /** Operation table shared by the SDK client and the MCP server. */
 export const OPERATIONS: readonly Row[] = [
-  ["GET", P, "Product_ListByService", "productListByService"],
-  ["DELETE", PRODUCT, "Product_Delete", "productDelete", 1],
-  ["GET", PRODUCT, "Product_Get", "productGet"],
-  ["HEAD", PRODUCT, "Product_GetEntityTag", "productGetEntityTag"],
-  ["PATCH", PRODUCT, "Product_Update", "productUpdate"],
-  ["PUT", PRODUCT, "Product_CreateOrUpdate", "productCreateOrUpdate"],
-  ["GET", APIS, "ProductApi_ListByProduct", "productApiListByProduct"],
-  ["DELETE", API, "ProductApi_Delete", "productApiDelete"],
-  ["HEAD", API, "ProductApi_CheckEntityExists", "productApiCheckEntityExists"],
-  ["PUT", API, "ProductApi_CreateOrUpdate", "productApiCreateOrUpdate"],
-  ["GET", GROUPS, "ProductGroup_ListByProduct", "productGroupListByProduct"],
-  ["DELETE", GROUP, "ProductGroup_Delete", "productGroupDelete"],
-  ["HEAD", GROUP, "ProductGroup_CheckEntityExists", "productGroupCheckEntityExists"],
-  ["PUT", GROUP, "ProductGroup_CreateOrUpdate", "productGroupCreateOrUpdate"],
-  ["GET", POLICIES, "ProductPolicy_ListByProduct", "productPolicyListByProduct"],
-  ["DELETE", POLICY, "ProductPolicy_Delete", "productPolicyDelete"],
-  ["GET", POLICY, "ProductPolicy_Get", "productPolicyGet"],
-  ["HEAD", POLICY, "ProductPolicy_GetEntityTag", "productPolicyGetEntityTag"],
-  ["PUT", POLICY, "ProductPolicy_CreateOrUpdate", "productPolicyCreateOrUpdate"],
-  ["GET", SUBSCRIPTIONS, "ProductSubscriptions_List", "productSubscriptionsList"],
-  ["GET", TAGS, "Tag_ListByProduct", "tagListByProduct"],
-  ["DELETE", TAG, "Tag_DetachFromProduct", "tagDetachFromProduct"],
-  ["GET", TAG, "Tag_GetByProduct", "tagGetByProduct"],
-  ["HEAD", TAG, "Tag_GetEntityStateByProduct", "tagGetEntityStateByProduct"],
-  ["PUT", TAG, "Tag_AssignToProduct", "tagAssignToProduct"],
+  ["GET", P, "Product_ListByService"],
+  ["DELETE", PRODUCT, "Product_Delete", 1],
+  ["GET", PRODUCT, "Product_Get"],
+  ["HEAD", PRODUCT, "Product_GetEntityTag"],
+  ["PATCH", PRODUCT, "Product_Update"],
+  ["PUT", PRODUCT, "Product_CreateOrUpdate"],
+  ["GET", APIS, "ProductApi_ListByProduct"],
+  ["DELETE", API, "ProductApi_Delete"],
+  ["HEAD", API, "ProductApi_CheckEntityExists"],
+  ["PUT", API, "ProductApi_CreateOrUpdate"],
+  ["GET", GROUPS, "ProductGroup_ListByProduct"],
+  ["DELETE", GROUP, "ProductGroup_Delete"],
+  ["HEAD", GROUP, "ProductGroup_CheckEntityExists"],
+  ["PUT", GROUP, "ProductGroup_CreateOrUpdate"],
+  ["GET", POLICIES, "ProductPolicy_ListByProduct"],
+  ["DELETE", POLICY, "ProductPolicy_Delete"],
+  ["GET", POLICY, "ProductPolicy_Get"],
+  ["HEAD", POLICY, "ProductPolicy_GetEntityTag"],
+  ["PUT", POLICY, "ProductPolicy_CreateOrUpdate"],
+  ["GET", SUBSCRIPTIONS, "ProductSubscriptions_List"],
+  ["GET", TAGS, "Tag_ListByProduct"],
+  ["DELETE", TAG, "Tag_DetachFromProduct"],
+  ["GET", TAG, "Tag_GetByProduct"],
+  ["HEAD", TAG, "Tag_GetEntityStateByProduct"],
+  ["PUT", TAG, "Tag_AssignToProduct"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -393,45 +390,51 @@ export interface AnyResult {
   };
 }
 
+/** Signature of every generated SDK method. */
+export type ApiMethod = (params: AnyParams, options?: RequestOptions) => Promise<AnyResult>;
+
 /** Typed method surface generated from {@link OPERATIONS}. */
 export interface ProductClient {
-  productListByService(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGet(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGetEntityTag(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productApiListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productApiDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productApiCheckEntityExists(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productApiCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGroupListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGroupDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGroupCheckEntityExists(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productGroupCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productPolicyListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productPolicyDelete(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productPolicyGet(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productPolicyGetEntityTag(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productPolicyCreateOrUpdate(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  productSubscriptionsList(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  tagListByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  tagDetachFromProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  tagGetByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  tagGetEntityStateByProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
-  tagAssignToProduct(params: AnyParams, options?: RequestOptions): Promise<AnyResult>;
+  productListByService: ApiMethod;
+  productDelete: ApiMethod;
+  productGet: ApiMethod;
+  productGetEntityTag: ApiMethod;
+  productUpdate: ApiMethod;
+  productCreateOrUpdate: ApiMethod;
+  productApiListByProduct: ApiMethod;
+  productApiDelete: ApiMethod;
+  productApiCheckEntityExists: ApiMethod;
+  productApiCreateOrUpdate: ApiMethod;
+  productGroupListByProduct: ApiMethod;
+  productGroupDelete: ApiMethod;
+  productGroupCheckEntityExists: ApiMethod;
+  productGroupCreateOrUpdate: ApiMethod;
+  productPolicyListByProduct: ApiMethod;
+  productPolicyDelete: ApiMethod;
+  productPolicyGet: ApiMethod;
+  productPolicyGetEntityTag: ApiMethod;
+  productPolicyCreateOrUpdate: ApiMethod;
+  productSubscriptionsList: ApiMethod;
+  tagListByProduct: ApiMethod;
+  tagDetachFromProduct: ApiMethod;
+  tagGetByProduct: ApiMethod;
+  tagGetEntityStateByProduct: ApiMethod;
+  tagAssignToProduct: ApiMethod;
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
-const DEFAULT_REFRESH_ON_STATUS: readonly number[] = [401];
+/** Query aliases required by the OData style of this API. */
+const QUERY_ALIAS: Readonly<Record<string, string>> = {
+  filter: "$filter",
+  top: "$top",
+  skip: "$skip",
+};
 
 /** `Product_ListByService` -> `productListByService`. */
-function methodName(operationId: string): string {
-  return operationId
-    .split("_")
-    .map((part, index) => (index === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part))
-    .join("");
+export function methodName(operationId: string): string {
+  const [head = "", ...rest] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + rest.join("");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -484,7 +487,7 @@ export class ProductClient {
     this.subscriptionId = options.subscriptionId ?? "";
     this.accessToken = options.accessToken;
     this.refreshTokenFn = options.refreshToken;
-    this.refreshOnStatus = new Set<number>(options.refreshOnStatus ?? DEFAULT_REFRESH_ON_STATUS);
+    this.refreshOnStatus = new Set<number>(options.refreshOnStatus ?? [401]);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -493,9 +496,9 @@ export class ProductClient {
     this.maxBodyDepth = options.maxBodyDepth ?? 32;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     const slots = this as unknown as Record<string, unknown>;
-    for (const [method, path, operationId, name, ifMatch] of OPERATIONS) {
-      slots[name] = (params: AnyParams, call: RequestOptions = {}) =>
-        this.invoke(method, path, name, ifMatch === 1, params, call);
+    for (const [method, path, operationId, ifMatch] of OPERATIONS) {
+      slots[methodName(operationId)] = (params: AnyParams, options: RequestOptions = {}) =>
+        this.invoke(method, path, operationId, ifMatch === 1, params, options);
     }
   }
 
@@ -551,13 +554,13 @@ export class ProductClient {
   private async invoke(
     method: string,
     template: string,
-    name: string,
+    operationId: string,
     ifMatchRequired: boolean,
     params: AnyParams,
     options: RequestOptions
   ): Promise<AnyResult> {
     if (ifMatchRequired && params.ifMatch === undefined) {
-      throw new Error(`If-Match header is required for ${name}`);
+      throw new Error(`If-Match header is required for ${operationId}`);
     }
     const values: Record<string, string> = { subscriptionId: this.subscriptionId };
     const query: Record<string, QueryValue> = {
@@ -565,23 +568,17 @@ export class ProductClient {
     };
     const headers: Record<string, string> = {};
     for (const [key, value] of Object.entries(params)) {
-      if (value === undefined || key === "body") {
+      if (value === undefined || key === "body" || key === "apiVersion") {
         continue;
       }
       if (key === "ifMatch") {
         if (typeof value === "string") {
           headers["If-Match"] = value;
         }
-        continue;
-      }
-      if (key === "apiVersion") {
-        continue;
-      }
-      if (template.includes(`{${key}}`)) {
+      } else if (template.includes(`{${key}}`)) {
         values[key] = String(value);
       } else if (value !== null && value !== "") {
-        query[key === "filter" ? "$filter" : key === "top" ? "$top" : key === "skip" ? "$skip" : key] =
-          value as QueryValue;
+        query[QUERY_ALIAS[key] ?? key] = value as QueryValue;
       }
     }
     return this.request<AnyResult>({
@@ -597,9 +594,12 @@ export class ProductClient {
   private async request<T>(input: RequestInput): Promise<T> {
     const url = this.buildUrl(input.path, input.query);
     const callerSignal = input.options.signal;
+    const label = `${input.method} ${input.path}`;
     if (isAborted(callerSignal)) {
-      throw new Error(`Request aborted: ${input.method} ${input.path}`);
+      throw new Error(`Request aborted: ${label}`);
     }
+    const backoff = (attempt: number): Promise<void> =>
+      sleepWithSignal(this.baseDelayMs * (attempt + 1), callerSignal);
     let lastError: unknown = null;
     let refreshed = false;
 
@@ -617,13 +617,14 @@ export class ProductClient {
           controller.abort();
         }
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
-        }
+        const setHeaders = (source: Readonly<Record<string, string>> = {}): void => {
+          for (const [key, value] of Object.entries(source)) {
+            headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
+          }
+        };
+        setHeaders(this.headers);
         headers.set("Accept", "application/json");
-        for (const [key, value] of Object.entries(input.headers ?? {})) {
-          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
-        }
+        setHeaders(input.headers);
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
@@ -641,15 +642,12 @@ export class ProductClient {
           body,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          const payload =
-            parsed === undefined
-              ? { status: response.status, etag: response.headers.get("ETag") }
-              : parsed;
-          return payload as T;
+          return (parsed === undefined
+            ? { status: response.status, etag: response.headers.get("ETag") }
+            : parsed) as T;
         }
         if (
           !refreshed &&
@@ -668,16 +666,12 @@ export class ProductClient {
           );
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${input.method} ${input.path}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(`HTTP ${response.status} for ${label}`, response.status, parsed);
       } catch (error) {
         if (timedOut && !isAborted(callerSignal)) {
           lastError = new TimeoutError(this.timeoutMs);
           if (attempt < this.maxRetries) {
-            await sleepWithSignal(this.baseDelayMs * (attempt + 1), callerSignal);
+            await backoff(attempt);
             continue;
           }
           throw lastError;
@@ -687,7 +681,7 @@ export class ProductClient {
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleepWithSignal(this.baseDelayMs * (attempt + 1), callerSignal);
+          await backoff(attempt);
           continue;
         }
         throw error;
@@ -700,7 +694,7 @@ export class ProductClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${input.method} ${input.path}`);
+    throw new Error(`Request failed: ${label}`);
   }
 }
 
