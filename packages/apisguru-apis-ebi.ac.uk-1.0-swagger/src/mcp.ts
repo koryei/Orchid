@@ -4,6 +4,7 @@ import {
   CrossbarClient,
   ENDPOINT_PARAMS,
   SDK_ENDPOINTS,
+  redactSecrets,
   type ActivitiesParams,
   type AssaysParams,
   type BioassaySidsParams,
@@ -57,6 +58,9 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-ebi.ac.uk-1.0-swagger";
 const SERVER_VERSION = "1.0.0";
+const MAX_TEXT = 512;
+const MAX_ITEMS = 100;
+const MAX_ERROR_TEXT = 512;
 
 /** Human-readable tool names keyed by OpenAPI operationId. */
 const TOOL_NAMES: Readonly<Record<string, string>> = {
@@ -94,13 +98,41 @@ const TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   getTargetsUsingGET: "Query ChEMBL targets by UniProt accession or ChEMBL target id.",
 };
 
+/**
+ * Linear-time hostile-input check for a single string value.
+ *
+ * Uses plain scans (never backtracking patterns) so adversarial payloads
+ * cannot trigger catastrophic regular expression behaviour.
+ */
+export function unsafeText(value: string): string | null {
+  if (value.length > MAX_TEXT) return "exceeds the maximum length";
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return "contains control characters";
+  }
+  const lower = value.toLowerCase();
+  if (lower.includes("..") || lower.includes("%2e") || lower.includes("%2f") || lower.includes("%5c")) {
+    return "contains a path traversal sequence";
+  }
+  if (lower.includes("/") || lower.includes("\\")) return "contains a path separator";
+  return null;
+}
+
+function textSchema(): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_TEXT)
+    .refine((value) => unsafeText(value) === null, "value contains a forbidden sequence");
+}
+
 function scalarSchema(kind: ParamKind): z.ZodTypeAny {
   if (kind === "integer") return z.number().int();
   if (kind === "number") return z.number();
   if (kind === "boolean") return z.boolean();
-  if (kind === "string[]") return z.array(z.string().min(1)).min(1);
-  if (kind === "integer[]") return z.array(z.number().int()).min(1);
-  return z.string().min(1);
+  if (kind === "string[]") return z.array(textSchema()).min(1).max(MAX_ITEMS);
+  if (kind === "integer[]") return z.array(z.number().int()).min(1).max(MAX_ITEMS);
+  return textSchema();
 }
 
 function paramSchema(spec: ParamSpec): z.ZodTypeAny {
@@ -155,7 +187,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw).slice(0, MAX_ERROR_TEXT);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -166,6 +199,7 @@ function errorResult(error: unknown): McpToolResult {
 function toQuery(parsed: Record<string, unknown>): QueryParams {
   const query: Record<string, QueryValue> = {};
   for (const [key, value] of Object.entries(parsed)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (value === undefined) continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       query[key] = value;
@@ -224,7 +258,7 @@ export function createMcpServer(client: CrossbarClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, MAX_ERROR_TEXT)}` }], isError: true };
       }
       return tool.handler(input);
     },

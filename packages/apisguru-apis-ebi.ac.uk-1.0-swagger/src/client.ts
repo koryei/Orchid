@@ -3,6 +3,7 @@
  * (`apisguru-apis-ebi.ac.uk-1.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every user-controlled value is validated before it reaches a URL or header.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -493,6 +494,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Bearer credential sent as `Authorization: Bearer <token>`. */
+  token?: string;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -524,15 +527,91 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://www.ebi.ac.uk/Tools/crossbar";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const TRAVERSAL_MARKERS = ["..", "%2e", "%2f", "%5c"];
+const MAX_NESTING = 12;
+const MAX_PARAM_LENGTH = 4096;
+const MAX_ARRAY_ITEMS = 500;
 const OPERATIONS: ReadonlyMap<string, EndpointSpec> = new Map(
   SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
 );
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Reject header names/values that could smuggle extra headers or split the message. */
+export function sanitizeHeader(name: string, value: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (/[\r\n\0]/.test(name) || /[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Redact bearer-shaped secrets so they can never reach logs or error messages. */
+export function redactSecrets(message: string): string {
+  return message
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
+    .replace(/([?&](?:token|access_token|api_key|apikey|secret|password)=)[^&\s]+/gi, "$1[redacted]");
+}
+
+/** Reject prototype-polluting key names and runaway nesting in a parameter bag. */
+export function assertSafeKeys(value: unknown, depth = 0): void {
+  if (depth > MAX_NESTING) {
+    throw new RangeError("Parameter nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) assertSafeKeys(item, depth + 1);
+    return;
+  }
+  if (value === null || typeof value !== "object") return;
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error("Prototype pollution attempt blocked");
+    }
+    assertSafeKeys((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+function decodeForms(raw: string): string[] {
+  const forms: string[] = [raw];
+  let current = raw;
+  for (let round = 0; round < 4; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current.replace(/\+/g, " "));
+    } catch {
+      break;
+    }
+    if (next === current) break;
+    forms.push(next);
+    current = next;
+  }
+  return forms;
+}
+
+/** Reject traversal, encoded slashes, CRLF and oversized values in a query value. */
+export function assertSafeValue(name: string, raw: string): string {
+  if (raw.length > MAX_PARAM_LENGTH) {
+    throw new RangeError(`${name} exceeds the maximum length`);
+  }
+  const forms = decodeForms(raw);
+  for (const form of forms) {
+    const lower = form.toLowerCase();
+    for (const marker of TRAVERSAL_MARKERS) {
+      if (lower.includes(marker)) {
+        throw new Error(`${name} contains a path traversal sequence`);
+      }
+    }
+  }
+  const decoded = forms[forms.length - 1] ?? raw;
+  for (let index = 0; index < decoded.length; index += 1) {
+    const code = decoded.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) {
+      throw new Error(`${name} contains a forbidden control character`);
+    }
+  }
+  return raw;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -546,10 +625,13 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
-  } catch {
+    const parsed: unknown = JSON.parse(text);
+    assertSafeKeys(parsed);
+    return parsed;
+  } catch (error) {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      const reason = error instanceof Error ? redactSecrets(error.message) : "invalid payload";
+      throw new ApiError(`Malformed JSON response: ${reason}`, 200, text);
     }
     return text;
   }
@@ -558,7 +640,7 @@ function parseBody(text: string, ok: boolean): unknown {
 function segment(spec: ParamSpec, value: QueryValue): string[] {
   if (spec.kind === "string") {
     if (typeof value !== "string") throw new TypeError(`${spec.name} must be a string`);
-    return [value];
+    return [assertSafeValue(spec.name, value)];
   }
   if (spec.kind === "boolean") {
     if (typeof value !== "boolean") throw new TypeError(`${spec.name} must be a boolean`);
@@ -576,6 +658,9 @@ function segment(spec: ParamSpec, value: QueryValue): string[] {
   if (!Array.isArray(value)) {
     throw new TypeError(`${spec.name} must be an array`);
   }
+  if (value.length > MAX_ARRAY_ITEMS) {
+    throw new RangeError(`${spec.name} has too many items`);
+  }
   const items: (string | number)[] = [];
   for (const item of value) {
     if (spec.kind === "integer[]" && (typeof item !== "number" || !Number.isInteger(item))) {
@@ -586,7 +671,7 @@ function segment(spec: ParamSpec, value: QueryValue): string[] {
     }
     items.push(item);
   }
-  return items.map((item) => String(item));
+  return items.map((item) => assertSafeValue(spec.name, String(item)));
 }
 
 /**
@@ -599,14 +684,17 @@ function segment(spec: ParamSpec, value: QueryValue): string[] {
 export class CrossbarClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly token: string | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.headers = options.headers ?? {};
+    this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -627,6 +715,7 @@ export class CrossbarClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafeKeys(params);
     const specs = operationId === undefined ? [] : ENDPOINT_PARAMS[operationId] ?? [];
     if (operationId !== undefined) {
       const known = new Set(specs.map((spec) => spec.name));
@@ -690,7 +779,7 @@ export class CrossbarClient {
     return this.call<MoleculesResponse>("getMoleculesUsingGET", params, options);
   }
 
-  /** `GET /proteins` — proteins collected from UniProt. */
+  /** `GET /proteins` — proteins from UniProt. */
   getProteins(params: ProteinsParams = {}, options: RequestOptions = {}): Promise<ProteinsResponse> {
     return this.call<ProteinsResponse>("getProteinsUsingGET", params, options);
   }
@@ -720,6 +809,35 @@ export class CrossbarClient {
     return this.call<TargetsResponse>("getTargetsUsingGET", params, options);
   }
 
+  /** Refresh the bearer credential exactly once, even under concurrent calls. */
+  refreshToken(exchange: () => Promise<string>): Promise<string> {
+    if (this.refresh === null) {
+      this.refresh = exchange()
+        .then((fresh) => {
+          if (typeof fresh !== "string" || fresh.length === 0) {
+            throw new Error("Token refresh returned an empty credential");
+          }
+          return fresh;
+        })
+        .finally(() => {
+          this.refresh = null;
+        });
+    }
+    return this.refresh;
+  }
+
+  private buildHeaders(): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, sanitizeHeader(key, value));
+    }
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeader("Authorization", this.token)}`);
+    }
+    headers.set("Accept", "application/json");
+    return headers;
+  }
+
   private async send<T>(operation: EndpointSpec, params: QueryParams, options: RequestOptions): Promise<T> {
     const url = this.buildUrl(operation.path, params, operation.operationId);
     let lastError: unknown = null;
@@ -730,15 +848,9 @@ export class CrossbarClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-
         const response = await this.fetchFn(url, {
           method: operation.method,
-          headers,
+          headers: this.buildHeaders(),
           signal: controller.signal,
         });
         const text = await response.text();
@@ -765,7 +877,8 @@ export class CrossbarClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? redactSecrets(error.message) : "request failed";
+        throw new Error(`Request failed for ${operation.method} ${operation.path}: ${message}`);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -773,7 +886,7 @@ export class CrossbarClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${operation.method} ${operation.path}`);
   }
