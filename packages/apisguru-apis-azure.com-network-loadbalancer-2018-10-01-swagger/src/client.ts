@@ -308,6 +308,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Async access-token supplier (single-flight across concurrent requests). */
+  getToken?: () => Promise<string | undefined>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -846,6 +848,9 @@ export class OrchidClient {
     if (payload !== undefined) {
       assertSafePayload(body);
     }
+    if (options.signal?.aborted) {
+      throw new SecurityError(`Request aborted: ${method} ${path}`);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -888,6 +893,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw new SecurityError(redactSecrets(`Request aborted: ${method} ${path}`, [token]));
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -914,16 +922,6 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
-}
-
-/**
- * Constructor options merged into {@link ClientOptions}: an asynchronous token
- * supplier that is resolved with single-flight semantics so concurrent requests
- * can never start more than one OAuth refresh.
- */
-export interface ClientOptions {
-  /** Async access-token supplier (single-flight across concurrent requests). */
-  getToken?: () => Promise<string | undefined>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
