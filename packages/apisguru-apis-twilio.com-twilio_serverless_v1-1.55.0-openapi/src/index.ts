@@ -25,6 +25,8 @@ export {
   type VariableResource,
 } from "./client";
 
+export { TokenError, TokenManager, type TokenManagerOptions, type TokenProvider } from "./auth";
+
 export {
   MAX_INPUT_ARRAY,
   MAX_INPUT_DEPTH,

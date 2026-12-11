@@ -4,6 +4,7 @@
  * Every operation is one row of a compact route table; the typed methods,
  * the `SDK_ENDPOINTS` manifest and the MCP catalogue are derived from it.
  */
+import type { TokenProvider } from "./auth";
 import {
   MAX_RESPONSE_BYTES,
   assertNoTraversal,
@@ -123,6 +124,8 @@ export interface ClientOptions {
   accountSid?: string;
   /** Twilio auth token used for HTTP basic authentication. */
   authToken?: string;
+  /** Bearer-token source (single-flight OAuth refresh) used instead of basic auth. */
+  token?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -167,6 +170,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
     setTimeout(() => resolve(), ms);
   });
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -236,6 +243,7 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly accountSid: string | undefined;
   private readonly authToken: string | undefined;
+  private readonly token: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -246,6 +254,7 @@ export class OrchidClient {
     this.baseUrl = options.baseUrl ?? BASE_URL;
     this.accountSid = options.accountSid;
     this.authToken = options.authToken;
+    this.token = options.token;
     this.headers = safeRecord(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -328,13 +337,18 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let sentToken: string | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accountSid && this.authToken) {
+        if (this.token) {
+          sentToken = await this.token.getToken();
+          const scheme = this.token.tokenType ?? "Bearer";
+          headers.set("Authorization", `${scheme} ${sanitizeCredential(sentToken)}`);
+        } else if (this.accountSid && this.authToken) {
           headers.set("Authorization", basicAuth(this.accountSid, this.authToken));
         }
         let payload: string | undefined;
@@ -358,6 +372,9 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as Resource;
         }
+        if (response.status === 401 && sentToken !== null) {
+          this.token?.invalidate?.(sentToken);
+        }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
@@ -366,6 +383,9 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (isAbortError(error) && options.signal?.aborted === true) {
+          throw new Error(this.redact(error instanceof Error ? error.message : "aborted"));
         }
         lastError = error;
         if (attempt < this.maxRetries) {
