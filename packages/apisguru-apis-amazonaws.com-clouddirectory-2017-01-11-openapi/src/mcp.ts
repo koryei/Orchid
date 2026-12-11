@@ -3,21 +3,27 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Hostile input is neutralised before a handler runs: tool input is size and
+ * depth bounded, prototype-polluting keys are stripped, unknown fields are
+ * dropped by the object schemas, and a schema failure is reported without
+ * echoing the offending value.
  */
 import { z } from "zod";
 import { CloudDirectoryClient } from "./client";
+import { boundedJsonSchema, safeTokenSchema } from "./guards";
 import { API_PREFIX } from "./routes";
+import { assertInputLimits, stripUnsafeKeys } from "./safety";
 import type {
   ConsistencyLevel,
   DirectoryConsistencyRequestOptions,
   JsonObject,
 } from "./types";
 
-const arnSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .describe("Amazon Resource Name, e.g. arn:aws:clouddirectory:us-east-1:123456789012:directory/Ab1Cd.");
+const arnSchema = safeTokenSchema(
+  2048,
+  "Amazon Resource Name, e.g. arn:aws:clouddirectory:us-east-1:123456789012:directory/Ab1Cd."
+);
 
 const nameSchema = z
   .string()
@@ -26,13 +32,10 @@ const nameSchema = z
   .regex(/^[a-zA-Z0-9._-]+$/)
   .describe("Facet or schema name.");
 
-const selectorSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .describe(
-    "Object selector: an object identifier wrapped in double quotes, a /path, or a #batch reference."
-  );
+const selectorSchema = safeTokenSchema(
+  2048,
+  "Object selector: an object identifier wrapped in double quotes, a /path, or a #batch reference."
+);
 
 const objectReferenceSchema = z
   .object({ Selector: selectorSchema.optional() })
@@ -70,12 +73,14 @@ const typedLinkFacetNameSchema = z
   .object({ SchemaArn: arnSchema, TypedLinkName: nameSchema })
   .describe("Identifies a typed link facet.");
 
+const identityAttributeValuesSchema = z.array(attributeNameAndValueSchema).max(64);
+
 const typedLinkSpecifierSchema = z
   .object({
     TypedLinkFacet: typedLinkFacetNameSchema,
     SourceObjectReference: objectReferenceSchema,
     TargetObjectReference: objectReferenceSchema,
-    IdentityAttributeValues: z.array(attributeNameAndValueSchema),
+    IdentityAttributeValues: identityAttributeValuesSchema,
   })
   .describe("Uniquely identifies a typed link.");
 
@@ -109,22 +114,21 @@ const attributeUpdateSchema = z
   })
   .describe("One attribute update: the key and the action to apply.");
 
-const typedLinkAttributeRangeSchema = z
+const rangeSchema = z
   .object({
-    AttributeName: attributeNameSchema,
-    Range: z
-      .object({
-        StartMode: z.enum(["INCLUSIVE", "EXCLUSIVE"]).optional(),
-        StartValue: typedAttributeValueSchema.optional(),
-        EndMode: z.enum(["INCLUSIVE", "EXCLUSIVE"]).optional(),
-        EndValue: typedAttributeValueSchema.optional(),
-      })
-      .describe("Range of attribute values to match."),
+    StartMode: z.enum(["INCLUSIVE", "EXCLUSIVE"]).optional(),
+    StartValue: typedAttributeValueSchema.optional(),
+    EndMode: z.enum(["INCLUSIVE", "EXCLUSIVE"]).optional(),
+    EndValue: typedAttributeValueSchema.optional(),
   })
+  .describe("Range of attribute values to match.");
+
+const typedLinkAttributeRangeSchema = z
+  .object({ AttributeName: attributeNameSchema, Range: rangeSchema })
   .describe("A range filter for one typed link attribute.");
 
 const objectAttributeRangeSchema = z
-  .object({ AttributeKey: attributeKeySchema, Range: typedLinkAttributeRangeSchema.shape.Range })
+  .object({ AttributeKey: attributeKeySchema, Range: rangeSchema })
   .describe("A range filter for one indexed attribute.");
 
 const typedLinkFacetAttributeUpdateSchema = z
@@ -137,11 +141,16 @@ const typedLinkFacetAttributeUpdateSchema = z
 const facetAttributeUpdateSchema = z
   .object({
     Attribute: z
-      .object({ Name: attributeNameSchema, AttributeDefinition: z.object({}).passthrough().optional() })
+      .object({
+        Name: attributeNameSchema,
+        AttributeDefinition: z.object({}).optional(),
+      })
       .describe("The facet attribute and its optional definition."),
     Action: z.enum(["CREATE_OR_UPDATE", "DELETE"]),
   })
   .describe("One facet attribute update.");
+
+const jsonDocumentSchema = boundedJsonSchema("A bounded JSON document.");
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -172,6 +181,32 @@ export function getSharedClient(): CloudDirectoryClient {
   return sharedClient;
 }
 
+/**
+ * Validates raw tool input.
+ *
+ * The input is first bounded and stripped of prototype-polluting keys, then
+ * parsed. A failure reports only the issue path and message, never the
+ * offending value, so a secret in the input cannot leak through the error.
+ */
+function validateInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
+  assertInputLimits(input);
+  const clean = stripUnsafeKeys(input);
+  const parsed = schema.safeParse(clean);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue === undefined ? "input" : issue.path.join(".") || "input";
+    const why = issue === undefined ? "is invalid" : issue.message;
+    throw new z.ZodError([
+      {
+        code: z.ZodIssueCode.custom,
+        path: issue === undefined ? [] : issue.path,
+        message: `${where} ${why}`,
+      },
+    ]);
+  }
+  return parsed.data as z.infer<S>;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -180,7 +215,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: CloudDirectoryClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input);
+      const parsed = validateInput(spec.inputSchema, input);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },
@@ -203,10 +238,12 @@ function facetSchema() {
     .object({
       Name: nameSchema.describe("The typed link facet name."),
       Attributes: z
-        .array(z.object({}).passthrough())
+        .array(z.object({}).describe("One typed link attribute definition."))
+        .max(256)
         .describe("Typed link attribute definitions."),
       IdentityAttributeOrder: z
         .array(attributeNameSchema)
+        .max(256)
         .describe("Identity attributes in order of significance."),
     })
     .describe("Defines the typed links structure and its attributes.");
@@ -222,7 +259,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       SchemaFacet: schemaFacetSchema,
-      ObjectAttributeList: z.array(attributeKeyAndValueSchema).optional(),
+      ObjectAttributeList: z.array(attributeKeyAndValueSchema).max(256).optional(),
       ObjectReference: objectReferenceSchema,
     }),
     handler: ({ directoryArn, ...body }, client) =>
@@ -286,7 +323,7 @@ export const MCP_TOOLS: McpTool[] = [
       SourceObjectReference: objectReferenceSchema,
       TargetObjectReference: objectReferenceSchema,
       TypedLinkFacet: typedLinkFacetNameSchema,
-      Attributes: z.array(attributeNameAndValueSchema),
+      Attributes: z.array(attributeNameAndValueSchema).max(256),
     }),
     handler: ({ directoryArn, ...body }, client) => client.attachTypedLink(body, { directoryArn }),
   }),
@@ -298,7 +335,10 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       consistencyLevel: consistencyLevelSchema.optional(),
-      Operations: z.array(z.object({}).passthrough()).describe("Batch read operations."),
+      Operations: z
+        .array(z.record(z.string(), z.unknown()))
+        .max(64)
+        .describe("Batch read operations."),
     }),
     handler: ({ directoryArn, consistencyLevel, ...body }, client) =>
       client.batchRead(body, consistencyOptions(directoryArn, consistencyLevel)),
@@ -310,7 +350,10 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/batchwrite#x-amz-data-partition`,
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
-      Operations: z.array(z.object({}).passthrough()).describe("Batch write operations."),
+      Operations: z
+        .array(z.record(z.string(), z.unknown()))
+        .max(64)
+        .describe("Batch write operations."),
     }),
     handler: ({ directoryArn, ...body }, client) => client.batchWrite(body, { directoryArn }),
   }),
@@ -338,7 +381,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema.describe("Schema ARN in which the facet is created."),
       Name: nameSchema,
-      Attributes: z.array(z.object({}).passthrough()).optional(),
+      Attributes: z.array(z.record(z.string(), z.unknown())).max(256).optional(),
       ObjectType: z.enum(["NODE", "LEAF_NODE", "POLICY", "INDEX"]).optional(),
       FacetStyle: z.enum(["STATIC", "DYNAMIC"]).optional(),
     }),
@@ -351,7 +394,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/index#x-amz-data-partition`,
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
-      OrderedIndexedAttributeList: z.array(attributeKeySchema).min(1),
+      OrderedIndexedAttributeList: z.array(attributeKeySchema).min(1).max(256),
       IsUnique: z.boolean().describe("Whether indexed values are unique."),
       ParentReference: objectReferenceSchema.optional(),
       LinkName: z.string().min(1).max(64).optional(),
@@ -365,8 +408,8 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/object#x-amz-data-partition`,
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
-      SchemaFacets: z.array(schemaFacetSchema).min(1),
-      ObjectAttributeList: z.array(attributeKeyAndValueSchema).optional(),
+      SchemaFacets: z.array(schemaFacetSchema).min(1).max(256),
+      ObjectAttributeList: z.array(attributeKeyAndValueSchema).max(256).optional(),
       ParentReference: objectReferenceSchema.optional(),
       LinkName: z.string().min(1).max(64).optional(),
     }),
@@ -404,7 +447,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Deletes a directory. Only disabled directories can be deleted.",
     method: "PUT",
     path: `${API_PREFIX}/directory#x-amz-data-partition`,
-    inputSchema: z.object({ directoryArn: directoryArnSchema.describe("ARN of the directory to delete.") }),
+    inputSchema: z.object({
+      directoryArn: directoryArnSchema.describe("ARN of the directory to delete."),
+    }),
     handler: ({ directoryArn }, client) => client.deleteDirectory({}, { directoryArn }),
   }),
   defineTool({
@@ -431,7 +476,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Deletes a given development or published schema.",
     method: "PUT",
     path: `${API_PREFIX}/schema#x-amz-data-partition`,
-    inputSchema: z.object({ directoryArn: directoryArnSchema.describe("ARN of the schema to delete.") }),
+    inputSchema: z.object({
+      directoryArn: directoryArnSchema.describe("ARN of the schema to delete."),
+    }),
     handler: ({ directoryArn }, client) => client.deleteSchema({}, { directoryArn }),
   }),
   defineTool({
@@ -495,7 +542,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Disables the specified directory.",
     method: "PUT",
     path: `${API_PREFIX}/directory/disable#x-amz-data-partition`,
-    inputSchema: z.object({ directoryArn: directoryArnSchema.describe("ARN of the directory to disable.") }),
+    inputSchema: z.object({
+      directoryArn: directoryArnSchema.describe("ARN of the directory to disable."),
+    }),
     handler: ({ directoryArn }, client) => client.disableDirectory({}, { directoryArn }),
   }),
   defineTool({
@@ -503,7 +552,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Enables the specified directory.",
     method: "PUT",
     path: `${API_PREFIX}/directory/enable#x-amz-data-partition`,
-    inputSchema: z.object({ directoryArn: directoryArnSchema.describe("ARN of the directory to enable.") }),
+    inputSchema: z.object({
+      directoryArn: directoryArnSchema.describe("ARN of the directory to enable."),
+    }),
     handler: ({ directoryArn }, client) => client.enableDirectory({}, { directoryArn }),
   }),
   defineTool({
@@ -538,7 +589,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       Name: nameSchema,
-      AttributeUpdates: z.array(facetAttributeUpdateSchema).optional(),
+      AttributeUpdates: z.array(facetAttributeUpdateSchema).max(256).optional(),
       ObjectType: z.enum(["NODE", "LEAF_NODE", "POLICY", "INDEX"]).optional(),
     }),
     handler: ({ directoryArn, ...body }, client) => client.updateFacet(body, { directoryArn }),
@@ -551,7 +602,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       TypedLinkSpecifier: typedLinkSpecifierSchema,
-      AttributeNames: z.array(attributeNameSchema).min(1),
+      AttributeNames: z.array(attributeNameSchema).min(1).max(256),
       ConsistencyLevel: consistencyLevelSchema.optional(),
     }),
     handler: ({ directoryArn, ...body }, client) =>
@@ -567,7 +618,7 @@ export const MCP_TOOLS: McpTool[] = [
       consistencyLevel: consistencyLevelSchema.optional(),
       ObjectReference: objectReferenceSchema,
       SchemaFacet: schemaFacetSchema,
-      AttributeNames: z.array(attributeNameSchema).min(1),
+      AttributeNames: z.array(attributeNameSchema).min(1).max(256),
     }),
     handler: ({ directoryArn, consistencyLevel, ...body }, client) =>
       client.getObjectAttributes(body, consistencyOptions(directoryArn, consistencyLevel)),
@@ -590,7 +641,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Retrieves a JSON representation of the schema.",
     method: "POST",
     path: `${API_PREFIX}/schema/json#x-amz-data-partition`,
-    inputSchema: z.object({ directoryArn: directoryArnSchema.describe("ARN of the schema to retrieve.") }),
+    inputSchema: z.object({
+      directoryArn: directoryArnSchema.describe("ARN of the schema to retrieve."),
+    }),
     handler: ({ directoryArn }, client) => client.getSchemaAsJson({}, { directoryArn }),
   }),
   defineTool({
@@ -600,7 +653,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/schema/json#x-amz-data-partition`,
     inputSchema: z.object({
       directoryArn: directoryArnSchema.describe("ARN of the schema to update."),
-      Document: z.string().min(1).describe("The replacement JSON schema."),
+      Document: jsonDocumentSchema.describe("The replacement JSON schema."),
     }),
     handler: ({ directoryArn, ...body }, client) =>
       client.putSchemaFromJson(body, { directoryArn }),
@@ -699,7 +752,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       ObjectReference: objectReferenceSchema,
-      FilterAttributeRanges: z.array(typedLinkAttributeRangeSchema).optional(),
+      FilterAttributeRanges: z.array(typedLinkAttributeRangeSchema).max(64).optional(),
       FilterTypedLink: typedLinkFacetNameSchema.optional(),
       NextToken: nextTokenSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
@@ -716,7 +769,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       consistencyLevel: consistencyLevelSchema.optional(),
-      RangesOnIndexedValues: z.array(objectAttributeRangeSchema).optional(),
+      RangesOnIndexedValues: z.array(objectAttributeRangeSchema).max(64).optional(),
       IndexReference: objectReferenceSchema,
       MaxResults: maxResultsSchema.optional(),
       NextToken: nextTokenSchema.optional(),
@@ -820,7 +873,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       ObjectReference: objectReferenceSchema,
-      FilterAttributeRanges: z.array(typedLinkAttributeRangeSchema).optional(),
+      FilterAttributeRanges: z.array(typedLinkAttributeRangeSchema).max(64).optional(),
       FilterTypedLink: typedLinkFacetNameSchema.optional(),
       NextToken: nextTokenSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
@@ -941,7 +994,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/tags/add`,
     inputSchema: z.object({
       ResourceArn: arnSchema,
-      Tags: z.array(tagSchema).min(1),
+      Tags: z.array(tagSchema).min(1).max(50),
     }),
     handler: (body, client) => client.tagResource(body),
   }),
@@ -952,7 +1005,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: `${API_PREFIX}/tags/remove`,
     inputSchema: z.object({
       ResourceArn: arnSchema,
-      TagKeys: z.array(z.string().min(1).max(128)).min(1),
+      TagKeys: z.array(z.string().min(1).max(128)).min(1).max(50),
     }),
     handler: (body, client) => client.untagResource(body),
   }),
@@ -964,7 +1017,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       TypedLinkSpecifier: typedLinkSpecifierSchema,
-      AttributeUpdates: z.array(attributeUpdateSchema).min(1),
+      AttributeUpdates: z.array(attributeUpdateSchema).min(1).max(256),
     }),
     handler: ({ directoryArn, ...body }, client) =>
       client.updateLinkAttributes(body, { directoryArn }),
@@ -977,7 +1030,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       ObjectReference: objectReferenceSchema,
-      AttributeUpdates: z.array(attributeUpdateSchema).min(1),
+      AttributeUpdates: z.array(attributeUpdateSchema).min(1).max(256),
     }),
     handler: ({ directoryArn, ...body }, client) =>
       client.updateObjectAttributes(body, { directoryArn }),
@@ -1001,8 +1054,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       directoryArn: directoryArnSchema,
       Name: nameSchema,
-      AttributeUpdates: z.array(typedLinkFacetAttributeUpdateSchema),
-      IdentityAttributeOrder: z.array(attributeNameSchema),
+      AttributeUpdates: z.array(typedLinkFacetAttributeUpdateSchema).max(256),
+      IdentityAttributeOrder: z.array(attributeNameSchema).max(256),
     }),
     handler: ({ directoryArn, ...body }, client) =>
       client.updateTypedLinkFacet(body, { directoryArn }),

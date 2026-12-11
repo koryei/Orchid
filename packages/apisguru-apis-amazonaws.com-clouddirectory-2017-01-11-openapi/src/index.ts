@@ -16,6 +16,20 @@ export {
   methodName,
 } from "./client";
 export type { OperationMethod, OperationMethods } from "./client";
+export {
+  CloudDirectorySecurityError,
+  MAX_INPUT_BYTES,
+  MAX_INPUT_DEPTH,
+  assertHeaderSafe,
+  assertInputLimits,
+  assertRelativePath,
+  assertSameOrigin,
+  isUnsafeKey,
+  redactSecrets,
+  redactValue,
+  stripUnsafeKeys,
+} from "./safety";
+export { boundedJsonSchema, hasNoControlChars, isBoundedDocument, safeTokenSchema } from "./guards";
 export { FRAGMENT, OPERATIONS, operationPath } from "./routes";
 export type { OperationId } from "./routes";
 export type {

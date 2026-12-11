@@ -4,11 +4,26 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation is one row of the route table; the client
  * methods are generated from that table so the bundle stays tiny.
+ *
+ * Hostile input is refused before it reaches the network: paths are
+ * canonicalised against the configured origin, header names and values are
+ * validated, prototype-polluting keys are stripped from bodies, oversized or
+ * deeply nested payloads are rejected, and error messages are redacted.
  */
 import type { TokenProvider } from "./auth";
 import type { QueryValue } from "./query";
 import { RETRYABLE_STATUS, isAborted, retryDelayMs, sleep } from "./retry";
 import { API_PREFIX, OPERATIONS, SDK_ENDPOINTS, type OperationId, type OperationRow } from "./routes";
+import {
+  CloudDirectorySecurityError,
+  assertHeaderSafe,
+  assertInputLimits,
+  assertRelativePath,
+  assertSameOrigin,
+  redactSecrets,
+  redactValue,
+  stripUnsafeKeys,
+} from "./safety";
 import type { OperationRequest, OperationResponse } from "./shapes";
 import type { CallOptions, CloudDirectoryClientConfig, JsonObject } from "./types";
 
@@ -66,6 +81,19 @@ function parseBody(text: string): unknown {
 /** Pagination fields mirrored from the body into the query string. */
 const QUERY_KEYS = ["MaxResults", "NextToken"] as const;
 
+/** Validates and normalises the configured endpoint, rejecting userinfo. */
+function normaliseBaseUrl(raw: string): string {
+  const trimmed = raw.replace(/\/+$/, "");
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new CloudDirectorySecurityError("Base URL must use http or https");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new CloudDirectorySecurityError("Base URL must not embed credentials");
+  }
+  return trimmed;
+}
+
 /**
  * Transport for Amazon Cloud Directory.
  *
@@ -85,9 +113,8 @@ export class CloudDirectoryClient {
 
   constructor(config: CloudDirectoryClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://clouddirectory.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    this.baseUrl = normaliseBaseUrl(
+      config.baseUrl ?? `https://clouddirectory.${region}.amazonaws.com`
     );
     this.defaultHeaders = {
       "Content-Type": "application/json",
@@ -102,9 +129,18 @@ export class CloudDirectoryClient {
     this.signal = config.signal;
   }
 
-  /** Resolves an API path against the configured base URL. */
+  /**
+   * Resolves an API path against the configured base URL.
+   *
+   * Rejects absolute URLs, protocol-relative paths and any traversal segment
+   * (plain or percent-encoded) so a caller-supplied path can neither escape
+   * the API prefix nor retarget the request origin.
+   */
   buildUrl(pathname: string, query: Record<string, QueryValue> = {}): URL {
-    const url = new URL(pathname.replace(/^\//, ""), `${this.baseUrl}/`);
+    assertRelativePath(pathname);
+    const base = new URL(`${this.baseUrl}/`);
+    const url = new URL(pathname.replace(/^\//, ""), base);
+    assertSameOrigin(url, base);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== "") {
         url.searchParams.set(key, String(value));
@@ -120,18 +156,21 @@ export class CloudDirectoryClient {
     options?: CallOptions
   ): Promise<unknown> {
     const { maxRetries, retryBaseDelayMs } = this;
+    const safeBody = stripUnsafeKeys(body) as JsonObject;
+    assertInputLimits(safeBody);
     const url = this.buildUrl(`${API_PREFIX}${row[2]}`);
     for (const key of QUERY_KEYS) {
-      const value = body[key];
+      const value = safeBody[key];
       if (typeof value === "string" || typeof value === "number") {
         url.searchParams.set(key, String(value));
       }
     }
-    const payload = JSON.stringify(body);
+    const payload = JSON.stringify(safeBody);
     const external = options?.signal ?? this.signal;
     const extraHeaders = options?.headers ?? {};
     const authorization =
       this.tokenProvider === undefined ? undefined : await this.tokenProvider.getToken();
+    const secrets: string[] = authorization === undefined ? [] : [authorization];
 
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (isAborted(external)) {
@@ -142,18 +181,25 @@ export class CloudDirectoryClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.defaultHeaders)) {
+          assertHeaderSafe(name, value);
+          headers.set(name, value);
+        }
         if (authorization !== undefined) {
           headers.set("Authorization", `Bearer ${authorization}`);
         }
         if (options?.directoryArn !== undefined) {
+          assertHeaderSafe(DATA_PARTITION_HEADER, options.directoryArn);
           headers.set(DATA_PARTITION_HEADER, options.directoryArn);
         }
         if (options?.consistencyLevel !== undefined) {
+          assertHeaderSafe(CONSISTENCY_HEADER, options.consistencyLevel);
           headers.set(CONSISTENCY_HEADER, options.consistencyLevel);
         }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, value);
+        for (const [name, value] of Object.entries(extraHeaders)) {
+          assertHeaderSafe(name, value);
+          headers.set(name, value);
         }
         const response = await this.fetchImpl(url, {
           method: row[1],
@@ -170,13 +216,14 @@ export class CloudDirectoryClient {
           continue;
         }
         throw new CloudDirectoryApiError(
-          `HTTP ${response.status} for ${row[0]}`,
+          redactSecrets(`HTTP ${response.status} for ${row[0]}`, secrets),
           response.status,
-          parsed
+          redactValue(parsed, secrets)
         );
       } catch (error) {
         if (
           error instanceof CloudDirectoryApiError ||
+          error instanceof CloudDirectorySecurityError ||
           isAborted(external) ||
           controller.signal.aborted
         ) {
@@ -185,6 +232,9 @@ export class CloudDirectoryClient {
         if (attempt < maxRetries) {
           await sleep(retryDelayMs(attempt, retryBaseDelayMs, null));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, secrets));
         }
         throw error;
       } finally {
