@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type Json } from "./client";
+import { assertSafeJson, redactSecret } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,9 +37,20 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-storagesync-2019-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Upper bound on any single MCP string input (ReDoS / memory guard). */
+const MAX_INPUT_LENGTH = 512;
+
+/** Upper bound on the `api-version` query value. */
+const MAX_API_VERSION_LENGTH = 32;
+
+/** Upper bound on serialized JSON bodies accepted by MCP tools. */
+const MAX_BODY_BYTES = 32_768;
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(MAX_API_VERSION_LENGTH)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/)
   .optional()
   .describe("The API version to use for this operation, e.g. 2019-06-01");
 
@@ -47,26 +59,30 @@ const bodySchema = z
   .optional()
   .describe("JSON request body forwarded to the operation");
 
+/** Anchor-free, linear-time guard against traversal and control characters. */
+const SAFE_PATH_VALUE = /^(?![^]*?(?:^|\/)\.\.?(?:\/|$))(?!.*[\u0000-\u001f\u007f\\])(?!.*:\/\/).*$/;
+
+function pathParam(description: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_INPUT_LENGTH)
+    .regex(SAFE_PATH_VALUE, "must not contain traversal, control characters or a URL scheme")
+    .describe(description);
+}
+
 /** Path parameter descriptors keyed by placeholder name. */
 const PATH_PARAMETERS: Readonly<Record<string, z.ZodString>> = {
-  subscriptionId: z
-    .string()
-    .min(1)
-    .describe("The ID of the target subscription, e.g. 52b8da2f-61e0-4a1f-8dde-336911f367fb"),
-  resourceGroupName: z
-    .string()
-    .min(1)
-    .max(90)
-    .regex(/^[-\w._()]+$/)
-    .describe("The name of the resource group (case insensitive)"),
-  locationName: z.string().min(1).describe("The desired Azure region, e.g. westus"),
-  storageSyncServiceName: z.string().min(1).describe("Name of the Storage Sync Service resource"),
-  syncGroupName: z.string().min(1).describe("Name of the Sync Group resource"),
-  cloudEndpointName: z.string().min(1).describe("Name of the Cloud Endpoint resource"),
-  serverEndpointName: z.string().min(1).describe("Name of the Server Endpoint resource"),
-  serverId: z.string().min(1).describe("GUID identifying the on-premises registered server"),
-  workflowId: z.string().min(1).describe("Workflow identifier"),
-  operationId: z.string().min(1).describe("Operation identifier inside the workflow"),
+  subscriptionId: pathParam("The ID of the target subscription, e.g. 52b8da2f-61e0-4a1f-8dde-336911f367fb"),
+  resourceGroupName: pathParam("The name of the resource group (case insensitive)"),
+  locationName: pathParam("The desired Azure region, e.g. westus"),
+  storageSyncServiceName: pathParam("Name of the Storage Sync Service resource"),
+  syncGroupName: pathParam("Name of the Sync Group resource"),
+  cloudEndpointName: pathParam("Name of the Cloud Endpoint resource"),
+  serverEndpointName: pathParam("Name of the Server Endpoint resource"),
+  serverId: pathParam("GUID identifying the on-premises registered server"),
+  workflowId: pathParam("Workflow identifier"),
+  operationId: pathParam("Operation identifier inside the workflow"),
 };
 
 /** Placeholders present in an OpenAPI path template. */
@@ -79,7 +95,7 @@ function buildInputSchema(path: string, acceptsBody: boolean): z.ZodObject<z.Zod
   const shape: z.ZodRawShape = {};
   for (const name of pathParameterNames(path)) {
     const descriptor = PATH_PARAMETERS[name];
-    shape[name] = descriptor ?? z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = descriptor ?? pathParam(`Path parameter ${name}`);
   }
   shape.apiVersion = apiVersionSchema;
   if (acceptsBody) {
@@ -174,7 +190,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecret(raw, undefined).replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -208,9 +225,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           }
         }
         const apiVersion = values.apiVersion;
+        const body = values.body;
         try {
+          assertSafeJson(body);
+          if (body !== undefined && JSON.stringify(body).length > MAX_BODY_BYTES) {
+            return { content: [{ type: "text", text: "Invalid input: body: payload too large" }], isError: true };
+          }
           const result = await client.call(endpoint.operationId, pathParams, {
-            body: values.body,
+            body,
             query: typeof apiVersion === "string" ? { "api-version": apiVersion } : undefined,
           });
           return textResult(result);

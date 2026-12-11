@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-storagesync-2019-06-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All hostile-input defenses (SSRF, traversal, prototype pollution, CRLF,
+ * token leakage, refresh races) live in `./security`.
  */
+
+import {
+  assertSafeJson,
+  assertSafePath,
+  assertSafePathParameter,
+  redactSecret,
+  sanitizeHeader,
+  sanitizeQuery,
+  type QueryPrimitive,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -16,7 +28,7 @@ export interface EndpointSpec {
 export type Json = unknown;
 
 /** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
+export type QueryValue = QueryPrimitive;
 
 /** Path parameters substituted into an operation path template. */
 export type PathParams = { readonly [key: string]: string | undefined };
@@ -388,6 +400,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Async token source; concurrent callers share a single in-flight refresh. */
+  tokenProvider?: () => Promise<string | undefined>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -424,13 +438,6 @@ export class ApiError extends Error {
   }
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -465,6 +472,8 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string | undefined>) | undefined;
+  private tokenPromise: Promise<string | undefined> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -475,6 +484,7 @@ export class OrchidClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -482,7 +492,10 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   * Rejects non-HTTP protocols, origin overrides and traversal segments.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
@@ -493,7 +506,11 @@ export class OrchidClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials blocked");
+    }
+    assertSafePath(url.pathname);
+    for (const [key, value] of Object.entries(sanitizeQuery(query ?? {}))) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -503,7 +520,7 @@ export class OrchidClient {
 
   /**
    * Invoke any operation of the catalogue by its `operationId`.
-   * Path parameters are substituted (and percent-encoded) from `params`.
+   * Path parameters are validated and percent-encoded from `params`.
    */
   async call<T = Json>(
     operationId: OperationId | string,
@@ -526,11 +543,35 @@ export class OrchidClient {
   private expand(template: string, params: PathParams): string {
     return template.replace(/\{(\w+)\}/g, (_match, name: string) => {
       const value = params[name];
-      if (value === undefined || value.length === 0) {
+      if (value === undefined) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
+      assertSafePathParameter(name, value);
       return encodeURIComponent(value);
     });
+  }
+
+  /** Single-flight token resolution so concurrent callers never race a refresh. */
+  private async resolveToken(forceRefresh = false): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return this.accessToken;
+    }
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return undefined;
+    }
+    if (forceRefresh) {
+      this.tokenPromise = null;
+    }
+    if (this.tokenPromise === null) {
+      this.tokenPromise = Promise.resolve()
+        .then(() => provider())
+        .catch((error: unknown) => {
+          this.tokenPromise = null;
+          throw error;
+        });
+    }
+    return this.tokenPromise;
   }
 
   private async request<T>(
@@ -540,25 +581,30 @@ export class OrchidClient {
     body: Json,
     options: RequestOptions
   ): Promise<T> {
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
     const url = this.buildUrl(path, query);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const token = await this.resolveToken(refreshed);
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitizeHeader(key, value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitizeHeader(key, value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeader("Authorization", token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -572,6 +618,11 @@ export class OrchidClient {
 
         if (response.ok) {
           return parsed as T;
+        }
+        if (response.status === 401 && !refreshed && this.accessToken === undefined && this.tokenProvider) {
+          refreshed = true;
+          attempt -= 1;
+          continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -587,7 +638,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.scrub(error, token);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -595,9 +646,22 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.scrub(lastError, undefined);
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /** Strip bearer credentials from anything that may reach a log or error surface. */
+  private scrub(error: unknown, token: string | undefined): unknown {
+    if (!(error instanceof Error)) {
+      return error;
+    }
+    let message = redactSecret(error.message, token);
+    message = message.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
+    if (message === error.message) {
+      return error;
+    }
+    return new Error(message);
   }
 
   private retryDelay(response: Response, attempt: number): number {
