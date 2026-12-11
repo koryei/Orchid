@@ -1,11 +1,6 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure App Service Environments API
- * (`apisguru-apis-azure.com-web-appserviceenvironments-2016-09-01-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every request boundary is hardened against SSRF origin overrides, path
- * traversal, prototype pollution, CRLF header injection, payload bombs and
- * credential leakage into error messages.
+ * Zero-dependency TypeScript SDK for the Azure App Service Environments API.
+ * Uses only Web Standards: fetch, URL, Headers and AbortController.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -14,72 +9,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-type EndpointTuple = readonly [method: string, path: string, operationId: string];
-
-const SUBSCRIPTION_ENVIRONMENTS = "/subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments";
-const RESOURCE_GROUP_ENVIRONMENTS =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments";
-const ENVIRONMENT = `${RESOURCE_GROUP_ENVIRONMENTS}/{name}`;
-const MULTI_ROLE_POOL = `${ENVIRONMENT}/multiRolePools/default`;
-const WORKER_POOL = `${ENVIRONMENT}/workerPools/{workerPoolName}`;
-
-const ENDPOINT_TABLE: readonly EndpointTuple[] = [
-  ["GET", SUBSCRIPTION_ENVIRONMENTS, "AppServiceEnvironments_List"],
-  ["GET", RESOURCE_GROUP_ENVIRONMENTS, "AppServiceEnvironments_ListByResourceGroup"],
-  ["DELETE", ENVIRONMENT, "AppServiceEnvironments_Delete"],
-  ["GET", ENVIRONMENT, "AppServiceEnvironments_Get"],
-  ["PATCH", ENVIRONMENT, "AppServiceEnvironments_Update"],
-  ["PUT", ENVIRONMENT, "AppServiceEnvironments_CreateOrUpdate"],
-  ["GET", `${ENVIRONMENT}/capacities/compute`, "AppServiceEnvironments_ListCapacities"],
-  ["GET", `${ENVIRONMENT}/capacities/virtualip`, "AppServiceEnvironments_ListVips"],
-  ["GET", `${ENVIRONMENT}/diagnostics`, "AppServiceEnvironments_ListDiagnostics"],
-  ["GET", `${ENVIRONMENT}/diagnostics/{diagnosticsName}`, "AppServiceEnvironments_GetDiagnosticsItem"],
-  ["GET", `${ENVIRONMENT}/metricdefinitions`, "AppServiceEnvironments_ListMetricDefinitions"],
-  ["GET", `${ENVIRONMENT}/metrics`, "AppServiceEnvironments_ListMetrics"],
-  ["GET", `${ENVIRONMENT}/multiRolePools`, "AppServiceEnvironments_ListMultiRolePools"],
-  ["GET", MULTI_ROLE_POOL, "AppServiceEnvironments_GetMultiRolePool"],
-  ["PATCH", MULTI_ROLE_POOL, "AppServiceEnvironments_UpdateMultiRolePool"],
-  ["PUT", MULTI_ROLE_POOL, "AppServiceEnvironments_CreateOrUpdateMultiRolePool"],
-  [
-    "GET",
-    `${MULTI_ROLE_POOL}/instances/{instance}/metricdefinitions`,
-    "AppServiceEnvironments_ListMultiRolePoolInstanceMetricDefinitions",
-  ],
-  ["GET", `${MULTI_ROLE_POOL}/instances/{instance}/metrics`, "AppServiceEnvironments_ListMultiRolePoolInstanceMetrics"],
-  ["GET", `${MULTI_ROLE_POOL}/metricdefinitions`, "AppServiceEnvironments_ListMultiRoleMetricDefinitions"],
-  ["GET", `${MULTI_ROLE_POOL}/metrics`, "AppServiceEnvironments_ListMultiRoleMetrics"],
-  ["GET", `${MULTI_ROLE_POOL}/skus`, "AppServiceEnvironments_ListMultiRolePoolSkus"],
-  ["GET", `${MULTI_ROLE_POOL}/usages`, "AppServiceEnvironments_ListMultiRoleUsages"],
-  ["GET", `${ENVIRONMENT}/operations`, "AppServiceEnvironments_ListOperations"],
-  ["POST", `${ENVIRONMENT}/reboot`, "AppServiceEnvironments_Reboot"],
-  ["POST", `${ENVIRONMENT}/resume`, "AppServiceEnvironments_Resume"],
-  ["GET", `${ENVIRONMENT}/serverfarms`, "AppServiceEnvironments_ListAppServicePlans"],
-  ["GET", `${ENVIRONMENT}/sites`, "AppServiceEnvironments_ListWebApps"],
-  ["POST", `${ENVIRONMENT}/suspend`, "AppServiceEnvironments_Suspend"],
-  ["GET", `${ENVIRONMENT}/usages`, "AppServiceEnvironments_ListUsages"],
-  ["GET", `${ENVIRONMENT}/workerPools`, "AppServiceEnvironments_ListWorkerPools"],
-  ["GET", WORKER_POOL, "AppServiceEnvironments_GetWorkerPool"],
-  ["PATCH", WORKER_POOL, "AppServiceEnvironments_UpdateWorkerPool"],
-  ["PUT", WORKER_POOL, "AppServiceEnvironments_CreateOrUpdateWorkerPool"],
-  [
-    "GET",
-    `${WORKER_POOL}/instances/{instance}/metricdefinitions`,
-    "AppServiceEnvironments_ListWorkerPoolInstanceMetricDefinitions",
-  ],
-  ["GET", `${WORKER_POOL}/instances/{instance}/metrics`, "AppServiceEnvironments_ListWorkerPoolInstanceMetrics"],
-  ["GET", `${WORKER_POOL}/metricdefinitions`, "AppServiceEnvironments_ListWebWorkerMetricDefinitions"],
-  ["GET", `${WORKER_POOL}/metrics`, "AppServiceEnvironments_ListWebWorkerMetrics"],
-  ["GET", `${WORKER_POOL}/skus`, "AppServiceEnvironments_ListWorkerPoolSkus"],
-  ["GET", `${WORKER_POOL}/usages`, "AppServiceEnvironments_ListWebWorkerUsages"],
-];
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_TABLE.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -450,26 +379,16 @@ export interface ArmResource extends TrackedResource {
   readonly sku?: SkuDescription;
 }
 
-
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter value. */
   apiVersion?: string;
-  /** Azure subscription used when a call omits `subscriptionId`. */
   subscriptionId?: string;
-  /** Bearer token sent in the `Authorization` header. */
   accessToken?: string | (() => string | Promise<string>);
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -537,13 +456,66 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2016-09-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_QUERY_LENGTH = 2_048;
-const MAX_BODY_BYTES = 1_048_576;
-const MAX_JSON_DEPTH = 32;
-const MAX_API_VERSION_LENGTH = 32;
+const E = "/providers/Microsoft.Web/hostingEnvironments";
+const RG = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${E}`;
+const ENV = `${RG}/{name}`;
+const MRP = `${ENV}/multiRolePools/default`;
+const WP = `${ENV}/workerPools/{workerPoolName}`;
+
+/**
+ * Compact route table: method, path template and the operationId suffix
+ * (every operation is prefixed with `AppServiceEnvironments_`).
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `/subscriptions/{subscriptionId}${E}`, "List"],
+  ["GET", RG, "ListByResourceGroup"],
+  ["DELETE", ENV, "Delete"],
+  ["GET", ENV, "Get"],
+  ["PATCH", ENV, "Update"],
+  ["PUT", ENV, "CreateOrUpdate"],
+  ["GET", `${ENV}/capacities/compute`, "ListCapacities"],
+  ["GET", `${ENV}/capacities/virtualip`, "ListVips"],
+  ["GET", `${ENV}/diagnostics`, "ListDiagnostics"],
+  ["GET", `${ENV}/diagnostics/{diagnosticsName}`, "GetDiagnosticsItem"],
+  ["GET", `${ENV}/metricdefinitions`, "ListMetricDefinitions"],
+  ["GET", `${ENV}/metrics`, "ListMetrics"],
+  ["GET", `${ENV}/multiRolePools`, "ListMultiRolePools"],
+  ["GET", MRP, "GetMultiRolePool"],
+  ["PATCH", MRP, "UpdateMultiRolePool"],
+  ["PUT", MRP, "CreateOrUpdateMultiRolePool"],
+  ["GET", `${MRP}/instances/{instance}/metricdefinitions`, "ListMultiRolePoolInstanceMetricDefinitions"],
+  ["GET", `${MRP}/instances/{instance}/metrics`, "ListMultiRolePoolInstanceMetrics"],
+  ["GET", `${MRP}/metricdefinitions`, "ListMultiRoleMetricDefinitions"],
+  ["GET", `${MRP}/metrics`, "ListMultiRoleMetrics"],
+  ["GET", `${MRP}/skus`, "ListMultiRolePoolSkus"],
+  ["GET", `${MRP}/usages`, "ListMultiRoleUsages"],
+  ["GET", `${ENV}/operations`, "ListOperations"],
+  ["POST", `${ENV}/reboot`, "Reboot"],
+  ["POST", `${ENV}/resume`, "Resume"],
+  ["GET", `${ENV}/serverfarms`, "ListAppServicePlans"],
+  ["GET", `${ENV}/sites`, "ListWebApps"],
+  ["POST", `${ENV}/suspend`, "Suspend"],
+  ["GET", `${ENV}/usages`, "ListUsages"],
+  ["GET", `${ENV}/workerPools`, "ListWorkerPools"],
+  ["GET", WP, "GetWorkerPool"],
+  ["PATCH", WP, "UpdateWorkerPool"],
+  ["PUT", WP, "CreateOrUpdateWorkerPool"],
+  ["GET", `${WP}/instances/{instance}/metricdefinitions`, "ListWorkerPoolInstanceMetricDefinitions"],
+  ["GET", `${WP}/instances/{instance}/metrics`, "ListWorkerPoolInstanceMetrics"],
+  ["GET", `${WP}/metricdefinitions`, "ListWebWorkerMetricDefinitions"],
+  ["GET", `${WP}/metrics`, "ListWebWorkerMetrics"],
+  ["GET", `${WP}/skus`, "ListWorkerPoolSkus"],
+  ["GET", `${WP}/usages`, "ListWebWorkerUsages"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, id]) => ({
+  method,
+  path,
+  operationId: `AppServiceEnvironments_${id}`,
+}));
+
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const API_VERSION_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[a-z0-9]+)?$/;
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const TRAVERSAL_PATTERN = /\.\.|%2e|%2f|%5c|\/|\\|\0|%00/i;
@@ -567,14 +539,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function sanitizeHeaderValue(name: string, value: string): string {
+function headerValue(name: string, value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error(`Invalid control character (CRLF injection) in header ${name}`);
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function pathValue(value: PathValue): string {
   const raw = String(value);
   if (TRAVERSAL_PATTERN.test(raw)) {
     throw new Error("Unsafe path parameter rejected (path traversal)");
@@ -582,15 +554,7 @@ function sanitizePathParam(value: PathValue): string {
   return encodeURIComponent(raw);
 }
 
-function sanitizeQueryValue(key: string, value: QueryValue): string {
-  const text = String(value);
-  if (CONTROL_CHARS.test(text) || text.length > MAX_QUERY_LENGTH) {
-    throw new Error(`Unsafe query parameter rejected: ${key}`);
-  }
-  return text;
-}
-
-function assertSafeKey(key: string): void {
+function safeKey(key: string): void {
   if (DANGEROUS_KEYS.has(key)) {
     throw new Error("Prototype pollution attempt rejected");
   }
@@ -598,7 +562,7 @@ function assertSafeKey(key: string): void {
 
 /** Reject `__proto__`/`constructor`/`prototype` keys before they reach `JSON.stringify`. */
 function sanitizePayload(value: unknown, depth = 0, seen: Set<unknown> = new Set()): unknown {
-  if (depth > MAX_JSON_DEPTH) {
+  if (depth > 32) {
     throw new Error("Payload nesting depth exceeded");
   }
   if (value === null || typeof value !== "object") {
@@ -614,14 +578,14 @@ function sanitizePayload(value: unknown, depth = 0, seen: Set<unknown> = new Set
   const source = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(source)) {
-    assertSafeKey(key);
+    safeKey(key);
     out[key] = sanitizePayload(source[key], depth + 1, seen);
   }
   return out;
 }
 
 function assertApiVersion(apiVersion: string): string {
-  if (apiVersion.length > MAX_API_VERSION_LENGTH || !API_VERSION_PATTERN.test(apiVersion)) {
+  if (apiVersion.length > 32 || !API_VERSION_PATTERN.test(apiVersion)) {
     throw new Error("Invalid api-version value");
   }
   return apiVersion;
@@ -650,27 +614,6 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
-/** Query parameters of the OpenAPI document mapped onto the wire names. */
-function toQuery(source: {
-  details?: boolean;
-  filter?: string;
-  startTime?: string;
-  endTime?: string;
-  timeGrain?: string;
-  forceDelete?: boolean;
-  propertiesToInclude?: string;
-}): Record<string, QueryValue> {
-  return {
-    details: source.details,
-    "$filter": source.filter,
-    startTime: source.startTime,
-    endTime: source.endTime,
-    timeGrain: source.timeGrain,
-    forceDelete: source.forceDelete,
-    propertiesToInclude: source.propertiesToInclude,
-  };
-}
-
 /**
  * Typed client for the Azure App Service Environments API.
  */
@@ -687,9 +630,9 @@ export class OrchidClient {
   private refreshInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? "2016-09-01";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -698,12 +641,13 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   * Transport options (`signal`, `apiVersion`) are never serialised, and the
+   * `filter` option maps onto the OData `$filter` wire name.
+   */
+  buildUrl(pathTemplate: string, pathParams: object = {}, query: object = {}): URL {
+    const params = pathParams as Record<string, PathValue | undefined>;
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
@@ -712,11 +656,11 @@ export class OrchidClient {
       throw new Error("Credentials in base URL are not allowed");
     }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+      const value = key === "subscriptionId" && params[key] === undefined ? this.subscriptionId : params[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return pathValue(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
@@ -724,294 +668,174 @@ export class OrchidClient {
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const key of Object.keys(query)) {
-      assertSafeKey(key);
-      const value = query[key];
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, sanitizeQueryValue(key, value));
+    for (const [key, raw] of Object.entries(query)) {
+      safeKey(key);
+      if (key === "signal" || key === "apiVersion" || raw === undefined || raw === null || raw === "") {
+        continue;
       }
+      const value = String(raw);
+      if (CONTROL_CHARS.test(value) || value.length > 2_048) {
+        throw new Error(`Unsafe query parameter rejected: ${key}`);
+      }
+      url.searchParams.set(key === "filter" ? "$filter" : key, value);
     }
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments`. */
-  async listEnvironments(options: CallOptions = {}): Promise<HostingEnvironmentCollection> {
-    return this.request("GET", SUBSCRIPTION_ENVIRONMENTS, {}, {}, undefined, options);
+  listEnvironments(o: CallOptions = {}): Promise<HostingEnvironmentCollection> {
+    return this.call(0, {}, o);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/.../hostingEnvironments`. */
-  async listEnvironmentsByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<HostingEnvironmentCollection> {
-    return this.request("GET", RESOURCE_GROUP_ENVIRONMENTS, { resourceGroupName }, {}, undefined, options);
+  listEnvironmentsByResourceGroup(resourceGroupName: string, o: CallOptions = {}): Promise<HostingEnvironmentCollection> {
+    return this.call(1, { resourceGroupName }, o);
   }
 
-  /** `GET .../hostingEnvironments/{name}`. */
-  async getEnvironment(params: EnvironmentParams, options: CallOptions = {}): Promise<HostingEnvironmentResource> {
-    return this.request("GET", ENVIRONMENT, { ...params }, {}, undefined, options);
+  deleteEnvironment(p: EnvironmentParams, o: DeleteOptions = {}): Promise<void> {
+    return this.call(2, p, o);
   }
 
-  /** `PUT .../hostingEnvironments/{name}` (long running). */
-  async createOrUpdateEnvironment(
-    params: EnvironmentParams,
-    body: HostingEnvironmentResource,
-    options: CallOptions = {}
-  ): Promise<HostingEnvironmentResource> {
-    return this.request("PUT", ENVIRONMENT, { ...params }, {}, body, options);
+  getEnvironment(p: EnvironmentParams, o: CallOptions = {}): Promise<HostingEnvironmentResource> {
+    return this.call(3, p, o);
   }
 
-  /** `PATCH .../hostingEnvironments/{name}`. */
-  async updateEnvironment(
-    params: EnvironmentParams,
-    body: HostingEnvironmentPatchResource,
-    options: CallOptions = {}
-  ): Promise<HostingEnvironmentResource> {
-    return this.request("PATCH", ENVIRONMENT, { ...params }, {}, body, options);
+  updateEnvironment(p: EnvironmentParams, body: HostingEnvironmentPatchResource, o: CallOptions = {}): Promise<HostingEnvironmentResource> {
+    return this.call(4, p, o, body);
   }
 
-  /** `DELETE .../hostingEnvironments/{name}` (long running). */
-  async deleteEnvironment(params: EnvironmentParams, options: DeleteOptions = {}): Promise<void> {
-    await this.request("DELETE", ENVIRONMENT, { ...params }, toQuery(options), undefined, options);
+  createOrUpdateEnvironment(p: EnvironmentParams, body: HostingEnvironmentResource, o: CallOptions = {}): Promise<HostingEnvironmentResource> {
+    return this.call(5, p, o, body);
   }
 
-  /** `GET .../{name}/capacities/compute`. */
-  async listCapacities(params: EnvironmentParams, options: CallOptions = {}): Promise<StampCapacityCollection> {
-    return this.request("GET", `${ENVIRONMENT}/capacities/compute`, { ...params }, {}, undefined, options);
+  listCapacities(p: EnvironmentParams, o: CallOptions = {}): Promise<StampCapacityCollection> {
+    return this.call(6, p, o);
   }
 
-  /** `GET .../{name}/capacities/virtualip`. */
-  async listVips(params: EnvironmentParams, options: CallOptions = {}): Promise<AddressResponse> {
-    return this.request("GET", `${ENVIRONMENT}/capacities/virtualip`, { ...params }, {}, undefined, options);
+  listVips(p: EnvironmentParams, o: CallOptions = {}): Promise<AddressResponse> {
+    return this.call(7, p, o);
   }
 
-  /** `GET .../{name}/diagnostics`. */
-  async listDiagnostics(
-    params: EnvironmentParams,
-    options: CallOptions = {}
-  ): Promise<readonly HostingEnvironmentDiagnostics[]> {
-    return this.request("GET", `${ENVIRONMENT}/diagnostics`, { ...params }, {}, undefined, options);
+  listDiagnostics(p: EnvironmentParams, o: CallOptions = {}): Promise<readonly HostingEnvironmentDiagnostics[]> {
+    return this.call(8, p, o);
   }
 
-  /** `GET .../{name}/diagnostics/{diagnosticsName}`. */
-  async getDiagnosticsItem(
-    params: DiagnosticsParams,
-    options: CallOptions = {}
-  ): Promise<HostingEnvironmentDiagnostics> {
-    return this.request("GET", `${ENVIRONMENT}/diagnostics/{diagnosticsName}`, { ...params }, {}, undefined, options);
+  getDiagnosticsItem(p: DiagnosticsParams, o: CallOptions = {}): Promise<HostingEnvironmentDiagnostics> {
+    return this.call(9, p, o);
   }
 
-  /** `GET .../{name}/metricdefinitions`. */
-  async listMetricDefinitions(params: EnvironmentParams, options: CallOptions = {}): Promise<MetricDefinition> {
-    return this.request("GET", `${ENVIRONMENT}/metricdefinitions`, { ...params }, {}, undefined, options);
+  listMetricDefinitions(p: EnvironmentParams, o: CallOptions = {}): Promise<MetricDefinition> {
+    return this.call(10, p, o);
   }
 
-  /** `GET .../{name}/metrics`. */
-  async listMetrics(params: EnvironmentParams, options: MetricsOptions = {}): Promise<MetricCollection> {
-    return this.request("GET", `${ENVIRONMENT}/metrics`, { ...params }, toQuery(options), undefined, options);
+  listMetrics(p: EnvironmentParams, o: MetricsOptions = {}): Promise<MetricCollection> {
+    return this.call(11, p, o);
   }
 
-  /** `GET .../{name}/multiRolePools`. */
-  async listMultiRolePools(params: EnvironmentParams, options: CallOptions = {}): Promise<WorkerPoolCollection> {
-    return this.request("GET", `${ENVIRONMENT}/multiRolePools`, { ...params }, {}, undefined, options);
+  listMultiRolePools(p: EnvironmentParams, o: CallOptions = {}): Promise<WorkerPoolCollection> {
+    return this.call(12, p, o);
   }
 
-  /** `GET .../multiRolePools/default`. */
-  async getMultiRolePool(params: EnvironmentParams, options: CallOptions = {}): Promise<WorkerPoolResource> {
-    return this.request("GET", MULTI_ROLE_POOL, { ...params }, {}, undefined, options);
+  getMultiRolePool(p: EnvironmentParams, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(13, p, o);
   }
 
-  /** `PATCH .../multiRolePools/default`. */
-  async updateMultiRolePool(
-    params: EnvironmentParams,
-    body: WorkerPoolResource,
-    options: CallOptions = {}
-  ): Promise<WorkerPoolResource> {
-    return this.request("PATCH", MULTI_ROLE_POOL, { ...params }, {}, body, options);
+  updateMultiRolePool(p: EnvironmentParams, body: WorkerPoolResource, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(14, p, o, body);
   }
 
-  /** `PUT .../multiRolePools/default` (long running). */
-  async createOrUpdateMultiRolePool(
-    params: EnvironmentParams,
-    body: WorkerPoolResource,
-    options: CallOptions = {}
-  ): Promise<WorkerPoolResource> {
-    return this.request("PUT", MULTI_ROLE_POOL, { ...params }, {}, body, options);
+  createOrUpdateMultiRolePool(p: EnvironmentParams, body: WorkerPoolResource, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(15, p, o, body);
   }
 
-  /** `GET .../multiRolePools/default/instances/{instance}/metricdefinitions`. */
-  async listMultiRolePoolInstanceMetricDefinitions(
-    params: InstanceParams,
-    options: CallOptions = {}
-  ): Promise<ResourceMetricDefinitionCollection> {
-    return this.request(
-      "GET",
-      `${MULTI_ROLE_POOL}/instances/{instance}/metricdefinitions`,
-      { ...params },
-      {},
-      undefined,
-      options
-    );
+  listMultiRolePoolInstanceMetricDefinitions(p: InstanceParams, o: CallOptions = {}): Promise<ResourceMetricDefinitionCollection> {
+    return this.call(16, p, o);
   }
 
-  /** `GET .../multiRolePools/default/instances/{instance}/metrics`. */
-  async listMultiRolePoolInstanceMetrics(
-    params: InstanceParams,
-    options: MetricsOptions = {}
-  ): Promise<MetricCollection> {
-    return this.request(
-      "GET",
-      `${MULTI_ROLE_POOL}/instances/{instance}/metrics`,
-      { ...params },
-      toQuery(options),
-      undefined,
-      options
-    );
+  listMultiRolePoolInstanceMetrics(p: InstanceParams, o: MetricsOptions = {}): Promise<MetricCollection> {
+    return this.call(17, p, o);
   }
 
-  /** `GET .../multiRolePools/default/metricdefinitions`. */
-  async listMultiRoleMetricDefinitions(
-    params: EnvironmentParams,
-    options: CallOptions = {}
-  ): Promise<ResourceMetricDefinitionCollection> {
-    return this.request("GET", `${MULTI_ROLE_POOL}/metricdefinitions`, { ...params }, {}, undefined, options);
+  listMultiRoleMetricDefinitions(p: EnvironmentParams, o: CallOptions = {}): Promise<ResourceMetricDefinitionCollection> {
+    return this.call(18, p, o);
   }
 
-  /** `GET .../multiRolePools/default/metrics`. */
-  async listMultiRoleMetrics(params: EnvironmentParams, options: MultiRoleMetricsOptions = {}): Promise<MetricCollection> {
-    return this.request("GET", `${MULTI_ROLE_POOL}/metrics`, { ...params }, toQuery(options), undefined, options);
+  listMultiRoleMetrics(p: EnvironmentParams, o: MultiRoleMetricsOptions = {}): Promise<MetricCollection> {
+    return this.call(19, p, o);
   }
 
-  /** `GET .../multiRolePools/default/skus`. */
-  async listMultiRolePoolSkus(params: EnvironmentParams, options: CallOptions = {}): Promise<SkuInfoCollection> {
-    return this.request("GET", `${MULTI_ROLE_POOL}/skus`, { ...params }, {}, undefined, options);
+  listMultiRolePoolSkus(p: EnvironmentParams, o: CallOptions = {}): Promise<SkuInfoCollection> {
+    return this.call(20, p, o);
   }
 
-  /** `GET .../multiRolePools/default/usages`. */
-  async listMultiRoleUsages(params: EnvironmentParams, options: CallOptions = {}): Promise<UsageCollection> {
-    return this.request("GET", `${MULTI_ROLE_POOL}/usages`, { ...params }, {}, undefined, options);
+  listMultiRoleUsages(p: EnvironmentParams, o: CallOptions = {}): Promise<UsageCollection> {
+    return this.call(21, p, o);
   }
 
-  /** `GET .../{name}/operations`. */
-  async listOperations(params: EnvironmentParams, options: CallOptions = {}): Promise<readonly Operation[]> {
-    return this.request("GET", `${ENVIRONMENT}/operations`, { ...params }, {}, undefined, options);
+  listOperations(p: EnvironmentParams, o: CallOptions = {}): Promise<readonly Operation[]> {
+    return this.call(22, p, o);
   }
 
-  /** `POST .../{name}/reboot`. */
-  async reboot(params: EnvironmentParams, options: CallOptions = {}): Promise<void> {
-    await this.request("POST", `${ENVIRONMENT}/reboot`, { ...params }, {}, undefined, options);
+  reboot(p: EnvironmentParams, o: CallOptions = {}): Promise<void> {
+    return this.call(23, p, o);
   }
 
-  /** `POST .../{name}/resume` (long running). */
-  async resume(params: EnvironmentParams, options: CallOptions = {}): Promise<ResourceCollection<ArmResource>> {
-    return this.request("POST", `${ENVIRONMENT}/resume`, { ...params }, {}, undefined, options);
+  resume(p: EnvironmentParams, o: CallOptions = {}): Promise<ResourceCollection<ArmResource>> {
+    return this.call(24, p, o);
   }
 
-  /** `GET .../{name}/serverfarms`. */
-  async listAppServicePlans(
-    params: EnvironmentParams,
-    options: CallOptions = {}
-  ): Promise<ResourceCollection<ArmResource>> {
-    return this.request("GET", `${ENVIRONMENT}/serverfarms`, { ...params }, {}, undefined, options);
+  listAppServicePlans(p: EnvironmentParams, o: CallOptions = {}): Promise<ResourceCollection<ArmResource>> {
+    return this.call(25, p, o);
   }
 
-  /** `GET .../{name}/sites`. */
-  async listWebApps(
-    params: EnvironmentParams,
-    options: ListWebAppsOptions = {}
-  ): Promise<ResourceCollection<ArmResource>> {
-    return this.request("GET", `${ENVIRONMENT}/sites`, { ...params }, toQuery(options), undefined, options);
+  listWebApps(p: EnvironmentParams, o: ListWebAppsOptions = {}): Promise<ResourceCollection<ArmResource>> {
+    return this.call(26, p, o);
   }
 
-  /** `POST .../{name}/suspend` (long running). */
-  async suspend(params: EnvironmentParams, options: CallOptions = {}): Promise<ResourceCollection<ArmResource>> {
-    return this.request("POST", `${ENVIRONMENT}/suspend`, { ...params }, {}, undefined, options);
+  suspend(p: EnvironmentParams, o: CallOptions = {}): Promise<ResourceCollection<ArmResource>> {
+    return this.call(27, p, o);
   }
 
-  /** `GET .../{name}/usages`. */
-  async listUsages(params: EnvironmentParams, options: MetricsOptions = {}): Promise<CsmUsageQuotaCollection> {
-    return this.request("GET", `${ENVIRONMENT}/usages`, { ...params }, toQuery(options), undefined, options);
+  listUsages(p: EnvironmentParams, o: MetricsOptions = {}): Promise<CsmUsageQuotaCollection> {
+    return this.call(28, p, o);
   }
 
-  /** `GET .../{name}/workerPools`. */
-  async listWorkerPools(params: EnvironmentParams, options: CallOptions = {}): Promise<WorkerPoolCollection> {
-    return this.request("GET", `${ENVIRONMENT}/workerPools`, { ...params }, {}, undefined, options);
+  listWorkerPools(p: EnvironmentParams, o: CallOptions = {}): Promise<WorkerPoolCollection> {
+    return this.call(29, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}`. */
-  async getWorkerPool(params: WorkerPoolParams, options: CallOptions = {}): Promise<WorkerPoolResource> {
-    return this.request("GET", WORKER_POOL, { ...params }, {}, undefined, options);
+  getWorkerPool(p: WorkerPoolParams, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(30, p, o);
   }
 
-  /** `PATCH .../workerPools/{workerPoolName}`. */
-  async updateWorkerPool(
-    params: WorkerPoolParams,
-    body: WorkerPoolResource,
-    options: CallOptions = {}
-  ): Promise<WorkerPoolResource> {
-    return this.request("PATCH", WORKER_POOL, { ...params }, {}, body, options);
+  updateWorkerPool(p: WorkerPoolParams, body: WorkerPoolResource, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(31, p, o, body);
   }
 
-  /** `PUT .../workerPools/{workerPoolName}` (long running). */
-  async createOrUpdateWorkerPool(
-    params: WorkerPoolParams,
-    body: WorkerPoolResource,
-    options: CallOptions = {}
-  ): Promise<WorkerPoolResource> {
-    return this.request("PUT", WORKER_POOL, { ...params }, {}, body, options);
+  createOrUpdateWorkerPool(p: WorkerPoolParams, body: WorkerPoolResource, o: CallOptions = {}): Promise<WorkerPoolResource> {
+    return this.call(32, p, o, body);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/instances/{instance}/metricdefinitions`. */
-  async listWorkerPoolInstanceMetricDefinitions(
-    params: InstanceParams,
-    options: CallOptions = {}
-  ): Promise<ResourceMetricDefinitionCollection> {
-    return this.request(
-      "GET",
-      `${WORKER_POOL}/instances/{instance}/metricdefinitions`,
-      { ...params },
-      {},
-      undefined,
-      options
-    );
+  listWorkerPoolInstanceMetricDefinitions(p: InstanceParams, o: CallOptions = {}): Promise<ResourceMetricDefinitionCollection> {
+    return this.call(33, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/instances/{instance}/metrics`. */
-  async listWorkerPoolInstanceMetrics(
-    params: InstanceParams,
-    options: MetricsOptions = {}
-  ): Promise<MetricCollection> {
-    return this.request(
-      "GET",
-      `${WORKER_POOL}/instances/{instance}/metrics`,
-      { ...params },
-      toQuery(options),
-      undefined,
-      options
-    );
+  listWorkerPoolInstanceMetrics(p: InstanceParams, o: MetricsOptions = {}): Promise<MetricCollection> {
+    return this.call(34, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/metricdefinitions`. */
-  async listWebWorkerMetricDefinitions(
-    params: WorkerPoolParams,
-    options: CallOptions = {}
-  ): Promise<ResourceMetricDefinitionCollection> {
-    return this.request("GET", `${WORKER_POOL}/metricdefinitions`, { ...params }, {}, undefined, options);
+  listWebWorkerMetricDefinitions(p: WorkerPoolParams, o: CallOptions = {}): Promise<ResourceMetricDefinitionCollection> {
+    return this.call(35, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/metrics`. */
-  async listWebWorkerMetrics(params: WorkerPoolParams, options: MetricsOptions = {}): Promise<MetricCollection> {
-    return this.request("GET", `${WORKER_POOL}/metrics`, { ...params }, toQuery(options), undefined, options);
+  listWebWorkerMetrics(p: WorkerPoolParams, o: MetricsOptions = {}): Promise<MetricCollection> {
+    return this.call(36, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/skus`. */
-  async listWorkerPoolSkus(params: WorkerPoolParams, options: CallOptions = {}): Promise<SkuInfoCollection> {
-    return this.request("GET", `${WORKER_POOL}/skus`, { ...params }, {}, undefined, options);
+  listWorkerPoolSkus(p: WorkerPoolParams, o: CallOptions = {}): Promise<SkuInfoCollection> {
+    return this.call(37, p, o);
   }
 
-  /** `GET .../workerPools/{workerPoolName}/usages`. */
-  async listWebWorkerUsages(params: WorkerPoolParams, options: CallOptions = {}): Promise<UsageCollection> {
-    return this.request("GET", `${WORKER_POOL}/usages`, { ...params }, {}, undefined, options);
+  listWebWorkerUsages(p: WorkerPoolParams, o: CallOptions = {}): Promise<UsageCollection> {
+    return this.call(38, p, o);
   }
 
   /** Resolve the bearer token, collapsing concurrent refreshes into one flight. */
@@ -1020,34 +844,36 @@ export class OrchidClient {
       return this.accessToken;
     }
     if (this.refreshInFlight === null) {
-      const flight = Promise.resolve()
-        .then(() => (this.accessToken as () => string | Promise<string>)())
+      const refresh = this.accessToken;
+      this.refreshInFlight = Promise.resolve()
+        .then(() => refresh())
         .finally(() => {
           this.refreshInFlight = null;
         });
-      this.refreshInFlight = flight;
     }
     return await this.refreshInFlight;
+  }
+
+  private call<T>(route: number, p: object = {}, o: CallOptions = {}, b?: unknown): Promise<T> {
+    const r = ROUTES[route] as readonly [string, string, string];
+    return this.request<T>(r[0], r[1], p, o, b);
   }
 
   private async request<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: CallOptions
+    pathParams: object,
+    options: CallOptions,
+    body?: unknown
   ): Promise<T> {
-    const apiVersion = options.apiVersion ?? this.apiVersion;
     const url = this.buildUrl(pathTemplate, pathParams, {
-      ...query,
-      "api-version": assertApiVersion(apiVersion),
+      ...options,
+      "api-version": assertApiVersion(options.apiVersion ?? this.apiVersion),
     });
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
-    if (payload !== undefined && new TextEncoder().encode(payload).length > MAX_BODY_BYTES) {
+    if (payload !== undefined && new TextEncoder().encode(payload).length > 1_048_576) {
       throw new Error("Request payload exceeds the maximum allowed size");
     }
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (options.signal?.aborted) {
@@ -1063,7 +889,7 @@ export class OrchidClient {
           if (CONTROL_CHARS.test(key)) {
             throw new Error("Invalid control character in header name");
           }
-          headers.set(key, sanitizeHeaderValue(key, value));
+          headers.set(key, headerValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -1071,7 +897,7 @@ export class OrchidClient {
         }
         const token = await this.resolveToken();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue("Authorization", `Bearer ${token}`));
+          headers.set("Authorization", headerValue("Authorization", `Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -1081,7 +907,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
@@ -1090,7 +916,6 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (options.signal?.aborted) {
           throw options.signal.reason ?? error;
         }
@@ -1105,9 +930,6 @@ export class OrchidClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
