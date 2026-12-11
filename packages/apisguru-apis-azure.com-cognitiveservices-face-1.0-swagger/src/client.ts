@@ -176,6 +176,7 @@ export interface RetryOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   timeoutMs?: number;
+  maxRetryDelayMs?: number;
 }
 
 export interface TokenProvider {
@@ -204,6 +205,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Raised when a request exceeds its configured timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number, message?: string) {
+    super(message ?? `Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -474,6 +486,23 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Parses `Retry-After` as delta-seconds (fractional allowed) or an HTTP-date,
+ * clamping the result to `[0, maxMs]`. Returns 0 when absent or unparseable.
+ */
+export function parseRetryAfter(header: string | null, maxMs: number): number {
+  if (!header) return 0;
+  const trimmed = header.trim();
+  if (!trimmed) return 0;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return Math.min(Math.max(seconds, 0) * 1000, maxMs);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return 0;
+  return Math.min(Math.max(date - Date.now(), 0), maxMs);
+}
+
 export class FaceClient {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof globalThis.fetch;
@@ -481,6 +510,7 @@ export class FaceClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly tokenProvider: TokenProvider | undefined;
   private readonly maxResponseBytes: number;
   private readonly maxRequestBytes: number;
@@ -502,6 +532,7 @@ export class FaceClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 20;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2000;
     this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     this.maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES;
   }
@@ -511,9 +542,10 @@ export class FaceClient {
     const provider = this.tokenProvider;
     if (!provider) return undefined;
     if (!this.refreshInFlight) {
-      this.refreshInFlight = provider.getToken().finally(() => {
-        this.refreshInFlight = null;
+      const pending = provider.getToken().finally(() => {
+        if (this.refreshInFlight === pending) this.refreshInFlight = null;
       });
+      this.refreshInFlight = pending;
     }
     const token = await this.refreshInFlight;
     if (typeof token !== "string" || /[\r\n\u0000]/.test(token)) {
@@ -525,11 +557,19 @@ export class FaceClient {
     return token;
   }
 
+  /** Drops the cached token after a 401 so exactly one refresh happens next. */
+  private invalidateToken(): void {
+    this.tokenProvider?.invalidate?.();
+  }
+
   private wrapError(error: unknown): Error {
     const message = error instanceof Error ? error.message : String(error);
     const safe = redactSecrets(message, this.secrets);
     if (error instanceof ApiError) {
       return new ApiError(safe, error.status, redactObject(error.body));
+    }
+    if (error instanceof TimeoutError) {
+      return new TimeoutError(error.timeoutMs, safe);
     }
     const wrapped = new Error(safe);
     wrapped.name = error instanceof Error ? error.name : "Error";
@@ -550,6 +590,9 @@ export class FaceClient {
     const payload = options.body === undefined ? undefined : safeStringify(options.body, this.maxRequestBytes);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (options.signal?.aborted) {
+        throw new Error("Request aborted before dispatch");
+      }
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.headers)) {
         headers.set(key, sanitizeHeaderValue(key, value));
@@ -563,7 +606,11 @@ export class FaceClient {
         headers.set("Content-Type", options.contentType ?? "application/json");
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const abortRelay = (): void => controller.abort();
       options.signal?.addEventListener("abort", abortRelay, { once: true });
       try {
@@ -588,15 +635,30 @@ export class FaceClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && attempt < this.maxRetries) {
+          this.invalidateToken();
+          await delay(0);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const wait = retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : this.baseDelayMs * (attempt + 1);
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"), this.maxRetryDelayMs);
+          const wait = retryAfter > 0 ? retryAfter : this.baseDelayMs * (attempt + 1);
           await delay(wait);
           continue;
         }
         throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
         lastError = error;
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            await delay(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
+          throw new TimeoutError(this.timeoutMs);
+        }
+        if (options.signal?.aborted) {
+          throw new Error("Request aborted by caller");
+        }
         if (error instanceof ApiError && error.status < 500 && error.status !== 429) {
           throw error;
         }
