@@ -66,9 +66,41 @@ export const ROUTES: readonly Route[] = [
   ["getPrivateLinkResource", "GET", -1, -1, `${LINKS}/{groupName}`, "PrivateLinkResources_Get"],
 ];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** True when the caller's signal has already been aborted. */
+function aborted(signal?: AbortSignal): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Build an `AbortError`-shaped error without depending on the DOMException ctor. */
+function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+/**
+ * Sleep for `ms`, resolving early with an `AbortError` when `signal` aborts.
+ *
+ * Retry backoff must stay cancellable, otherwise a caller that aborts during a
+ * long `Retry-After` wait keeps a request (and its timer) alive.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (aborted(signal)) {
+    return Promise.reject(abortError());
+  }
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      reject(abortError());
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -149,11 +181,17 @@ export class Engine {
 
   /** Dispatch one request through the hardened transport. */
   async send(method: string, path: string, options: SendOptions): Promise<unknown> {
+    if (aborted(options.signal)) {
+      throw abortError();
+    }
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
     const retries = this.maxRetries;
 
     for (let n = 0; ; n += 1) {
+      if (aborted(options.signal)) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -175,7 +213,7 @@ export class Engine {
         }
         if (n < retries && (response.status === 429 || response.status >= 502)) {
           const after = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (n + 1));
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (n + 1), options.signal);
           continue;
         }
         throw new ApiError(
@@ -187,9 +225,15 @@ export class Engine {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (aborted(options.signal)) {
+          throw abortError();
+        }
         if (n < retries) {
-          await sleep(this.baseDelayMs * (n + 1));
+          await sleep(this.baseDelayMs * (n + 1), options.signal);
           continue;
+        }
+        if (error instanceof Error && error.name === "AbortError") {
+          throw error;
         }
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(redactSecrets(message, this.tokens.secrets()));
@@ -201,6 +245,21 @@ export class Engine {
   }
 }
 
+/**
+ * Locate the per-call options object.
+ *
+ * Paged operations take the skip token first and the options second, every
+ * other operation takes the options right after its body (or path) arguments.
+ */
+function callOptions(
+  args: readonly unknown[],
+  paging: number,
+  body: number,
+  pathParams: number
+): RequestOptions | undefined {
+  return (paging >= 0 ? args[paging + 1] : args[body < 0 ? pathParams : body + 1]) as RequestOptions | undefined;
+}
+
 const proto = Engine.prototype as unknown as Record<string, unknown>;
 for (const [name, method, paging, body, template] of ROUTES) {
   proto[name] = async function (this: Engine, ...args: readonly unknown[]): Promise<unknown> {
@@ -209,9 +268,9 @@ for (const [name, method, paging, body, template] of ROUTES) {
     names.forEach((key, i) => {
       path[key] = String(args[i]);
     });
-    const options = args[paging < 0 ? (body < 0 ? names.length : body + 1) : paging] as RequestOptions | undefined;
+    const options = callOptions(args, paging, body, names.length);
     return this.send(method, fillPath(template, path), {
-      query: paging < 0 ? undefined : { "$skipToken": (options as SkipTokenParams | undefined)?.skipToken },
+      query: paging < 0 ? undefined : { "$skipToken": (args[paging] as SkipTokenParams | undefined)?.skipToken },
       body: body < 0 ? undefined : args[body],
       signal: options?.signal,
     });
