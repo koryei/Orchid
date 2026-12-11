@@ -18,6 +18,7 @@ import {
   type OperationListResult,
   type Pool,
 } from "./client";
+import { assertSafeJsonValue, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -62,59 +63,112 @@ const PKG = `${APP}/versions/{versionName}`;
 const CERT = `${ACCT}/certificates/{certificateName}`;
 const POOL = `${ACCT}/pools/{poolName}`;
 
+/** Any C0/C1 control character, including CR, LF and NUL. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+/** Traversal primitives, raw or percent-encoded. */
+const TRAVERSAL = /(?:^|[\\/])\.{1,2}(?:[\\/]|$)|%2e|%2f|%5c|%00/i;
+/** A URI scheme followed by `:`, which the URL parser would treat as absolute. */
+const URI_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * Validate the raw value before any Zod parsing.
+ *
+ * Zod rebuilds objects while parsing, which silently drops a `__proto__` own
+ * key, so pollution has to be caught on the untouched input.
+ */
+function guardJson(value: unknown): unknown {
+  assertSafeJsonValue(value, "mcp input");
+  return value;
+}
+
+/** A JSON object bounded in depth, size, and key names. */
+const jsonObjectSchema = z.preprocess(guardJson, z.record(z.string(), z.unknown()));
+
+/** A path-parameter string: bounded, no control characters, no traversal. */
+function segmentString(min: number, max: number, description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), {
+      message: "must not contain control characters",
+    })
+    .refine((value) => !TRAVERSAL.test(value) && !value.includes("\\") && !URI_SCHEME.test(value), {
+      message: "must not contain path traversal sequences",
+    })
+    .describe(description);
+}
+
+/** A free-text query string: bounded and free of control characters. */
+function textString(max: number, description: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), {
+      message: "must not contain control characters",
+    })
+    .describe(description);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" })
   .optional()
   .describe("Client API version query parameter, e.g. 2019-08-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The Azure subscription ID, a GUID-formatted string");
+const subscriptionIdSchema = segmentString(
+  1,
+  256,
+  "The Azure subscription ID, a GUID-formatted string"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group that contains the Batch account");
+const resourceGroupNameSchema = segmentString(
+  1,
+  256,
+  "The name of the resource group that contains the Batch account"
+);
 
-const accountNameSchema = z
-  .string()
-  .min(3)
-  .max(24)
-  .describe("The name of the Batch account, unique within its region");
+const accountNameSchema = segmentString(3, 24, "The name of the Batch account, unique within its region");
 
-const applicationNameSchema = z
-  .string()
-  .min(1)
-  .max(64)
-  .describe("The name of the application, unique within the account");
+const applicationNameSchema = segmentString(
+  1,
+  64,
+  "The name of the application, unique within the account"
+);
 
-const versionNameSchema = z.string().min(1).max(64).describe("The version of the application");
+const versionNameSchema = segmentString(1, 64, "The version of the application");
 
-const certificateNameSchema = z
-  .string()
-  .min(5)
-  .max(45)
-  .describe("The certificate identifier: algorithm and thumbprint separated by a dash, e.g. sha1-a3d1c5");
+const certificateNameSchema = segmentString(
+  5,
+  45,
+  "The certificate identifier: algorithm and thumbprint separated by a dash, e.g. sha1-a3d1c5"
+);
 
-const poolNameSchema = z.string().min(1).max(64).describe("The pool name, unique within the account");
+const poolNameSchema = segmentString(1, 64, "The pool name, unique within the account");
 
-const locationNameSchema = z.string().min(1).describe("The Azure region, e.g. japaneast");
+const locationNameSchema = segmentString(1, 128, "The Azure region, e.g. japaneast");
 
 const maxResultsSchema = z
   .number()
   .int()
+  .min(0)
+  .max(1_000)
   .optional()
   .describe("The maximum number of items to return in the response");
 
 const ifMatchSchema = z
   .string()
+  .max(256)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" })
   .optional()
   .describe('The entity state (ETag) version. "*" applies the operation unconditionally');
 
 const ifNoneMatchSchema = z
   .string()
+  .max(256)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" })
   .optional()
   .describe("Set to '*' to allow creation but prevent updating an existing resource");
 
@@ -149,8 +203,8 @@ const listScopeSchema = z
   .object({
     ...scopeShape,
     maxresults: maxResultsSchema,
-    select: z.string().optional().describe("Comma separated list of top-level properties under properties/"),
-    filter: z.string().optional().describe("OData filter expression"),
+    select: textString(2_048, "Comma separated list of top-level properties under properties/").optional(),
+    filter: textString(2_048, "OData filter expression").optional(),
   })
   .strict();
 
@@ -187,7 +241,7 @@ const checkNameAvailabilitySchema = z
     apiVersion: apiVersionSchema,
     body: z
       .object({
-        name: z.string().min(1).describe("The name to check for availability"),
+        name: z.string().min(1).max(256).describe("The name to check for availability"),
         type: z
           .literal("Microsoft.Batch/batchAccounts")
           .describe("The resource type, must be Microsoft.Batch/batchAccounts"),
@@ -201,8 +255,8 @@ const accountCreateSchema = z
     ...scopeShape,
     body: z
       .object({
-        location: z.string().min(1).describe("The region in which to create the account"),
-        properties: z.record(z.string(), z.unknown()).optional(),
+        location: z.string().min(1).max(128).describe("The region in which to create the account"),
+        properties: jsonObjectSchema.optional(),
         tags: z.record(z.string(), z.string()).optional(),
       })
       .strict(),
@@ -214,7 +268,7 @@ const accountUpdateSchema = z
     ...scopeShape,
     body: z
       .object({
-        properties: z.record(z.string(), z.unknown()).optional(),
+        properties: jsonObjectSchema.optional(),
         tags: z.record(z.string(), z.string()).optional(),
       })
       .strict(),
@@ -230,12 +284,12 @@ const accountRegenerateKeySchema = z
 
 const applicationBodySchema = z
   .object({
-    etag: z.string().optional(),
+    etag: z.string().max(256).optional(),
     properties: z
       .object({
         allowUpdates: z.boolean().optional(),
-        defaultVersion: z.string().optional(),
-        displayName: z.string().optional(),
+        defaultVersion: z.string().max(64).optional(),
+        displayName: z.string().max(256).optional(),
       })
       .strict()
       .optional(),
@@ -252,8 +306,8 @@ const applicationUpdateSchema = z
 
 const packageBodySchema = z
   .object({
-    etag: z.string().optional(),
-    properties: z.record(z.string(), z.unknown()).optional(),
+    etag: z.string().max(256).optional(),
+    properties: jsonObjectSchema.optional(),
   })
   .strict();
 
@@ -272,21 +326,21 @@ const activatePackageSchema = z
     applicationName: applicationNameSchema,
     versionName: versionNameSchema,
     body: z
-      .object({ format: z.string().min(1).describe("The format of the application package binary file") })
+      .object({ format: z.string().min(1).max(64).describe("The format of the application package binary file") })
       .strict(),
   })
   .strict();
 
 const certificateBodySchema = z
   .object({
-    etag: z.string().optional(),
+    etag: z.string().max(256).optional(),
     properties: z
       .object({
-        data: z.string().min(1).describe("The base64-encoded contents of the certificate"),
-        password: z.string().optional(),
+        data: z.string().min(1).max(1_000_000).describe("The base64-encoded contents of the certificate"),
+        password: z.string().max(1_024).optional(),
         format: z.enum(["Pfx", "Cer"]).optional(),
-        thumbprint: z.string().optional(),
-        thumbprintAlgorithm: z.string().optional(),
+        thumbprint: z.string().max(256).optional(),
+        thumbprintAlgorithm: z.string().max(64).optional(),
       })
       .strict()
       .optional(),
@@ -299,8 +353,8 @@ const certificateEntitySchema = z
 
 const poolBodySchema = z
   .object({
-    etag: z.string().optional(),
-    properties: z.record(z.string(), z.unknown()).optional(),
+    etag: z.string().max(256).optional(),
+    properties: jsonObjectSchema.optional(),
   })
   .strict();
 
@@ -324,9 +378,9 @@ function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     text = "null";
   } else if (typeof data === "string") {
-    text = data;
+    text = redactSecrets(data);
   } else {
-    text = JSON.stringify(data);
+    text = redactSecrets(JSON.stringify(data));
   }
   return { content: [{ type: "text", text }] };
 }
@@ -334,14 +388,15 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text: redactSecrets(text) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(

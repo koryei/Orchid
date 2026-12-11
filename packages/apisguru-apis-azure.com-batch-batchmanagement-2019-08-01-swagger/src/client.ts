@@ -3,7 +3,21 @@
  * (`apisguru-apis-azure.com-batch-batchmanagement-2019-08-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every value crossing the trust boundary is validated by `./security`.
  */
+
+import {
+  MAX_RESPONSE_BYTES,
+  assertHeaderName,
+  assertQueryKey,
+  assertQueryValue,
+  assertSafeBaseUrl,
+  encodePathSegment,
+  redactSecrets,
+  safeJsonParse,
+  sanitizeHeaderValue,
+  serializeJsonBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -719,7 +733,7 @@ export class ApiError extends Error {
   readonly retryAfterMs: number | null;
 
   constructor(message: string, status: number, body: unknown, retryAfterMs: number | null = null) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -792,6 +806,7 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01";
 const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
+const REDACTED = "[REDACTED]";
 
 /** Fields the dispatcher understands on top of the path parameters. */
 interface RequestParams {
@@ -821,24 +836,10 @@ export function parseRetryAfter(value: string | null): number | null {
   return Math.max(0, date - Date.now());
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
 /** Expand `{name}` placeholders of a route template from the parameter object. */
 function fillPath(template: string, params: object): string {
   const values = params as Record<string, string | undefined>;
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => encodeSegment(values[key] ?? "", key));
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => encodePathSegment(values[key] ?? "", key));
 }
 
 const sleep = (ms: number): Promise<void> =>
@@ -851,12 +852,12 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return safeJsonParse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, REDACTED);
     }
-    return text;
+    return redactSecrets(text);
   }
 }
 
@@ -864,7 +865,9 @@ function parseBody(text: string, ok: boolean): unknown {
  * Single-flight OAuth token cache.
  *
  * Concurrent callers that find the cache cold all await the same refresh
- * promise, so exactly one token request is ever in flight per client.
+ * promise, so exactly one token request is ever in flight per client. The
+ * pending slot is cleared only by the refresh that owns it, so a stale
+ * rejection can never release a newer in-flight refresh.
  */
 export class TokenManager {
   private readonly provider: TokenProvider | undefined;
@@ -903,10 +906,13 @@ export class TokenManager {
     if (this.pending === null) {
       this.pending = this.refresh();
     }
+    const inflight = this.pending;
     try {
-      return await this.pending;
+      return await inflight;
     } finally {
-      this.pending = null;
+      if (this.pending === inflight) {
+        this.pending = null;
+      }
     }
   }
 
@@ -916,6 +922,7 @@ export class TokenManager {
       throw new Error("No token provider configured");
     }
     const token = await provider();
+    sanitizeHeaderValue(token);
     this.refreshes += 1;
     this.token = token;
     this.expiresAt = Date.now() + this.ttlMs;
@@ -942,9 +949,14 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = `${base.origin}${base.pathname}`.replace(/\/$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.headers = options.headers ?? {};
+    const declared: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      declared[assertHeaderName(key)] = sanitizeHeaderValue(value);
+    }
+    this.headers = declared;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -955,18 +967,21 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = assertSafeBaseUrl(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base.origin}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not embed credentials (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(assertQueryKey(key), assertQueryValue(String(value)));
       }
     }
     return url;
@@ -1248,6 +1263,7 @@ export class OrchidClient {
       "If-None-Match": params.ifNoneMatch,
     };
     const body = params.body;
+    const payload = body === undefined ? undefined : serializeJsonBody(body);
     const callerSignal = options.signal;
     if (callerSignal?.aborted) {
       throw new Error("The operation was aborted");
@@ -1263,7 +1279,7 @@ export class OrchidClient {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
           if (value !== undefined) {
-            headers.set(key, sanitizeHeaderValue(value));
+            headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
           }
         }
         headers.set("Accept", "application/json");
@@ -1272,13 +1288,14 @@ export class OrchidClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
-        const parsed = parseBody(await response.text(), response.ok);
+        const text = await readBoundedText(response);
+        const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -1350,6 +1367,47 @@ export class OrchidClient {
       signal.addEventListener("abort", onAbort, { once: true });
     });
   }
+}
+
+/**
+ * Read a response body without buffering an unbounded stream.
+ *
+ * The declared `Content-Length` is checked first, and a streamed body is
+ * accumulated chunk by chunk so an oversized or endless response is rejected
+ * as soon as it exceeds {@link MAX_RESPONSE_BYTES}.
+ */
+async function readBoundedText(response: Response): Promise<string> {
+  const declared = Number(response.headers.get("Content-Length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    throw new Error("Response body exceeds the maximum accepted size");
+  }
+  const stream = response.body;
+  if (stream === null) {
+    return "";
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) {
+      break;
+    }
+    const chunk = next.value;
+    total += chunk.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel();
+      throw new Error("Response body exceeds the maximum accepted size");
+    }
+    chunks.push(chunk);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
