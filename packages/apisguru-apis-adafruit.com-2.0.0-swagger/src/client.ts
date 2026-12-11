@@ -3,6 +3,9 @@
  * (`apisguru-apis-adafruit.com-2.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in a compact route table from which both
+ * the `SDK_ENDPOINTS` manifest and the per-operation methods are derived, so
+ * the shipped bundle stays tiny.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,92 +15,89 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/user", operationId: "currentUser" },
-  { method: "POST", path: "/webhooks/feed/:token", operationId: "createWebhookFeedData" },
-  { method: "POST", path: "/webhooks/feed/:token/raw", operationId: "createRawWebhookFeedData" },
-  { method: "DELETE", path: "/{username}/activities", operationId: "destroyActivities" },
-  { method: "GET", path: "/{username}/activities", operationId: "allActivities" },
-  { method: "GET", path: "/{username}/activities/{type}", operationId: "getActivity" },
-  { method: "GET", path: "/{username}/dashboards", operationId: "allDashboards" },
-  { method: "POST", path: "/{username}/dashboards", operationId: "createDashboard" },
-  { method: "GET", path: "/{username}/dashboards/{dashboard_id}/blocks", operationId: "allBlocks" },
-  { method: "POST", path: "/{username}/dashboards/{dashboard_id}/blocks", operationId: "createBlock" },
-  { method: "DELETE", path: "/{username}/dashboards/{dashboard_id}/blocks/{id}", operationId: "destroyBlock" },
-  { method: "GET", path: "/{username}/dashboards/{dashboard_id}/blocks/{id}", operationId: "getBlock" },
-  { method: "PATCH", path: "/{username}/dashboards/{dashboard_id}/blocks/{id}", operationId: "updateBlock" },
-  { method: "PUT", path: "/{username}/dashboards/{dashboard_id}/blocks/{id}", operationId: "replaceBlock" },
-  { method: "DELETE", path: "/{username}/dashboards/{id}", operationId: "destroyDashboard" },
-  { method: "GET", path: "/{username}/dashboards/{id}", operationId: "getDashboard" },
-  { method: "PATCH", path: "/{username}/dashboards/{id}", operationId: "updateDashboard" },
-  { method: "PUT", path: "/{username}/dashboards/{id}", operationId: "replaceDashboard" },
-  { method: "GET", path: "/{username}/feeds", operationId: "allFeeds" },
-  { method: "POST", path: "/{username}/feeds", operationId: "createFeed" },
-  { method: "DELETE", path: "/{username}/feeds/{feed_key}", operationId: "destroyFeed" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}", operationId: "getFeed" },
-  { method: "PATCH", path: "/{username}/feeds/{feed_key}", operationId: "updateFeed" },
-  { method: "PUT", path: "/{username}/feeds/{feed_key}", operationId: "replaceFeed" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data", operationId: "allData" },
-  { method: "POST", path: "/{username}/feeds/{feed_key}/data", operationId: "createData" },
-  { method: "POST", path: "/{username}/feeds/{feed_key}/data/batch", operationId: "batchCreateData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/chart", operationId: "chartData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/first", operationId: "firstData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/last", operationId: "lastData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/next", operationId: "nextData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/previous", operationId: "previousData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/retain", operationId: "retainData" },
-  { method: "DELETE", path: "/{username}/feeds/{feed_key}/data/{id}", operationId: "destroyData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/data/{id}", operationId: "getData" },
-  { method: "PATCH", path: "/{username}/feeds/{feed_key}/data/{id}", operationId: "updateData" },
-  { method: "PUT", path: "/{username}/feeds/{feed_key}/data/{id}", operationId: "replaceData" },
-  { method: "GET", path: "/{username}/feeds/{feed_key}/details", operationId: "getFeedDetails" },
-  { method: "GET", path: "/{username}/groups", operationId: "allGroups" },
-  { method: "POST", path: "/{username}/groups", operationId: "createGroup" },
-  { method: "DELETE", path: "/{username}/groups/{group_key}", operationId: "destroyGroup" },
-  { method: "GET", path: "/{username}/groups/{group_key}", operationId: "getGroup" },
-  { method: "PATCH", path: "/{username}/groups/{group_key}", operationId: "updateGroup" },
-  { method: "PUT", path: "/{username}/groups/{group_key}", operationId: "replaceGroup" },
-  { method: "POST", path: "/{username}/groups/{group_key}/add", operationId: "addFeedToGroup" },
-  { method: "POST", path: "/{username}/groups/{group_key}/data", operationId: "createGroupData" },
-  { method: "GET", path: "/{username}/groups/{group_key}/feeds", operationId: "allGroupFeeds" },
-  { method: "POST", path: "/{username}/groups/{group_key}/feeds", operationId: "createGroupFeed" },
-  {
-    method: "GET",
-    path: "/{username}/groups/{group_key}/feeds/{feed_key}/data",
-    operationId: "allGroupFeedData",
-  },
-  {
-    method: "POST",
-    path: "/{username}/groups/{group_key}/feeds/{feed_key}/data",
-    operationId: "createGroupFeedData",
-  },
-  {
-    method: "POST",
-    path: "/{username}/groups/{group_key}/feeds/{feed_key}/data/batch",
-    operationId: "batchCreateGroupFeedData",
-  },
-  { method: "POST", path: "/{username}/groups/{group_key}/remove", operationId: "removeFeedFromGroup" },
-  { method: "GET", path: "/{username}/throttle", operationId: "getCurrentUserThrottle" },
-  { method: "GET", path: "/{username}/tokens", operationId: "allTokens" },
-  { method: "POST", path: "/{username}/tokens", operationId: "createToken" },
-  { method: "DELETE", path: "/{username}/tokens/{id}", operationId: "destroyToken" },
-  { method: "GET", path: "/{username}/tokens/{id}", operationId: "getToken" },
-  { method: "PATCH", path: "/{username}/tokens/{id}", operationId: "updateToken" },
-  { method: "PUT", path: "/{username}/tokens/{id}", operationId: "replaceToken" },
-  { method: "GET", path: "/{username}/triggers", operationId: "allTriggers" },
-  { method: "POST", path: "/{username}/triggers", operationId: "createTrigger" },
-  { method: "DELETE", path: "/{username}/triggers/{id}", operationId: "destroyTrigger" },
-  { method: "GET", path: "/{username}/triggers/{id}", operationId: "getTrigger" },
-  { method: "PATCH", path: "/{username}/triggers/{id}", operationId: "updateTrigger" },
-  { method: "PUT", path: "/{username}/triggers/{id}", operationId: "replaceTrigger" },
-  { method: "GET", path: "/{username}/{type}/{type_id}/acl", operationId: "allPermissions" },
-  { method: "POST", path: "/{username}/{type}/{type_id}/acl", operationId: "createPermission" },
-  { method: "DELETE", path: "/{username}/{type}/{type_id}/acl/{id}", operationId: "destroyPermission" },
-  { method: "GET", path: "/{username}/{type}/{type_id}/acl/{id}", operationId: "getPermission" },
-  { method: "PATCH", path: "/{username}/{type}/{type_id}/acl/{id}", operationId: "updatePermission" },
-  { method: "PUT", path: "/{username}/{type}/{type_id}/acl/{id}", operationId: "replacePermission" },
+/** Compact route table entry: `[method, path, operationId, rawFlag?]`. */
+type Route = readonly [string, string, string, number?];
+
+const ROUTES: readonly Route[] = [
+  ["GET", "/user", "currentUser"],
+  ["POST", "/webhooks/feed/:token", "createWebhookFeedData"],
+  ["POST", "/webhooks/feed/:token/raw", "createRawWebhookFeedData"],
+  ["DELETE", "/{username}/activities", "destroyActivities"],
+  ["GET", "/{username}/activities", "allActivities"],
+  ["GET", "/{username}/activities/{type}", "getActivity"],
+  ["GET", "/{username}/dashboards", "allDashboards"],
+  ["POST", "/{username}/dashboards", "createDashboard"],
+  ["GET", "/{username}/dashboards/{dashboard_id}/blocks", "allBlocks"],
+  ["POST", "/{username}/dashboards/{dashboard_id}/blocks", "createBlock"],
+  ["DELETE", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "destroyBlock"],
+  ["GET", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "getBlock"],
+  ["PATCH", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "updateBlock"],
+  ["PUT", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "replaceBlock"],
+  ["DELETE", "/{username}/dashboards/{id}", "destroyDashboard"],
+  ["GET", "/{username}/dashboards/{id}", "getDashboard"],
+  ["PATCH", "/{username}/dashboards/{id}", "updateDashboard"],
+  ["PUT", "/{username}/dashboards/{id}", "replaceDashboard"],
+  ["GET", "/{username}/feeds", "allFeeds"],
+  ["POST", "/{username}/feeds", "createFeed"],
+  ["DELETE", "/{username}/feeds/{feed_key}", "destroyFeed"],
+  ["GET", "/{username}/feeds/{feed_key}", "getFeed"],
+  ["PATCH", "/{username}/feeds/{feed_key}", "updateFeed"],
+  ["PUT", "/{username}/feeds/{feed_key}", "replaceFeed"],
+  ["GET", "/{username}/feeds/{feed_key}/data", "allData"],
+  ["POST", "/{username}/feeds/{feed_key}/data", "createData"],
+  ["POST", "/{username}/feeds/{feed_key}/data/batch", "batchCreateData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/chart", "chartData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/first", "firstData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/last", "lastData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/next", "nextData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/previous", "previousData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/retain", "retainData", 1],
+  ["DELETE", "/{username}/feeds/{feed_key}/data/{id}", "destroyData"],
+  ["GET", "/{username}/feeds/{feed_key}/data/{id}", "getData"],
+  ["PATCH", "/{username}/feeds/{feed_key}/data/{id}", "updateData"],
+  ["PUT", "/{username}/feeds/{feed_key}/data/{id}", "replaceData"],
+  ["GET", "/{username}/feeds/{feed_key}/details", "getFeedDetails"],
+  ["GET", "/{username}/groups", "allGroups"],
+  ["POST", "/{username}/groups", "createGroup"],
+  ["DELETE", "/{username}/groups/{group_key}", "destroyGroup"],
+  ["GET", "/{username}/groups/{group_key}", "getGroup"],
+  ["PATCH", "/{username}/groups/{group_key}", "updateGroup"],
+  ["PUT", "/{username}/groups/{group_key}", "replaceGroup"],
+  ["POST", "/{username}/groups/{group_key}/add", "addFeedToGroup"],
+  ["POST", "/{username}/groups/{group_key}/data", "createGroupData"],
+  ["GET", "/{username}/groups/{group_key}/feeds", "allGroupFeeds"],
+  ["POST", "/{username}/groups/{group_key}/feeds", "createGroupFeed"],
+  ["GET", "/{username}/groups/{group_key}/feeds/{feed_key}/data", "allGroupFeedData"],
+  ["POST", "/{username}/groups/{group_key}/feeds/{feed_key}/data", "createGroupFeedData"],
+  ["POST", "/{username}/groups/{group_key}/feeds/{feed_key}/data/batch", "batchCreateGroupFeedData"],
+  ["POST", "/{username}/groups/{group_key}/remove", "removeFeedFromGroup"],
+  ["GET", "/{username}/throttle", "getCurrentUserThrottle"],
+  ["GET", "/{username}/tokens", "allTokens"],
+  ["POST", "/{username}/tokens", "createToken"],
+  ["DELETE", "/{username}/tokens/{id}", "destroyToken"],
+  ["GET", "/{username}/tokens/{id}", "getToken"],
+  ["PATCH", "/{username}/tokens/{id}", "updateToken"],
+  ["PUT", "/{username}/tokens/{id}", "replaceToken"],
+  ["GET", "/{username}/triggers", "allTriggers"],
+  ["POST", "/{username}/triggers", "createTrigger"],
+  ["DELETE", "/{username}/triggers/{id}", "destroyTrigger"],
+  ["GET", "/{username}/triggers/{id}", "getTrigger"],
+  ["PATCH", "/{username}/triggers/{id}", "updateTrigger"],
+  ["PUT", "/{username}/triggers/{id}", "replaceTrigger"],
+  ["GET", "/{username}/{type}/{type_id}/acl", "allPermissions"],
+  ["POST", "/{username}/{type}/{type_id}/acl", "createPermission"],
+  ["DELETE", "/{username}/{type}/{type_id}/acl/{id}", "destroyPermission"],
+  ["GET", "/{username}/{type}/{type_id}/acl/{id}", "getPermission"],
+  ["PATCH", "/{username}/{type}/{type_id}/acl/{id}", "updatePermission"],
+  ["PUT", "/{username}/{type}/{type_id}/acl/{id}", "replacePermission"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -353,7 +353,7 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://io.adafruit.com/api/v2";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -406,6 +406,161 @@ function parseBody(text: string, ok: boolean, raw: boolean): unknown {
   }
 }
 
+/** Install one thin method per route on the client prototype. */
+function install(proto: OrchidClient, routes: readonly Route[]): void {
+  const target = proto as unknown as Record<string, unknown>;
+  for (const [method, template, operationId, raw] of routes) {
+    const needsPath = template.includes("{") || template.includes(":");
+    target[operationId] = function dispatch(
+      this: OrchidClient,
+      first?: unknown,
+      second?: unknown
+    ): Promise<unknown> {
+      const path = needsPath ? (first as PathParams) : undefined;
+      const call = (needsPath ? second : first) as Call | undefined;
+      const options: Call = { ...call, path };
+      return this.request(
+        method,
+        template,
+        raw === 1 ? { ...options, raw: true } : options
+      );
+    };
+  }
+}
+
+/**
+ * Typed operations of {@link OrchidClient}, one per OpenAPI operation.
+ *
+ * The methods are installed on the prototype from the route table, keeping the
+ * runtime footprint minimal while preserving the full typed surface. Each
+ * signature mirrors its OpenAPI operation: path parameters first, then the
+ * shared {@link Call} options.
+ */
+export interface EndpointMethods {
+  currentUser(options?: RequestOptions): Promise<User>;
+  createWebhookFeedData(p: { token: string }, c?: Call<{ value?: string }>): Promise<FeedData>;
+  createRawWebhookFeedData(p: { token: string }, c?: Call): Promise<FeedData>;
+  destroyActivities(p: { username: string }, c?: Call): Promise<unknown>;
+  allActivities(p: { username: string }, c?: Call): Promise<Activity[]>;
+  getActivity(p: { username: string; type: string }, c?: Call): Promise<Activity[]>;
+  allDashboards(p: { username: string }, c?: Call): Promise<Dashboard[]>;
+  createDashboard(p: { username: string }, c?: Call<DashboardInput>): Promise<Dashboard>;
+  allBlocks(p: { username: string; dashboard_id: string }, c?: Call): Promise<Block[]>;
+  createBlock(p: { username: string; dashboard_id: string }, c?: Call<BlockInput>): Promise<Block>;
+  destroyBlock(p: { username: string; dashboard_id: string; id: string }, c?: Call): Promise<string>;
+  getBlock(p: { username: string; dashboard_id: string; id: string }, c?: Call): Promise<Block>;
+  updateBlock(
+    p: { username: string; dashboard_id: string; id: string },
+    c?: Call<BlockInput>
+  ): Promise<Block>;
+  replaceBlock(
+    p: { username: string; dashboard_id: string; id: string },
+    c?: Call<BlockInput>
+  ): Promise<Block>;
+  destroyDashboard(p: { username: string; id: string }, c?: Call): Promise<string>;
+  getDashboard(p: { username: string; id: string }, c?: Call): Promise<Dashboard>;
+  updateDashboard(p: { username: string; id: string }, c?: Call<DashboardInput>): Promise<Dashboard>;
+  replaceDashboard(
+    p: { username: string; id: string },
+    c?: Call<DashboardInput>
+  ): Promise<Dashboard>;
+  allFeeds(p: { username: string }, c?: Call): Promise<Feed[]>;
+  createFeed(p: { username: string }, c?: Call<FeedInput>): Promise<Feed>;
+  destroyFeed(p: { username: string; feed_key: string }, c?: Call): Promise<unknown>;
+  getFeed(p: { username: string; feed_key: string }, c?: Call): Promise<Feed>;
+  updateFeed(p: { username: string; feed_key: string }, c?: Call<FeedInput>): Promise<Feed>;
+  replaceFeed(p: { username: string; feed_key: string }, c?: Call<FeedInput>): Promise<Feed>;
+  allData(p: { username: string; feed_key: string }, c?: Call): Promise<FeedData[]>;
+  createData(p: { username: string; feed_key: string }, c?: Call<DataInput>): Promise<FeedData>;
+  batchCreateData(
+    p: { username: string; feed_key: string },
+    c?: Call<readonly DataInput[]>
+  ): Promise<FeedData[]>;
+  chartData(p: { username: string; feed_key: string }, c?: Call): Promise<ChartResponse>;
+  firstData(p: { username: string; feed_key: string }, c?: Call): Promise<FeedData>;
+  lastData(p: { username: string; feed_key: string }, c?: Call): Promise<FeedData>;
+  nextData(p: { username: string; feed_key: string }, c?: Call): Promise<FeedData>;
+  previousData(p: { username: string; feed_key: string }, c?: Call): Promise<FeedData>;
+  retainData(p: { username: string; feed_key: string }, c?: Call): Promise<string>;
+  destroyData(p: { username: string; feed_key: string; id: string }, c?: Call): Promise<string>;
+  getData(p: { username: string; feed_key: string; id: string }, c?: Call): Promise<FeedData>;
+  updateData(
+    p: { username: string; feed_key: string; id: string },
+    c?: Call<DataInput>
+  ): Promise<FeedData>;
+  replaceData(
+    p: { username: string; feed_key: string; id: string },
+    c?: Call<DataInput>
+  ): Promise<FeedData>;
+  getFeedDetails(p: { username: string; feed_key: string }, c?: Call): Promise<Feed>;
+  allGroups(p: { username: string }, c?: Call): Promise<Group[]>;
+  createGroup(p: { username: string }, c?: Call<GroupInput>): Promise<Group>;
+  destroyGroup(p: { username: string; group_key: string }, c?: Call): Promise<string>;
+  getGroup(p: { username: string; group_key: string }, c?: Call): Promise<Group>;
+  updateGroup(p: { username: string; group_key: string }, c?: Call<GroupInput>): Promise<Group>;
+  replaceGroup(p: { username: string; group_key: string }, c?: Call<GroupInput>): Promise<Group>;
+  addFeedToGroup(p: { username: string; group_key: string }, c?: Call): Promise<Group>;
+  createGroupData(
+    p: { username: string; group_key: string },
+    c?: Call<GroupDataInput>
+  ): Promise<FeedData[]>;
+  allGroupFeeds(p: { username: string; group_key: string }, c?: Call): Promise<Feed[]>;
+  createGroupFeed(p: { username: string; group_key: string }, c?: Call<FeedInput>): Promise<Feed>;
+  allGroupFeedData(
+    p: { username: string; group_key: string; feed_key: string },
+    c?: Call
+  ): Promise<FeedData[]>;
+  createGroupFeedData(
+    p: { username: string; group_key: string; feed_key: string },
+    c?: Call<DataInput>
+  ): Promise<FeedData>;
+  batchCreateGroupFeedData(
+    p: { username: string; group_key: string; feed_key: string },
+    c?: Call<readonly DataInput[]>
+  ): Promise<FeedData[]>;
+  removeFeedFromGroup(p: { username: string; group_key: string }, c?: Call): Promise<Group>;
+  getCurrentUserThrottle(p: { username: string }, c?: Call): Promise<Throttle>;
+  allTokens(p: { username: string }, c?: Call): Promise<Token[]>;
+  createToken(p: { username: string }, c?: Call<TokenInput>): Promise<Token>;
+  destroyToken(p: { username: string; id: string }, c?: Call): Promise<string>;
+  getToken(p: { username: string; id: string }, c?: Call): Promise<Token>;
+  updateToken(p: { username: string; id: string }, c?: Call<TokenInput>): Promise<Token>;
+  replaceToken(p: { username: string; id: string }, c?: Call<TokenInput>): Promise<Token>;
+  allTriggers(p: { username: string }, c?: Call): Promise<Trigger[]>;
+  createTrigger(p: { username: string }, c?: Call<TriggerInput>): Promise<Trigger>;
+  destroyTrigger(p: { username: string; id: string }, c?: Call): Promise<string>;
+  getTrigger(p: { username: string; id: string }, c?: Call): Promise<Trigger>;
+  updateTrigger(p: { username: string; id: string }, c?: Call<TriggerInput>): Promise<Trigger>;
+  replaceTrigger(p: { username: string; id: string }, c?: Call<TriggerInput>): Promise<Trigger>;
+  allPermissions(
+    p: { username: string; type: string; type_id: string },
+    c?: Call
+  ): Promise<Permission[]>;
+  createPermission(
+    p: { username: string; type: string; type_id: string },
+    c?: Call<PermissionInput>
+  ): Promise<Permission>;
+  destroyPermission(
+    p: { username: string; type: string; type_id: string; id: string },
+    c?: Call
+  ): Promise<string>;
+  getPermission(
+    p: { username: string; type: string; type_id: string; id: string },
+    c?: Call
+  ): Promise<Permission>;
+  updatePermission(
+    p: { username: string; type: string; type_id: string; id: string },
+    c?: Call<PermissionInput>
+  ): Promise<Permission>;
+  replacePermission(
+    p: { username: string; type: string; type_id: string; id: string },
+    c?: Call<PermissionInput>
+  ): Promise<Permission>;
+}
+
+/** The typed operation surface merged onto {@link OrchidClient}. */
+export interface OrchidClient extends EndpointMethods {}
+
 /**
  * Typed client for the Adafruit IO REST API.
  *
@@ -423,6 +578,10 @@ export class OrchidClient {
   private readonly baseDelayMs: number;
   private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
+
+  static {
+    install(OrchidClient.prototype, ROUTES);
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -458,575 +617,8 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /user` - information about the current user. */
-  async currentUser(options: RequestOptions = {}): Promise<User> {
-    return this.request<User>("GET", "/user", { signal: options.signal });
-  }
-
-  /** `POST /webhooks/feed/:token` - send data to a feed via webhook URL. */
-  async createWebhookFeedData(
-    p: { token: string },
-    c: Call<{ value?: string }> = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>("POST", "/webhooks/feed/:token", { ...c, path: p });
-  }
-
-  /** `POST /webhooks/feed/:token/raw` - send arbitrary data to a feed via webhook URL. */
-  async createRawWebhookFeedData(p: { token: string }, c: Call = {}): Promise<FeedData> {
-    return this.request<FeedData>("POST", "/webhooks/feed/:token/raw", { ...c, path: p });
-  }
-
-  /** `DELETE /{username}/activities` - delete all activities of the current user. */
-  async destroyActivities(p: { username: string }, c: Call = {}): Promise<unknown> {
-    return this.request<unknown>("DELETE", "/{username}/activities", { ...c, path: p });
-  }
-
-  /** `GET /{username}/activities` - all activities for the current user. */
-  async allActivities(
-    p: { username: string },
-    c: Call = {}
-  ): Promise<Activity[]> {
-    return this.request<Activity[]>("GET", "/{username}/activities", { ...c, path: p });
-  }
-
-  /** `GET /{username}/activities/{type}` - activities of one type. */
-  async getActivity(
-    p: { username: string; type: string },
-    c: Call = {}
-  ): Promise<Activity[]> {
-    return this.request<Activity[]>("GET", "/{username}/activities/{type}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/dashboards` - all dashboards for the current user. */
-  async allDashboards(p: { username: string }, c: Call = {}): Promise<Dashboard[]> {
-    return this.request<Dashboard[]>("GET", "/{username}/dashboards", { ...c, path: p });
-  }
-
-  /** `POST /{username}/dashboards` - create a dashboard. */
-  async createDashboard(
-    p: { username: string },
-    c: Call<DashboardInput> = {}
-  ): Promise<Dashboard> {
-    return this.request<Dashboard>("POST", "/{username}/dashboards", { ...c, path: p });
-  }
-
-  /** `GET /{username}/dashboards/{dashboard_id}/blocks` - all blocks of a dashboard. */
-  async allBlocks(
-    p: { username: string; dashboard_id: string },
-    c: Call = {}
-  ): Promise<Block[]> {
-    return this.request<Block[]>("GET", "/{username}/dashboards/{dashboard_id}/blocks", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `POST /{username}/dashboards/{dashboard_id}/blocks` - create a block. */
-  async createBlock(
-    p: { username: string; dashboard_id: string },
-    c: Call<BlockInput> = {}
-  ): Promise<Block> {
-    return this.request<Block>("POST", "/{username}/dashboards/{dashboard_id}/blocks", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `DELETE /{username}/dashboards/{dashboard_id}/blocks/{id}` - delete a block. */
-  async destroyBlock(
-    p: { username: string; dashboard_id: string; id: string },
-    c: Call = {}
-  ): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/dashboards/{dashboard_id}/blocks/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/dashboards/{dashboard_id}/blocks/{id}` - fetch a block. */
-  async getBlock(
-    p: { username: string; dashboard_id: string; id: string },
-    c: Call = {}
-  ): Promise<Block> {
-    return this.request<Block>("GET", "/{username}/dashboards/{dashboard_id}/blocks/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PATCH /{username}/dashboards/{dashboard_id}/blocks/{id}` - update a block. */
-  async updateBlock(
-    p: { username: string; dashboard_id: string; id: string },
-    c: Call<BlockInput> = {}
-  ): Promise<Block> {
-    return this.request<Block>("PATCH", "/{username}/dashboards/{dashboard_id}/blocks/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PUT /{username}/dashboards/{dashboard_id}/blocks/{id}` - replace a block. */
-  async replaceBlock(
-    p: { username: string; dashboard_id: string; id: string },
-    c: Call<BlockInput> = {}
-  ): Promise<Block> {
-    return this.request<Block>("PUT", "/{username}/dashboards/{dashboard_id}/blocks/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `DELETE /{username}/dashboards/{id}` - delete a dashboard. */
-  async destroyDashboard(p: { username: string; id: string }, c: Call = {}): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/dashboards/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/dashboards/{id}` - fetch a dashboard. */
-  async getDashboard(p: { username: string; id: string }, c: Call = {}): Promise<Dashboard> {
-    return this.request<Dashboard>("GET", "/{username}/dashboards/{id}", { ...c, path: p });
-  }
-
-  /** `PATCH /{username}/dashboards/{id}` - update a dashboard. */
-  async updateDashboard(
-    p: { username: string; id: string },
-    c: Call<DashboardInput> = {}
-  ): Promise<Dashboard> {
-    return this.request<Dashboard>("PATCH", "/{username}/dashboards/{id}", { ...c, path: p });
-  }
-
-  /** `PUT /{username}/dashboards/{id}` - replace a dashboard. */
-  async replaceDashboard(
-    p: { username: string; id: string },
-    c: Call<DashboardInput> = {}
-  ): Promise<Dashboard> {
-    return this.request<Dashboard>("PUT", "/{username}/dashboards/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/feeds` - all feeds for the current user. */
-  async allFeeds(p: { username: string }, c: Call = {}): Promise<Feed[]> {
-    return this.request<Feed[]>("GET", "/{username}/feeds", { ...c, path: p });
-  }
-
-  /** `POST /{username}/feeds` - create a feed. */
-  async createFeed(p: { username: string }, c: Call<FeedInput> = {}): Promise<Feed> {
-    return this.request<Feed>("POST", "/{username}/feeds", { ...c, path: p });
-  }
-
-  /** `DELETE /{username}/feeds/{feed_key}` - delete a feed. */
-  async destroyFeed(p: { username: string; feed_key: string }, c: Call = {}): Promise<unknown> {
-    return this.request<unknown>("DELETE", "/{username}/feeds/{feed_key}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}` - fetch a feed by key. */
-  async getFeed(p: { username: string; feed_key: string }, c: Call = {}): Promise<Feed> {
-    return this.request<Feed>("GET", "/{username}/feeds/{feed_key}", { ...c, path: p });
-  }
-
-  /** `PATCH /{username}/feeds/{feed_key}` - update a feed. */
-  async updateFeed(
-    p: { username: string; feed_key: string },
-    c: Call<FeedInput> = {}
-  ): Promise<Feed> {
-    return this.request<Feed>("PATCH", "/{username}/feeds/{feed_key}", { ...c, path: p });
-  }
-
-  /** `PUT /{username}/feeds/{feed_key}` - replace a feed. */
-  async replaceFeed(
-    p: { username: string; feed_key: string },
-    c: Call<FeedInput> = {}
-  ): Promise<Feed> {
-    return this.request<Feed>("PUT", "/{username}/feeds/{feed_key}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data` - all data for a feed. */
-  async allData(p: { username: string; feed_key: string }, c: Call = {}): Promise<FeedData[]> {
-    return this.request<FeedData[]>("GET", "/{username}/feeds/{feed_key}/data", { ...c, path: p });
-  }
-
-  /** `POST /{username}/feeds/{feed_key}/data` - create a data record. */
-  async createData(
-    p: { username: string; feed_key: string },
-    c: Call<DataInput> = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>("POST", "/{username}/feeds/{feed_key}/data", { ...c, path: p });
-  }
-
-  /** `POST /{username}/feeds/{feed_key}/data/batch` - create many data records. */
-  async batchCreateData(
-    p: { username: string; feed_key: string },
-    c: Call<readonly DataInput[]> = {}
-  ): Promise<FeedData[]> {
-    return this.request<FeedData[]>("POST", "/{username}/feeds/{feed_key}/data/batch", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/chart` - aggregated chart data. */
-  async chartData(
-    p: { username: string; feed_key: string },
-    c: Call = {}
-  ): Promise<ChartResponse> {
-    return this.request<ChartResponse>("GET", "/{username}/feeds/{feed_key}/data/chart", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/first` - oldest data point in the queue. */
-  async firstData(p: { username: string; feed_key: string }, c: Call = {}): Promise<FeedData> {
-    return this.request<FeedData>("GET", "/{username}/feeds/{feed_key}/data/first", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/last` - newest data point in the queue. */
-  async lastData(p: { username: string; feed_key: string }, c: Call = {}): Promise<FeedData> {
-    return this.request<FeedData>("GET", "/{username}/feeds/{feed_key}/data/last", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/next` - next data point in the queue. */
-  async nextData(p: { username: string; feed_key: string }, c: Call = {}): Promise<FeedData> {
-    return this.request<FeedData>("GET", "/{username}/feeds/{feed_key}/data/next", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/previous` - previously processed data point. */
-  async previousData(p: { username: string; feed_key: string }, c: Call = {}): Promise<FeedData> {
-    return this.request<FeedData>("GET", "/{username}/feeds/{feed_key}/data/previous", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/retain` - last data in MQTT CSV format. */
-  async retainData(p: { username: string; feed_key: string }, c: Call = {}): Promise<string> {
-    return this.request<string>("GET", "/{username}/feeds/{feed_key}/data/retain", {
-      ...c,
-      path: p,
-      raw: true,
-    });
-  }
-
-  /** `DELETE /{username}/feeds/{feed_key}/data/{id}` - delete a data record. */
-  async destroyData(
-    p: { username: string; feed_key: string; id: string },
-    c: Call = {}
-  ): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/feeds/{feed_key}/data/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/data/{id}` - fetch a data record. */
-  async getData(
-    p: { username: string; feed_key: string; id: string },
-    c: Call = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>("GET", "/{username}/feeds/{feed_key}/data/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PATCH /{username}/feeds/{feed_key}/data/{id}` - update a data record. */
-  async updateData(
-    p: { username: string; feed_key: string; id: string },
-    c: Call<DataInput> = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>("PATCH", "/{username}/feeds/{feed_key}/data/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PUT /{username}/feeds/{feed_key}/data/{id}` - replace a data record. */
-  async replaceData(
-    p: { username: string; feed_key: string; id: string },
-    c: Call<DataInput> = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>("PUT", "/{username}/feeds/{feed_key}/data/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/feeds/{feed_key}/details` - detailed feed record. */
-  async getFeedDetails(p: { username: string; feed_key: string }, c: Call = {}): Promise<Feed> {
-    return this.request<Feed>("GET", "/{username}/feeds/{feed_key}/details", { ...c, path: p });
-  }
-
-  /** `GET /{username}/groups` - all groups for the current user. */
-  async allGroups(p: { username: string }, c: Call = {}): Promise<Group[]> {
-    return this.request<Group[]>("GET", "/{username}/groups", { ...c, path: p });
-  }
-
-  /** `POST /{username}/groups` - create a group. */
-  async createGroup(p: { username: string }, c: Call<GroupInput> = {}): Promise<Group> {
-    return this.request<Group>("POST", "/{username}/groups", { ...c, path: p });
-  }
-
-  /** `DELETE /{username}/groups/{group_key}` - delete a group. */
-  async destroyGroup(p: { username: string; group_key: string }, c: Call = {}): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/groups/{group_key}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/groups/{group_key}` - fetch a group. */
-  async getGroup(p: { username: string; group_key: string }, c: Call = {}): Promise<Group> {
-    return this.request<Group>("GET", "/{username}/groups/{group_key}", { ...c, path: p });
-  }
-
-  /** `PATCH /{username}/groups/{group_key}` - update a group. */
-  async updateGroup(
-    p: { username: string; group_key: string },
-    c: Call<GroupInput> = {}
-  ): Promise<Group> {
-    return this.request<Group>("PATCH", "/{username}/groups/{group_key}", { ...c, path: p });
-  }
-
-  /** `PUT /{username}/groups/{group_key}` - replace a group. */
-  async replaceGroup(
-    p: { username: string; group_key: string },
-    c: Call<GroupInput> = {}
-  ): Promise<Group> {
-    return this.request<Group>("PUT", "/{username}/groups/{group_key}", { ...c, path: p });
-  }
-
-  /** `POST /{username}/groups/{group_key}/add` - add a feed to a group. */
-  async addFeedToGroup(
-    p: { username: string; group_key: string },
-    c: Call = {}
-  ): Promise<Group> {
-    return this.request<Group>("POST", "/{username}/groups/{group_key}/add", { ...c, path: p });
-  }
-
-  /** `POST /{username}/groups/{group_key}/data` - create data for many group feeds. */
-  async createGroupData(
-    p: { username: string; group_key: string },
-    c: Call<GroupDataInput> = {}
-  ): Promise<FeedData[]> {
-    return this.request<FeedData[]>("POST", "/{username}/groups/{group_key}/data", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/groups/{group_key}/feeds` - feeds of a group. */
-  async allGroupFeeds(
-    p: { username: string; group_key: string },
-    c: Call = {}
-  ): Promise<Feed[]> {
-    return this.request<Feed[]>("GET", "/{username}/groups/{group_key}/feeds", { ...c, path: p });
-  }
-
-  /** `POST /{username}/groups/{group_key}/feeds` - create a feed inside a group. */
-  async createGroupFeed(
-    p: { username: string; group_key: string },
-    c: Call<FeedInput> = {}
-  ): Promise<Feed> {
-    return this.request<Feed>("POST", "/{username}/groups/{group_key}/feeds", { ...c, path: p });
-  }
-
-  /** `GET /{username}/groups/{group_key}/feeds/{feed_key}/data` - feed data in a group. */
-  async allGroupFeedData(
-    p: { username: string; group_key: string; feed_key: string },
-    c: Call = {}
-  ): Promise<FeedData[]> {
-    return this.request<FeedData[]>(
-      "GET",
-      "/{username}/groups/{group_key}/feeds/{feed_key}/data",
-      { ...c, path: p }
-    );
-  }
-
-  /** `POST /{username}/groups/{group_key}/feeds/{feed_key}/data` - create data in a group feed. */
-  async createGroupFeedData(
-    p: { username: string; group_key: string; feed_key: string },
-    c: Call<DataInput> = {}
-  ): Promise<FeedData> {
-    return this.request<FeedData>(
-      "POST",
-      "/{username}/groups/{group_key}/feeds/{feed_key}/data",
-      { ...c, path: p }
-    );
-  }
-
-  /** `POST /{username}/groups/{group_key}/feeds/{feed_key}/data/batch` - batch data in a group feed. */
-  async batchCreateGroupFeedData(
-    p: { username: string; group_key: string; feed_key: string },
-    c: Call<readonly DataInput[]> = {}
-  ): Promise<FeedData[]> {
-    return this.request<FeedData[]>(
-      "POST",
-      "/{username}/groups/{group_key}/feeds/{feed_key}/data/batch",
-      { ...c, path: p }
-    );
-  }
-
-  /** `POST /{username}/groups/{group_key}/remove` - remove a feed from a group. */
-  async removeFeedFromGroup(
-    p: { username: string; group_key: string },
-    c: Call = {}
-  ): Promise<Group> {
-    return this.request<Group>("POST", "/{username}/groups/{group_key}/remove", { ...c, path: p });
-  }
-
-  /** `GET /{username}/throttle` - data rate limit and current activity level. */
-  async getCurrentUserThrottle(p: { username: string }, c: Call = {}): Promise<Throttle> {
-    return this.request<Throttle>("GET", "/{username}/throttle", { ...c, path: p });
-  }
-
-  /** `GET /{username}/tokens` - all tokens for the current user. */
-  async allTokens(p: { username: string }, c: Call = {}): Promise<Token[]> {
-    return this.request<Token[]>("GET", "/{username}/tokens", { ...c, path: p });
-  }
-
-  /** `POST /{username}/tokens` - create a token. */
-  async createToken(p: { username: string }, c: Call<TokenInput> = {}): Promise<Token> {
-    return this.request<Token>("POST", "/{username}/tokens", { ...c, path: p });
-  }
-
-  /** `DELETE /{username}/tokens/{id}` - delete a token. */
-  async destroyToken(p: { username: string; id: string }, c: Call = {}): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/tokens/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/tokens/{id}` - fetch a token. */
-  async getToken(p: { username: string; id: string }, c: Call = {}): Promise<Token> {
-    return this.request<Token>("GET", "/{username}/tokens/{id}", { ...c, path: p });
-  }
-
-  /** `PATCH /{username}/tokens/{id}` - update a token. */
-  async updateToken(
-    p: { username: string; id: string },
-    c: Call<TokenInput> = {}
-  ): Promise<Token> {
-    return this.request<Token>("PATCH", "/{username}/tokens/{id}", { ...c, path: p });
-  }
-
-  /** `PUT /{username}/tokens/{id}` - replace a token. */
-  async replaceToken(
-    p: { username: string; id: string },
-    c: Call<TokenInput> = {}
-  ): Promise<Token> {
-    return this.request<Token>("PUT", "/{username}/tokens/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/triggers` - all triggers for the current user. */
-  async allTriggers(p: { username: string }, c: Call = {}): Promise<Trigger[]> {
-    return this.request<Trigger[]>("GET", "/{username}/triggers", { ...c, path: p });
-  }
-
-  /** `POST /{username}/triggers` - create a trigger. */
-  async createTrigger(p: { username: string }, c: Call<TriggerInput> = {}): Promise<Trigger> {
-    return this.request<Trigger>("POST", "/{username}/triggers", { ...c, path: p });
-  }
-
-  /** `DELETE /{username}/triggers/{id}` - delete a trigger. */
-  async destroyTrigger(p: { username: string; id: string }, c: Call = {}): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/triggers/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/triggers/{id}` - fetch a trigger. */
-  async getTrigger(p: { username: string; id: string }, c: Call = {}): Promise<Trigger> {
-    return this.request<Trigger>("GET", "/{username}/triggers/{id}", { ...c, path: p });
-  }
-
-  /** `PATCH /{username}/triggers/{id}` - update a trigger. */
-  async updateTrigger(
-    p: { username: string; id: string },
-    c: Call<TriggerInput> = {}
-  ): Promise<Trigger> {
-    return this.request<Trigger>("PATCH", "/{username}/triggers/{id}", { ...c, path: p });
-  }
-
-  /** `PUT /{username}/triggers/{id}` - replace a trigger. */
-  async replaceTrigger(
-    p: { username: string; id: string },
-    c: Call<TriggerInput> = {}
-  ): Promise<Trigger> {
-    return this.request<Trigger>("PUT", "/{username}/triggers/{id}", { ...c, path: p });
-  }
-
-  /** `GET /{username}/{type}/{type_id}/acl` - permissions of a resource type. */
-  async allPermissions(
-    p: { username: string; type: string; type_id: string },
-    c: Call = {}
-  ): Promise<Permission[]> {
-    return this.request<Permission[]>("GET", "/{username}/{type}/{type_id}/acl", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `POST /{username}/{type}/{type_id}/acl` - create a permission. */
-  async createPermission(
-    p: { username: string; type: string; type_id: string },
-    c: Call<PermissionInput> = {}
-  ): Promise<Permission> {
-    return this.request<Permission>("POST", "/{username}/{type}/{type_id}/acl", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `DELETE /{username}/{type}/{type_id}/acl/{id}` - delete a permission. */
-  async destroyPermission(
-    p: { username: string; type: string; type_id: string; id: string },
-    c: Call = {}
-  ): Promise<string> {
-    return this.request<string>("DELETE", "/{username}/{type}/{type_id}/acl/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `GET /{username}/{type}/{type_id}/acl/{id}` - fetch a permission. */
-  async getPermission(
-    p: { username: string; type: string; type_id: string; id: string },
-    c: Call = {}
-  ): Promise<Permission> {
-    return this.request<Permission>("GET", "/{username}/{type}/{type_id}/acl/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PATCH /{username}/{type}/{type_id}/acl/{id}` - update a permission. */
-  async updatePermission(
-    p: { username: string; type: string; type_id: string; id: string },
-    c: Call<PermissionInput> = {}
-  ): Promise<Permission> {
-    return this.request<Permission>("PATCH", "/{username}/{type}/{type_id}/acl/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
-  /** `PUT /{username}/{type}/{type_id}/acl/{id}` - replace a permission. */
-  async replacePermission(
-    p: { username: string; type: string; type_id: string; id: string },
-    c: Call<PermissionInput> = {}
-  ): Promise<Permission> {
-    return this.request<Permission>("PUT", "/{username}/{type}/{type_id}/acl/{id}", {
-      ...c,
-      path: p,
-    });
-  }
-
   /** Execute one OpenAPI operation with retries, timeouts and typed decoding. */
-  async request<T>(
-    method: string,
-    template: string,
-    call: Call = {}
-  ): Promise<T> {
+  async request<T>(method: string, template: string, call: Call = {}): Promise<T> {
     const url = this.buildUrl(fillPath(template, call.path), call.query);
     let lastError: unknown = null;
 
@@ -1065,11 +657,15 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${template}`,
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
