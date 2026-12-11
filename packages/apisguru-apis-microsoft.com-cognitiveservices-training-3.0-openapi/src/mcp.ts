@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { ApiError, OrchidClient } from "./client";
+import { assertSafeJson, redactCredentials } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,181 +37,159 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-microsoft.com-cognitiveservices-training-3.0-openapi";
 const SERVER_VERSION = "3.0";
 
+/** Longest single string accepted from a tool caller. */
+const MAX_STRING = 8_192;
+/** Longest base64 image accepted from a tool caller. */
+const MAX_BASE64 = 12_000_000;
+/** Largest array accepted from a tool caller. */
+const MAX_ARRAY = 256;
+/** Maximum number of tags combined in one prediction query. */
+const MAX_QUERY_TAGS = 2;
+/** Pattern matching a string free of NUL bytes. */
+const NO_NUL = /^[^\u0000]*$/;
+
+/**
+ * A bounded string. `max` caps the length so an oversized payload is refused
+ * before it is stored, formatted or forwarded.
+ */
+const safeString = (max: number = MAX_STRING): z.ZodString =>
+  z.string().min(1).max(max).regex(NO_NUL, "NUL characters are not allowed");
+
+/**
+ * A strict object: unknown keys are rejected, so `__proto__`,
+ * `constructor` and `prototype` can never shade the prototype chain.
+ */
+const strictObject = <Shape extends z.ZodRawShape>(shape: Shape): z.ZodObject<Shape, "strict"> =>
+  z.object(shape).strict();
+
+const boundedArray = <Item extends z.ZodTypeAny>(item: Item, max: number = MAX_ARRAY): z.ZodArray<Item> =>
+  z.array(item).max(max);
+
 const exportPlatform = z.enum(["CoreML", "TensorFlow", "DockerFile", "ONNX", "VAIDK"]);
 const exportFlavor = z.enum(["Linux", "Windows", "ONNX10", "ONNX12", "ARM"]);
 const orderBy = z.enum(["Newest", "Oldest"]);
-const projectId = z.string().min(1).describe("Project id (uuid).");
-const iterationId = z.string().min(1).describe("Iteration id (uuid).");
-const tagId = z.string().min(1).describe("Tag id (uuid).");
-const optionalIterationId = z.string().min(1).optional().describe("Iteration id; defaults to the workspace.");
-const tagIdList = z.array(z.string().min(1)).optional().describe("Tag ids filter (and/or relationship).");
+const projectId = safeString().describe("Project id (uuid).");
+const iterationId = safeString().describe("Iteration id (uuid).");
+const tagId = safeString().describe("Tag id (uuid).");
+const optionalIterationId = safeString().optional().describe("Iteration id; defaults to the workspace.");
+const tagIdList = boundedArray(safeString(), 20).optional().describe("Tag ids filter (and/or relationship).");
 const take = z.number().int().min(0).max(256).optional().describe("Maximum number of images to return.");
 const skip = z.number().int().min(0).optional().describe("Number of images to skip.");
-const emptySchema = z.object({}).strict();
+const emptySchema = strictObject({});
 
-const regionEntry = z
-  .object({
-    tagId: z.string().min(1),
-    left: z.number(),
-    top: z.number(),
-    width: z.number(),
-    height: z.number(),
-  })
-  .strict();
+const regionEntry = strictObject({
+  tagId: safeString(),
+  left: z.number(),
+  top: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
 
-const projectBody = z
-  .object({
-    name: z.string().optional().describe("Project name."),
-    description: z.string().optional().describe("Project description."),
-    settings: z
-      .object({
-        domainId: z.string().optional(),
-        classificationType: z.enum(["Multiclass", "Multilabel"]).optional(),
-        targetExportPlatforms: z.array(exportPlatform).optional(),
-      })
-      .strict()
-      .optional(),
+const projectBody = strictObject({
+  name: safeString().optional().describe("Project name."),
+  description: safeString().optional().describe("Project description."),
+  settings: strictObject({
+    domainId: safeString().optional(),
+    classificationType: z.enum(["Multiclass", "Multilabel"]).optional(),
+    targetExportPlatforms: boundedArray(exportPlatform).optional(),
   })
-  .strict()
-  .describe("Project model to update.");
+    .optional()
+    .describe("Project settings."),
+}).describe("Project model to update.");
 
-const iterationBody = z
-  .object({
-    name: z.string().optional().describe("Iteration name."),
-  })
-  .strict()
-  .describe("Iteration model to update.");
+const iterationBody = strictObject({
+  name: safeString().optional().describe("Iteration name."),
+}).describe("Iteration model to update.");
 
-const tagBody = z
-  .object({
-    name: z.string().optional().describe("Tag name."),
-    description: z.string().optional().describe("Tag description."),
-    type: z.enum(["Regular", "Negative"]).optional(),
-  })
-  .strict()
-  .describe("Tag model to update.");
+const tagBody = strictObject({
+  name: safeString().optional().describe("Tag name."),
+  description: safeString().optional().describe("Tag description."),
+  type: z.enum(["Regular", "Negative"]).optional(),
+}).describe("Tag model to update.");
 
-const imageIdBatch = z
-  .object({
-    images: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1).describe("Image id (uuid)."),
-            tagIds: z.array(z.string().min(1)).optional(),
-            regions: z.array(regionEntry).optional(),
-          })
-          .strict()
-      )
-      .optional(),
-    tagIds: z.array(z.string().min(1)).optional(),
-  })
-  .strict()
-  .describe("Image and tag ids. Limited to 64 images and 20 tags per batch.");
+const imageIdBatch = strictObject({
+  images: boundedArray(
+    strictObject({
+      id: safeString().describe("Image id (uuid)."),
+      tagIds: boundedArray(safeString(), 20).optional(),
+      regions: boundedArray(regionEntry, 64).optional(),
+    }),
+    64
+  ).optional(),
+  tagIds: boundedArray(safeString(), 20).optional(),
+}).describe("Image and tag ids. Limited to 64 images and 20 tags per batch.");
 
-const imageFileBatch = z
-  .object({
-    images: z
-      .array(
-        z
-          .object({
-            contents: z.string().min(1).describe("Base64-encoded file contents."),
-            name: z.string().min(1).describe("File name."),
-            tagIds: z.array(z.string().min(1)).optional(),
-            regions: z.array(regionEntry).optional(),
-          })
-          .strict()
-      )
-      .optional(),
-    tagIds: z.array(z.string().min(1)).optional(),
-  })
-  .strict()
-  .describe("Batch of image files. Limited to 64 images and 20 tags per batch.");
+const imageFileBatch = strictObject({
+  images: boundedArray(
+    strictObject({
+      contents: safeString().describe("Base64-encoded file contents."),
+      name: safeString().describe("File name."),
+      tagIds: boundedArray(safeString(), 20).optional(),
+      regions: boundedArray(regionEntry, 64).optional(),
+    }),
+    64
+  ).optional(),
+  tagIds: boundedArray(safeString(), 20).optional(),
+}).describe("Batch of image files. Limited to 64 images and 20 tags per batch.");
 
-const imageRegionBatch = z
-  .object({
-    regions: z
-      .array(
-        z
-          .object({
-            imageId: z.string().min(1),
-            tagId: z.string().min(1),
-            left: z.number(),
-            top: z.number(),
-            width: z.number(),
-            height: z.number(),
-          })
-          .strict()
-      )
-      .optional(),
-  })
-  .strict()
-  .describe("Batch of image regions with bounding boxes. Limited to 64 entries.");
+const imageRegionBatch = strictObject({
+  regions: boundedArray(
+    strictObject({
+      imageId: safeString(),
+      tagId: safeString(),
+      left: z.number(),
+      top: z.number(),
+      width: z.number(),
+      height: z.number(),
+    }),
+    64
+  ).optional(),
+}).describe("Batch of image regions with bounding boxes. Limited to 64 entries.");
 
-const imageTagBatch = z
-  .object({
-    tags: z
-      .array(
-        z
-          .object({
-            imageId: z.string().min(1),
-            tagId: z.string().min(1),
-          })
-          .strict()
-      )
-      .optional(),
-  })
-  .strict()
-  .describe("Batch of image tag associations. Limited to 128 tags per batch.");
+const imageTagBatch = strictObject({
+  tags: boundedArray(
+    strictObject({
+      imageId: safeString(),
+      tagId: safeString(),
+    }),
+    128
+  ).optional(),
+}).describe("Batch of image tag associations. Limited to 128 tags per batch.");
 
-const imageUrlBatch = z
-  .object({
-    images: z
-      .array(
-        z
-          .object({
-            url: z.string().min(1),
-            tagIds: z.array(z.string().min(1)).optional(),
-            regions: z.array(regionEntry).optional(),
-          })
-          .strict()
-      )
-      .optional(),
-    tagIds: z.array(z.string().min(1)).optional(),
-  })
-  .strict()
-  .describe("Image urls and tag ids. Limited to 64 images and 20 tags per batch.");
+const imageUrlBatch = strictObject({
+  images: boundedArray(
+    strictObject({
+      url: safeString().describe("Url of the image."),
+      tagIds: boundedArray(safeString(), 20).optional(),
+      regions: boundedArray(regionEntry, 64).optional(),
+    }),
+    64
+  ).optional(),
+  tagIds: boundedArray(safeString(), 20).optional(),
+}).describe("Image urls and tag ids. Limited to 64 images and 20 tags per batch.");
 
-const predictionQueryToken = z
-  .object({
-    application: z.string().optional(),
-    continuation: z.string().optional(),
-    endTime: z.string().optional().describe("ISO-8601 end time filter."),
-    iterationId: z.string().optional(),
-    maxCount: z.number().int().optional(),
-    orderBy: z.enum(["Newest", "Oldest", "Suggested"]).optional(),
-    session: z.string().optional(),
-    startTime: z.string().optional().describe("ISO-8601 start time filter."),
-    tags: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1),
-            maxThreshold: z.number(),
-            minThreshold: z.number(),
-          })
-          .strict()
-      )
-      .optional(),
-  })
-  .strict()
-  .describe("Parameters used to query the predictions. Limited to combining 2 tags.");
+const predictionQueryToken = strictObject({
+  application: safeString().optional(),
+  continuation: safeString().optional(),
+  endTime: safeString().optional().describe("ISO-8601 end time filter."),
+  iterationId: safeString().optional(),
+  maxCount: z.number().int().min(0).max(256).optional(),
+  orderBy: z.enum(["Newest", "Oldest", "Suggested"]).optional(),
+  session: safeString().optional(),
+  startTime: safeString().optional().describe("ISO-8601 start time filter."),
+  tags: boundedArray(
+    strictObject({
+      id: safeString(),
+      maxThreshold: z.number(),
+      minThreshold: z.number(),
+    }),
+    MAX_QUERY_TAGS
+  ).optional(),
+}).describe("Parameters used to query the predictions. Limited to combining 2 tags.");
 
-const imageUrl = z
-  .object({
-    url: z.string().min(1).describe("Url of the image to evaluate."),
-  })
-  .strict();
+const imageUrl = strictObject({
+  url: safeString().describe("Url of the image to evaluate."),
+});
 
 /** Decode base64 into an ArrayBuffer suitable for `Blob` construction. */
 export function decodeBase64(value: string): ArrayBuffer {
@@ -223,14 +202,10 @@ export function decodeBase64(value: string): ArrayBuffer {
   return buffer;
 }
 
-interface ToolDefinition<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: S;
-  readonly execute: (client: OrchidClient, input: z.infer<S>) => Promise<unknown>;
+/** Why a tool call failed, with every credential-shaped fragment masked. */
+function describeError(error: unknown): { message: string; status: number } {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  return { message: redactCredentials(raw), status: error instanceof ApiError ? error.status : 0 };
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -239,8 +214,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
+  const { message, status } = describeError(error);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -252,6 +226,11 @@ async function run<S extends z.ZodTypeAny>(
   input: unknown,
   execute: (parsed: z.infer<S>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJson(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const detail = parsed.error.issues
@@ -264,6 +243,16 @@ async function run<S extends z.ZodTypeAny>(
   } catch (error) {
     return errorResult(error);
   }
+}
+
+interface ToolDefinition<S extends z.ZodTypeAny> {
+  readonly name: string;
+  readonly description: string;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly inputSchema: S;
+  readonly execute: (client: OrchidClient, input: z.infer<S>) => Promise<unknown>;
 }
 
 function defineTool<S extends z.ZodTypeAny>(client: OrchidClient, def: ToolDefinition<S>): McpTool<S> {
@@ -296,7 +285,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/domains/{domainId}",
       operationId: "GetDomain",
-      inputSchema: z.object({ domainId: z.string().min(1).describe("The id of the domain (uuid).") }).strict(),
+      inputSchema: strictObject({ domainId: safeString().describe("The id of the domain (uuid).") }),
       execute: async (c, input) => c.getDomain(input.domainId),
     }),
     defineTool(client, {
@@ -314,15 +303,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects",
       operationId: "CreateProject",
-      inputSchema: z
-        .object({
-          name: z.string().min(1).describe("Name of the project."),
-          description: z.string().optional().describe("The description of the project."),
-          domainId: z.string().min(1).optional().describe("The id of the domain to use; defaults to General."),
-          classificationType: z.enum(["Multiclass", "Multilabel"]).optional(),
-          targetExportPlatforms: z.array(exportPlatform).optional(),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        name: safeString().describe("Name of the project."),
+        description: safeString().optional().describe("The description of the project."),
+        domainId: safeString().optional().describe("The id of the domain to use; defaults to General."),
+        classificationType: z.enum(["Multiclass", "Multilabel"]).optional(),
+        targetExportPlatforms: boundedArray(exportPlatform).optional(),
+      }),
       execute: async (c, input) =>
         c.createProject({
           name: input.name,
@@ -338,7 +325,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}",
       operationId: "DeleteProject",
-      inputSchema: z.object({ projectId }).strict(),
+      inputSchema: strictObject({ projectId }),
       execute: async (c, input) => c.deleteProject(input.projectId),
     }),
     defineTool(client, {
@@ -347,7 +334,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}",
       operationId: "GetProject",
-      inputSchema: z.object({ projectId }).strict(),
+      inputSchema: strictObject({ projectId }),
       execute: async (c, input) => c.getProject(input.projectId),
     }),
     defineTool(client, {
@@ -356,7 +343,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/projects/{projectId}",
       operationId: "UpdateProject",
-      inputSchema: z.object({ projectId, project: projectBody }).strict(),
+      inputSchema: strictObject({ projectId, project: projectBody }),
       execute: async (c, input) => c.updateProject(input.projectId, input.project),
     }),
     defineTool(client, {
@@ -365,12 +352,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/images",
       operationId: "DeleteImages",
-      inputSchema: z
-        .object({
-          projectId,
-          imageIds: z.array(z.string().min(1)).max(256).describe("Ids of the images to be deleted."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        imageIds: boundedArray(safeString()).describe("Ids of the images to be deleted."),
+      }),
       execute: async (c, input) => c.deleteImages(input.projectId, input.imageIds),
     }),
     defineTool(client, {
@@ -380,13 +365,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images",
       operationId: "CreateImagesFromData",
-      inputSchema: z
-        .object({
-          projectId,
-          imageData: z.string().min(1).describe("Base64-encoded image bytes (JPEG, GIF, PNG or BMP, max 6MB)."),
-          tagIds: z.array(z.string().min(1)).max(20).optional().describe("The tag ids with which to tag the image."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        imageData: safeString(MAX_BASE64).describe("Base64-encoded image bytes (JPEG, GIF, PNG or BMP, max 6MB)."),
+        tagIds: boundedArray(safeString(), 20).optional().describe("The tag ids with which to tag the image."),
+      }),
       execute: async (c, input) =>
         c.createImagesFromData(input.projectId, new Blob([decodeBase64(input.imageData)]), { tagIds: input.tagIds }),
     }),
@@ -397,7 +380,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/files",
       operationId: "CreateImagesFromFiles",
-      inputSchema: z.object({ projectId, batch: imageFileBatch }).strict(),
+      inputSchema: strictObject({ projectId, batch: imageFileBatch }),
       execute: async (c, input) => c.createImagesFromFiles(input.projectId, input.batch),
     }),
     defineTool(client, {
@@ -406,13 +389,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/images/id",
       operationId: "GetImagesByIds",
-      inputSchema: z
-        .object({
-          projectId,
-          imageIds: z.array(z.string().min(1)).max(256).optional().describe("The list of image ids to retrieve."),
-          iterationId: optionalIterationId,
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        imageIds: boundedArray(safeString()).optional().describe("The list of image ids to retrieve."),
+        iterationId: optionalIterationId,
+      }),
       execute: async (c, input) =>
         c.getImagesByIds(input.projectId, { imageIds: input.imageIds, iterationId: input.iterationId }),
     }),
@@ -423,7 +404,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/predictions",
       operationId: "CreateImagesFromPredictions",
-      inputSchema: z.object({ projectId, batch: imageIdBatch }).strict(),
+      inputSchema: strictObject({ projectId, batch: imageIdBatch }),
       execute: async (c, input) => c.createImagesFromPredictions(input.projectId, input.batch),
     }),
     defineTool(client, {
@@ -432,12 +413,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/images/regions",
       operationId: "DeleteImageRegions",
-      inputSchema: z
-        .object({
-          projectId,
-          regionIds: z.array(z.string().min(1)).max(64).describe("Regions to delete. Limited to 64."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        regionIds: boundedArray(safeString(), 64).describe("Regions to delete. Limited to 64."),
+      }),
       execute: async (c, input) => c.deleteImageRegions(input.projectId, input.regionIds),
     }),
     defineTool(client, {
@@ -446,7 +425,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/regions",
       operationId: "CreateImageRegions",
-      inputSchema: z.object({ projectId, batch: imageRegionBatch }).strict(),
+      inputSchema: strictObject({ projectId, batch: imageRegionBatch }),
       execute: async (c, input) => c.createImageRegions(input.projectId, input.batch),
     }),
     defineTool(client, {
@@ -455,9 +434,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/images/tagged",
       operationId: "GetTaggedImages",
-      inputSchema: z
-        .object({ projectId, iterationId: optionalIterationId, tagIds: tagIdList, orderBy: orderBy.optional(), take, skip })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        iterationId: optionalIterationId,
+        tagIds: tagIdList,
+        orderBy: orderBy.optional(),
+        take,
+        skip,
+      }),
       execute: async (c, input) =>
         c.getTaggedImages(input.projectId, {
           iterationId: input.iterationId,
@@ -474,7 +458,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/images/tagged/count",
       operationId: "GetTaggedImageCount",
-      inputSchema: z.object({ projectId, iterationId: optionalIterationId, tagIds: tagIdList }).strict(),
+      inputSchema: strictObject({ projectId, iterationId: optionalIterationId, tagIds: tagIdList }),
       execute: async (c, input) =>
         c.getTaggedImageCount(input.projectId, { iterationId: input.iterationId, tagIds: input.tagIds }),
     }),
@@ -484,13 +468,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/images/tags",
       operationId: "DeleteImageTags",
-      inputSchema: z
-        .object({
-          projectId,
-          imageIds: z.array(z.string().min(1)).max(64).describe("Image ids. Limited to 64 images."),
-          tagIds: z.array(z.string().min(1)).max(20).describe("Tags to be deleted. Limited to 20 tags."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        imageIds: boundedArray(safeString(), 64).describe("Image ids. Limited to 64 images."),
+        tagIds: boundedArray(safeString(), 20).describe("Tags to be deleted. Limited to 20 tags."),
+      }),
       execute: async (c, input) => c.deleteImageTags(input.projectId, input.imageIds, input.tagIds),
     }),
     defineTool(client, {
@@ -499,7 +481,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/tags",
       operationId: "CreateImageTags",
-      inputSchema: z.object({ projectId, batch: imageTagBatch }).strict(),
+      inputSchema: strictObject({ projectId, batch: imageTagBatch }),
       execute: async (c, input) => c.createImageTags(input.projectId, input.batch),
     }),
     defineTool(client, {
@@ -508,9 +490,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/images/untagged",
       operationId: "GetUntaggedImages",
-      inputSchema: z
-        .object({ projectId, iterationId: optionalIterationId, orderBy: orderBy.optional(), take, skip })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        iterationId: optionalIterationId,
+        orderBy: orderBy.optional(),
+        take,
+        skip,
+      }),
       execute: async (c, input) =>
         c.getUntaggedImages(input.projectId, {
           iterationId: input.iterationId,
@@ -525,7 +511,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/images/untagged/count",
       operationId: "GetUntaggedImageCount",
-      inputSchema: z.object({ projectId, iterationId: optionalIterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId: optionalIterationId }),
       execute: async (c, input) => c.getUntaggedImageCount(input.projectId, { iterationId: input.iterationId }),
     }),
     defineTool(client, {
@@ -534,7 +520,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/urls",
       operationId: "CreateImagesFromUrls",
-      inputSchema: z.object({ projectId, batch: imageUrlBatch }).strict(),
+      inputSchema: strictObject({ projectId, batch: imageUrlBatch }),
       execute: async (c, input) => c.createImagesFromUrls(input.projectId, input.batch),
     }),
     defineTool(client, {
@@ -544,7 +530,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/images/{imageId}/regionproposals",
       operationId: "GetImageRegionProposals",
-      inputSchema: z.object({ projectId, imageId: z.string().min(1).describe("The image id (uuid).") }).strict(),
+      inputSchema: strictObject({ projectId, imageId: safeString().describe("The image id (uuid).") }),
       execute: async (c, input) => c.getImageRegionProposals(input.projectId, input.imageId),
     }),
     defineTool(client, {
@@ -553,7 +539,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations",
       operationId: "GetIterations",
-      inputSchema: z.object({ projectId }).strict(),
+      inputSchema: strictObject({ projectId }),
       execute: async (c, input) => c.getIterations(input.projectId),
     }),
     defineTool(client, {
@@ -562,7 +548,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/iterations/{iterationId}",
       operationId: "DeleteIteration",
-      inputSchema: z.object({ projectId, iterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId }),
       execute: async (c, input) => c.deleteIteration(input.projectId, input.iterationId),
     }),
     defineTool(client, {
@@ -571,7 +557,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations/{iterationId}",
       operationId: "GetIteration",
-      inputSchema: z.object({ projectId, iterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId }),
       execute: async (c, input) => c.getIteration(input.projectId, input.iterationId),
     }),
     defineTool(client, {
@@ -580,7 +566,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/projects/{projectId}/iterations/{iterationId}",
       operationId: "UpdateIteration",
-      inputSchema: z.object({ projectId, iterationId, iteration: iterationBody }).strict(),
+      inputSchema: strictObject({ projectId, iterationId, iteration: iterationBody }),
       execute: async (c, input) => c.updateIteration(input.projectId, input.iterationId, input.iteration),
     }),
     defineTool(client, {
@@ -590,7 +576,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations/{iterationId}/export",
       operationId: "GetExports",
-      inputSchema: z.object({ projectId, iterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId }),
       execute: async (c, input) => c.getExports(input.projectId, input.iterationId),
     }),
     defineTool(client, {
@@ -599,9 +585,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/iterations/{iterationId}/export",
       operationId: "ExportIteration",
-      inputSchema: z
-        .object({ projectId, iterationId, platform: exportPlatform, flavor: exportFlavor.optional() })
-        .strict(),
+      inputSchema: strictObject({ projectId, iterationId, platform: exportPlatform, flavor: exportFlavor.optional() }),
       execute: async (c, input) =>
         c.exportIteration(input.projectId, input.iterationId, input.platform, input.flavor),
     }),
@@ -612,14 +596,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations/{iterationId}/performance",
       operationId: "GetIterationPerformance",
-      inputSchema: z
-        .object({
-          projectId,
-          iterationId,
-          threshold: z.number().optional().describe("Threshold used to determine true predictions."),
-          overlapThreshold: z.number().optional().describe("Bounding box overlap threshold."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        iterationId,
+        threshold: z.number().optional().describe("Threshold used to determine true predictions."),
+        overlapThreshold: z.number().optional().describe("Bounding box overlap threshold."),
+      }),
       execute: async (c, input) =>
         c.getIterationPerformance(input.projectId, input.iterationId, {
           threshold: input.threshold,
@@ -633,9 +615,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations/{iterationId}/performance/images",
       operationId: "GetImagePerformances",
-      inputSchema: z
-        .object({ projectId, iterationId, tagIds: tagIdList, orderBy: orderBy.optional(), take, skip })
-        .strict(),
+      inputSchema: strictObject({ projectId, iterationId, tagIds: tagIdList, orderBy: orderBy.optional(), take, skip }),
       execute: async (c, input) =>
         c.getImagePerformances(input.projectId, input.iterationId, {
           tagIds: input.tagIds,
@@ -651,7 +631,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/iterations/{iterationId}/performance/images/count",
       operationId: "GetImagePerformanceCount",
-      inputSchema: z.object({ projectId, iterationId, tagIds: tagIdList }).strict(),
+      inputSchema: strictObject({ projectId, iterationId, tagIds: tagIdList }),
       execute: async (c, input) => c.getImagePerformanceCount(input.projectId, input.iterationId, input.tagIds),
     }),
     defineTool(client, {
@@ -660,7 +640,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/iterations/{iterationId}/publish",
       operationId: "UnpublishIteration",
-      inputSchema: z.object({ projectId, iterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId }),
       execute: async (c, input) => c.unpublishIteration(input.projectId, input.iterationId),
     }),
     defineTool(client, {
@@ -669,14 +649,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/iterations/{iterationId}/publish",
       operationId: "PublishIteration",
-      inputSchema: z
-        .object({
-          projectId,
-          iterationId,
-          publishName: z.string().min(1).describe("The name to give the published iteration."),
-          predictionId: z.string().min(1).describe("The id of the prediction resource to publish to."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        iterationId,
+        publishName: safeString().describe("The name to give the published iteration."),
+        predictionId: safeString().describe("The id of the prediction resource to publish to."),
+      }),
       execute: async (c, input) =>
         c.publishIteration(input.projectId, input.iterationId, input.publishName, input.predictionId),
     }),
@@ -687,21 +665,20 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/predictions",
       operationId: "DeletePrediction",
-      inputSchema: z
-        .object({
-          projectId,
-          ids: z.array(z.string().min(1)).max(64).describe("The prediction ids. Limited to 64."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        ids: boundedArray(safeString(), 64).describe("The prediction ids. Limited to 64."),
+      }),
       execute: async (c, input) => c.deletePrediction(input.projectId, input.ids),
     }),
     defineTool(client, {
       name: "query_predictions",
-      description: "Get images that were sent to your prediction endpoint (POST /projects/{projectId}/predictions/query).",
+      description:
+        "Get images that were sent to your prediction endpoint (POST /projects/{projectId}/predictions/query).",
       method: "POST",
       path: "/projects/{projectId}/predictions/query",
       operationId: "QueryPredictions",
-      inputSchema: z.object({ projectId, token: predictionQueryToken }).strict(),
+      inputSchema: strictObject({ projectId, token: predictionQueryToken }),
       execute: async (c, input) => c.queryPredictions(input.projectId, input.token),
     }),
     defineTool(client, {
@@ -710,13 +687,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/quicktest/image",
       operationId: "QuickTestImage",
-      inputSchema: z
-        .object({
-          projectId,
-          imageData: z.string().min(1).describe("Base64-encoded image bytes (JPEG, GIF, PNG or BMP, max 6MB)."),
-          iterationId: optionalIterationId,
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        imageData: safeString(MAX_BASE64).describe("Base64-encoded image bytes (JPEG, GIF, PNG or BMP, max 6MB)."),
+        iterationId: optionalIterationId,
+      }),
       execute: async (c, input) =>
         c.quickTestImage(input.projectId, new Blob([decodeBase64(input.imageData)]), {
           iterationId: input.iterationId,
@@ -728,7 +703,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/quicktest/url",
       operationId: "QuickTestImageUrl",
-      inputSchema: z.object({ projectId, imageUrl, iterationId: optionalIterationId }).strict(),
+      inputSchema: strictObject({ projectId, imageUrl, iterationId: optionalIterationId }),
       execute: async (c, input) => c.quickTestImageUrl(input.projectId, input.imageUrl, { iterationId: input.iterationId }),
     }),
     defineTool(client, {
@@ -737,7 +712,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/tags",
       operationId: "GetTags",
-      inputSchema: z.object({ projectId, iterationId: optionalIterationId }).strict(),
+      inputSchema: strictObject({ projectId, iterationId: optionalIterationId }),
       execute: async (c, input) => c.getTags(input.projectId, { iterationId: input.iterationId }),
     }),
     defineTool(client, {
@@ -746,14 +721,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/tags",
       operationId: "CreateTag",
-      inputSchema: z
-        .object({
-          projectId,
-          name: z.string().min(1).describe("The tag name."),
-          description: z.string().optional().describe("Optional description for the tag."),
-          type: z.enum(["Regular", "Negative"]).optional().describe("Optional type for the tag."),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        name: safeString().describe("The tag name."),
+        description: safeString().optional().describe("Optional description for the tag."),
+        type: z.enum(["Regular", "Negative"]).optional().describe("Optional type for the tag."),
+      }),
       execute: async (c, input) =>
         c.createTag(input.projectId, { name: input.name, description: input.description, type: input.type }),
     }),
@@ -763,7 +736,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/projects/{projectId}/tags/{tagId}",
       operationId: "DeleteTag",
-      inputSchema: z.object({ projectId, tagId }).strict(),
+      inputSchema: strictObject({ projectId, tagId }),
       execute: async (c, input) => c.deleteTag(input.projectId, input.tagId),
     }),
     defineTool(client, {
@@ -772,7 +745,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/projects/{projectId}/tags/{tagId}",
       operationId: "GetTag",
-      inputSchema: z.object({ projectId, tagId, iterationId: optionalIterationId }).strict(),
+      inputSchema: strictObject({ projectId, tagId, iterationId: optionalIterationId }),
       execute: async (c, input) => c.getTag(input.projectId, input.tagId, { iterationId: input.iterationId }),
     }),
     defineTool(client, {
@@ -781,7 +754,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/projects/{projectId}/tags/{tagId}",
       operationId: "UpdateTag",
-      inputSchema: z.object({ projectId, tagId, tag: tagBody }).strict(),
+      inputSchema: strictObject({ projectId, tagId, tag: tagBody }),
       execute: async (c, input) => c.updateTag(input.projectId, input.tagId, input.tag),
     }),
     defineTool(client, {
@@ -790,15 +763,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/projects/{projectId}/train",
       operationId: "TrainProject",
-      inputSchema: z
-        .object({
-          projectId,
-          trainingType: z.enum(["Regular", "Advanced"]).optional(),
-          reservedBudgetInHours: z.number().int().optional(),
-          forceTrain: z.boolean().optional(),
-          notificationEmailAddress: z.string().optional(),
-        })
-        .strict(),
+      inputSchema: strictObject({
+        projectId,
+        trainingType: z.enum(["Regular", "Advanced"]).optional(),
+        reservedBudgetInHours: z.number().int().min(0).max(24).optional(),
+        forceTrain: z.boolean().optional(),
+        notificationEmailAddress: safeString(320).optional(),
+      }),
       execute: async (c, input) =>
         c.trainProject(input.projectId, {
           trainingType: input.trainingType,
@@ -839,4 +810,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
-export type { ClientOptions };
+export type { ClientOptions } from "./client";

@@ -2,6 +2,7 @@ export {
   ApiError,
   DEFAULT_BASE_URL,
   OrchidClient,
+  ROUTES,
   SDK_ENDPOINTS,
   createClient,
   expandPath,
@@ -19,12 +20,15 @@ export {
   type JsonValue,
   type PagedIterationParams,
   type PagedTagParams,
+  type PathParams,
   type PerformanceParams,
   type QueryValue,
   type RequestOptions,
   type TagIdsParams,
   type TrainParams,
 } from "./client";
+
+export { assertHeaderName, assertSafeJson, assertSafePathParam, redactCredentials, redactSecret } from "./security";
 
 export {
   createAuthFetch,

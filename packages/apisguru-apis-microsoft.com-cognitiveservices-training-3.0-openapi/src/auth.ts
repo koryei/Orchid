@@ -6,8 +6,13 @@
  * a burst of concurrent requests triggers exactly one refresh, and
  * {@link createAuthFetch} applies the token to every request, refreshing once
  * and replaying the request when the gateway answers `401`.
+ *
+ * Header names and values are validated (CRLF / control characters rejected)
+ * and every transport error is scrubbed of credential-shaped fragments, so a
+ * token can never reach a log line or an exception message.
  */
 import type { FetchLike } from "./client";
+import { assertHeaderName, redactCredentials, redactSecret, sanitizeHeaderValue } from "./security";
 
 /** Cached credential source shared by every request of a client. */
 export interface TokenSource {
@@ -33,7 +38,11 @@ export interface AuthFetchOptions {
   readonly headerName?: string;
 }
 
-const CRLF = /[\r\n]/;
+/** Strip the live token (and any credential-shaped fragment) from an error. */
+function scrub(error: unknown, token: string | undefined): Error {
+  const message = error instanceof Error ? error.message : "Request failed";
+  return new Error(redactSecret(redactCredentials(message), token));
+}
 
 /** Build a cache + single-flight wrapper around an async credential refresh. */
 export function createTokenSource(options: TokenSourceOptions): TokenSource {
@@ -53,7 +62,12 @@ export function createTokenSource(options: TokenSourceOptions): TokenSource {
       }
       if (pending === null) {
         const startedAt = generation;
-        const started = options.fetchToken();
+        let started: Promise<string>;
+        try {
+          started = options.fetchToken();
+        } catch (error) {
+          throw scrub(error, token);
+        }
         pending = started.then(
           (value) => {
             pending = null;
@@ -67,7 +81,7 @@ export function createTokenSource(options: TokenSourceOptions): TokenSource {
             pending = null;
             token = undefined;
             expiresAt = 0;
-            throw error;
+            throw scrub(error, token);
           }
         );
       }
@@ -94,20 +108,22 @@ export function createAuthFetch(
   baseFetch: FetchLike,
   options: AuthFetchOptions = {}
 ): FetchLike {
-  const headerName = options.headerName ?? "Training-Key";
+  const headerName = assertHeaderName(options.headerName ?? "Training-Key");
 
-  const send = (
+  const send = async (
     input: string | URL | Request,
     init: RequestInit | undefined,
     token: string
   ): Promise<Response> => {
-    if (CRLF.test(token)) {
-      return Promise.reject(new Error("Invalid CRLF sequence in token"));
-    }
+    const value = sanitizeHeaderValue(token);
     const seed = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(seed);
-    headers.set(headerName, token);
-    return baseFetch(input, { ...init, headers });
+    headers.set(headerName, value);
+    try {
+      return await baseFetch(input, { ...init, headers });
+    } catch (error) {
+      throw scrub(error, token);
+    }
   };
 
   return async (input, init) => {

@@ -5,7 +5,21 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation is one row of {@link ROUTES}: `[METHOD, path, operationId]`,
  * and every typed method funnels through one retrying request function.
+ *
+ * All untrusted input (path parameters, header names/values, JSON payloads and
+ * query keys) is validated by the helpers of `./security` before it reaches the
+ * network, and error messages are scrubbed of credential-shaped fragments.
  */
+import {
+  assertHeaderName,
+  assertSafeJson,
+  assertSafePathParam,
+  redactCredentials,
+  redactSecret,
+  sanitizeHeaderValue,
+} from "./security";
+
+export { sanitizeHeaderValue } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -52,13 +66,13 @@ export interface ClientOptions {
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
+  readonly timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
+  readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
+  readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
+  readonly fetch?: FetchLike;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -79,13 +93,7 @@ export const DEFAULT_BASE_URL =
 
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const HEADER_KEY = "Training-Key";
-
-export function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 
 /** Fill `{name}` path templates, rejecting traversal-shaped values. */
 export function expandPath(path: string, params: PathParams = {}): string {
@@ -94,11 +102,7 @@ export function expandPath(path: string, params: PathParams = {}): string {
     if (raw === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    const value = String(raw);
-    if (value.includes("/") || value.includes("\\") || value.includes("..")) {
-      throw new Error(`Invalid path parameter ${name}: path traversal is not allowed`);
-    }
-    return encodeURIComponent(value);
+    return assertSafePathParam(name, String(raw));
   });
 }
 
@@ -181,6 +185,9 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): void {
   for (const [key, value] of Object.entries(query)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Invalid query parameter: unsafe key ${key}`);
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }
@@ -188,14 +195,15 @@ function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): voi
       if (value.length === 0) {
         continue;
       }
-      url.searchParams.set(key, value.join(","));
+      url.searchParams.set(key, value.map((entry) => sanitizeHeaderValue(String(entry))).join(","));
     } else {
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(key, sanitizeHeaderValue(String(value)));
     }
   }
 }
 
 function withJson(options: RequestOptions, payload: JsonBody): RequestOptions {
+  assertSafeJson(payload);
   return { ...options, body: JSON.stringify(payload), contentType: "application/json" };
 }
 
@@ -288,12 +296,16 @@ export class OrchidClient {
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    const baseUrl = new URL(base);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
     }
     appendQuery(url, query ?? {});
     return url;
@@ -628,17 +640,17 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.apiKey !== undefined && !headers.has(HEADER_KEY)) {
           headers.set(HEADER_KEY, sanitizeHeaderValue(this.apiKey));
         }
         headers.set("Accept", "application/json");
         if (options.contentType !== undefined && options.body !== undefined && !(options.body instanceof FormData)) {
-          headers.set("Content-Type", options.contentType);
+          headers.set("Content-Type", sanitizeHeaderValue(options.contentType));
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -661,7 +673,7 @@ export class OrchidClient {
           throw error;
         }
         if (attempt >= this.maxRetries) {
-          throw error;
+          throw this.scrub(error);
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
@@ -669,6 +681,12 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
+  }
+
+  /** Remove the credential from a transport error before it escapes. */
+  private scrub(error: unknown): Error {
+    const message = error instanceof Error ? error.message : "Request failed";
+    return new Error(redactSecret(redactCredentials(message), this.apiKey));
   }
 
   private retryDelay(response: Response, attempt: number): number {
