@@ -1,4 +1,21 @@
-export * from "./client";
+export * from "@factory/core";
+export {
+  CodeBuildApiError,
+  CodeBuildClient,
+  DEFAULT_BASE_URL,
+  DEFAULT_REGION,
+  OPERATION_IDS,
+  OPERATION_ROWS,
+  SDK_ENDPOINTS,
+  TARGET_PREFIX,
+  createClient,
+  requestPath,
+  targetPath,
+  type CodeBuildClientConfig,
+  type EndpointSpec,
+  type JsonObject,
+  type RequestOptions,
+} from "./client";
 export * from "./mcp";
 export * from "./url";
 export * from "./endpoints";

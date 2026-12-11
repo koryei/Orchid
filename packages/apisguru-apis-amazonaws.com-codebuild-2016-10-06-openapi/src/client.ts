@@ -19,7 +19,7 @@ import type * as Model from "@factory/core";
 import { OPERATION_IDS, OPERATION_ROWS } from "./endpoints";
 import { pagingKeys } from "./endpoints/types";
 
-export * from "@factory/core";
+export type { JsonObject };
 
 export { OPERATION_IDS, OPERATION_ROWS };
 
