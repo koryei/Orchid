@@ -1,15 +1,6 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type ClientOptions,
-  type Run,
-  type RunGetLogResult,
-  type RunListResult,
-  type SourceUploadDefinition,
-  type Task,
-  type TaskListResult,
-} from "./client";
+import { ApiError, OrchidClient } from "./client";
+import type { RegistryScope, RunRequest, RunUpdateParameters, Task, TaskUpdateParameters } from "./types";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,75 +37,37 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-containerregistry-containerregistry_build-2019-04-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const REGISTRY_PATH =
+const ROOT =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}" +
   "/providers/Microsoft.ContainerRegistry/registries/{registryName}";
-const RUN_PATH = `${REGISTRY_PATH}/runs/{runId}`;
-const TASK_PATH = `${REGISTRY_PATH}/tasks/{taskName}`;
+
+/** Path parameter schemas, keyed by the `{name}` placeholder used in a route. */
+const PATH_PARAMS: Record<string, z.ZodString> = {
+  subscriptionId: z.string().min(1).describe("The Microsoft Azure subscription ID."),
+  resourceGroupName: z
+    .string()
+    .min(1)
+    .describe("The name of the resource group to which the container registry belongs."),
+  registryName: z
+    .string()
+    .min(5)
+    .max(50)
+    .regex(/^[a-zA-Z0-9]*$/, "registry name must be alphanumeric")
+    .describe("The name of the container registry."),
+  runId: z.string().min(1).describe("The run ID."),
+  taskName: z
+    .string()
+    .min(5)
+    .max(50)
+    .regex(/^[a-zA-Z0-9-_]*$/, "task name must be alphanumeric with dashes or underscores")
+    .describe("The name of the container registry task."),
+};
 
 const apiVersionSchema = z
   .string()
   .min(1)
-  .optional()
-  .describe("Client API version query parameter, e.g. 2019-04-01");
-
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The Microsoft Azure subscription ID.");
-
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group to which the container registry belongs.");
-
-const registryNameSchema = z
-  .string()
-  .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9]*$/, "registry name must be alphanumeric")
-  .describe("The name of the container registry.");
-
-const runIdSchema = z.string().min(1).describe("The run ID.");
-
-const taskNameSchema = z
-  .string()
-  .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9-_]*$/, "task name must be alphanumeric with dashes or underscores")
-  .describe("The name of the container registry task.");
-
-const registryScopeShape = {
-  subscriptionId: subscriptionIdSchema,
-  resourceGroupName: resourceGroupNameSchema,
-  registryName: registryNameSchema,
-  apiVersion: apiVersionSchema,
-};
-
-const runScopeShape = { ...registryScopeShape, runId: runIdSchema };
-const taskScopeShape = { ...registryScopeShape, taskName: taskNameSchema };
-
-const registryScopeSchema = z.object(registryScopeShape).strict();
-const runScopeSchema = z.object(runScopeShape).strict();
-const taskScopeSchema = z.object(taskScopeShape).strict();
-
-const runsListSchema = z
-  .object({
-    ...registryScopeShape,
-    filter: z
-      .string()
-      .optional()
-      .describe(
-        "The runs filter to apply on the operation. Arithmetic operators are not supported. The allowed string function is 'contains'."
-      ),
-    top: z
-      .number()
-      .int()
-      .nonnegative()
-      .optional()
-      .describe("$top limits the maximum number of runs to return."),
-  })
-  .strict();
+  .describe("Client API version query parameter, e.g. 2019-04-01")
+  .optional();
 
 const platformSchema = z
   .object({
@@ -124,13 +77,7 @@ const platformSchema = z
   })
   .strict();
 
-const agentConfigurationSchema = z.object({ cpu: z.number().int().positive().optional() }).strict();
-
-const argumentSchema = z
-  .object({ isSecret: z.boolean().optional(), name: z.string().min(1), value: z.string() })
-  .strict();
-
-const setValueSchema = z
+const valueSchema = z
   .object({ isSecret: z.boolean().optional(), name: z.string().min(1), value: z.string() })
   .strict();
 
@@ -138,20 +85,25 @@ const secretObjectSchema = z
   .object({ type: z.enum(["Opaque", "Vaultsecret"]).optional(), value: z.string().optional() })
   .strict();
 
-const customRegistryCredentialsSchema = z
-  .object({
-    identity: z.string().optional(),
-    password: secretObjectSchema.optional(),
-    userName: secretObjectSchema.optional(),
-  })
-  .strict();
-
 const credentialsSchema = z
   .object({
-    customRegistries: z.record(z.string(), customRegistryCredentialsSchema).optional(),
+    customRegistries: z
+      .record(
+        z.string(),
+        z
+          .object({
+            identity: z.string().optional(),
+            password: secretObjectSchema.optional(),
+            userName: secretObjectSchema.optional(),
+          })
+          .strict()
+      )
+      .optional(),
     sourceRegistry: z.object({ loginMode: z.enum(["None", "Default"]).optional() }).strict().optional(),
   })
   .strict();
+
+const agentConfigurationSchema = z.object({ cpu: z.number().int().positive().optional() }).strict();
 
 const authInfoSchema = z
   .object({
@@ -163,34 +115,6 @@ const authInfoSchema = z
   })
   .strict();
 
-const authInfoUpdateSchema = z
-  .object({
-    expiresIn: z.number().int().optional(),
-    refreshToken: z.string().optional(),
-    scope: z.string().optional(),
-    token: z.string().optional(),
-    tokenType: z.enum(["PAT", "OAuth"]).optional(),
-  })
-  .strict();
-
-const sourcePropertiesSchema = z
-  .object({
-    branch: z.string().optional(),
-    repositoryUrl: z.string().min(1),
-    sourceControlAuthProperties: authInfoSchema.optional(),
-    sourceControlType: z.enum(["Github", "VisualStudioTeamService"]),
-  })
-  .strict();
-
-const sourceUpdateSchema = z
-  .object({
-    branch: z.string().optional(),
-    repositoryUrl: z.string().optional(),
-    sourceControlAuthProperties: authInfoUpdateSchema.optional(),
-    sourceControlType: z.enum(["Github", "VisualStudioTeamService"]).optional(),
-  })
-  .strict();
-
 const runRequestSchema = z
   .object({
     type: z
@@ -199,7 +123,7 @@ const runRequestSchema = z
       .describe("The type of the run request."),
     isArchiveEnabled: z.boolean().optional(),
     agentConfiguration: agentConfigurationSchema.optional(),
-    arguments: z.array(argumentSchema).optional(),
+    arguments: z.array(valueSchema).optional(),
     credentials: credentialsSchema.optional(),
     dockerFilePath: z.string().optional(),
     encodedTaskContent: z.string().optional(),
@@ -213,7 +137,7 @@ const runRequestSchema = z
     taskFilePath: z.string().optional(),
     taskName: z.string().optional(),
     timeout: z.number().int().min(300).max(28800).optional(),
-    values: z.array(setValueSchema).optional(),
+    values: z.array(valueSchema).optional(),
     valuesFilePath: z.string().optional(),
   })
   .strict();
@@ -249,7 +173,14 @@ const triggerSchema = z
         z
           .object({
             name: z.string().min(1),
-            sourceRepository: sourcePropertiesSchema,
+            sourceRepository: z
+              .object({
+                branch: z.string().optional(),
+                repositoryUrl: z.string().min(1),
+                sourceControlAuthProperties: authInfoSchema.optional(),
+                sourceControlType: z.enum(["Github", "VisualStudioTeamService"]),
+              })
+              .strict(),
             sourceTriggerEvents: z.array(z.enum(["commit", "pullrequest"])),
             status: z.enum(["Disabled", "Enabled"]).optional(),
           })
@@ -285,8 +216,6 @@ const triggerUpdateSchema = z
         z
           .object({
             name: z.string().min(1),
-            sourceRepository: sourceUpdateSchema.optional(),
-            sourceTriggerEvents: z.array(z.enum(["commit", "pullrequest"])).optional(),
             status: z.enum(["Disabled", "Enabled"]).optional(),
           })
           .strict()
@@ -311,7 +240,7 @@ const taskStepSchema = z
     type: z.enum(["Docker", "FileTask", "EncodedTask"]).optional(),
     contextAccessToken: z.string().optional(),
     contextPath: z.string().optional(),
-    arguments: z.array(argumentSchema).optional(),
+    arguments: z.array(valueSchema).optional(),
     dockerFilePath: z.string().optional(),
     encodedTaskContent: z.string().optional(),
     encodedValuesContent: z.string().optional(),
@@ -320,26 +249,7 @@ const taskStepSchema = z
     noCache: z.boolean().optional(),
     target: z.string().optional(),
     taskFilePath: z.string().optional(),
-    values: z.array(setValueSchema).optional(),
-    valuesFilePath: z.string().optional(),
-  })
-  .strict();
-
-const taskStepUpdateSchema = z
-  .object({
-    type: z.enum(["Docker", "FileTask", "EncodedTask"]).optional(),
-    contextAccessToken: z.string().optional(),
-    contextPath: z.string().optional(),
-    arguments: z.array(argumentSchema).optional(),
-    dockerFilePath: z.string().optional(),
-    encodedTaskContent: z.string().optional(),
-    encodedValuesContent: z.string().optional(),
-    imageNames: z.array(z.string()).optional(),
-    isPushEnabled: z.boolean().optional(),
-    noCache: z.boolean().optional(),
-    target: z.string().optional(),
-    taskFilePath: z.string().optional(),
-    values: z.array(setValueSchema).optional(),
+    values: z.array(valueSchema).optional(),
     valuesFilePath: z.string().optional(),
   })
   .strict();
@@ -369,7 +279,7 @@ const taskPropertiesUpdateSchema = z
       .strict()
       .optional(),
     status: z.enum(["Disabled", "Enabled"]).optional(),
-    step: taskStepUpdateSchema.optional(),
+    step: taskStepSchema.optional(),
     timeout: z.number().int().optional(),
     trigger: triggerUpdateSchema.optional(),
   })
@@ -392,15 +302,78 @@ const taskUpdateSchema = z
   })
   .strict();
 
-function textResult(data: unknown): McpToolResult {
-  let text: string;
-  if (data === undefined) {
-    text = "null";
-  } else if (typeof data === "string") {
-    text = data;
-  } else {
-    text = JSON.stringify(data);
+/** Schemas of the optional non-path inputs of an operation. */
+const INPUTS: Record<string, Record<string, z.ZodTypeAny>> = {
+  Runs_List: {
+    filter: z
+      .string()
+      .optional()
+      .describe(
+        "The runs filter to apply on the operation. Arithmetic operators are not supported. The allowed string function is 'contains'."
+      ),
+    top: z.number().int().nonnegative().optional().describe("$top limits the maximum number of runs to return."),
+  },
+  Runs_Update: { body: runUpdateSchema.describe("The run update properties.") },
+  Registries_ScheduleRun: {
+    body: runRequestSchema.describe("The parameters of a run that needs to be scheduled."),
+  },
+  Tasks_Update: { body: taskUpdateSchema.describe("The parameters for updating a task.") },
+  Tasks_Create: { body: taskSchema.describe("The parameters for creating a task.") },
+};
+
+const DESCRIPTIONS: Record<string, string> = {
+  Registries_GetBuildSourceUploadUrl: "Get the upload location for the user to be able to upload the source.",
+  Runs_List: "Gets all the runs for a registry.",
+  Runs_Get: "Gets the detailed information for a given run.",
+  Runs_Update: "Patch the run properties.",
+  Runs_Cancel: "Cancel an existing run.",
+  Runs_GetLogSasUrl: "Gets a link to download the run logs.",
+  Registries_ScheduleRun: "Schedules a new run based on the request parameters and adds it to the run queue.",
+  Tasks_List: "Lists all the tasks for a specified container registry.",
+  Tasks_Delete: "Deletes a specified task.",
+  Tasks_Get: "Get the properties of a specified task.",
+  Tasks_Update: "Updates a task with the specified parameters.",
+  Tasks_Create: "Creates a task for a container registry with the specified parameters.",
+  Tasks_GetDetails: "Returns a task with extended information that includes all secrets.",
+};
+
+/** `[operationId, method, path suffix relative to ROOT]` for the whole API. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["Registries_GetBuildSourceUploadUrl", "POST", "/listBuildSourceUploadUrl"],
+  ["Runs_List", "GET", "/runs"],
+  ["Runs_Get", "GET", "/runs/{runId}"],
+  ["Runs_Update", "PATCH", "/runs/{runId}"],
+  ["Runs_Cancel", "POST", "/runs/{runId}/cancel"],
+  ["Runs_GetLogSasUrl", "POST", "/runs/{runId}/listLogSasUrl"],
+  ["Registries_ScheduleRun", "POST", "/scheduleRun"],
+  ["Tasks_List", "GET", "/tasks"],
+  ["Tasks_Delete", "DELETE", "/tasks/{taskName}"],
+  ["Tasks_Get", "GET", "/tasks/{taskName}"],
+  ["Tasks_Update", "PATCH", "/tasks/{taskName}"],
+  ["Tasks_Create", "PUT", "/tasks/{taskName}"],
+  ["Tasks_GetDetails", "POST", "/tasks/{taskName}/listDetails"],
+];
+
+/** Registry scoped path parameters of a route, in placeholder order. */
+function pathShape(path: string): Record<string, z.ZodTypeAny> {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const match of path.matchAll(/\{(\w+)\}/g)) {
+    const key = match[1] ?? "";
+    const schema = PATH_PARAMS[key];
+    if (schema) {
+      shape[key] = schema;
+    }
   }
+  return { ...shape, apiVersion: apiVersionSchema };
+}
+
+/** Full strict input schema of an operation, generated from its path and inputs. */
+function inputSchemaOf(operationId: string, path: string): z.ZodObject<z.ZodRawShape> {
+  return z.object({ ...pathShape(path), ...(INPUTS[operationId] ?? {}) }).strict();
+}
+
+function textResult(data: unknown): McpToolResult {
+  const text = data === undefined ? "null" : typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
@@ -417,271 +390,82 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+/** Call one SDK operation with the validated tool input. */
+async function execute(
+  client: OrchidClient,
+  operationId: string,
+  input: Record<string, unknown>
+): Promise<unknown> {
+  const scope = {
+    subscriptionId: input.subscriptionId,
+    resourceGroupName: input.resourceGroupName,
+    registryName: input.registryName,
+    apiVersion: input.apiVersion,
+  } as RegistryScope;
+  const runScope = { ...scope, runId: input.runId as string };
+  const taskScope = { ...scope, taskName: input.taskName as string };
+  const body = (input.body ?? {}) as Record<string, unknown>;
+  switch (operationId) {
+    case "Registries_GetBuildSourceUploadUrl":
+      return client.registriesGetBuildSourceUploadUrl(scope);
+    case "Runs_List":
+      return client.runsList({
+        ...scope,
+        filter: input.filter as string | undefined,
+        top: input.top as number | undefined,
+      });
+    case "Runs_Get":
+      return client.runsGet(runScope);
+    case "Runs_Update":
+      return client.runsUpdate(runScope, body as unknown as RunUpdateParameters);
+    case "Runs_Cancel":
+      return client.runsCancel(runScope);
+    case "Runs_GetLogSasUrl":
+      return client.runsGetLogSasUrl(runScope);
+    case "Registries_ScheduleRun":
+      return client.registriesScheduleRun(scope, body as unknown as RunRequest);
+    case "Tasks_List":
+      return client.tasksList(scope);
+    case "Tasks_Delete":
+      return client.tasksDelete(taskScope);
+    case "Tasks_Get":
+      return client.tasksGet(taskScope);
+    case "Tasks_Update":
+      return client.tasksUpdate(taskScope, body as unknown as TaskUpdateParameters);
+    case "Tasks_Create":
+      return client.tasksCreate(taskScope, body as unknown as Task);
+    default:
+      return client.tasksGetDetails(taskScope);
   }
-  try {
-    return textResult(await execute(parsed));
-  } catch (error) {
-    return errorResult(error);
-  }
-}
-
-function scope<T extends z.infer<typeof registryScopeSchema>>(parsed: T): {
-  subscriptionId: string;
-  resourceGroupName: string;
-  registryName: string;
-  apiVersion: string | undefined;
-} {
-  return {
-    subscriptionId: parsed.subscriptionId,
-    resourceGroupName: parsed.resourceGroupName,
-    registryName: parsed.registryName,
-    apiVersion: parsed.apiVersion,
-  };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "registries_get_build_source_upload_url",
-      description:
-        "Get the upload location for the user to be able to upload the source from POST " +
-        `${REGISTRY_PATH}/listBuildSourceUploadUrl.`,
-      method: "POST",
-      path: `${REGISTRY_PATH}/listBuildSourceUploadUrl`,
-      operationId: "Registries_GetBuildSourceUploadUrl",
-      inputSchema: registryScopeSchema,
-      handler: (input) =>
-        run(registryScopeSchema, input, async (parsed): Promise<SourceUploadDefinition> =>
-          client.registriesGetBuildSourceUploadUrl(scope(parsed))
-        ),
-    },
-    {
-      name: "runs_list",
-      description: `Gets all the runs for a registry from GET ${REGISTRY_PATH}/runs.`,
-      method: "GET",
-      path: `${REGISTRY_PATH}/runs`,
-      operationId: "Runs_List",
-      inputSchema: runsListSchema,
-      handler: (input) =>
-        run(runsListSchema, input, async (parsed): Promise<RunListResult> =>
-          client.runsList({
-            ...scope(parsed),
-            filter: parsed.filter,
-            top: parsed.top,
-          })
-        ),
-    },
-    {
-      name: "runs_get",
-      description: `Gets the detailed information for a given run from GET ${RUN_PATH}.`,
-      method: "GET",
-      path: RUN_PATH,
-      operationId: "Runs_Get",
-      inputSchema: runScopeSchema,
-      handler: (input) =>
-        run(runScopeSchema, input, async (parsed): Promise<Run> =>
-          client.runsGet({
-            ...scope(parsed),
-            runId: parsed.runId,
-          })
-        ),
-    },
-    {
-      name: "runs_update",
-      description: `Patch the run properties from PATCH ${RUN_PATH}.`,
-      method: "PATCH",
-      path: RUN_PATH,
-      operationId: "Runs_Update",
-      inputSchema: z
-        .object({
-          ...runScopeShape,
-          body: runUpdateSchema.describe("The run update properties."),
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z.object({ ...runScopeShape, body: runUpdateSchema }),
-          input,
-          async (parsed): Promise<Run> =>
-            client.runsUpdate(
-              { ...scope(parsed), runId: parsed.runId },
-              { isArchiveEnabled: parsed.body.isArchiveEnabled }
-            )
-        ),
-    },
-    {
-      name: "runs_cancel",
-      description: `Cancel an existing run from POST ${RUN_PATH}/cancel.`,
-      method: "POST",
-      path: `${RUN_PATH}/cancel`,
-      operationId: "Runs_Cancel",
-      inputSchema: runScopeSchema,
-      handler: (input) =>
-        run(runScopeSchema, input, async (parsed): Promise<void> => {
-          await client.runsCancel({ ...scope(parsed), runId: parsed.runId });
-        }),
-    },
-    {
-      name: "runs_get_log_sas_url",
-      description: `Gets a link to download the run logs from POST ${RUN_PATH}/listLogSasUrl.`,
-      method: "POST",
-      path: `${RUN_PATH}/listLogSasUrl`,
-      operationId: "Runs_GetLogSasUrl",
-      inputSchema: runScopeSchema,
-      handler: (input) =>
-        run(runScopeSchema, input, async (parsed): Promise<RunGetLogResult> =>
-          client.runsGetLogSasUrl({ ...scope(parsed), runId: parsed.runId })
-        ),
-    },
-    {
-      name: "registries_schedule_run",
-      description:
-        "Schedules a new run based on the request parameters and adds it to the run queue from POST " +
-        `${REGISTRY_PATH}/scheduleRun.`,
-      method: "POST",
-      path: `${REGISTRY_PATH}/scheduleRun`,
-      operationId: "Registries_ScheduleRun",
-      inputSchema: z
-        .object({
-          ...registryScopeShape,
-          body: runRequestSchema.describe("The parameters of a run that needs to be scheduled."),
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z.object({ ...registryScopeShape, body: runRequestSchema }),
-          input,
-          async (parsed): Promise<Run> =>
-            client.registriesScheduleRun(scope(parsed), {
-              type: parsed.body.type,
-              isArchiveEnabled: parsed.body.isArchiveEnabled,
-            })
-        ),
-    },
-    {
-      name: "tasks_list",
-      description: `Lists all the tasks for a specified container registry from GET ${REGISTRY_PATH}/tasks.`,
-      method: "GET",
-      path: `${REGISTRY_PATH}/tasks`,
-      operationId: "Tasks_List",
-      inputSchema: registryScopeSchema,
-      handler: (input) =>
-        run(registryScopeSchema, input, async (parsed): Promise<TaskListResult> =>
-          client.tasksList(scope(parsed))
-        ),
-    },
-    {
-      name: "tasks_delete",
-      description: `Deletes a specified task from DELETE ${TASK_PATH}.`,
-      method: "DELETE",
-      path: TASK_PATH,
-      operationId: "Tasks_Delete",
-      inputSchema: taskScopeSchema,
-      handler: (input) =>
-        run(taskScopeSchema, input, async (parsed): Promise<void> => {
-          await client.tasksDelete({ ...scope(parsed), taskName: parsed.taskName });
-        }),
-    },
-    {
-      name: "tasks_get",
-      description: `Get the properties of a specified task from GET ${TASK_PATH}.`,
-      method: "GET",
-      path: TASK_PATH,
-      operationId: "Tasks_Get",
-      inputSchema: taskScopeSchema,
-      handler: (input) =>
-        run(taskScopeSchema, input, async (parsed): Promise<Task> =>
-          client.tasksGet({ ...scope(parsed), taskName: parsed.taskName })
-        ),
-    },
-    {
-      name: "tasks_update",
-      description: `Updates a task with the specified parameters from PATCH ${TASK_PATH}.`,
-      method: "PATCH",
-      path: TASK_PATH,
-      operationId: "Tasks_Update",
-      inputSchema: z
-        .object({
-          ...taskScopeShape,
-          body: taskUpdateSchema.describe("The parameters for updating a task."),
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z.object({ ...taskScopeShape, body: taskUpdateSchema }),
-          input,
-          async (parsed): Promise<Task> =>
-            client.tasksUpdate(
-              { ...scope(parsed), taskName: parsed.taskName },
-              {
-                identity: parsed.body.identity,
-                properties: parsed.body.properties,
-                tags: parsed.body.tags,
-              }
-            )
-        ),
-    },
-    {
-      name: "tasks_create",
-      description: `Creates a task for a container registry with the specified parameters from PUT ${TASK_PATH}.`,
-      method: "PUT",
-      path: TASK_PATH,
-      operationId: "Tasks_Create",
-      inputSchema: z
-        .object({
-          ...taskScopeShape,
-          body: taskSchema.describe("The parameters for creating a task."),
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z.object({ ...taskScopeShape, body: taskSchema }),
-          input,
-          async (parsed): Promise<Task> =>
-            client.tasksCreate({ ...scope(parsed), taskName: parsed.taskName }, {
-              location: parsed.body.location,
-              tags: parsed.body.tags,
-              identity: parsed.body.identity,
-              properties: parsed.body.properties
-                ? {
-                    agentConfiguration: parsed.body.properties.agentConfiguration,
-                    credentials: parsed.body.properties.credentials,
-                    platform: parsed.body.properties.platform,
-                    status: parsed.body.properties.status,
-                    step: parsed.body.properties.step,
-                    timeout: parsed.body.properties.timeout,
-                    trigger: parsed.body.properties.trigger,
-                  }
-                : undefined,
-            })
-        ),
-    },
-    {
-      name: "tasks_get_details",
-      description:
-        "Returns a task with extended information that includes all secrets from POST " +
-        `${TASK_PATH}/listDetails.`,
-      method: "POST",
-      path: `${TASK_PATH}/listDetails`,
-      operationId: "Tasks_GetDetails",
-      inputSchema: taskScopeSchema,
-      handler: (input) =>
-        run(taskScopeSchema, input, async (parsed): Promise<Task> =>
-          client.tasksGetDetails({ ...scope(parsed), taskName: parsed.taskName })
-        ),
-    },
-  ];
+  return ROUTES.map(([operationId, method, suffix]) => {
+    const path = ROOT + suffix;
+    const schema = inputSchemaOf(operationId, path);
+    return {
+      name: operationId
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .toLowerCase(),
+      description: `${DESCRIPTIONS[operationId] ?? operationId} (${method} ${path}).`,
+      method,
+      path,
+      operationId,
+      inputSchema: schema,
+      handler: async (raw: unknown): Promise<McpToolResult> => {
+        const parsed = schema.safeParse(raw);
+        if (!parsed.success) {
+          return errorResult(parsed.error);
+        }
+        try {
+          return textResult(await execute(client, operationId, parsed.data));
+        } catch (error) {
+          return errorResult(error);
+        }
+      },
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -712,5 +496,3 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
-
-export type { ClientOptions };
