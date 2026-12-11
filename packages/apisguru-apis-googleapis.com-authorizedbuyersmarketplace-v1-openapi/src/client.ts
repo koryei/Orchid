@@ -541,15 +541,22 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+/** Build an `AbortError` mirroring the DOMException raised by `fetch`. */
+export function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function parseBody(text: string, ok: boolean, status: number): unknown {
+  if (text.length === 0 || status === 204 || status === 205) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
+      throw new ApiError("Malformed JSON response", status, text.slice(0, 512));
     }
     return text;
   }
@@ -622,6 +629,9 @@ export class AuthorizedBuyersMarketplaceClient {
 
   /** Low-level typed request used by every SDK method and MCP tool. */
   async request<T>(method: string, path: string, call: CallOptions = {}): Promise<T> {
+    if (call.signal?.aborted) {
+      throw abortError();
+    }
     const url = this.buildUrl(path, call.pathParams ?? {}, call.query ?? {});
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
@@ -645,6 +655,9 @@ export class AuthorizedBuyersMarketplaceClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (call.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -660,7 +673,7 @@ export class AuthorizedBuyersMarketplaceClient {
         if (text.length > MAX_RESPONSE_BYTES) {
           throw new ApiError("Response payload too large", response.status, undefined);
         }
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
@@ -673,6 +686,9 @@ export class AuthorizedBuyersMarketplaceClient {
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (call.signal?.aborted) {
+          throw abortError();
         }
         lastError = error;
         if (attempt < this.maxRetries) {
