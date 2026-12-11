@@ -4,7 +4,12 @@
  * Transcribe credentials expire quickly. When many requests run concurrently
  * and the token has expired, every one of them must join a single refresh
  * round-trip instead of stampeding the identity provider.
+ *
+ * Header names and values are validated before use (CRLF injection) and every
+ * token seen by the wrapper is redacted from error messages, so a failing
+ * identity provider can never leak credentials into a log.
  */
+import { redactSecrets, sanitizeHeader } from "./guard";
 
 /** Supplies bearer-like credentials for outgoing requests. */
 export interface TokenSource {
@@ -83,21 +88,48 @@ export function withAuth(
   options: AuthOptions = {}
 ): typeof globalThis.fetch {
   const headerName = options.headerName ?? "Authorization";
+  sanitizeHeader(headerName, "");
   const format = options.format ?? ((token: string): string => `Bearer ${token}`);
   const retryOnUnauthorized = options.retryOnUnauthorized ?? true;
+  const seen: string[] = [];
+  const remember = (token: string): void => {
+    if (token.length >= 4 && !seen.includes(token)) {
+      seen.push(token);
+    }
+  };
+  const scrub = (error: unknown): Error => {
+    const message = error instanceof Error ? error.message : String(error);
+    return new Error(redactSecrets(message, seen));
+  };
   const impl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const send = async (token: string): Promise<Response> => {
+      remember(token);
       const headers = new Headers(init?.headers);
-      headers.set(headerName, format(token));
-      return base(input, { ...init, headers });
+      headers.set(headerName, sanitizeHeader(headerName, format(token)));
+      try {
+        return await base(input, { ...init, headers });
+      } catch (error) {
+        throw scrub(error);
+      }
     };
-    const used = await source.getToken();
+    let used: string;
+    try {
+      used = await source.getToken();
+    } catch {
+      throw new Error("Token refresh failed");
+    }
     const first = await send(used);
     if (first.status !== 401 || !retryOnUnauthorized) {
       return first;
     }
     source.invalidate?.(used);
-    return send(await source.getToken());
+    let refreshed: string;
+    try {
+      refreshed = await source.getToken();
+    } catch {
+      throw new Error("Token refresh failed");
+    }
+    return send(refreshed);
   };
   return impl as typeof globalThis.fetch;
 }

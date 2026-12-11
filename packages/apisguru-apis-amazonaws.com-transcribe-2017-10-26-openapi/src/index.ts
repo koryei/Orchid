@@ -26,6 +26,21 @@ export type {
   VocabularyState,
 } from "./transport";
 
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_JSON_STRING,
+  UNSAFE_KEYS,
+  assertHttpUrl,
+  assertQueryPair,
+  assertSafeJson,
+  assertSafePath,
+  redactSecrets,
+  sanitizeHeader,
+  sanitizeHeaders,
+  unsafeJsonReason,
+} from "./guard";
+
 export { OPERATION_IDS, PAGINATED, ROOT_PATH, SDK_ENDPOINTS, TARGET_PREFIX, endpointFor } from "./endpoints";
 
 export type { EndpointSpec, SdkEndpoint, TranscribeOperation } from "./endpoints";

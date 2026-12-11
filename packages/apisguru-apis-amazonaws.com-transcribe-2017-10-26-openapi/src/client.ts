@@ -7,8 +7,9 @@
  * each operation maps 1:1 to a documented `/#X-Amz-Target=Transcribe.<Op>` path
  * of `specs/valid/apisguru-apis-amazonaws.com-transcribe-2017-10-26-openapi.json`.
  *
- * The typed method surface is declared once as an interface and installed from
- * a method table, so no endpoint body is written out by hand.
+ * Every user-controlled value (base URL, query parameter, header, JSON body) is
+ * checked by `./guard` before it reaches the wire, and header values are
+ * redacted from every error message.
  */
 import {
   PAGINATED,
@@ -31,10 +32,18 @@ import {
   type RequestOptions,
   type TranscribeClientConfig,
 } from "./transport";
+import {
+  assertHttpUrl,
+  assertQueryPair,
+  assertSafeJson,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./guard";
 import type { TranscribeInputs } from "./types";
 
 export * from "./transport";
 export * from "./endpoints";
+export * from "./guard";
 export type {
   TranscribeInputs,
   CreateCallAnalyticsCategoryInput,
@@ -119,11 +128,16 @@ export class TranscribeClient {
 
   constructor(config: TranscribeClientConfig = {}) {
     const region = config.region ?? "us-east-1";
-    this.baseUrl = (config.baseUrl ?? `https://transcribe.${region}.amazonaws.com`).replace(
+    const rawBase = (config.baseUrl ?? `https://transcribe.${region}.amazonaws.com`).replace(
       /\/+$/,
       ""
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertHttpUrl(rawBase);
+    this.baseUrl = rawBase;
+    this.defaultHeaders = sanitizeHeaders({
+      Accept: "application/json",
+      ...config.headers,
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -151,9 +165,17 @@ export class TranscribeClient {
     options?: RequestOptions
   ): Promise<T> {
     const { query, body } = splitQuery(operationId, input);
+    assertSafeJson(body, "request payload");
+    const extraHeaders = sanitizeHeaders(options?.headers);
+    const secrets: string[] = [
+      ...Object.values(this.defaultHeaders),
+      ...Object.values(extraHeaders),
+    ];
+    const scrub = (message: string): string => redactSecrets(message, secrets);
     const url = new URL(this.buildUrl(ROOT_PATH));
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
+        assertQueryPair(key, String(value));
         url.searchParams.set(key, String(value));
       }
     }
@@ -177,7 +199,7 @@ export class TranscribeClient {
         const headers = new Headers(this.defaultHeaders);
         headers.set("Content-Type", "application/x-amz-json-1.1");
         headers.set("X-Amz-Target", `Transcribe.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url.toString(), {
@@ -209,7 +231,9 @@ export class TranscribeClient {
         }
         lastError = timedOut
           ? new Error(`Request for ${operationId} timed out after ${this.timeoutMs}ms`)
-          : error;
+          : error instanceof Error
+            ? new Error(scrub(error.message))
+            : new Error(scrub(String(error)));
         if (timedOut || isAborted(external)) {
           throw lastError;
         }

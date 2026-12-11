@@ -1,7 +1,12 @@
 /**
  * Transport primitives shared by the SDK and its chaos suite: URL handling,
  * retry policy, timeouts and body parsing.
+ *
+ * Every value that reaches a URL or a header passes a guard from `./guard`, so
+ * a hostile path, query parameter or header can never escape the pinned origin
+ * or inject a second header line.
  */
+import { assertHttpUrl, assertQueryPair, assertSafePath } from "./guard";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -38,15 +43,17 @@ export function regionEndpoint(region: string = DEFAULT_REGION): string {
 export const DEFAULT_BASE_URL = regionEndpoint();
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled, traversal or control-character paths that would escape
+ * the base origin (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const base = assertHttpUrl(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  assertSafePath(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -64,7 +71,9 @@ export function appendQuery(
     if (value === undefined || value === "") {
       continue;
     }
-    entries.push([key, String(value)]);
+    const text = String(value);
+    assertQueryPair(key, text);
+    entries.push([key, text]);
   }
   if (entries.length === 0) {
     return path;
@@ -144,12 +153,14 @@ export function isAborted(signal: AbortSignal | undefined): boolean {
  *
  * A `Retry-After` header wins, but is capped relative to the configured base
  * delay so a hostile or misconfigured server cannot park a request for an hour.
+ * Negative, infinite and non-numeric values are ignored.
  */
 export function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const base = Number.isFinite(baseDelayMs) && baseDelayMs > 0 ? baseDelayMs : 1;
+  const cap = base * 20;
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  const cap = baseDelayMs * 20;
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, cap);
   }
-  return Math.min(baseDelayMs * (attempt + 1), cap);
+  return Math.min(base * (attempt + 1), cap);
 }

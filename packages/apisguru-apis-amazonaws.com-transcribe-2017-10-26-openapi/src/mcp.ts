@@ -5,9 +5,15 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  * Endpoint metadata is read from `SDK_ENDPOINTS`, so the tool surface can never
  * drift from the SDK surface.
+ *
+ * Hostile-input handling: objects are built with {@link strictObject}, which
+ * drops `__proto__`/`constructor`/`prototype` keys instead of merging them, free
+ * form JSON is depth- and size-bounded before Zod walks it, and handler errors
+ * carry neither the offending input nor any credential.
  */
 import { z } from "zod";
 import { SDK_ENDPOINTS, TranscribeClient } from "./client";
+import { UNSAFE_KEYS, unsafeJsonReason } from "./guard";
 import type { JsonObject } from "./transport";
 
 const NAME = z
@@ -72,28 +78,67 @@ const STATE = z
   .enum(["PENDING", "READY", "FAILED"])
   .optional()
   .describe("Only return vocabularies in this processing state.");
-const MEDIA = z
-  .object({
+
+/** Copies only own enumerable entries, so no key can reach a prototype. */
+function copyOwn(value: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!UNSAFE_KEYS.has(key)) {
+      Object.defineProperty(clean, key, {
+        value: item,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return clean;
+}
+
+/** Builds a strict object schema that can never pollute a prototype. */
+function strictObject(shape: z.ZodRawShape, description?: string): z.ZodTypeAny {
+  const schema = z
+    .object(shape)
+    .strict()
+    .transform((value: Record<string, unknown>) => copyOwn(value));
+  return description === undefined ? schema : schema.describe(description);
+}
+
+/** Depth- and size-limited free-form JSON value. */
+const BOUNDED_JSON: z.ZodTypeAny = z
+  .unknown()
+  .superRefine((value: unknown, ctx: z.RefinementCtx) => {
+    if (value === undefined) {
+      return;
+    }
+    const reason = unsafeJsonReason(value);
+    if (reason !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `unsafe JSON: ${reason}` });
+    }
+  });
+
+const MEDIA = strictObject(
+  {
     MediaFileUri: z.string().min(1).max(2000).optional(),
     RedactedMediaFileUri: z.string().min(1).max(2000).optional(),
-  })
-  .strict()
-  .describe("Amazon S3 location of the media file to transcribe.");
-const TAG = z
-  .object({ Key: z.string().min(1).max(128), Value: z.string().max(256) })
-  .strict()
-  .describe("A key/value tag attached to a Transcribe resource.");
+  },
+  "Amazon S3 location of the media file to transcribe."
+);
+const TAG = strictObject(
+  { Key: z.string().min(1).max(128), Value: z.string().max(256) },
+  "A key/value tag attached to a Transcribe resource."
+);
 const TAGS = z.array(TAG).min(1).max(200).optional().describe("Tags attached to the resource.");
 const TAG_KEYS = z
   .array(z.string().min(1).max(128))
   .min(1)
   .max(50)
   .describe("Tag keys to remove from the resource.");
-const JSON_PAYLOAD = z
-  .record(z.unknown())
-  .describe("Nested JSON structure as documented by the Amazon Transcribe API reference.");
+const JSON_PAYLOAD = BOUNDED_JSON.describe(
+  "Nested JSON structure as documented by the Amazon Transcribe API reference."
+);
 const JSON_LIST = z
-  .array(z.record(z.unknown()))
+  .array(BOUNDED_JSON)
   .min(1)
   .describe("Non-empty list of nested JSON structures as documented by the API reference.");
 const PHRASES = z
@@ -112,7 +157,18 @@ const OPTIONAL_KMS = z
   .optional()
   .describe("KMS key id, alias or ARN used to encrypt the output.");
 const KMS_CONTEXT = z
-  .record(z.string().min(1).max(2000))
+  .record(z.string().max(2000))
+  .superRefine((value: Record<string, string>, ctx: z.RefinementCtx) => {
+    for (const key of Object.keys(value)) {
+      if (UNSAFE_KEYS.has(key) || key.length > 200) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "unsafe encryption context key",
+        });
+        return;
+      }
+    }
+  })
   .optional()
   .describe("Up to 10 plain-text encryption context key/value pairs.");
 const OUTPUT_KEY = z
@@ -157,7 +213,7 @@ const SUMMARIES: Readonly<Record<string, string>> = {
   DeleteMedicalVocabulary: "Deletes a custom medical vocabulary by name.",
   DeleteTranscriptionJob: "Deletes a transcription job by name.",
   DeleteVocabulary: "Deletes a custom vocabulary by name.",
-  DeleteVocabularyFilter: "Deletes a custom vocabulary filter by name.",
+  DeleteVocabularyFilter: "Deletes a vocabulary filter by name.",
   DescribeLanguageModel: "Returns details about a custom language model.",
   GetCallAnalyticsCategory: "Returns the rules and properties of a Call Analytics category.",
   GetCallAnalyticsJob: "Returns status and transcript URIs of a Call Analytics job.",
@@ -185,18 +241,6 @@ const SUMMARIES: Readonly<Record<string, string>> = {
   UpdateVocabulary: "Overwrites an existing custom vocabulary.",
   UpdateVocabularyFilter: "Overwrites an existing custom vocabulary filter.",
 };
-
-/** Operations whose schema accepts an empty payload (everything optional). */
-const ALL_OPTIONAL = new Set([
-  "ListCallAnalyticsCategories",
-  "ListCallAnalyticsJobs",
-  "ListLanguageModels",
-  "ListMedicalTranscriptionJobs",
-  "ListMedicalVocabularies",
-  "ListTranscriptionJobs",
-  "ListVocabularies",
-  "ListVocabularyFilters",
-]);
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -317,7 +361,7 @@ function shapeFor(operationId: string): z.ZodRawShape {
         OutputEncryptionKMSKeyId: OPTIONAL_KMS,
         DataAccessRoleArn: DATA_ROLE,
         Settings: JSON_PAYLOAD.optional(),
-        ChannelDefinitions: z.array(z.record(z.unknown())).min(2).max(2).optional(),
+        ChannelDefinitions: z.array(BOUNDED_JSON).min(2).max(2).optional(),
       };
     case "StartMedicalTranscriptionJob":
       return {
@@ -357,7 +401,7 @@ function shapeFor(operationId: string): z.ZodRawShape {
         Subtitles: JSON_PAYLOAD.optional(),
         Tags: TAGS,
         LanguageIdSettings: JSON_PAYLOAD.optional(),
-        ToxicityDetection: z.array(z.record(z.unknown())).optional(),
+        ToxicityDetection: z.array(BOUNDED_JSON).optional(),
       };
     case "UpdateCallAnalyticsCategory":
       return { CategoryName: NAME, Rules: JSON_LIST, InputType: INPUT_TYPE };
@@ -388,7 +432,7 @@ function buildTool(endpoint: {
   readonly path: string;
   readonly operationId: string;
 }): McpTool {
-  const schema = z.object(shapeFor(endpoint.operationId)).strict();
+  const schema = strictObject(shapeFor(endpoint.operationId));
   const summary = SUMMARIES[endpoint.operationId] ?? `Calls ${endpoint.operationId}.`;
   return {
     name: endpoint.operationId,
