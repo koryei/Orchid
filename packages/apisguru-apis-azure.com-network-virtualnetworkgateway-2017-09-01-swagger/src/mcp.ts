@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
-  type AzureResource,
   type ClientOptions,
   type ResourceGroupScope,
 } from "./client";
@@ -41,71 +40,117 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetworkgateway-2017-09-01-swagger";
 const SERVER_VERSION = "0.0.1";
-const BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network";
+const R = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network";
+const C = `${R}/connections/{virtualNetworkGatewayConnectionName}`;
+const L = `${R}/localNetworkGateways/{localNetworkGatewayName}`;
+const G = `${R}/virtualNetworkGateways/{virtualNetworkGatewayName}`;
 
-const scopeSchema = z
-  .object({
+/** `METHOD path operationId` rows; the single source of truth for the tools. */
+const OPERATIONS: readonly string[] = [
+  `GET ${R}/connections VirtualNetworkGatewayConnections_List`,
+  `DELETE ${C} VirtualNetworkGatewayConnections_Delete`,
+  `GET ${C} VirtualNetworkGatewayConnections_Get`,
+  `PATCH ${C} VirtualNetworkGatewayConnections_UpdateTags`,
+  `PUT ${C} VirtualNetworkGatewayConnections_CreateOrUpdate`,
+  `GET ${C}/sharedkey VirtualNetworkGatewayConnections_GetSharedKey`,
+  `PUT ${C}/sharedkey VirtualNetworkGatewayConnections_SetSharedKey`,
+  `POST ${C}/sharedkey/reset VirtualNetworkGatewayConnections_ResetSharedKey`,
+  `POST ${C}/vpndeviceconfigurationscript VirtualNetworkGateways_VpnDeviceConfigurationScript`,
+  `GET ${R}/localNetworkGateways LocalNetworkGateways_List`,
+  `DELETE ${L} LocalNetworkGateways_Delete`,
+  `GET ${L} LocalNetworkGateways_Get`,
+  `PATCH ${L} LocalNetworkGateways_UpdateTags`,
+  `PUT ${L} LocalNetworkGateways_CreateOrUpdate`,
+  `GET ${R}/virtualNetworkGateways VirtualNetworkGateways_List`,
+  `DELETE ${G} VirtualNetworkGateways_Delete`,
+  `GET ${G} VirtualNetworkGateways_Get`,
+  `PATCH ${G} VirtualNetworkGateways_UpdateTags`,
+  `PUT ${G} VirtualNetworkGateways_CreateOrUpdate`,
+  `GET ${G}/connections VirtualNetworkGateways_ListConnections`,
+  `POST ${G}/generatevpnclientpackage VirtualNetworkGateways_Generatevpnclientpackage`,
+  `POST ${G}/generatevpnprofile VirtualNetworkGateways_GenerateVpnProfile`,
+  `POST ${G}/getAdvertisedRoutes VirtualNetworkGateways_GetAdvertisedRoutes`,
+  `POST ${G}/getBgpPeerStatus VirtualNetworkGateways_GetBgpPeerStatus`,
+  `POST ${G}/getLearnedRoutes VirtualNetworkGateways_GetLearnedRoutes`,
+  `POST ${G}/getvpnprofilepackageurl VirtualNetworkGateways_GetVpnProfilePackageUrl`,
+  `POST ${G}/reset VirtualNetworkGateways_Reset`,
+  `POST ${G}/supportedvpndevices VirtualNetworkGateways_SupportedVpnDevices`,
+];
+
+/** Optional query parameters per trailing path segment. */
+const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  getAdvertisedRoutes: ["peer"],
+  getBgpPeerStatus: ["peer"],
+  reset: ["gatewayVip"],
+};
+
+/** POST operations that take no request body. */
+const BODYLESS = [
+  "getAdvertisedRoutes",
+  "getBgpPeerStatus",
+  "getLearnedRoutes",
+  "getvpnprofilepackageurl",
+  "reset",
+  "supportedvpndevices",
+];
+
+const PATH_PARAM_NAMES: Readonly<Record<string, string>> = {
+  virtualNetworkGatewayConnectionName: "Virtual network gateway connection name",
+  localNetworkGatewayName: "Local network gateway name",
+  virtualNetworkGatewayName: "Virtual network gateway name",
+};
+
+const bodySchema = z.record(z.string(), z.unknown()).describe("JSON request body of the operation");
+
+function toSnake(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toLowerCase();
+}
+
+function lastSegment(path: string): string {
+  const parts = path.split("/");
+  return parts[parts.length - 1] ?? "";
+}
+
+function pathParamNames(path: string): string[] {
+  const names: string[] = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1] ?? "";
+    if (name !== "subscriptionId" && name !== "resourceGroupName") {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+function hasBody(method: string, path: string): boolean {
+  if (method === "PUT" || method === "PATCH") {
+    return true;
+  }
+  return method === "POST" && !BODYLESS.includes(lastSegment(path));
+}
+
+function buildSchema(method: string, path: string): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {
     subscriptionId: z.string().min(1).optional().describe("Azure subscription id (overrides the client default)"),
     resourceGroupName: z.string().min(1).describe("Name of the Azure resource group"),
-  })
-  .strict();
-
-const tagsBodySchema = z
-  .object({
-    tags: z.record(z.string(), z.string()).optional().describe("Resource tags to apply"),
-  })
-  .strict();
-
-const resourceBodySchema = z
-  .object({
-    id: z.string().optional().describe("Resource ID"),
-    name: z.string().optional().describe("Resource name"),
-    type: z.string().optional().describe("Resource type"),
-    location: z.string().optional().describe("Resource location"),
-    etag: z.string().optional().describe("Resource etag"),
-    tags: z.record(z.string(), z.string()).optional().describe("Resource tags"),
-    properties: z.record(z.string(), z.unknown()).optional().describe("Resource-specific properties"),
-  })
-  .strict();
-
-const sharedKeyBodySchema = z
-  .object({
-    value: z.string().min(1).describe("The virtual network connection shared key value"),
-  })
-  .strict();
-
-const resetSharedKeyBodySchema = z
-  .object({
-    keyLength: z.number().int().min(1).max(128).describe("Desired shared key length, between 1 and 128"),
-  })
-  .strict();
-
-const vpnClientParametersSchema = z
-  .object({
-    authenticationMethod: z.enum(["EAPTLS", "EAPMSCHAPv2"]).optional().describe("VPN client authentication method"),
-    clientRootCertificates: z
-      .array(z.string().min(1))
-      .optional()
-      .describe("Client root certificate public data as Base-64 strings"),
-    processorArchitecture: z.enum(["Amd64", "X86"]).optional().describe("VPN client processor architecture"),
-    radiusServerAuthCertificate: z
-      .string()
-      .optional()
-      .describe("Radius server authentication certificate as a Base-64 encoded string"),
-  })
-  .strict();
-
-const vpnDeviceScriptParametersSchema = z
-  .object({
-    deviceFamily: z.string().optional().describe("The device family for the vpn device"),
-    firmwareVersion: z.string().optional().describe("The firmware version for the vpn device"),
-    vendor: z.string().optional().describe("The vendor for the vpn device"),
-  })
-  .strict();
+  };
+  for (const name of pathParamNames(path)) {
+    shape[name] = z.string().min(1).describe(PATH_PARAM_NAMES[name] ?? name);
+  }
+  for (const name of QUERY_PARAMS[lastSegment(path)] ?? []) {
+    shape[name] = z.string().min(1).optional().describe(`Optional \`${name}\` query parameter`);
+  }
+  if (hasBody(method, path)) {
+    shape.body = bodySchema;
+  }
+  return z.object(shape).strict();
+}
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data ?? null) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -117,31 +162,42 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-interface ToolDefinition<Schema extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly execute: (input: z.infer<Schema>) => Promise<unknown>;
+function scopeOf(input: ResourceGroupScope): ResourceGroupScope {
+  return { subscriptionId: input.subscriptionId, resourceGroupName: input.resourceGroupName };
 }
 
-function defineTool<Schema extends z.ZodTypeAny>(definition: ToolDefinition<Schema>): McpTool<Schema> {
+function buildTool(client: OrchidClient, row: string): McpTool {
+  const [method = "", path = "", operationId = ""] = row.split(" ");
+  const inputSchema = buildSchema(method, path);
   return {
-    name: definition.name,
-    description: definition.description,
-    method: definition.method,
-    path: definition.path,
-    operationId: definition.operationId,
-    inputSchema: definition.inputSchema,
+    name: toSnake(operationId),
+    description: `${operationId}: ${method} ${path}`,
+    method,
+    path,
+    operationId,
+    inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      const parsed = definition.inputSchema.safeParse(input);
+      const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);
       }
+      const data = parsed.data as Record<string, unknown>;
+      const scope = scopeOf({
+        subscriptionId: typeof data.subscriptionId === "string" ? data.subscriptionId : undefined,
+        resourceGroupName: String(data.resourceGroupName),
+      });
+      const params: Record<string, string> = {};
+      for (const name of pathParamNames(path)) {
+        params[name] = String(data[name]);
+      }
+      for (const name of QUERY_PARAMS[lastSegment(path)] ?? []) {
+        const value = data[name];
+        if (typeof value === "string") {
+          params[name] = value;
+        }
+      }
       try {
-        return textResult(await definition.execute(parsed.data));
+        return textResult(await client.call(method, path, scope, params, data.body));
       } catch (error) {
         return errorResult(error);
       }
@@ -149,429 +205,9 @@ function defineTool<Schema extends z.ZodTypeAny>(definition: ToolDefinition<Sche
   };
 }
 
-function scopeOf(input: ResourceGroupScope): ResourceGroupScope {
-  return { subscriptionId: input.subscriptionId, resourceGroupName: input.resourceGroupName };
-}
-
-function resourceOf(input: { body: AzureResource }): AzureResource {
-  return input.body;
-}
-
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    defineTool({
-      name: "virtual_network_gateway_connections_list",
-      description: "List every virtual network gateway connection in a resource group.",
-      method: "GET",
-      path: `${BASE}/connections`,
-      operationId: "VirtualNetworkGatewayConnections_List",
-      inputSchema: scopeSchema,
-      execute: (input) => client.virtualNetworkGatewayConnectionsList(scopeOf(input)),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_delete",
-      description: "Delete the specified virtual network gateway connection.",
-      method: "DELETE",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}`,
-      operationId: "VirtualNetworkGatewayConnections_Delete",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsDelete(scopeOf(input), input.virtualNetworkGatewayConnectionName),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_get",
-      description: "Get the specified virtual network gateway connection by resource group.",
-      method: "GET",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}`,
-      operationId: "VirtualNetworkGatewayConnections_Get",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsGet(scopeOf(input), input.virtualNetworkGatewayConnectionName),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_update_tags",
-      description: "Update the tags of a virtual network gateway connection.",
-      method: "PATCH",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}`,
-      operationId: "VirtualNetworkGatewayConnections_UpdateTags",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-          body: tagsBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsUpdateTags(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName,
-          input.body
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_create_or_update",
-      description: "Create or update a virtual network gateway connection in a resource group.",
-      method: "PUT",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}`,
-      operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-          body: resourceBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsCreateOrUpdate(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName,
-          resourceOf(input)
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_get_shared_key",
-      description: "Retrieve the shared key of a virtual network gateway connection.",
-      method: "GET",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}/sharedkey`,
-      operationId: "VirtualNetworkGatewayConnections_GetSharedKey",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsGetSharedKey(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_set_shared_key",
-      description: "Set the shared key of a virtual network gateway connection.",
-      method: "PUT",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}/sharedkey`,
-      operationId: "VirtualNetworkGatewayConnections_SetSharedKey",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-          body: sharedKeyBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsSetSharedKey(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName,
-          input.body
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateway_connections_reset_shared_key",
-      description: "Reset the shared key of a virtual network gateway connection.",
-      method: "POST",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}/sharedkey/reset`,
-      operationId: "VirtualNetworkGatewayConnections_ResetSharedKey",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-          body: resetSharedKeyBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewayConnectionsResetSharedKey(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName,
-          input.body
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_vpn_device_configuration_script",
-      description: "Get an XML representation of the VPN device configuration script.",
-      method: "POST",
-      path: `${BASE}/connections/{virtualNetworkGatewayConnectionName}/vpndeviceconfigurationscript`,
-      operationId: "VirtualNetworkGateways_VpnDeviceConfigurationScript",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayConnectionName: z.string().min(1).describe("Virtual network gateway connection name"),
-          body: vpnDeviceScriptParametersSchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysVpnDeviceConfigurationScript(
-          scopeOf(input),
-          input.virtualNetworkGatewayConnectionName,
-          input.body
-        ),
-    }),
-    defineTool({
-      name: "local_network_gateways_list",
-      description: "List every local network gateway in a resource group.",
-      method: "GET",
-      path: `${BASE}/localNetworkGateways`,
-      operationId: "LocalNetworkGateways_List",
-      inputSchema: scopeSchema,
-      execute: (input) => client.localNetworkGatewaysList(scopeOf(input)),
-    }),
-    defineTool({
-      name: "local_network_gateways_delete",
-      description: "Delete the specified local network gateway.",
-      method: "DELETE",
-      path: `${BASE}/localNetworkGateways/{localNetworkGatewayName}`,
-      operationId: "LocalNetworkGateways_Delete",
-      inputSchema: scopeSchema
-        .extend({
-          localNetworkGatewayName: z.string().min(1).describe("Local network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.localNetworkGatewaysDelete(scopeOf(input), input.localNetworkGatewayName),
-    }),
-    defineTool({
-      name: "local_network_gateways_get",
-      description: "Get the specified local network gateway in a resource group.",
-      method: "GET",
-      path: `${BASE}/localNetworkGateways/{localNetworkGatewayName}`,
-      operationId: "LocalNetworkGateways_Get",
-      inputSchema: scopeSchema
-        .extend({
-          localNetworkGatewayName: z.string().min(1).describe("Local network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.localNetworkGatewaysGet(scopeOf(input), input.localNetworkGatewayName),
-    }),
-    defineTool({
-      name: "local_network_gateways_update_tags",
-      description: "Update the tags of a local network gateway.",
-      method: "PATCH",
-      path: `${BASE}/localNetworkGateways/{localNetworkGatewayName}`,
-      operationId: "LocalNetworkGateways_UpdateTags",
-      inputSchema: scopeSchema
-        .extend({
-          localNetworkGatewayName: z.string().min(1).describe("Local network gateway name"),
-          body: tagsBodySchema,
-        })
-        .strict(),
-      execute: (input) => client.localNetworkGatewaysUpdateTags(scopeOf(input), input.localNetworkGatewayName, input.body),
-    }),
-    defineTool({
-      name: "local_network_gateways_create_or_update",
-      description: "Create or update a local network gateway in a resource group.",
-      method: "PUT",
-      path: `${BASE}/localNetworkGateways/{localNetworkGatewayName}`,
-      operationId: "LocalNetworkGateways_CreateOrUpdate",
-      inputSchema: scopeSchema
-        .extend({
-          localNetworkGatewayName: z.string().min(1).describe("Local network gateway name"),
-          body: resourceBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.localNetworkGatewaysCreateOrUpdate(scopeOf(input), input.localNetworkGatewayName, resourceOf(input)),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_list",
-      description: "List every virtual network gateway in a resource group.",
-      method: "GET",
-      path: `${BASE}/virtualNetworkGateways`,
-      operationId: "VirtualNetworkGateways_List",
-      inputSchema: scopeSchema,
-      execute: (input) => client.virtualNetworkGatewaysList(scopeOf(input)),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_delete",
-      description: "Delete the specified virtual network gateway.",
-      method: "DELETE",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}`,
-      operationId: "VirtualNetworkGateways_Delete",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.virtualNetworkGatewaysDelete(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_get",
-      description: "Get the specified virtual network gateway by resource group.",
-      method: "GET",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}`,
-      operationId: "VirtualNetworkGateways_Get",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.virtualNetworkGatewaysGet(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_update_tags",
-      description: "Update the tags of a virtual network gateway.",
-      method: "PATCH",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}`,
-      operationId: "VirtualNetworkGateways_UpdateTags",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          body: tagsBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysUpdateTags(scopeOf(input), input.virtualNetworkGatewayName, input.body),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_create_or_update",
-      description: "Create or update a virtual network gateway in a resource group.",
-      method: "PUT",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}`,
-      operationId: "VirtualNetworkGateways_CreateOrUpdate",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          body: resourceBodySchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysCreateOrUpdate(scopeOf(input), input.virtualNetworkGatewayName, resourceOf(input)),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_list_connections",
-      description: "List every connection of a virtual network gateway.",
-      method: "GET",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/connections`,
-      operationId: "VirtualNetworkGateways_ListConnections",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.virtualNetworkGatewaysListConnections(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_generate_vpn_client_package",
-      description: "Generate a VPN client package for a P2S client of the virtual network gateway.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/generatevpnclientpackage`,
-      operationId: "VirtualNetworkGateways_Generatevpnclientpackage",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          body: vpnClientParametersSchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysGenerateVpnClientPackage(
-          scopeOf(input),
-          input.virtualNetworkGatewayName,
-          input.body
-        ),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_generate_vpn_profile",
-      description: "Generate a VPN profile for a P2S client (IKEv2 and radius authentication).",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/generatevpnprofile`,
-      operationId: "VirtualNetworkGateways_GenerateVpnProfile",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          body: vpnClientParametersSchema,
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysGenerateVpnProfile(scopeOf(input), input.virtualNetworkGatewayName, input.body),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_get_advertised_routes",
-      description: "List the routes the virtual network gateway advertises to the given peer.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/getAdvertisedRoutes`,
-      operationId: "VirtualNetworkGateways_GetAdvertisedRoutes",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          peer: z.string().min(1).describe("IP address of the peer"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysGetAdvertisedRoutes(scopeOf(input), input.virtualNetworkGatewayName, input.peer),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_get_bgp_peer_status",
-      description: "Retrieve the status of all BGP peers of the virtual network gateway.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/getBgpPeerStatus`,
-      operationId: "VirtualNetworkGateways_GetBgpPeerStatus",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          peer: z.string().min(1).optional().describe("IP address of the peer to retrieve the status of"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysGetBgpPeerStatus(scopeOf(input), input.virtualNetworkGatewayName, input.peer),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_get_learned_routes",
-      description: "List the routes the virtual network gateway learned, including BGP peer routes.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/getLearnedRoutes`,
-      operationId: "VirtualNetworkGateways_GetLearnedRoutes",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) => client.virtualNetworkGatewaysGetLearnedRoutes(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_get_vpn_profile_package_url",
-      description: "Get a pre-generated VPN profile package URL for a P2S client.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/getvpnprofilepackageurl`,
-      operationId: "VirtualNetworkGateways_GetVpnProfilePackageUrl",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysGetVpnProfilePackageUrl(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_reset",
-      description: "Reset the primary of the virtual network gateway in a resource group.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/reset`,
-      operationId: "VirtualNetworkGateways_Reset",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-          gatewayVip: z.string().min(1).optional().describe("VIP address for active-active enabled gateways"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysReset(scopeOf(input), input.virtualNetworkGatewayName, input.gatewayVip),
-    }),
-    defineTool({
-      name: "virtual_network_gateways_supported_vpn_devices",
-      description: "Get an XML representation of the supported VPN devices.",
-      method: "POST",
-      path: `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}/supportedvpndevices`,
-      operationId: "VirtualNetworkGateways_SupportedVpnDevices",
-      inputSchema: scopeSchema
-        .extend({
-          virtualNetworkGatewayName: z.string().min(1).describe("Virtual network gateway name"),
-        })
-        .strict(),
-      execute: (input) =>
-        client.virtualNetworkGatewaysSupportedVpnDevices(scopeOf(input), input.virtualNetworkGatewayName),
-    }),
-  ];
+  return OPERATIONS.map((row) => buildTool(client, row));
 }
 
 /** Build a semantic MCP server over an SDK client. */
