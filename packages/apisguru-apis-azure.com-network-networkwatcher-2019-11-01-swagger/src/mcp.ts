@@ -36,21 +36,73 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-networkwatcher-2019-11-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
+/** Maximum accepted length for any Azure resource identifier segment. */
+const MAX_NAME_LENGTH = 128;
+/** Azure resource names never contain separators, control characters or percent escapes. */
+const SAFE_NAME = /^[A-Za-z0-9._()-]+$/;
+/** API version strings are simple date-like tokens. */
+const SAFE_API_VERSION = /^[0-9A-Za-z._-]+$/;
+/** Maximum accepted nesting depth for a tool request body. */
+const MAX_BODY_DEPTH = 32;
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+const nameSchema = (label: string): z.ZodString =>
+  z.string().min(1).max(MAX_NAME_LENGTH).regex(SAFE_NAME).describe(label);
+
+const subscriptionId = nameSchema(
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription."
+);
 const apiVersion = z
   .string()
   .min(1)
+  .max(32)
+  .regex(SAFE_API_VERSION)
   .optional()
   .describe("Client API version, defaults to 2019-11-01.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
-const networkWatcherName = z.string().min(1).describe("The name of the network watcher.");
-const connectionMonitorName = z.string().min(1).describe("The name of the connection monitor.");
-const flowLogName = z.string().min(1).describe("The name of the flow log resource.");
-const packetCaptureName = z.string().min(1).describe("The name of the packet capture session.");
-const body = z.unknown().describe("Request body defined by the OpenAPI operation schema.");
+const resourceGroupName = nameSchema("The name of the resource group.");
+const networkWatcherName = nameSchema("The name of the network watcher.");
+const connectionMonitorName = nameSchema("The name of the connection monitor.");
+const flowLogName = nameSchema("The name of the flow log resource.");
+const packetCaptureName = nameSchema("The name of the packet capture session.");
+
+function inspectPayload(value: unknown, depth: number): string | null {
+  if (depth > MAX_BODY_DEPTH) {
+    return `Request body exceeds maximum nesting depth of ${MAX_BODY_DEPTH}`;
+  }
+  if (value === null || typeof value !== "object") {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const issue = inspectPayload(item, depth + 1);
+      if (issue !== null) {
+        return issue;
+      }
+    }
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      return `Prototype pollution key blocked in request body: ${key}`;
+    }
+    const issue = inspectPayload(record[key], depth + 1);
+    if (issue !== null) {
+      return issue;
+    }
+  }
+  return null;
+}
+
+const body = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    const issue = inspectPayload(value, 0);
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  })
+  .describe("Request body defined by the OpenAPI operation schema.");
 
 const baseShape = { subscriptionId, apiVersion };
 const watcherShape = { ...baseShape, resourceGroupName, networkWatcherName };
@@ -58,13 +110,23 @@ const connectionMonitorShape = { ...watcherShape, connectionMonitorName };
 const flowLogShape = { ...watcherShape, flowLogName };
 const packetCaptureShape = { ...watcherShape, packetCaptureName };
 
+const BEARER_TOKEN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const SECRET_ASSIGNMENT = /(access_token|refresh_token|token|secret|password|sig)(["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/=-]{8,}/gi;
+
+function redact(text: string): string {
+  return text
+    .replace(BEARER_TOKEN, "Bearer [REDACTED]")
+    .replace(SECRET_ASSIGNMENT, "$1$2[REDACTED]");
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
