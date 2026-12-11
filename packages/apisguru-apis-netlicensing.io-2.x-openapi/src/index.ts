@@ -11,6 +11,16 @@ export {
   type FetchLike,
   type FormBody,
   type FormValue,
+  type NetLicensingEnvelope,
+  type NetLicensingInfo,
+  type NetLicensingItem,
+  type PathParams,
+  type QueryValue,
+  type RequestOptions,
+} from "./client";
+
+export {
+  type ClientApi,
   type LicenseCreateParams,
   type LicenseTemplateCreateParams,
   type LicenseTemplateUpdateParams,
@@ -19,21 +29,15 @@ export {
   type LicenseeTransferParams,
   type LicenseeUpdateParams,
   type LicenseeValidateParams,
-  type NetLicensingEnvelope,
-  type NetLicensingInfo,
-  type NetLicensingItem,
-  type PathParams,
   type PaymentMethodUpdateParams,
   type ProductCreateParams,
   type ProductModuleCreateParams,
   type ProductModuleUpdateParams,
   type ProductUpdateParams,
-  type QueryValue,
-  type RequestOptions,
   type TokenCreateParams,
   type TransactionCreateParams,
   type TransactionUpdateParams,
-} from "./client";
+} from "./client-api";
 
 export {
   MAX_PATH_VALUE_LENGTH,
