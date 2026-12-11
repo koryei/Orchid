@@ -192,29 +192,13 @@ interface ParsedArgs {
   body?: unknown;
 }
 
-function checkedPathParams(
-  pathParams: Record<string, string | number> | undefined
-): Record<string, string | number> | undefined {
-  if (pathParams === undefined) {
+function checkedKeys<T>(input: Record<string, T> | undefined, where: string): Record<string, T> | undefined {
+  if (input === undefined) {
     return undefined;
   }
-  const out: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(pathParams)) {
-    assertSafeKey(key, "pathParams");
-    out[key] = value;
-  }
-  return out;
-}
-
-function checkedQuery(
-  query: Record<string, string | number | boolean | null> | undefined
-): Record<string, string | number | boolean | null> | undefined {
-  if (query === undefined) {
-    return undefined;
-  }
-  const out: Record<string, string | number | boolean | null> = {};
-  for (const [key, value] of Object.entries(query)) {
-    assertSafeKey(key, "query");
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(input)) {
+    assertSafeKey(key, where);
     out[key] = value;
   }
   return out;
@@ -226,7 +210,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     const inputSchema = buildInputSchema(endpoint);
     return {
       name: toolName(endpoint, index),
-      description: `${endpoint.method} ${endpoint.path} — ${endpoint.operationId} (ClickSend REST API v3).`,
+      description: `${endpoint.method} ${endpoint.path} (ClickSend REST API v3).`,
       method: endpoint.method,
       path: endpoint.path,
       operationId: endpoint.operationId,
@@ -240,8 +224,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         const args = parsed.data as ParsedArgs;
         try {
           const result = await client.call(endpoint.method, endpoint.path, {
-            pathParams: checkedPathParams(args.pathParams),
-            query: checkedQuery(args.query),
+            pathParams: checkedKeys(args.pathParams, "pathParams"),
+            query: checkedKeys(args.query, "query"),
             body: args.body,
           });
           return textResult(result);
