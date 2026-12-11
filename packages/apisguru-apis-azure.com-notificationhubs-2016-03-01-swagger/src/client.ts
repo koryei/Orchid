@@ -5,10 +5,44 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * The Azure resource model types live in `./types` and are re-exported here.
  */
-
 export type * from "./types";
 
 import type { ClientOptions, EndpointSpec, FetchLike, PathValue, QueryValue, RequestOptions } from "./types";
+import type {
+  CheckAvailabilityParameters,
+  CheckAvailabilityResult,
+  NamespaceAuthorizationRuleParams,
+  NamespaceCreateOrUpdateParameters,
+  NamespaceListResult,
+  NamespaceParams,
+  NamespacePatchParameters,
+  NamespaceResource,
+  NotificationHubAuthorizationRuleParams,
+  NotificationHubCreateOrUpdateParameters,
+  NotificationHubListResult,
+  NotificationHubParams,
+  NotificationHubResource,
+  PnsCredentialsResource,
+  PolicykeyResource,
+  ResourceListKeys,
+  SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+  SharedAccessAuthorizationRuleListResult,
+  SharedAccessAuthorizationRuleResource,
+} from "./types";
+
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2016-03-01";
+const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_DELAY = 2_000;
+const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE = ["__proto__", "constructor", "prototype"];
+
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const CRLF = /[\r\n]/;
+const SLASH = /[/\\]/;
+const ENCODED = /%2e|%2f|%5c|%00/i;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const TOKEN = /bearer\s+[^\s"',;]+/gi;
 
 const R = "/subscriptions/{subscriptionId}/providers/Microsoft.NotificationHubs";
 const N = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NotificationHubs/namespaces";
@@ -76,100 +110,68 @@ export class ApiError extends Error {
   }
 }
 
-const BASE_URL = "https://management.azure.com";
-const API_VERSION = "2016-03-01";
-const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_RETRY_DELAY_MS = 2_000;
-const RETRYABLE = [429, 502, 503, 504];
-const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
-const TOKEN_PATTERN = /bearer\s+[^\s"',;]+/gi;
-const CRLF = /[\r\n]/;
-
-function headerValue(value: string): string {
-  if (CRLF.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in header value");
-  }
-  return value;
+function fail(raw: string): never {
+  throw new Error(`Unsafe path parameter: ${raw}`);
 }
 
-function unsafePathText(text: string): boolean {
-  return (
-    text.includes("..") || text.includes("/") || text.includes("\\") || CONTROL_CHARS.test(text) || ENCODED_TRAVERSAL.test(text)
-  );
+function unsafe(text: string): boolean {
+  return text.includes("..") || SLASH.test(text) || CONTROL.test(text) || ENCODED.test(text);
 }
 
+/** Percent-encode one path parameter, rejecting traversal in every decoded layer. */
 function pathParam(value: PathValue): string {
   const raw = String(value);
-  if (unsafePathText(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
   let layer = raw;
-  for (let round = 0; round < 3; round += 1) {
+  for (;;) {
+    if (unsafe(layer)) {
+      fail(raw);
+    }
     let decoded: string;
     try {
       decoded = decodeURIComponent(layer);
     } catch {
-      throw new Error(`Unsafe path parameter: ${raw}`);
+      fail(raw);
     }
     if (decoded === layer) {
-      break;
-    }
-    if (unsafePathText(decoded)) {
-      throw new Error(`Unsafe path parameter: ${raw}`);
+      return encodeURIComponent(raw);
     }
     layer = decoded;
   }
-  return encodeURIComponent(raw);
 }
 
-/** Deeply copy a JSON-ish value dropping prototype-polluting keys. */
-function cleanPayload(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(cleanPayload);
-  }
-  if (value && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const clean: Record<string, unknown> = {};
-    for (const key of Object.keys(source)) {
-      if (!UNSAFE_KEYS.includes(key)) {
-        clean[key] = cleanPayload(source[key]);
-      }
-    }
-    return clean;
+/** JSON replacer that drops prototype-polluting keys from request bodies. */
+function drop(key: string, value: unknown): unknown {
+  return UNSAFE.includes(key) ? undefined : value;
+}
+
+function redact(text: string): string {
+  return text.replace(TOKEN, "Bearer [redacted]");
+}
+
+/** Validate a header value against CRLF and control-character injection. */
+function headerValue(value: string): string {
+  if (CONTROL.test(value)) {
+    throw new Error(CRLF.test(value) ? "Invalid CRLF sequence in header value" : "Invalid control character in header value");
   }
   return value;
 }
 
-function redact(text: string): string {
-  return text.replace(TOKEN_PATTERN, "Bearer [redacted]");
+/** Parse `Retry-After` (delta-seconds or HTTP-date) into capped milliseconds. */
+function retryDelay(value: string | null): number {
+  if (value === null || value.trim() === "") {
+    return 0;
+  }
+  const seconds = Number(value.trim());
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.min(seconds * 1000, MAX_DELAY) : 0;
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) {
+    return 0;
+  }
+  const delta = at - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_DELAY) : 0;
 }
-
-import type {
-  CheckAvailabilityParameters,
-  CheckAvailabilityResult,
-  NamespaceAuthorizationRuleParams,
-  NamespaceCreateOrUpdateParameters,
-  NamespaceListResult,
-  NamespaceParams,
-  NamespacePatchParameters,
-  NamespaceResource,
-  NotificationHubAuthorizationRuleParams,
-  NotificationHubCreateOrUpdateParameters,
-  NotificationHubListResult,
-  NotificationHubParams,
-  NotificationHubResource,
-  PnsCredentialsResource,
-  PolicykeyResource,
-  ResourceListKeys,
-  SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-  SharedAccessAuthorizationRuleListResult,
-  SharedAccessAuthorizationRuleResource,
-} from "./types";
 
 /** Typed surface of every table-driven operation method. */
 export interface OrchidClient {
@@ -246,46 +248,18 @@ export interface OrchidClient {
   getPnsCredentials(params: NotificationHubParams, options?: RequestOptions): Promise<PnsCredentialsResource>;
 }
 
-/** Settle with `promise`, or reject as soon as `signal` aborts. */
-function abortable<T>(promise: Promise<T>, signal: AbortSignal, onAbort: () => Error): Promise<T> {
-  if (signal.aborted) {
-    promise.then(
-      () => undefined,
-      () => undefined
-    );
-    return Promise.reject(onAbort());
-  }
-  return new Promise<T>((resolve, reject) => {
-    const listener = (): void => reject(onAbort());
-    signal.addEventListener("abort", listener, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", listener);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", listener);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    );
-  });
-}
-
-/** Parse `Retry-After` (delta-seconds or HTTP-date) into milliseconds. */
-function retryAfterMs(value: string | null): number {
-  if (value === null || value.trim() === "") {
-    return 0;
-  }
-  const seconds = Number(value.trim());
-  if (Number.isFinite(seconds)) {
-    return seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_DELAY_MS) : 0;
-  }
-  const at = Date.parse(value);
-  if (Number.isNaN(at)) {
-    return 0;
-  }
-  const delta = at - Date.now();
-  return delta > 0 ? Math.min(delta, MAX_RETRY_DELAY_MS) : 0;
+/** Immutable per-client settings resolved from `ClientOptions`. */
+interface Settings {
+  readonly baseUrl: string;
+  readonly subscriptionId: string;
+  readonly apiVersion: string;
+  readonly accessToken: ClientOptions["accessToken"];
+  readonly headers: Readonly<Record<string, string>>;
+  readonly timeoutMs: number;
+  readonly maxRetries: number;
+  readonly baseDelayMs: number;
+  readonly maxResponseBytes: number;
+  readonly fetchFn: FetchLike;
 }
 
 /**
@@ -298,37 +272,34 @@ function retryAfterMs(value: string | null): number {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxResponseBytes: number;
-  private readonly fetchFn: FetchLike;
+  private readonly cfg: Settings;
   private pendingToken: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     const rawBase = options.baseUrl ?? BASE_URL;
-    let parsedBase: URL | null = null;
+    let parsed: URL | null = null;
     try {
-      parsedBase = new URL(rawBase);
+      parsed = new URL(rawBase);
     } catch {
-      parsedBase = null;
+      parsed = null;
     }
-    if (parsedBase && (parsedBase.username || parsedBase.password)) {
+    if (parsed && (parsed.username || parsed.password)) {
       throw new Error("Credentials in base URL are not allowed");
     }
     this.baseUrl = rawBase;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxResponseBytes = options.maxResponseBytes ?? MAX_BYTES;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.cfg = {
+      baseUrl: rawBase,
+      subscriptionId: this.subscriptionId,
+      apiVersion: options.apiVersion ?? API_VERSION,
+      accessToken: options.accessToken,
+      headers: options.headers ?? {},
+      timeoutMs: options.timeoutMs ?? 15_000,
+      maxRetries: options.maxRetries ?? 2,
+      baseDelayMs: options.baseDelayMs ?? 50,
+      maxResponseBytes: options.maxResponseBytes ?? MAX_BYTES,
+      fetchFn: options.fetch ?? globalThis.fetch,
+    };
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -354,7 +325,7 @@ export class OrchidClient {
       throw new Error("URL origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (UNSAFE_KEYS.includes(key)) {
+      if (UNSAFE.includes(key)) {
         throw new Error(`Unsafe query parameter: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -372,26 +343,27 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<unknown> {
+    const cfg = this.cfg;
     const url = this.buildUrl(
       pathTemplate,
       { subscriptionId: options.subscriptionId, ...pathParams },
-      { "api-version": options.apiVersion ?? this.apiVersion }
+      { "api-version": options.apiVersion ?? cfg.apiVersion }
     );
-    const payload = body === undefined ? undefined : JSON.stringify(cleanPayload(body));
+    const payload = body === undefined ? undefined : JSON.stringify(body, drop);
     const caller = options.signal;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= cfg.maxRetries; attempt += 1) {
       if (caller?.aborted) {
         throw new Error("Request aborted by caller");
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      caller?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+      const forward = (): void => controller.abort();
+      caller?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) {
+        for (const [key, value] of Object.entries(cfg.headers)) {
+          if (!HEADER_NAME.test(key)) {
             throw new Error("Invalid header name");
           }
           headers.set(key, headerValue(value));
@@ -405,14 +377,10 @@ export class OrchidClient {
           headers.set("Authorization", headerValue(`Bearer ${token}`));
         }
 
-        const response = await abortable(
-          this.fetchFn(url, { method, headers, body: payload, signal: controller.signal }),
-          controller.signal,
-          () => new Error(`${caller?.aborted ? "Request aborted by caller" : "Request timed out"} after ${method} ${pathTemplate}`)
-        );
+        const response = await cfg.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const declared = Number(response.headers.get("Content-Length") ?? "0");
-        const text = await abortable(response.text(), controller.signal, () => new Error("Request timed out while reading body"));
-        if ((Number.isFinite(declared) && declared > this.maxResponseBytes) || text.length > this.maxResponseBytes) {
+        const text = await response.text();
+        if ((Number.isFinite(declared) && declared > cfg.maxResponseBytes) || text.length > cfg.maxResponseBytes) {
           throw new ApiError("Response body too large", response.status, undefined);
         }
         let parsed: unknown;
@@ -430,7 +398,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < cfg.maxRetries) {
           await this.backoff(response, attempt);
           continue;
         }
@@ -442,14 +410,17 @@ export class OrchidClient {
         if (caller?.aborted) {
           throw new Error("Request aborted by caller");
         }
-        if (attempt < this.maxRetries) {
+        if (attempt < cfg.maxRetries) {
           await this.backoff(undefined, attempt);
           continue;
+        }
+        if (controller.signal.aborted) {
+          throw new Error(`Request timed out after ${method} ${pathTemplate}`);
         }
         throw new Error(error instanceof Error ? redact(error.message) : "Request failed");
       } finally {
         clearTimeout(timer);
-        caller?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forward);
       }
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
@@ -457,7 +428,7 @@ export class OrchidClient {
 
   /** Resolve the bearer token, coalescing concurrent refreshes into one call. */
   private async resolveToken(): Promise<string | undefined> {
-    const source = this.accessToken;
+    const source = this.cfg.accessToken;
     if (typeof source !== "function") {
       return source;
     }
@@ -474,8 +445,8 @@ export class OrchidClient {
   }
 
   private async backoff(response: Response | undefined, attempt: number): Promise<void> {
-    const hinted = response ? retryAfterMs(response.headers.get("Retry-After")) : 0;
-    const delay = hinted > 0 ? hinted : this.baseDelayMs * (attempt + 1);
+    const hinted = response ? retryDelay(response.headers.get("Retry-After")) : 0;
+    const delay = hinted > 0 ? hinted : this.cfg.baseDelayMs * (attempt + 1);
     await new Promise((resolve) => {
       setTimeout(resolve, delay);
     });
