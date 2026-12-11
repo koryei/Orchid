@@ -1,4 +1,5 @@
 export {
+  AbortError,
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,

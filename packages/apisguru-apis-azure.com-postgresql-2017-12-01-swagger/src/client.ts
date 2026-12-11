@@ -412,9 +412,27 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a call is aborted (caller signal or per-attempt timeout). */
+export class AbortError extends Error {
+  constructor(message = "Request aborted") {
+    super(message);
+    this.name = "AbortError";
+  }
+}
+
 const RETRYABLE = /^(429|50[23]|504)$/;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isAbort = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  typeof (error as { name?: unknown }).name === "string" &&
+  ((error as { name: string }).name === "AbortError" || (error as { name: string }).name === "TimeoutError");
+
+function abortError(callerAborted: boolean): AbortError {
+  return new AbortError(callerAborted ? "Request aborted by caller" : "Request timed out");
+}
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
@@ -763,7 +781,13 @@ export class OrchidClient {
       payload = JSON.stringify(sanitizeJsonValue(body));
     }
 
+    // One token per logical request: retries reuse it instead of refreshing again.
+    const token = await this.resolveToken();
+
     for (let attempt = 0; ; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError(true);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
@@ -776,7 +800,6 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -797,6 +820,9 @@ export class OrchidClient {
         const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
         await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
       } catch (error) {
+        if (options.signal?.aborted || isAbort(error)) {
+          throw abortError(options.signal?.aborted === true);
+        }
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
