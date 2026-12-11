@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   ContainerInstanceClient,
+  redactSecrets,
   type CachedImagesListResult,
   type CapabilitiesListResult,
   type ContainerExecRequest,
@@ -49,11 +50,153 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-containerinstance-containerinstance-2018-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z.string().min(1).describe("The Azure subscription ID.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group.");
-const containerGroupNameSchema = z.string().min(1).describe("The name of the container group.");
-const containerNameSchema = z.string().min(1).describe("The name of the container instance.");
-const locationSchema = z.string().min(1).describe("The identifier for the physical Azure location.");
+/** Hard limits that keep hostile MCP inputs from exhausting CPU or memory. */
+const MAX_JSON_DEPTH = 8;
+const MAX_JSON_ENTRIES = 64;
+const MAX_JSON_KEY_LENGTH = 128;
+const MAX_JSON_STRING_LENGTH = 4096;
+const MAX_PATH_SEGMENT_LENGTH = 256;
+const MAX_MESSAGE_LENGTH = 512;
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Reject prototype pollution, deep nesting, oversized strings and control
+ * characters in a raw (pre-parse) JSON value. Runs on the untouched input so
+ * `__proto__` keys are seen before Zod copies them.
+ */
+function assertSafeJson(value: unknown, ctx: z.RefinementCtx, trail: (string | number)[] = [], depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload nesting too deep", path: trail });
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_JSON_STRING_LENGTH) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "String payload too large", path: trail });
+    }
+    if (UNSAFE_CHARS.test(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Control characters rejected", path: trail });
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_JSON_ENTRIES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Array payload too large", path: trail });
+    }
+    value.forEach((entry, index) => assertSafeJson(entry, ctx, [...trail, index], depth + 1));
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > MAX_JSON_ENTRIES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Object payload too large", path: trail });
+    }
+    for (const [key, entry] of entries) {
+      if (POLLUTION_KEYS.has(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Prototype pollution key rejected: ${key}`,
+          path: [...trail, key],
+        });
+        continue;
+      }
+      if (key.length > MAX_JSON_KEY_LENGTH || UNSAFE_CHARS.test(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid object key", path: trail });
+        continue;
+      }
+      assertSafeJson(entry, ctx, [...trail, key], depth + 1);
+    }
+  }
+}
+
+/** Fully decode a value up to three times to unmask double/triple encoding. */
+function fullyDecode(value: string): string | null {
+  let decoded = value;
+  for (let i = 0; i < 3; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return null;
+    }
+    if (next === decoded) {
+      return decoded;
+    }
+    decoded = next;
+  }
+  return decoded;
+}
+
+function isSafeSegment(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_PATH_SEGMENT_LENGTH) {
+    return false;
+  }
+  if (/[\\/]/.test(value) || UNSAFE_CHARS.test(value)) {
+    return false;
+  }
+  const decoded = fullyDecode(value);
+  if (decoded === null) {
+    return false;
+  }
+  if (decoded.length === 0 || /[\\/]/.test(decoded) || UNSAFE_CHARS.test(decoded)) {
+    return false;
+  }
+  return decoded !== "." && decoded !== ".." && !decoded.includes("../") && !decoded.includes("..\\");
+}
+
+/** A bounded, traversal-safe OpenAPI path parameter. */
+function pathSegment(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_SEGMENT_LENGTH)
+    .refine(isSafeSegment, "must not contain path separators, control characters or traversal sequences")
+    .describe(label);
+}
+
+function boundedString(label: string): z.ZodString {
+  return z.string().max(MAX_JSON_STRING_LENGTH).describe(label);
+}
+
+/** A free-form JSON object whose raw keys are screened for pollution and abuse. */
+const jsonObjectSchema: z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> = z
+  .unknown()
+  .superRefine(assertSafeJson)
+  .pipe(z.record(z.unknown()));
+
+/** A string map that refuses polluting keys, control characters and oversized entries. */
+function boundedStringRecord(label: string): z.ZodType<Record<string, string>, z.ZodTypeDef, unknown> {
+  return z
+    .unknown()
+    .superRefine((value, ctx) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        return;
+      }
+      const entries = Object.entries(value as Record<string, unknown>);
+      if (entries.length > MAX_JSON_ENTRIES) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Map payload too large" });
+      }
+      for (const [key, entry] of entries) {
+        if (POLLUTION_KEYS.has(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Prototype pollution key rejected: ${key}` });
+        }
+        if (key.length > MAX_JSON_KEY_LENGTH || UNSAFE_CHARS.test(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid map key" });
+        }
+        if (typeof entry === "string" && (entry.length > MAX_JSON_STRING_LENGTH || UNSAFE_CHARS.test(entry))) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid map value" });
+        }
+      }
+    })
+    .pipe(z.record(z.string().max(MAX_JSON_STRING_LENGTH)))
+    .describe(label);
+}
+
+const subscriptionIdSchema = pathSegment("The Azure subscription ID.");
+const resourceGroupNameSchema = pathSegment("The name of the resource group.");
+const containerGroupNameSchema = pathSegment("The name of the container group.");
+const containerNameSchema = pathSegment("The name of the container instance.");
+const locationSchema = pathSegment("The identifier for the physical Azure location.");
 
 const groupKeyShape = {
   subscriptionId: subscriptionIdSchema,
@@ -61,63 +204,56 @@ const groupKeyShape = {
   containerGroupName: containerGroupNameSchema,
 };
 
-const jsonObjectSchema = z.record(z.unknown());
-
-const tagsResourceSchema: z.ZodType<Resource> = z
+const tagsResourceSchema: z.ZodType<Resource, z.ZodTypeDef, unknown> = z
   .object({
-    id: z.string().optional().describe("The resource id."),
-    location: z.string().optional().describe("The resource location."),
-    name: z.string().optional().describe("The resource name."),
-    tags: z.record(z.string()).optional().describe("The resource tags."),
-    type: z.string().optional().describe("The resource type."),
+    id: boundedString("The resource id.").optional(),
+    location: boundedString("The resource location.").optional(),
+    name: boundedString("The resource name.").optional(),
+    tags: boundedStringRecord("The resource tags.").optional(),
+    type: boundedString("The resource type.").optional(),
   })
   .strict();
 
-const containerGroupBodySchema: z.ZodType<ContainerGroup> = z
+const containerGroupBodySchema: z.ZodType<ContainerGroup, z.ZodTypeDef, unknown> = z
   .object({
-    id: z.string().optional().describe("The resource id."),
-    location: z.string().optional().describe("The resource location."),
-    name: z.string().optional().describe("The resource name."),
-    tags: z.record(z.string()).optional().describe("The resource tags."),
-    type: z.string().optional().describe("The resource type."),
-    identity: jsonObjectSchema.optional().describe("Identity for the container group."),
-    properties: jsonObjectSchema
-      .optional()
-      .describe("The container group properties (containers, osType, ipAddress, volumes, ...)."),
+    id: boundedString("The resource id.").optional(),
+    location: boundedString("The resource location.").optional(),
+    name: boundedString("The resource name.").optional(),
+    tags: boundedStringRecord("The resource tags.").optional(),
+    type: boundedString("The resource type.").optional(),
+    identity: jsonObjectSchema.optional(),
+    properties: jsonObjectSchema.optional(),
   })
-  .strict();
+  .strict()
+  .transform((value) => value as unknown as ContainerGroup);
 
 const execRequestBodySchema: z.ZodType<ContainerExecRequest> = z
   .object({
-    command: z.string().optional().describe("The command to be executed."),
+    command: z.string().max(MAX_JSON_STRING_LENGTH).optional().describe("The command to be executed."),
     terminalSize: z
       .object({
-        cols: z.number().int().optional().describe("The column size of the terminal."),
-        rows: z.number().int().optional().describe("The row size of the terminal."),
+        cols: z.number().int().nonnegative().max(10_000).optional().describe("The column size of the terminal."),
+        rows: z.number().int().nonnegative().max(10_000).optional().describe("The row size of the terminal."),
       })
       .strict()
-      .optional()
-      .describe("The size of the terminal."),
+      .optional(),
   })
   .strict();
 
 const emptySchema = z.object({}).strict();
 const subscriptionSchema = z.object({ subscriptionId: subscriptionIdSchema }).strict();
-const locationSchemaObj = z
-  .object({ subscriptionId: subscriptionIdSchema, location: locationSchema })
-  .strict();
+const locationSchemaObj = z.object({ subscriptionId: subscriptionIdSchema, location: locationSchema }).strict();
 const groupKeySchema = z.object(groupKeyShape).strict();
-const createOrUpdateSchema = z
-  .object({ ...groupKeyShape, body: containerGroupBodySchema.describe("The container group to create.") })
+const listByResourceGroupSchema = z
+  .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
   .strict();
-const updateSchema = z
-  .object({ ...groupKeyShape, body: tagsResourceSchema.describe("The container group resource with tags.") })
-  .strict();
+const createOrUpdateSchema = z.object({ ...groupKeyShape, body: containerGroupBodySchema }).strict();
+const updateSchema = z.object({ ...groupKeyShape, body: tagsResourceSchema }).strict();
 const execSchema = z
   .object({
     ...groupKeyShape,
     containerName: containerNameSchema,
-    body: execRequestBodySchema.describe("The request for the exec command."),
+    body: execRequestBodySchema,
   })
   .strict();
 const logsSchema = z
@@ -128,6 +264,7 @@ const logsSchema = z
       .number()
       .int()
       .nonnegative()
+      .max(1_000_000)
       .optional()
       .describe("The number of lines to show from the tail of the log."),
   })
@@ -136,19 +273,20 @@ const serviceAssociationLinkSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkName: z.string().min(1).describe("The name of the virtual network."),
-    subnetName: z.string().min(1).describe("The name of the subnet."),
+    virtualNetworkName: pathSegment("The name of the virtual network."),
+    subnetName: pathSegment("The name of the subnet."),
   })
   .strict();
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: text ?? "null" }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const message = redactSecrets(raw.replace(/[\u0000-\u001f\u007f]/g, " ")).slice(0, MAX_MESSAGE_LENGTH);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -162,7 +300,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    const message = parsed.error.issues
+      .slice(0, 5)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ");
+    return errorResult(new Error(message));
   }
   try {
     return textResult(await execute(parsed.data));
@@ -181,8 +323,7 @@ export function createMcpTools(client: ContainerInstanceClient): readonly McpToo
       path: "/providers/Microsoft.ContainerInstance/operations",
       operationId: "Operations_List",
       inputSchema: emptySchema,
-      handler: (input) =>
-        run(emptySchema, input, async (): Promise<OperationListResult> => client.listOperations()),
+      handler: (input) => run(emptySchema, input, async (): Promise<OperationListResult> => client.listOperations()),
     },
     {
       name: "container_groups_list",
@@ -248,20 +389,14 @@ export function createMcpTools(client: ContainerInstanceClient): readonly McpToo
       method: "GET",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerInstance/containerGroups",
       operationId: "ContainerGroups_ListByResourceGroup",
-      inputSchema: z
-        .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-        .strict(),
-      handler: (input) => {
-        const schema = z
-          .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-          .strict();
-        return run(
-          schema,
+      inputSchema: listByResourceGroupSchema,
+      handler: (input) =>
+        run(
+          listByResourceGroupSchema,
           input,
           async (parsed): Promise<ContainerGroupListResult> =>
             client.listContainerGroupsByResourceGroup(parsed.subscriptionId, parsed.resourceGroupName)
-        );
-      },
+        ),
     },
     {
       name: "container_groups_get",
@@ -275,11 +410,7 @@ export function createMcpTools(client: ContainerInstanceClient): readonly McpToo
           groupKeySchema,
           input,
           async (parsed): Promise<ContainerGroup> =>
-            client.getContainerGroup(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.containerGroupName
-            )
+            client.getContainerGroup(parsed.subscriptionId, parsed.resourceGroupName, parsed.containerGroupName)
         ),
     },
     {
@@ -469,7 +600,8 @@ export function createMcpServer(client: ContainerInstanceClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        const safeName = redactSecrets(String(name).replace(/[\u0000-\u001f\u007f]/g, " ")).slice(0, 120);
+        return { content: [{ type: "text", text: `Unknown tool: ${safeName}` }], isError: true };
       }
       return tool.handler(input);
     },

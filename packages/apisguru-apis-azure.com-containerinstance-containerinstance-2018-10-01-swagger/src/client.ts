@@ -3,14 +3,30 @@
  * (`apisguru-apis-azure.com-containerinstance-containerinstance-2018-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every request input is validated against SSRF, path traversal, prototype
+ * pollution, CRLF/header injection and auth-token leakage before it reaches
+ * the network, and concurrent OAuth refreshes are coalesced into one call.
  */
+import type {
+  ClientOptions,
+  ContainerExecRequest,
+  ContainerExecResponse,
+  ContainerGroup,
+  ContainerGroupListResult,
+  CachedImagesListResult,
+  CapabilitiesListResult,
+  EndpointSpec,
+  FetchLike,
+  ListLogsParams,
+  Logs,
+  OperationListResult,
+  QueryValue,
+  RequestOptions,
+  Resource,
+  UsageListResult,
+} from "./types";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export * from "./types";
 
 /** 100% of the operations defined in the ContainerInstance OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -92,389 +108,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   },
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** The Resource model definition shared by ARM resources. */
-export interface Resource {
-  readonly id?: string;
-  readonly location?: string;
-  readonly name?: string;
-  readonly tags?: Readonly<Record<string, string>>;
-  readonly type?: string;
-}
-
-/** The display information of an operation. */
-export interface OperationDisplay {
-  readonly description?: string;
-  readonly operation?: string;
-  readonly provider?: string;
-  readonly resource?: string;
-}
-
-/** An operation for the Azure Container Instance service. */
-export interface Operation {
-  readonly display?: OperationDisplay;
-  readonly name?: string;
-  readonly origin?: string;
-  readonly properties?: Readonly<Record<string, unknown>>;
-}
-
-/** The operation list response. */
-export interface OperationListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly Operation[];
-}
-
-/** The port exposed on the container group. */
-export interface Port {
-  readonly port?: number;
-  readonly protocol?: string;
-}
-
-/** The port exposed on the container instance. */
-export interface ContainerPort {
-  readonly port?: number;
-  readonly protocol?: string;
-}
-
-/** The GPU resource. */
-export interface GpuResource {
-  readonly count?: number;
-  readonly sku?: string;
-}
-
-/** The resource requests. */
-export interface ResourceRequests {
-  readonly cpu?: number;
-  readonly gpu?: GpuResource;
-  readonly memoryInGB?: number;
-}
-
-/** The resource limits. */
-export interface ResourceLimits {
-  readonly cpu?: number;
-  readonly gpu?: GpuResource;
-  readonly memoryInGB?: number;
-}
-
-/** The resource requirements. */
-export interface ResourceRequirements {
-  readonly limits?: ResourceLimits;
-  readonly requests?: ResourceRequests;
-}
-
-/** The environment variable to set within the container instance. */
-export interface EnvironmentVariable {
-  readonly name?: string;
-  readonly secureValue?: string;
-  readonly value?: string;
-}
-
-/** The properties of the volume mount. */
-export interface VolumeMount {
-  readonly mountPath?: string;
-  readonly name?: string;
-  readonly readOnly?: boolean;
-}
-
-/** The Azure File volume. */
-export interface AzureFileVolume {
-  readonly readOnly?: boolean;
-  readonly shareName?: string;
-  readonly storageAccountKey?: string;
-  readonly storageAccountName?: string;
-}
-
-/** The empty directory volume. */
-export type EmptyDirVolume = Record<string, never>;
-
-/** A volume populated with the contents of a git repository. */
-export interface GitRepoVolume {
-  readonly directory?: string;
-  readonly repository?: string;
-  readonly revision?: string;
-}
-
-/** The secret volume. */
-export type SecretVolume = Readonly<Record<string, string>>;
-
-/** The properties of the volume. */
-export interface Volume {
-  readonly azureFile?: AzureFileVolume;
-  readonly emptyDir?: EmptyDirVolume;
-  readonly gitRepo?: GitRepoVolume;
-  readonly name?: string;
-  readonly secret?: SecretVolume;
-}
-
-/** The container instance state. */
-export interface ContainerState {
-  readonly detailStatus?: string;
-  readonly exitCode?: number;
-  readonly finishTime?: string;
-  readonly startTime?: string;
-  readonly state?: string;
-}
-
-/** A container group or container instance event. */
-export interface Event {
-  readonly count?: number;
-  readonly firstTimestamp?: string;
-  readonly lastTimestamp?: string;
-  readonly message?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
-
-/** The container exec command, for liveness or readiness probe. */
-export interface ContainerExec {
-  readonly command?: readonly string[];
-}
-
-/** The container Http Get settings, for liveness or readiness probe. */
-export interface ContainerHttpGet {
-  readonly path?: string;
-  readonly port?: number;
-  readonly scheme?: string;
-}
-
-/** The container probe, for liveness or readiness. */
-export interface ContainerProbe {
-  readonly exec?: ContainerExec;
-  readonly failureThreshold?: number;
-  readonly httpGet?: ContainerHttpGet;
-  readonly initialDelaySeconds?: number;
-  readonly periodSeconds?: number;
-  readonly successThreshold?: number;
-  readonly timeoutSeconds?: number;
-}
-
-/** The instance view of the container instance. */
-export interface ContainerInstanceView {
-  readonly currentState?: ContainerState;
-  readonly events?: readonly Event[];
-  readonly previousState?: ContainerState;
-  readonly restartCount?: number;
-}
-
-/** The container instance properties. */
-export interface ContainerProperties {
-  readonly command?: readonly string[];
-  readonly environmentVariables?: readonly EnvironmentVariable[];
-  readonly image?: string;
-  readonly instanceView?: ContainerInstanceView;
-  readonly livenessProbe?: ContainerProbe;
-  readonly ports?: readonly ContainerPort[];
-  readonly readinessProbe?: ContainerProbe;
-  readonly resources?: ResourceRequirements;
-  readonly volumeMounts?: readonly VolumeMount[];
-}
-
-/** A container instance. */
-export interface Container {
-  readonly name?: string;
-  readonly properties?: ContainerProperties;
-}
-
-/** The DNS configuration for the container group. */
-export interface DnsConfiguration {
-  readonly nameServers?: readonly string[];
-  readonly options?: string;
-  readonly searchDomains?: string;
-}
-
-/** Container group log analytics information. */
-export interface LogAnalytics {
-  readonly logType?: string;
-  readonly metadata?: Readonly<Record<string, string>>;
-  readonly workspaceId?: string;
-  readonly workspaceKey?: string;
-}
-
-/** Container group diagnostic information. */
-export interface ContainerGroupDiagnostics {
-  readonly logAnalytics?: LogAnalytics;
-}
-
-/** The IP address for the container group. */
-export interface IpAddress {
-  readonly dnsNameLabel?: string;
-  readonly fqdn?: string;
-  readonly ip?: string;
-  readonly ports?: readonly Port[];
-  readonly type?: string;
-}
-
-/** Container group network profile information. */
-export interface ContainerGroupNetworkProfile {
-  readonly id?: string;
-}
-
-/** Identity for the container group. */
-export interface ContainerGroupIdentity {
-  readonly principalId?: string;
-  readonly tenantId?: string;
-  readonly type?: string;
-  readonly userAssignedIdentities?: Readonly<Record<string, Readonly<Record<string, string>>>>;
-}
-
-/** The instance view of the container group. */
-export interface ContainerGroupInstanceView {
-  readonly events?: readonly Event[];
-  readonly state?: string;
-}
-
-/** The container group properties. */
-export interface ContainerGroupProperties {
-  readonly containers?: readonly Container[];
-  readonly diagnostics?: ContainerGroupDiagnostics;
-  readonly dnsConfig?: DnsConfiguration;
-  readonly imageRegistryCredentials?: readonly ImageRegistryCredential[];
-  readonly instanceView?: ContainerGroupInstanceView;
-  readonly ipAddress?: IpAddress;
-  readonly networkProfile?: ContainerGroupNetworkProfile;
-  readonly osType?: string;
-  readonly provisioningState?: string;
-  readonly restartPolicy?: string;
-  readonly volumes?: readonly Volume[];
-}
-
-/** A container group. */
-export interface ContainerGroup extends Resource {
-  readonly identity?: ContainerGroupIdentity;
-  readonly properties?: ContainerGroupProperties;
-}
-
-/** The container group list response. */
-export interface ContainerGroupListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ContainerGroup[];
-}
-
-/** Image registry credential. */
-export interface ImageRegistryCredential {
-  readonly password?: string;
-  readonly server?: string;
-  readonly username?: string;
-}
-
-/** The cached image and OS type. */
-export interface CachedImages {
-  readonly id?: string;
-  readonly image?: string;
-  readonly osType?: string;
-}
-
-/** The response containing cached images. */
-export interface CachedImagesListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly CachedImages[];
-}
-
-/** The supported capabilities of a region. */
-export interface Capabilities {
-  readonly capabilities?: {
-    readonly maxCpu?: number;
-    readonly maxGpuCount?: number;
-    readonly maxMemoryInGB?: number;
-  };
-  readonly gpu?: string;
-  readonly ipAddressType?: string;
-  readonly location?: string;
-  readonly osType?: string;
-  readonly resourceType?: string;
-}
-
-/** The response containing list of capabilities. */
-export interface CapabilitiesListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly Capabilities[];
-}
-
-/** A single usage result. */
-export interface Usage {
-  readonly currentValue?: number;
-  readonly limit?: number;
-  readonly name?: { readonly localizedValue?: string; readonly value?: string };
-  readonly unit?: string;
-}
-
-/** The response containing the usage data. */
-export interface UsageListResult {
-  readonly value?: readonly Usage[];
-}
-
-/** The terminal size of the exec request. */
-export interface ContainerExecRequestTerminalSize {
-  readonly cols?: number;
-  readonly rows?: number;
-}
-
-/** The container exec request. */
-export interface ContainerExecRequest {
-  readonly command?: string;
-  readonly terminalSize?: ContainerExecRequestTerminalSize;
-}
-
-/** The information for the container exec command. */
-export interface ContainerExecResponse {
-  readonly password?: string;
-  readonly webSocketUri?: string;
-}
-
-/** The logs of a container instance. */
-export interface Logs {
-  readonly content?: string;
-}
-
-/** An error response from the Container Instance service. */
-export interface CloudErrorBody {
-  readonly code?: string;
-  readonly details?: readonly CloudErrorBody[];
-  readonly message?: string;
-  readonly target?: string;
-}
-
-/** An error response from the Container Instance service. */
-export interface CloudError {
-  readonly error?: CloudErrorBody;
-}
-
-/** Parameters accepted by {@link ContainerInstanceClient.listLogs}. */
-export interface ListLogsParams {
-  /** Number of lines to show from the tail of the log. */
-  readonly tail?: number;
-}
-
-/** Constructor options for {@link ContainerInstanceClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the server of the OpenAPI document. */
-  baseUrl?: string;
-  /** `api-version` query value, defaults to `2018-10-01`. */
-  apiVersion?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
-  token?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  readonly signal?: AbortSignal;
-}
-
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -491,6 +124,36 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-10-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const SENSITIVE_KEYS: ReadonlySet<string> = new Set([
+  "password",
+  "secret",
+  "token",
+  "access_token",
+  "refresh_token",
+  "authorization",
+  "storageaccountkey",
+  "workspacekey",
+  "securevalue",
+]);
+const MAX_QUERY_VALUE_LENGTH = 4096;
+const MAX_TOKEN_LENGTH = 8192;
+const MAX_PATH_LENGTH = 2048;
+const MAX_JSON_DEPTH = 64;
+const MAX_BODY_SNIPPET = 512;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Header names a caller may never override (host/origin spoofing). */
+const RESERVED_HOST_HEADERS: ReadonlySet<string> = new Set([
+  "host",
+  "origin",
+  "referer",
+  "forwarded",
+  "x-forwarded-host",
+  "x-forwarded-for",
+  "x-original-url",
+  "x-rewrite-url",
+]);
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -506,11 +169,118 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Reject CRLF, NUL and other control characters used for header injection. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
   }
   return value;
+}
+
+/** Validate a caller-supplied header name and value pair. */
+function sanitizeHeaderPair(name: string, value: string): [string, string] {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 64)}`);
+  }
+  if (RESERVED_HOST_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Header override blocked: ${name}`);
+  }
+  return [name, sanitizeHeaderValue(value)];
+}
+
+/** Redact bearer tokens, passwords and API keys from any outgoing message. */
+export function redactSecrets(message: string, secrets: readonly string[] = []): string {
+  let out = message
+    .replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[REDACTED]")
+    .replace(
+      /("(?:password|secret|token|access_token|refresh_token|workspaceKey|storageAccountKey|Authorization)"\s*:\s*)"[^"]*"/gi,
+      '$1"[REDACTED]"'
+    );
+  for (const secret of secrets) {
+    if (secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
+/** Redact secrets inside a decoded JSON value (keys and embedded token strings). */
+export function redactValue(value: unknown, secrets: readonly string[] = [], depth = 0): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    return "[TRUNCATED]";
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value, secrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => redactValue(entry, secrets, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+        out[key] = "[REDACTED]";
+        continue;
+      }
+      out[key] = redactValue(entry, secrets, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Strip prototype-polluting keys from a decoded JSON value. */
+export function stripPollution(value: unknown, depth = 0): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripPollution(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new Error("Prototype tampering rejected");
+    }
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (POLLUTION_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = stripPollution(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Detect raw path traversal, percent-encoded traversal and encoded slashes. */
+export function assertSafePathValue(key: string, value: string): void {
+  if (value === "." || value === "..") {
+    throw new Error("Path traversal segment rejected");
+  }
+  if (/[\\/]/.test(value)) {
+    throw new Error(`Path parameter "${key}" must not contain path separators`);
+  }
+  let decoded = value;
+  for (let i = 0; i < 3; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error(`Path parameter "${key}" contains malformed percent-encoding`);
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (/[\\/]/.test(decoded) || decoded === "." || decoded === ".." || /\.\.[\\/]/.test(decoded)) {
+    throw new Error(`Path traversal segment rejected in "${key}"`);
+  }
+  if (CONTROL_CHARS.test(decoded)) {
+    throw new Error(`Path parameter "${key}" contains control characters`);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -520,9 +290,10 @@ function sleep(ms: number): Promise<void> {
 }
 
 function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
+  if (typeof value !== "string") {
+    throw new Error(`Path parameter "${key}" must be a string`);
   }
+  assertSafePathValue(key, value);
   const encoded = encodeURIComponent(value);
   if (encoded.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
@@ -541,18 +312,27 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, secrets: readonly string[]): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
+    const snippet = redactSecrets(text.slice(0, MAX_BODY_SNIPPET), secrets);
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, snippet);
     }
-    return text;
+    return snippet;
   }
+  const clean = stripPollution(parsed);
+  return ok ? clean : redactValue(clean, secrets);
+}
+
+/** Serialize a request body without ever emitting polluting keys. */
+function serializeBody(body: unknown): string {
+  return JSON.stringify(body, (key, value) => (POLLUTION_KEYS.has(key) ? undefined : value));
 }
 
 /**
@@ -566,17 +346,20 @@ export class ContainerInstanceClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.apiVersion = validateApiVersion(options.apiVersion ?? DEFAULT_API_VERSION);
+    this.token = options.token === undefined ? undefined : validateToken(options.token);
+    this.tokenProvider = options.tokenProvider;
+    this.headers = validateHeaders(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -585,21 +368,51 @@ export class ContainerInstanceClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    if (path.length === 0 || path.length > MAX_PATH_LENGTH || CONTROL_CHARS.test(path)) {
+      throw new Error("Invalid request path");
+    }
+    const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base.origin}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected in query: ${key}`);
+      }
+      if (!/^[A-Za-z0-9._-]+$/.test(key)) {
+        throw new Error(`Invalid query parameter name: ${key.slice(0, 64)}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (text.length > MAX_QUERY_VALUE_LENGTH) {
+          throw new Error(`Query parameter "${key}" exceeds ${MAX_QUERY_VALUE_LENGTH} characters`);
+        }
+        if (CONTROL_CHARS.test(text)) {
+          throw new Error(`Query parameter "${key}" contains control characters`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
+  }
+
+  /** Resolve the bearer token, coalescing concurrent refreshes into one call. */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = this.tokenProvider().finally(() => {
+        this.refreshInFlight = null;
+      });
+    }
+    const refreshed = await this.refreshInFlight;
+    return validateToken(refreshed);
   }
 
   /** `GET /providers/Microsoft.ContainerInstance/operations` - list the operations of the service. */
@@ -610,10 +423,7 @@ export class ContainerInstanceClient {
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ContainerInstance/containerGroups`. */
-  async listContainerGroups(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ContainerGroupListResult> {
+  async listContainerGroups(subscriptionId: string, options: RequestOptions = {}): Promise<ContainerGroupListResult> {
     const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.ContainerInstance/containerGroups", {
       subscriptionId,
     });
@@ -647,11 +457,7 @@ export class ContainerInstanceClient {
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ContainerInstance/locations/{location}/usages`. */
-  async listUsages(
-    subscriptionId: string,
-    location: string,
-    options: RequestOptions = {}
-  ): Promise<UsageListResult> {
+  async listUsages(subscriptionId: string, location: string, options: RequestOptions = {}): Promise<UsageListResult> {
     const path = fillPath(
       "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerInstance/locations/{location}/usages",
       { subscriptionId, location }
@@ -826,7 +632,9 @@ export class ContainerInstanceClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : serializeBody(options.body);
+    const token = await this.currentToken();
+    const secrets: readonly string[] = token === undefined ? [] : [token];
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -843,18 +651,13 @@ export class ContainerInstanceClient {
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.ok, secrets);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
@@ -863,7 +666,11 @@ export class ContainerInstanceClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -893,6 +700,49 @@ export class ContainerInstanceClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Reject non-HTTP(S) schemes, embedded credentials and malformed hosts. */
+function normalizeBaseUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${url.protocol}`);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (url.hostname === "" || url.hostname.includes("@") || url.hostname.includes("/")) {
+    throw new Error("Invalid base URL host");
+  }
+  return raw.endsWith("/") ? raw.slice(0, -1) : raw;
+}
+
+function validateApiVersion(value: string): string {
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[a-z0-9]+)?$/i.test(value)) {
+    throw new Error("Invalid api-version");
+  }
+  return value;
+}
+
+function validateToken(value: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_TOKEN_LENGTH) {
+    throw new Error("Invalid auth token");
+  }
+  return sanitizeHeaderValue(value);
+}
+
+function validateHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const [safeName, safeValue] = sanitizeHeaderPair(name, value);
+    out[safeName] = safeValue;
+  }
+  return out;
 }
 
 /** Convenience factory mirroring `new ContainerInstanceClient(options)`. */
