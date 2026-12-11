@@ -15,6 +15,7 @@ import {
   type SpotInsertion,
   type BroadcastService,
 } from "./client";
+import { MAX_STRING_LENGTH, assertSafePayload, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -51,6 +52,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-prss.org-2.0.0-openapi";
 const SERVER_VERSION = "0.0.1";
 
+/** Bounded free-text string shared by every schema (DoS guard). */
+const safeText = z.string().max(MAX_STRING_LENGTH);
+
 const pagingShape = {
   pageStart: z.number().int().min(0).optional().describe("Start page of results, first item indexed at 0."),
   pageSize: z.number().int().min(0).max(500).optional().describe("Number of items to return, 0-500."),
@@ -71,8 +75,8 @@ const episodesSchema = z
   .object({
     programId: z.number().int().describe("ID of the program that owns the episodes."),
     id: z.number().int().optional().describe("Filter by episode ID."),
-    beginAirDateAfter: z.string().optional().describe("Inclusive lower bound on the episode air window start."),
-    endAirDateBefore: z.string().optional().describe("Inclusive upper bound on the episode air window end."),
+    beginAirDateAfter: z.string().max(64).optional().describe("Inclusive lower bound on the episode air window start."),
+    endAirDateBefore: z.string().max(64).optional().describe("Inclusive upper bound on the episode air window end."),
     ...pagingShape,
   })
   .strict();
@@ -81,15 +85,15 @@ const uploadFileSchema = z
   .object({
     name: z.string().min(1).max(255).describe("File name including extension."),
     parentId: z.number().int().min(0).optional().describe("Parent folder ID, 0 for the root folder."),
-    contentMd5: z.string().optional().describe("Optional MD5 of the content for an integrity check."),
-    content: z.string().optional().describe("UTF-8 file content to upload."),
+    contentMd5: z.string().max(64).optional().describe("Optional MD5 of the content for an integrity check."),
+    content: safeText.optional().describe("UTF-8 file content to upload."),
   })
   .strict();
 
 const downloadFileSchema = z
   .object({
     fileId: z.number().int(),
-    range: z.string().optional().describe("Single byte range, e.g. bytes=0-1023."),
+    range: z.string().max(128).optional().describe("Single byte range, e.g. bytes=0-1023."),
   })
   .strict();
 
@@ -117,13 +121,13 @@ const folderItemsSchema = z
 
 const batchCreateSchema = z
   .object({
-    uri: z.string().min(1).describe("CD Drive URI of the metadata file, e.g. cddrive:///show/metadata.xml."),
+    uri: z.string().min(1).max(2048).describe("CD Drive URI of the metadata file, e.g. cddrive:///show/metadata.xml."),
     format: z.literal("radiodns").describe("Metadata format."),
-    name: z.string().optional().describe("Human readable batch name."),
+    name: z.string().max(255).optional().describe("Human readable batch name."),
     program: z
       .object({
-        title: z.string().min(1),
-        airDate: z.string().min(1).describe("Air date in ISO 8601 form."),
+        title: z.string().min(1).max(255),
+        airDate: z.string().min(1).max(64).describe("Air date in ISO 8601 form."),
       })
       .strict()
       .optional(),
@@ -144,14 +148,14 @@ const pieceBodySchema = z
     relativeStartTime: z.number().int(),
     relativeEndTime: z.number().int(),
     segmentNumber: z.number().int().min(1).optional(),
-    imageCdDriveUri: z.string().optional(),
-    imageOriginalFileName: z.string().optional(),
+    imageCdDriveUri: z.string().max(2048).optional(),
+    imageOriginalFileName: z.string().max(255).optional(),
   })
   .strict();
 
 const programSearchSchema = z
   .object({
-    keywords: z.string().optional().describe("Free text matched against program title or description."),
+    keywords: safeText.optional().describe("Free text matched against program title or description."),
     ...pagingShape,
   })
   .strict();
@@ -168,9 +172,9 @@ const segmentCreateSchema = z
   .object({
     episodeId: z.number().int(),
     segmentNumber: z.number().int().min(1),
-    cdDriveUri: z.string().min(1).describe("CD Drive URI of the segment content."),
-    inCue: z.string().optional(),
-    outCue: z.string().optional(),
+    cdDriveUri: z.string().min(1).max(2048).describe("CD Drive URI of the segment content."),
+    inCue: z.string().max(128).optional(),
+    outCue: z.string().max(128).optional(),
   })
   .strict();
 
@@ -180,11 +184,15 @@ const spotInsertionBodySchema = z
   .object({
     programId: z.number().int().min(0),
     broadcastServiceId: z.number().int().min(0),
-    cue: z.string().regex(/^S:[A-F0-9]{3,4}_[A-Za-z0-9_-]*$/).describe("Cue that triggers the insertion, e.g. S:000_SPOT."),
+    cue: z
+      .string()
+      .max(64)
+      .regex(/^S:[A-F0-9]{3,4}_[A-Za-z0-9_-]*$/)
+      .describe("Cue that triggers the insertion, e.g. S:000_SPOT."),
     duration: z.number().int(),
-    spots: z.array(z.number().int()).min(1).describe("Ordered spot IDs to play."),
-    startDate: z.string().describe("Start date (yyyy-MM-dd)."),
-    endDate: z.string().describe("End date (yyyy-MM-dd)."),
+    spots: z.array(z.number().int()).min(1).max(200).describe("Ordered spot IDs to play."),
+    startDate: z.string().max(64).describe("Start date (yyyy-MM-dd)."),
+    endDate: z.string().max(64).describe("End date (yyyy-MM-dd)."),
   })
   .strict();
 
@@ -192,18 +200,23 @@ const spotsSchema = z.object({ ...pagingShape }).strict();
 
 const spotCreateSchema = z
   .object({
-    cdDriveUri: z.string().min(1).describe("CD Drive URI of the spot audio."),
-    name: z.string().min(1).describe("Unique spot name."),
-    notes: z.string().min(1).describe("Notes about the spot."),
+    cdDriveUri: z.string().min(1).max(2048).describe("CD Drive URI of the spot audio."),
+    name: z.string().min(1).max(255).describe("Unique spot name."),
+    notes: z.string().min(1).max(1024).describe("Notes about the spot."),
   })
   .strict();
 
 const programInformationSchema = z
   .object({
-    fqdn: z.string().min(1).describe("FQDN of the environment where the service runs."),
-    sid: z.string().min(1).describe("Service ID from the SI document, e.g. files or streams."),
-    date: z.string().regex(/^\d{8}$/).describe("Schedule date in yyyymmdd form."),
-    apiKey: z.string().optional().describe("RadioDNS SPI API client ID, required for national PI documents."),
+    fqdn: z
+      .string()
+      .min(1)
+      .max(253)
+      .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/)
+      .describe("FQDN of the environment where the service runs."),
+    sid: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).describe("Service ID from the SI document, e.g. files or streams."),
+    date: z.string().max(8).regex(/^\d{8}$/).describe("Schedule date in yyyymmdd form."),
+    apiKey: z.string().max(256).optional().describe("RadioDNS SPI API client ID, required for national PI documents."),
   })
   .strict();
 
@@ -215,8 +228,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -226,11 +240,14 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")));
-  }
   try {
+    assertSafePayload(input, "tool input");
+    const parsed = schema.safeParse(input);
+    if (!parsed.success) {
+      return errorResult(
+        new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; "))
+      );
+    }
     return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
@@ -600,7 +617,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

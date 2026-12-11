@@ -5,6 +5,15 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Authentication is OAuth 2.0 (`cd_oauth2`); pass a bearer token via `token`.
  */
+import {
+  assertSafeQuery,
+  assertSafeUrl,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  toJsonBody,
+  toSafeError,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -259,13 +268,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://contentdepot.prss.org";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -315,26 +317,37 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build an absolute URL for a known endpoint path. */
+  /** Origin every request is pinned to (SSRF allow-list). */
+  get origin(): string {
+    return new URL(this.baseUrl).origin;
+  }
+
+  /**
+   * Build an absolute URL for a known endpoint path.
+   *
+   * Path parameters are encoded segment by segment and traversal sequences are
+   * refused; query names/values are validated; the final URL must keep the
+   * configured origin.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>, params?: PathParams): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const expectedOrigin = new URL(base).origin;
     let relative = path.startsWith("/") ? path : `/${path}`;
     for (const [key, value] of Object.entries(params ?? {})) {
-      relative = relative.split(`{${key}}`).join(encodeURIComponent(String(value)));
+      relative = relative.split(`{${key}}`).join(sanitizePathParam(key, value));
     }
     if (/[{}]/.test(relative)) {
       throw new Error(`Unresolved path parameter in ${path}`);
     }
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (relative.includes("..") || relative.includes("\\") || relative.includes("%2e") || relative.includes("%2E")) {
+      throw new Error(`Rejected path traversal sequence in ${path}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const url = assertSafeUrl(new URL(`${base}${relative}`), expectedOrigin);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQuery(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -360,10 +373,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
@@ -393,7 +406,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw toSafeError(error, this.token);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -401,7 +414,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw toSafeError(lastError, this.token);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -438,10 +451,8 @@ export class OrchidClient {
   /** `POST /api/v2/cddrive/files/content` */
   async uploadFile(form: FormData, params: { contentMd5?: string } = {}, options: RequestOptions = {}): Promise<CDDriveFile> {
     const headers = params.contentMd5 === undefined ? undefined : { "Content-MD5": params.contentMd5 };
-    return this.request<CDDriveFile>("POST", "/api/v2/cddrive/files/content", undefined, undefined, form, {
-      ...options,
-      headers: { ...options.headers, ...headers },
-    });
+    const merged = { ...options, headers: { ...options.headers, ...headers } };
+    return this.request<CDDriveFile>("POST", "/api/v2/cddrive/files/content", undefined, undefined, form, merged);
   }
 
   /** `DELETE /api/v2/cddrive/files/{file-id}` */
@@ -548,7 +559,7 @@ export class OrchidClient {
       "/api/v2/metapub/program-information/batch",
       undefined,
       undefined,
-      JSON.stringify(body),
+      toJsonBody(body),
       options
     );
   }
@@ -574,7 +585,7 @@ export class OrchidClient {
 
   /** `POST /api/v2/pieces` */
   async createPiece(body: Piece, options: RequestOptions = {}): Promise<Piece> {
-    return this.request<Piece>("POST", "/api/v2/pieces", undefined, undefined, JSON.stringify(body), options);
+    return this.request<Piece>("POST", "/api/v2/pieces", undefined, undefined, toJsonBody(body), options);
   }
 
   /** `DELETE /api/v2/pieces/{id}` */
@@ -678,7 +689,7 @@ export class OrchidClient {
 
   /** `POST /api/v2/spotinsertions` */
   async createSpotInsertion(body: SpotInsertion, options: RequestOptions = {}): Promise<SpotInsertion> {
-    return this.request<SpotInsertion>("POST", "/api/v2/spotinsertions", undefined, undefined, JSON.stringify(body), options);
+    return this.request<SpotInsertion>("POST", "/api/v2/spotinsertions", undefined, undefined, toJsonBody(body), options);
   }
 
   /** `DELETE /api/v2/spotinsertions/{id}` */
