@@ -3,6 +3,8 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  methodName,
+  pathParams,
   type Agent,
   type Cargo,
   type ClientOptions,
@@ -13,10 +15,12 @@ export {
   type Faction,
   type FetchLike,
   type FlightMode,
+  type Fuel,
   type JumpGate,
   type Market,
   type Meta,
   type Nav,
+  type OrchidMethods,
   type Page,
   type PageParams,
   type QueryValue,
@@ -28,6 +32,7 @@ export {
   type System,
   type Transaction,
   type Waypoint,
+  type WaypointRef,
 } from "./client";
 
 export { createRefreshFetch, type RefreshFetchOptions } from "./auth";
