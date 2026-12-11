@@ -14,80 +14,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUB = "/subscriptions/{subscriptionId}";
-const PV = "/providers/Microsoft.DBforMySQL";
-const SVC = `${SUB}/resourceGroups/{resourceGroupName}${PV}/servers`;
-const SV = `${SVC}/{serverName}`;
-
-/**
- * Compact route table covering 100% of the operations defined in the MySQL
- * management OpenAPI document. Each row is `[method, path, operationId]` and
- * every SDK method addresses a row by index, so each path template and
- * operation id is stored exactly once.
- */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", `${PV}/operations`, "Operations_List"],
-  ["POST", `${SUB}${PV}/checkNameAvailability`, "CheckNameAvailability_Execute"],
-  ["GET", `${SUB}${PV}/locations/{locationName}/performanceTiers`, "LocationBasedPerformanceTier_List"],
-  [
-    "GET",
-    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}`,
-    "LocationBasedRecommendedActionSessionsOperationStatus_Get",
-  ],
-  [
-    "GET",
-    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}`,
-    "LocationBasedRecommendedActionSessionsResult_List",
-  ],
-  ["GET", `${SUB}${PV}/servers`, "Servers_List"],
-  ["GET", SVC, "Servers_ListByResourceGroup"],
-  ["DELETE", SV, "Servers_Delete"],
-  ["GET", SV, "Servers_Get"],
-  ["PATCH", SV, "Servers_Update"],
-  ["PUT", SV, "Servers_Create"],
-  ["DELETE", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Delete"],
-  ["GET", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Get"],
-  ["PUT", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_CreateOrUpdate"],
-  ["GET", `${SV}/administrators`, "ServerAdministrators_ListByServer"],
-  ["GET", `${SV}/advisors`, "Advisors_ListByServer"],
-  ["GET", `${SV}/advisors/{advisorName}`, "Advisors_Get"],
-  ["POST", `${SV}/advisors/{advisorName}/createRecommendedActionSession`, "CreateRecommendedActionSession"],
-  ["GET", `${SV}/advisors/{advisorName}/recommendedActions`, "RecommendedActions_ListByServer"],
-  ["GET", `${SV}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`, "RecommendedActions_Get"],
-  ["GET", `${SV}/configurations`, "Configurations_ListByServer"],
-  ["GET", `${SV}/configurations/{configurationName}`, "Configurations_Get"],
-  ["PUT", `${SV}/configurations/{configurationName}`, "Configurations_CreateOrUpdate"],
-  ["GET", `${SV}/databases`, "Databases_ListByServer"],
-  ["DELETE", `${SV}/databases/{databaseName}`, "Databases_Delete"],
-  ["GET", `${SV}/databases/{databaseName}`, "Databases_Get"],
-  ["PUT", `${SV}/databases/{databaseName}`, "Databases_CreateOrUpdate"],
-  ["GET", `${SV}/firewallRules`, "FirewallRules_ListByServer"],
-  ["DELETE", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Delete"],
-  ["GET", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Get"],
-  ["PUT", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_CreateOrUpdate"],
-  ["GET", `${SV}/logFiles`, "LogFiles_ListByServer"],
-  ["GET", `${SV}/queryTexts`, "QueryTexts_ListByServer"],
-  ["GET", `${SV}/queryTexts/{queryId}`, "QueryTexts_Get"],
-  ["GET", `${SV}/replicas`, "Replicas_ListByServer"],
-  ["POST", `${SV}/restart`, "Servers_Restart"],
-  ["GET", `${SV}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_Get"],
-  ["PUT", `${SV}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_CreateOrUpdate"],
-  ["GET", `${SV}/topQueryStatistics`, "TopQueryStatistics_ListByServer"],
-  ["GET", `${SV}/topQueryStatistics/{queryStatisticId}`, "TopQueryStatistics_Get"],
-  ["GET", `${SV}/virtualNetworkRules`, "VirtualNetworkRules_ListByServer"],
-  ["DELETE", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Delete"],
-  ["GET", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Get"],
-  ["PUT", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_CreateOrUpdate"],
-  ["GET", `${SV}/waitStatistics`, "WaitStatistics_ListByServer"],
-  ["GET", `${SV}/waitStatistics/{waitStatisticsId}`, "WaitStatistics_Get"],
-];
-
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -96,6 +22,131 @@ export type QueryValue = string | number | boolean | readonly (string | number)[
 
 /** Path parameters for a templated endpoint. */
 export type PathParams = Readonly<Record<string, string>>;
+
+const SUB = "/subscriptions/{subscriptionId}";
+const PV = "/providers/Microsoft.DBforMySQL";
+const SVC = `${SUB}/resourceGroups/{resourceGroupName}${PV}/servers`;
+const SV = `${SVC}/{serverName}`;
+
+/**
+ * Route table covering 100% of the operations of the MySQL management OpenAPI
+ * document: `[method, path, operationId, sdkMethodName, tail]` where `tail`
+ * describes the extra arguments a row accepts after its path parameters
+ * (`b` JSON body, `q` query map, `a` repeated `queryIds`, `d` `databaseName`).
+ * Every path template and operation id is stored exactly once and the SDK
+ * methods are installed from this table, so dispatch is a single loop.
+ */
+type Row = readonly [method: string, path: string, operationId: string, name: string, tail?: string];
+
+const ROWS: readonly Row[] = [
+  ["GET", `${PV}/operations`, "Operations_List", "listOperations"],
+  ["POST", `${SUB}${PV}/checkNameAvailability`, "CheckNameAvailability_Execute", "checkNameAvailability", "b"],
+  ["GET", `${SUB}${PV}/locations/{locationName}/performanceTiers`, "LocationBasedPerformanceTier_List", "listPerformanceTiers"],
+  [
+    "GET",
+    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}`,
+    "LocationBasedRecommendedActionSessionsOperationStatus_Get",
+    "getRecommendedActionSessionOperationStatus",
+  ],
+  [
+    "GET",
+    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}`,
+    "LocationBasedRecommendedActionSessionsResult_List",
+    "listRecommendedActionSessionResults",
+  ],
+  ["GET", `${SUB}${PV}/servers`, "Servers_List", "listServers"],
+  ["GET", SVC, "Servers_ListByResourceGroup", "listServersByResourceGroup"],
+  ["DELETE", SV, "Servers_Delete", "deleteServer"],
+  ["GET", SV, "Servers_Get", "getServer"],
+  ["PATCH", SV, "Servers_Update", "updateServer", "b"],
+  ["PUT", SV, "Servers_Create", "createServer", "b"],
+  ["DELETE", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Delete", "deleteServerAdministrator"],
+  ["GET", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Get", "getServerAdministrator"],
+  [
+    "PUT",
+    `${SV}/Administrators/activeDirectory`,
+    "ServerAdministrators_CreateOrUpdate",
+    "createOrUpdateServerAdministrator",
+    "b",
+  ],
+  ["GET", `${SV}/administrators`, "ServerAdministrators_ListByServer", "listServerAdministrators"],
+  ["GET", `${SV}/advisors`, "Advisors_ListByServer", "listAdvisors"],
+  ["GET", `${SV}/advisors/{advisorName}`, "Advisors_Get", "getAdvisor"],
+  [
+    "POST",
+    `${SV}/advisors/{advisorName}/createRecommendedActionSession`,
+    "CreateRecommendedActionSession",
+    "createRecommendedActionSession",
+    "d",
+  ],
+  [
+    "GET",
+    `${SV}/advisors/{advisorName}/recommendedActions`,
+    "RecommendedActions_ListByServer",
+    "listRecommendedActions",
+    "q",
+  ],
+  [
+    "GET",
+    `${SV}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`,
+    "RecommendedActions_Get",
+    "getRecommendedAction",
+  ],
+  ["GET", `${SV}/configurations`, "Configurations_ListByServer", "listConfigurations"],
+  ["GET", `${SV}/configurations/{configurationName}`, "Configurations_Get", "getConfiguration"],
+  ["PUT", `${SV}/configurations/{configurationName}`, "Configurations_CreateOrUpdate", "createOrUpdateConfiguration", "b"],
+  ["GET", `${SV}/databases`, "Databases_ListByServer", "listDatabases"],
+  ["DELETE", `${SV}/databases/{databaseName}`, "Databases_Delete", "deleteDatabase"],
+  ["GET", `${SV}/databases/{databaseName}`, "Databases_Get", "getDatabase"],
+  ["PUT", `${SV}/databases/{databaseName}`, "Databases_CreateOrUpdate", "createOrUpdateDatabase", "b"],
+  ["GET", `${SV}/firewallRules`, "FirewallRules_ListByServer", "listFirewallRules"],
+  ["DELETE", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Delete", "deleteFirewallRule"],
+  ["GET", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Get", "getFirewallRule"],
+  ["PUT", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_CreateOrUpdate", "createOrUpdateFirewallRule", "b"],
+  ["GET", `${SV}/logFiles`, "LogFiles_ListByServer", "listLogFiles"],
+  ["GET", `${SV}/queryTexts`, "QueryTexts_ListByServer", "listQueryTexts", "a"],
+  ["GET", `${SV}/queryTexts/{queryId}`, "QueryTexts_Get", "getQueryText"],
+  ["GET", `${SV}/replicas`, "Replicas_ListByServer", "listReplicas"],
+  ["POST", `${SV}/restart`, "Servers_Restart", "restartServer"],
+  [
+    "GET",
+    `${SV}/securityAlertPolicies/{securityAlertPolicyName}`,
+    "ServerSecurityAlertPolicies_Get",
+    "getSecurityAlertPolicy",
+  ],
+  [
+    "PUT",
+    `${SV}/securityAlertPolicies/{securityAlertPolicyName}`,
+    "ServerSecurityAlertPolicies_CreateOrUpdate",
+    "createOrUpdateSecurityAlertPolicy",
+    "b",
+  ],
+  ["GET", `${SV}/topQueryStatistics`, "TopQueryStatistics_ListByServer", "listTopQueryStatistics", "b"],
+  ["GET", `${SV}/topQueryStatistics/{queryStatisticId}`, "TopQueryStatistics_Get", "getTopQueryStatistic"],
+  ["GET", `${SV}/virtualNetworkRules`, "VirtualNetworkRules_ListByServer", "listVirtualNetworkRules"],
+  [
+    "DELETE",
+    `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`,
+    "VirtualNetworkRules_Delete",
+    "deleteVirtualNetworkRule",
+  ],
+  ["GET", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Get", "getVirtualNetworkRule"],
+  [
+    "PUT",
+    `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`,
+    "VirtualNetworkRules_CreateOrUpdate",
+    "createOrUpdateVirtualNetworkRule",
+    "b",
+  ],
+  ["GET", `${SV}/waitStatistics`, "WaitStatistics_ListByServer", "listWaitStatistics", "b"],
+  ["GET", `${SV}/waitStatistics/{waitStatisticsId}`, "WaitStatistics_Get", "getWaitStatistic"],
+];
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Resource properties shared by every Azure resource. */
 export interface ProxyResource {
@@ -548,15 +599,11 @@ const MAX_PAYLOAD_DEPTH = 64;
 /** Maximum number of values walked in a request payload. */
 const MAX_PAYLOAD_NODES = 100_000;
 
+/** Extra arguments accepted after a row's path parameters. */
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
-}
-
-/** Path parameters shared by every server-scoped operation. */
-function scope(subscriptionId: string, resourceGroupName: string, serverName: string): PathParams {
-  return { subscriptionId, resourceGroupName, serverName };
 }
 
 /** Header names allowed by RFC 7230 `token`. */
@@ -691,6 +738,361 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 }
 
 /**
+ * Typed surface of {@link MySqlClient}: one method per route-table row.
+ *
+ * The declarations are erased at build time; the implementations are installed
+ * from {@link ROWS} at load time, so runtime dispatch is a single loop.
+ */
+export interface MySqlClient {
+  /** `GET /providers/Microsoft.DBforMySQL/operations`: all REST API operations. */
+  listOperations(options?: RequestOptions): Promise<OperationListResult>;
+  /** `POST .../checkNameAvailability`: checks whether a resource name is available. */
+  checkNameAvailability(
+    subscriptionId: string,
+    body: NameAvailabilityRequest,
+    options?: RequestOptions
+  ): Promise<NameAvailability>;
+  /** `GET .../locations/{locationName}/performanceTiers`: performance tiers. */
+  listPerformanceTiers(
+    subscriptionId: string,
+    locationName: string,
+    options?: RequestOptions
+  ): Promise<PerformanceTierListResult>;
+  /** `GET .../recommendedActionSessionsAzureAsyncOperation/{operationId}`: status. */
+  getRecommendedActionSessionOperationStatus(
+    subscriptionId: string,
+    locationName: string,
+    operationId: string,
+    options?: RequestOptions
+  ): Promise<RecommendedActionSessionsOperationStatus>;
+  /** `GET .../recommendedActionSessionsOperationResults/{operationId}`: results. */
+  listRecommendedActionSessionResults(
+    subscriptionId: string,
+    locationName: string,
+    operationId: string,
+    options?: RequestOptions
+  ): Promise<RecommendationActionsResultList>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers`. */
+  listServers(subscriptionId: string, options?: RequestOptions): Promise<ServerListResult>;
+  /** `GET .../resourceGroups/{resourceGroupName}/.../servers`. */
+  listServersByResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    options?: RequestOptions
+  ): Promise<ServerListResult>;
+  /** `DELETE .../servers/{serverName}`: deletes a server. */
+  deleteServer(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../servers/{serverName}`: gets information about a server. */
+  getServer(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<Server>;
+  /** `PATCH .../servers/{serverName}`: updates an existing server. */
+  updateServer(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    body: ServerUpdateParameters,
+    options?: RequestOptions
+  ): Promise<Server>;
+  /** `PUT .../servers/{serverName}`: creates a server or updates an existing one. */
+  createServer(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    body: ServerForCreate,
+    options?: RequestOptions
+  ): Promise<Server>;
+  /** `DELETE .../servers/{serverName}/Administrators/activeDirectory`. */
+  deleteServerAdministrator(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../servers/{serverName}/Administrators/activeDirectory`. */
+  getServerAdministrator(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<ServerAdministratorResource>;
+  /** `PUT .../servers/{serverName}/Administrators/activeDirectory`. */
+  createOrUpdateServerAdministrator(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    body: ServerAdministratorResource,
+    options?: RequestOptions
+  ): Promise<ServerAdministratorResource>;
+  /** `GET .../servers/{serverName}/administrators`. */
+  listServerAdministrators(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<ServerAdministratorResourceListResult>;
+  /** `GET .../servers/{serverName}/advisors`. */
+  listAdvisors(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<AdvisorsResultList>;
+  /** `GET .../servers/{serverName}/advisors/{advisorName}`. */
+  getAdvisor(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    advisorName: string,
+    options?: RequestOptions
+  ): Promise<Advisor>;
+  /** `POST .../advisors/{advisorName}/createRecommendedActionSession`. */
+  createRecommendedActionSession(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    advisorName: string,
+    databaseName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../advisors/{advisorName}/recommendedActions`. */
+  listRecommendedActions(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    advisorName: string,
+    params?: { sessionId?: string },
+    options?: RequestOptions
+  ): Promise<RecommendationActionsResultList>;
+  /** `GET .../advisors/{advisorName}/recommendedActions/{recommendedActionName}`. */
+  getRecommendedAction(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    advisorName: string,
+    recommendedActionName: string,
+    options?: RequestOptions
+  ): Promise<RecommendationAction>;
+  /** `GET .../servers/{serverName}/configurations`. */
+  listConfigurations(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<ConfigurationListResult>;
+  /** `GET .../servers/{serverName}/configurations/{configurationName}`. */
+  getConfiguration(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    configurationName: string,
+    options?: RequestOptions
+  ): Promise<Configuration>;
+  /** `PUT .../servers/{serverName}/configurations/{configurationName}`. */
+  createOrUpdateConfiguration(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    configurationName: string,
+    body: Configuration,
+    options?: RequestOptions
+  ): Promise<Configuration>;
+  /** `GET .../servers/{serverName}/databases`. */
+  listDatabases(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<DatabaseListResult>;
+  /** `DELETE .../servers/{serverName}/databases/{databaseName}`. */
+  deleteDatabase(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    databaseName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../servers/{serverName}/databases/{databaseName}`. */
+  getDatabase(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    databaseName: string,
+    options?: RequestOptions
+  ): Promise<Database>;
+  /** `PUT .../servers/{serverName}/databases/{databaseName}`. */
+  createOrUpdateDatabase(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    databaseName: string,
+    body: Database,
+    options?: RequestOptions
+  ): Promise<Database>;
+  /** `GET .../servers/{serverName}/firewallRules`. */
+  listFirewallRules(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<FirewallRuleListResult>;
+  /** `DELETE .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  deleteFirewallRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    firewallRuleName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  getFirewallRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    firewallRuleName: string,
+    options?: RequestOptions
+  ): Promise<FirewallRule>;
+  /** `PUT .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  createOrUpdateFirewallRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    firewallRuleName: string,
+    body: FirewallRule,
+    options?: RequestOptions
+  ): Promise<FirewallRule>;
+  /** `GET .../servers/{serverName}/logFiles`. */
+  listLogFiles(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<LogFileListResult>;
+  /** `GET .../servers/{serverName}/queryTexts`. */
+  listQueryTexts(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    queryIds: readonly string[],
+    options?: RequestOptions
+  ): Promise<QueryTextsResultList>;
+  /** `GET .../servers/{serverName}/queryTexts/{queryId}`. */
+  getQueryText(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    queryId: string,
+    options?: RequestOptions
+  ): Promise<QueryText>;
+  /** `GET .../servers/{serverName}/replicas`. */
+  listReplicas(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<ServerListResult>;
+  /** `POST .../servers/{serverName}/restart`: restarts a server. */
+  restartServer(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../securityAlertPolicies/{securityAlertPolicyName}`. */
+  getSecurityAlertPolicy(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    securityAlertPolicyName: string,
+    options?: RequestOptions
+  ): Promise<ServerSecurityAlertPolicy>;
+  /** `PUT .../securityAlertPolicies/{securityAlertPolicyName}`. */
+  createOrUpdateSecurityAlertPolicy(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    securityAlertPolicyName: string,
+    body: ServerSecurityAlertPolicy,
+    options?: RequestOptions
+  ): Promise<ServerSecurityAlertPolicy>;
+  /** `GET .../servers/{serverName}/topQueryStatistics`. */
+  listTopQueryStatistics(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    body: TopQueryStatisticsInput,
+    options?: RequestOptions
+  ): Promise<TopQueryStatisticsResultList>;
+  /** `GET .../servers/{serverName}/topQueryStatistics/{queryStatisticId}`. */
+  getTopQueryStatistic(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    queryStatisticId: string,
+    options?: RequestOptions
+  ): Promise<QueryStatistic>;
+  /** `GET .../servers/{serverName}/virtualNetworkRules`. */
+  listVirtualNetworkRules(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRuleListResult>;
+  /** `DELETE .../virtualNetworkRules/{virtualNetworkRuleName}`. */
+  deleteVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    virtualNetworkRuleName: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET .../virtualNetworkRules/{virtualNetworkRuleName}`. */
+  getVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    virtualNetworkRuleName: string,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRule>;
+  /** `PUT .../virtualNetworkRules/{virtualNetworkRuleName}`. */
+  createOrUpdateVirtualNetworkRule(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    virtualNetworkRuleName: string,
+    body: VirtualNetworkRule,
+    options?: RequestOptions
+  ): Promise<VirtualNetworkRule>;
+  /** `GET .../servers/{serverName}/waitStatistics`. */
+  listWaitStatistics(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    body: WaitStatisticsInput,
+    options?: RequestOptions
+  ): Promise<WaitStatisticsResultList>;
+  /** `GET .../servers/{serverName}/waitStatistics/{waitStatisticsId}`. */
+  getWaitStatistic(
+    subscriptionId: string,
+    resourceGroupName: string,
+    serverName: string,
+    waitStatisticsId: string,
+    options?: RequestOptions
+  ): Promise<WaitStatistic>;
+}
+
+/** Dispatch one route-table row with the resolved path parameters. */
+type OpFn = (index: number, params: PathParams, options?: RequestOptions, send?: SendOptions) => Promise<unknown>;
+
+/**
  * Typed client for the Azure MySQL management API.
  *
  * @example
@@ -805,582 +1207,10 @@ export class MySqlClient {
     return Math.min(Math.max(hinted, exponential) + jitter, this.maxDelayMs);
   }
 
-  /**
-   * Dispatch one route-table row.
-   *
-   * @param index row of {@link SDK_ENDPOINTS}
-   * @param params path template values
-   * @param options per-call options
-   * @param send query parameters and/or JSON body
-   */
-  private op<T>(
-    index: number,
-    params: PathParams,
-    options: RequestOptions = {},
-    send: { query?: Record<string, QueryValue>; body?: unknown } = {}
-  ): Promise<T> {
+  /** Dispatch one route-table row: fill the path template and send it. */
+  private op<T>(index: number, params: PathParams, options: RequestOptions = {}, send: SendOptions = {}): Promise<T> {
     const endpoint = SDK_ENDPOINTS[index]!;
     return this.request<T>(endpoint.method, fillPath(endpoint.path, params), { ...send, signal: options.signal });
-  }
-
-  /** Row 0 - `GET /providers/Microsoft.DBforMySQL/operations`: all REST API operations. */
-  listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.op<OperationListResult>(0, {}, options);
-  }
-
-  /** Row 1 - `POST .../checkNameAvailability`: checks whether a resource name is available. */
-  checkNameAvailability(
-    subscriptionId: string,
-    body: NameAvailabilityRequest,
-    options: RequestOptions = {}
-  ): Promise<NameAvailability> {
-    return this.op<NameAvailability>(1, { subscriptionId }, options, { body });
-  }
-
-  /** Row 2 - `GET .../locations/{locationName}/performanceTiers`: performance tiers. */
-  listPerformanceTiers(
-    subscriptionId: string,
-    locationName: string,
-    options: RequestOptions = {}
-  ): Promise<PerformanceTierListResult> {
-    return this.op<PerformanceTierListResult>(2, { subscriptionId, locationName }, options);
-  }
-
-  /** Row 3 - `GET .../recommendedActionSessionsAzureAsyncOperation/{operationId}`: status. */
-  getRecommendedActionSessionOperationStatus(
-    subscriptionId: string,
-    locationName: string,
-    operationId: string,
-    options: RequestOptions = {}
-  ): Promise<RecommendedActionSessionsOperationStatus> {
-    return this.op<RecommendedActionSessionsOperationStatus>(3, { subscriptionId, locationName, operationId }, options);
-  }
-
-  /** Row 4 - `GET .../recommendedActionSessionsOperationResults/{operationId}`: results. */
-  listRecommendedActionSessionResults(
-    subscriptionId: string,
-    locationName: string,
-    operationId: string,
-    options: RequestOptions = {}
-  ): Promise<RecommendationActionsResultList> {
-    return this.op<RecommendationActionsResultList>(4, { subscriptionId, locationName, operationId }, options);
-  }
-
-  /** Row 5 - `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers`. */
-  listServers(subscriptionId: string, options: RequestOptions = {}): Promise<ServerListResult> {
-    return this.op<ServerListResult>(5, { subscriptionId }, options);
-  }
-
-  /** Row 6 - `GET .../resourceGroups/{resourceGroupName}/.../servers`. */
-  listServersByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerListResult> {
-    return this.op<ServerListResult>(6, { subscriptionId, resourceGroupName }, options);
-  }
-
-  /** Row 7 - `DELETE .../servers/{serverName}`: deletes a server. */
-  deleteServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(7, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 8 - `GET .../servers/{serverName}`: gets information about a server. */
-  getServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    return this.op<Server>(8, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 9 - `PATCH .../servers/{serverName}`: updates an existing server. */
-  updateServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    body: ServerUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    return this.op<Server>(9, scope(subscriptionId, resourceGroupName, serverName), options, { body });
-  }
-
-  /** Row 10 - `PUT .../servers/{serverName}`: creates a server or updates an existing one. */
-  createServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    body: ServerForCreate,
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    return this.op<Server>(10, scope(subscriptionId, resourceGroupName, serverName), options, { body });
-  }
-
-  /** Row 11 - `DELETE .../servers/{serverName}/Administrators/activeDirectory`. */
-  deleteServerAdministrator(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(11, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 12 - `GET .../servers/{serverName}/Administrators/activeDirectory`. */
-  getServerAdministrator(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerAdministratorResource> {
-    return this.op<ServerAdministratorResource>(12, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 13 - `PUT .../servers/{serverName}/Administrators/activeDirectory`. */
-  createOrUpdateServerAdministrator(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    body: ServerAdministratorResource,
-    options: RequestOptions = {}
-  ): Promise<ServerAdministratorResource> {
-    return this.op<ServerAdministratorResource>(13, scope(subscriptionId, resourceGroupName, serverName), options, {
-      body,
-    });
-  }
-
-  /** Row 14 - `GET .../servers/{serverName}/administrators`. */
-  listServerAdministrators(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerAdministratorResourceListResult> {
-    return this.op<ServerAdministratorResourceListResult>(
-      14,
-      scope(subscriptionId, resourceGroupName, serverName),
-      options
-    );
-  }
-
-  /** Row 15 - `GET .../servers/{serverName}/advisors`. */
-  listAdvisors(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<AdvisorsResultList> {
-    return this.op<AdvisorsResultList>(15, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 16 - `GET .../servers/{serverName}/advisors/{advisorName}`. */
-  getAdvisor(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    advisorName: string,
-    options: RequestOptions = {}
-  ): Promise<Advisor> {
-    return this.op<Advisor>(16, { ...scope(subscriptionId, resourceGroupName, serverName), advisorName }, options);
-  }
-
-  /** Row 17 - `POST .../advisors/{advisorName}/createRecommendedActionSession`. */
-  createRecommendedActionSession(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    advisorName: string,
-    databaseName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(
-      17,
-      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName },
-      options,
-      { query: { databaseName } }
-    );
-  }
-
-  /** Row 18 - `GET .../advisors/{advisorName}/recommendedActions`. */
-  listRecommendedActions(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    advisorName: string,
-    params: { sessionId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<RecommendationActionsResultList> {
-    return this.op<RecommendationActionsResultList>(
-      18,
-      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName },
-      options,
-      { query: { sessionId: params.sessionId } }
-    );
-  }
-
-  /** Row 19 - `GET .../advisors/{advisorName}/recommendedActions/{recommendedActionName}`. */
-  getRecommendedAction(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    advisorName: string,
-    recommendedActionName: string,
-    options: RequestOptions = {}
-  ): Promise<RecommendationAction> {
-    return this.op<RecommendationAction>(
-      19,
-      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName, recommendedActionName },
-      options
-    );
-  }
-
-  /** Row 20 - `GET .../servers/{serverName}/configurations`. */
-  listConfigurations(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<ConfigurationListResult> {
-    return this.op<ConfigurationListResult>(20, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 21 - `GET .../servers/{serverName}/configurations/{configurationName}`. */
-  getConfiguration(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    configurationName: string,
-    options: RequestOptions = {}
-  ): Promise<Configuration> {
-    return this.op<Configuration>(
-      21,
-      { ...scope(subscriptionId, resourceGroupName, serverName), configurationName },
-      options
-    );
-  }
-
-  /** Row 22 - `PUT .../servers/{serverName}/configurations/{configurationName}`. */
-  createOrUpdateConfiguration(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    configurationName: string,
-    body: Configuration,
-    options: RequestOptions = {}
-  ): Promise<Configuration> {
-    return this.op<Configuration>(
-      22,
-      { ...scope(subscriptionId, resourceGroupName, serverName), configurationName },
-      options,
-      { body }
-    );
-  }
-
-  /** Row 23 - `GET .../servers/{serverName}/databases`. */
-  listDatabases(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<DatabaseListResult> {
-    return this.op<DatabaseListResult>(23, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 24 - `DELETE .../servers/{serverName}/databases/{databaseName}`. */
-  deleteDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(24, { ...scope(subscriptionId, resourceGroupName, serverName), databaseName }, options);
-  }
-
-  /** Row 25 - `GET .../servers/{serverName}/databases/{databaseName}`. */
-  getDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    return this.op<Database>(25, { ...scope(subscriptionId, resourceGroupName, serverName), databaseName }, options);
-  }
-
-  /** Row 26 - `PUT .../servers/{serverName}/databases/{databaseName}`. */
-  createOrUpdateDatabase(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    databaseName: string,
-    body: Database,
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    return this.op<Database>(
-      26,
-      { ...scope(subscriptionId, resourceGroupName, serverName), databaseName },
-      options,
-      { body }
-    );
-  }
-
-  /** Row 27 - `GET .../servers/{serverName}/firewallRules`. */
-  listFirewallRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<FirewallRuleListResult> {
-    return this.op<FirewallRuleListResult>(27, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 28 - `DELETE .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  deleteFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(28, { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName }, options);
-  }
-
-  /** Row 29 - `GET .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  getFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<FirewallRule> {
-    return this.op<FirewallRule>(
-      29,
-      { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName },
-      options
-    );
-  }
-
-  /** Row 30 - `PUT .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  createOrUpdateFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    firewallRuleName: string,
-    body: FirewallRule,
-    options: RequestOptions = {}
-  ): Promise<FirewallRule> {
-    return this.op<FirewallRule>(
-      30,
-      { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName },
-      options,
-      { body }
-    );
-  }
-
-  /** Row 31 - `GET .../servers/{serverName}/logFiles`. */
-  listLogFiles(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<LogFileListResult> {
-    return this.op<LogFileListResult>(31, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 32 - `GET .../servers/{serverName}/queryTexts`. */
-  listQueryTexts(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    queryIds: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<QueryTextsResultList> {
-    return this.op<QueryTextsResultList>(32, scope(subscriptionId, resourceGroupName, serverName), options, {
-      query: { queryIds },
-    });
-  }
-
-  /** Row 33 - `GET .../servers/{serverName}/queryTexts/{queryId}`. */
-  getQueryText(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    queryId: string,
-    options: RequestOptions = {}
-  ): Promise<QueryText> {
-    return this.op<QueryText>(33, { ...scope(subscriptionId, resourceGroupName, serverName), queryId }, options);
-  }
-
-  /** Row 34 - `GET .../servers/{serverName}/replicas`. */
-  listReplicas(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerListResult> {
-    return this.op<ServerListResult>(34, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 35 - `POST .../servers/{serverName}/restart`: restarts a server. */
-  restartServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(35, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 36 - `GET .../securityAlertPolicies/{securityAlertPolicyName}`. */
-  getSecurityAlertPolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    securityAlertPolicyName: string,
-    options: RequestOptions = {}
-  ): Promise<ServerSecurityAlertPolicy> {
-    return this.op<ServerSecurityAlertPolicy>(
-      36,
-      { ...scope(subscriptionId, resourceGroupName, serverName), securityAlertPolicyName },
-      options
-    );
-  }
-
-  /** Row 37 - `PUT .../securityAlertPolicies/{securityAlertPolicyName}`. */
-  createOrUpdateSecurityAlertPolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    securityAlertPolicyName: string,
-    body: ServerSecurityAlertPolicy,
-    options: RequestOptions = {}
-  ): Promise<ServerSecurityAlertPolicy> {
-    return this.op<ServerSecurityAlertPolicy>(
-      37,
-      { ...scope(subscriptionId, resourceGroupName, serverName), securityAlertPolicyName },
-      options,
-      { body }
-    );
-  }
-
-  /** Row 38 - `GET .../servers/{serverName}/topQueryStatistics`. */
-  listTopQueryStatistics(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    body: TopQueryStatisticsInput,
-    options: RequestOptions = {}
-  ): Promise<TopQueryStatisticsResultList> {
-    return this.op<TopQueryStatisticsResultList>(38, scope(subscriptionId, resourceGroupName, serverName), options, {
-      body,
-    });
-  }
-
-  /** Row 39 - `GET .../servers/{serverName}/topQueryStatistics/{queryStatisticId}`. */
-  getTopQueryStatistic(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    queryStatisticId: string,
-    options: RequestOptions = {}
-  ): Promise<QueryStatistic> {
-    return this.op<QueryStatistic>(
-      39,
-      { ...scope(subscriptionId, resourceGroupName, serverName), queryStatisticId },
-      options
-    );
-  }
-
-  /** Row 40 - `GET .../servers/{serverName}/virtualNetworkRules`. */
-  listVirtualNetworkRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRuleListResult> {
-    return this.op<VirtualNetworkRuleListResult>(40, scope(subscriptionId, resourceGroupName, serverName), options);
-  }
-
-  /** Row 41 - `DELETE .../virtualNetworkRules/{virtualNetworkRuleName}`. */
-  deleteVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.op<void>(
-      41,
-      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
-      options
-    );
-  }
-
-  /** Row 42 - `GET .../virtualNetworkRules/{virtualNetworkRuleName}`. */
-  getVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRule> {
-    return this.op<VirtualNetworkRule>(
-      42,
-      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
-      options
-    );
-  }
-
-  /** Row 43 - `PUT .../virtualNetworkRules/{virtualNetworkRuleName}`. */
-  createOrUpdateVirtualNetworkRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    virtualNetworkRuleName: string,
-    body: VirtualNetworkRule,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRule> {
-    return this.op<VirtualNetworkRule>(
-      43,
-      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
-      options,
-      { body }
-    );
-  }
-
-  /** Row 44 - `GET .../servers/{serverName}/waitStatistics`. */
-  listWaitStatistics(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    body: WaitStatisticsInput,
-    options: RequestOptions = {}
-  ): Promise<WaitStatisticsResultList> {
-    return this.op<WaitStatisticsResultList>(44, scope(subscriptionId, resourceGroupName, serverName), options, {
-      body,
-    });
-  }
-
-  /** Row 45 - `GET .../servers/{serverName}/waitStatistics/{waitStatisticsId}`. */
-  getWaitStatistic(
-    subscriptionId: string,
-    resourceGroupName: string,
-    serverName: string,
-    waitStatisticsId: string,
-    options: RequestOptions = {}
-  ): Promise<WaitStatistic> {
-    return this.op<WaitStatistic>(
-      45,
-      { ...scope(subscriptionId, resourceGroupName, serverName), waitStatisticsId },
-      options
-    );
   }
 
   private async request<T>(method: string, path: string, options: SendOptions): Promise<T> {
@@ -1457,6 +1287,33 @@ export class MySqlClient {
     }
   }
 }
+
+/** Runtime method table of {@link MySqlClient}, installed from {@link ROWS}. */
+const METHODS = MySqlClient.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+const PARAM = /\{([^}]+)\}/g;
+
+ROWS.forEach(([, path, , name, tail], index) => {
+  const keys = (path.match(PARAM) ?? []).map((token) => token.slice(1, -1));
+  METHODS[name] = function dispatch(this: MySqlClient, ...args: unknown[]): Promise<unknown> {
+    const params: Record<string, string> = {};
+    keys.forEach((key, position) => {
+      params[key] = args[position] as string;
+    });
+    const extra = args[keys.length];
+    const options = args[keys.length + (tail === undefined ? 0 : 1)] as RequestOptions | undefined;
+    const send: SendOptions =
+      tail === "b"
+        ? { body: extra }
+        : tail === "q"
+          ? { query: { sessionId: (extra as { sessionId?: string } | undefined)?.sessionId } }
+          : tail === "a"
+            ? { query: { queryIds: extra as readonly string[] } }
+            : tail === "d"
+              ? { query: { databaseName: extra as string } }
+              : {};
+    return (this as unknown as { op: OpFn }).op(index, params, options, send);
+  };
+});
 
 /** Convenience factory mirroring `new MySqlClient(options)`. */
 export function createClient(options: ClientOptions = {}): MySqlClient {
