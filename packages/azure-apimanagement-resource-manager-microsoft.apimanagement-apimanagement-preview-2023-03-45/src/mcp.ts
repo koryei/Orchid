@@ -49,29 +49,79 @@ const SERVER_VERSION = "0.0.1";
 const SERVICE_PREFIX =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}";
 const PRODUCT_PATH = `${SERVICE_PREFIX}/products/{productId}`;
+const MAX_INPUT_STRING = 512;
+const MAX_INPUT_NODES = 2_000;
+const MAX_INPUT_DEPTH = 16;
+const UNSAFE_KEYS = ["__proto__", "prototype", "constructor"];
+
+/** Path-safe identifier: bounded, no separators, no traversal, no controls. */
+const pathId = (label: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_INPUT_STRING)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: `${label} must not contain control characters`,
+    })
+    .refine((value) => !/[/\\]/.test(value), { message: `${label} must not contain path separators` })
+    .refine((value) => !/(^|[/\\.])\.\.($|[/\\.])/.test(value), { message: `${label} must not contain path traversal` });
+
+/** Bounded free text (filters, tags, ETags) with no CR/LF header injection. */
+const safeText = (label: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_INPUT_STRING)
+    .refine((value) => !/[\r\n]/.test(value), { message: `${label} must not contain CRLF sequences` })
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: `${label} must not contain control characters`,
+    });
 
 const serviceScopeShape = {
-  subscriptionId: z.string().min(1).describe("Azure subscription identifier"),
-  resourceGroupName: z.string().min(1).describe("Azure resource group name"),
-  serviceName: z.string().min(1).describe("API Management service instance name"),
+  subscriptionId: pathId("subscriptionId").describe("Azure subscription identifier"),
+  resourceGroupName: pathId("resourceGroupName").describe("Azure resource group name"),
+  serviceName: pathId("serviceName").describe("API Management service instance name"),
 };
 
 const productScopeShape = {
   ...serviceScopeShape,
-  productId: z.string().min(1).describe("Product identifier"),
+  productId: pathId("productId").describe("Product identifier"),
 };
 
 const listParamsShape = {
-  filter: z.string().min(1).optional().describe("OData $filter expression"),
-  top: z.number().int().nonnegative().optional().describe("Maximum number of records to return ($top)"),
-  skip: z.number().int().nonnegative().optional().describe("Number of records to skip ($skip)"),
-  tags: z.string().min(1).optional().describe("Restrict results to entities carrying this tag"),
+  filter: safeText("filter").optional().describe("OData $filter expression"),
+  top: z.number().int().nonnegative().max(1_000).optional().describe("Maximum number of records to return ($top)"),
+  skip: z.number().int().nonnegative().max(1_000_000).optional().describe("Number of records to skip ($skip)"),
+  tags: safeText("tags").optional().describe("Restrict results to entities carrying this tag"),
   expandGroups: z.boolean().optional().describe("When true, response groups are expanded"),
 };
 
-const bodyShape = z.record(z.string(), z.unknown()).describe("Resource payload sent as the JSON request body");
-const ifMatchShape = z.string().min(1).describe("ETag of the entity (If-Match header)");
-const optionalIfMatchShape = z.string().min(1).optional().describe("Optional ETag of the entity (If-Match header)");
+/** Recursively bounded JSON value that refuses prototype-pollution keys. */
+const boundedJson: z.ZodType<unknown> = z.lazy(() =>
+  z.union([
+    z.string().max(MAX_INPUT_STRING),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(boundedJson).max(256),
+    z
+      .record(
+        z
+          .string()
+          .max(MAX_INPUT_STRING)
+          .refine((key) => !UNSAFE_KEYS.includes(key), { message: "Unsafe object key" }),
+        boundedJson
+      )
+      .refine((value) => Object.keys(value).length <= 128, { message: "Object has too many keys" }),
+  ])
+);
+
+const bodyShape = z
+  .record(z.string().max(MAX_INPUT_STRING), boundedJson)
+  .describe("Resource payload sent as the JSON request body");
+
+const ifMatchShape = safeText("ifMatch").describe("ETag of the entity (If-Match header)");
+const optionalIfMatchShape = safeText("ifMatch").optional().describe("Optional ETag of the entity (If-Match header)");
 
 const serviceListSchema = z.object({ ...serviceScopeShape, ...listParamsShape }).strict();
 const productListSchema = z.object({ ...productScopeShape, ...listParamsShape }).strict();
@@ -88,22 +138,24 @@ const productDeleteSchema = z
   })
   .strict();
 
-const apiIdSchema = z.object({ ...productScopeShape, apiId: z.string().min(1) }).strict();
-const groupIdSchema = z.object({ ...productScopeShape, groupId: z.string().min(1) }).strict();
-const tagIdSchema = z.object({ ...productScopeShape, tagId: z.string().min(1) }).strict();
+const apiIdSchema = z.object({ ...productScopeShape, apiId: pathId("apiId") }).strict();
+const groupIdSchema = z.object({ ...productScopeShape, groupId: pathId("groupId") }).strict();
+const tagIdSchema = z.object({ ...productScopeShape, tagId: pathId("tagId") }).strict();
 const apiLinkIdSchema = z
-  .object({ ...productScopeShape, apiLinkId: z.string().min(1), body: bodyShape.optional() })
+  .object({ ...productScopeShape, apiLinkId: pathId("apiLinkId"), body: bodyShape.optional() })
   .strict();
 const groupLinkIdSchema = z
-  .object({ ...productScopeShape, groupLinkId: z.string().min(1), body: bodyShape.optional() })
+  .object({ ...productScopeShape, groupLinkId: pathId("groupLinkId"), body: bodyShape.optional() })
   .strict();
 const policyIdSchema = z
-  .object({ ...productScopeShape, policyId: z.string().min(1), format: z.string().min(1).optional() })
+  .object({ ...productScopeShape, policyId: pathId("policyId"), format: safeText("format").optional() })
   .strict();
 const policyBodySchema = z
-  .object({ ...productScopeShape, policyId: z.string().min(1), body: bodyShape, ifMatch: optionalIfMatchShape })
+  .object({ ...productScopeShape, policyId: pathId("policyId"), body: bodyShape, ifMatch: optionalIfMatchShape })
   .strict();
-const policyDeleteSchema = z.object({ ...productScopeShape, policyId: z.string().min(1), ifMatch: ifMatchShape }).strict();
+const policyDeleteSchema = z
+  .object({ ...productScopeShape, policyId: pathId("policyId"), ifMatch: ifMatchShape })
+  .strict();
 const wikiSchema = z.object({ ...productScopeShape, body: bodyShape, ifMatch: optionalIfMatchShape }).strict();
 const wikiPatchSchema = z.object({ ...productScopeShape, body: bodyShape, ifMatch: ifMatchShape }).strict();
 const wikiDeleteSchema = z.object({ ...productScopeShape, ifMatch: ifMatchShape }).strict();
@@ -150,12 +202,61 @@ function toListParams(parsed: {
   };
 }
 
+/**
+ * Iterative (non-recursive, so it cannot overflow or blow up) check that an
+ * untrusted input stays within the node/depth budget before Zod sees it.
+ */
+function assertInputBudget(input: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input exceeds the maximum node count");
+    }
+    if (entry.depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input exceeds the maximum nesting depth");
+    }
+    const current = entry.value;
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+    } else {
+      for (const key of Object.keys(current)) {
+        if (UNSAFE_KEYS.includes(key)) {
+          throw new Error(`Prototype pollution attempt detected: ${key}`);
+        }
+        stack.push({ value: (current as Record<string, unknown>)[key], depth: entry.depth + 1 });
+      }
+    }
+  }
+}
+
+/** Summarise a Zod failure without echoing untrusted values. */
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 8)
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+    .join("; ");
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
+  if (error instanceof z.ZodError) {
+    return { content: [{ type: "text", text: `Invalid input: ${describeIssues(error)}` }], isError: true };
+  }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
@@ -171,6 +272,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertInputBudget(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -214,8 +316,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${SERVICE_PREFIX}/products`,
       operationId: "Product_ListByService",
       inputSchema: serviceListSchema,
-      execute: (input) =>
-        run(serviceListSchema, input, (p) => client.listProducts(toScope(p), toListParams(p))),
+      execute: (input) => run(serviceListSchema, input, (p) => client.listProducts(toScope(p), toListParams(p))),
     }),
     defineTool({
       name: "product_get_entity_tag",
@@ -679,7 +780,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
