@@ -7,7 +7,19 @@
  * is additionally carried in the `X-Amz-Target` header.
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted input passes through the guards in `./guard` first.
  */
+import {
+  assertOperationId,
+  assertPublicHost,
+  assertSafePath,
+  inspectInput,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePayload,
+} from "./guard";
+
+export { sanitizeHeaderValue };
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -19,7 +31,7 @@ export interface EndpointSpec {
 const TARGET_PREFIX = "AWSCognitoIdentityService";
 
 function targetPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+  return `/#X-Amz-Target=${TARGET_PREFIX}.${assertOperationId(operationId)}`;
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -29,11 +41,7 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "POST", path: targetPath("DeleteIdentityPool"), operationId: "DeleteIdentityPool" },
   { method: "POST", path: targetPath("DescribeIdentity"), operationId: "DescribeIdentity" },
   { method: "POST", path: targetPath("DescribeIdentityPool"), operationId: "DescribeIdentityPool" },
-  {
-    method: "POST",
-    path: targetPath("GetCredentialsForIdentity"),
-    operationId: "GetCredentialsForIdentity",
-  },
+  { method: "POST", path: targetPath("GetCredentialsForIdentity"), operationId: "GetCredentialsForIdentity" },
   { method: "POST", path: targetPath("GetId"), operationId: "GetId" },
   { method: "POST", path: targetPath("GetIdentityPoolRoles"), operationId: "GetIdentityPoolRoles" },
   { method: "POST", path: targetPath("GetOpenIdToken"), operationId: "GetOpenIdToken" },
@@ -42,36 +50,16 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
     path: targetPath("GetOpenIdTokenForDeveloperIdentity"),
     operationId: "GetOpenIdTokenForDeveloperIdentity",
   },
-  {
-    method: "POST",
-    path: targetPath("GetPrincipalTagAttributeMap"),
-    operationId: "GetPrincipalTagAttributeMap",
-  },
+  { method: "POST", path: targetPath("GetPrincipalTagAttributeMap"), operationId: "GetPrincipalTagAttributeMap" },
   { method: "POST", path: targetPath("ListIdentities"), operationId: "ListIdentities" },
   { method: "POST", path: targetPath("ListIdentityPools"), operationId: "ListIdentityPools" },
   { method: "POST", path: targetPath("ListTagsForResource"), operationId: "ListTagsForResource" },
-  {
-    method: "POST",
-    path: targetPath("LookupDeveloperIdentity"),
-    operationId: "LookupDeveloperIdentity",
-  },
-  {
-    method: "POST",
-    path: targetPath("MergeDeveloperIdentities"),
-    operationId: "MergeDeveloperIdentities",
-  },
+  { method: "POST", path: targetPath("LookupDeveloperIdentity"), operationId: "LookupDeveloperIdentity" },
+  { method: "POST", path: targetPath("MergeDeveloperIdentities"), operationId: "MergeDeveloperIdentities" },
   { method: "POST", path: targetPath("SetIdentityPoolRoles"), operationId: "SetIdentityPoolRoles" },
-  {
-    method: "POST",
-    path: targetPath("SetPrincipalTagAttributeMap"),
-    operationId: "SetPrincipalTagAttributeMap",
-  },
+  { method: "POST", path: targetPath("SetPrincipalTagAttributeMap"), operationId: "SetPrincipalTagAttributeMap" },
   { method: "POST", path: targetPath("TagResource"), operationId: "TagResource" },
-  {
-    method: "POST",
-    path: targetPath("UnlinkDeveloperIdentity"),
-    operationId: "UnlinkDeveloperIdentity",
-  },
+  { method: "POST", path: targetPath("UnlinkDeveloperIdentity"), operationId: "UnlinkDeveloperIdentity" },
   { method: "POST", path: targetPath("UnlinkIdentity"), operationId: "UnlinkIdentity" },
   { method: "POST", path: targetPath("UntagResource"), operationId: "UntagResource" },
   { method: "POST", path: targetPath("UpdateIdentityPool"), operationId: "UpdateIdentityPool" },
@@ -125,7 +113,7 @@ export interface DeleteIdentitiesInput {
   readonly IdentityIdsToDelete: readonly string[];
 }
 
-/** Returned in response to a successful DeleteIdentities operation. */
+/** One identity that could not be deleted. */
 export interface UnprocessedIdentityId {
   readonly IdentityId?: string;
   readonly ErrorCode?: "AccessDenied" | "InternalServerError";
@@ -403,6 +391,8 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /** Allow loopback/private hosts (tests and local mocks only, default false). */
+  readonly allowPrivateHosts?: boolean;
 }
 
 /** Per-call options. */
@@ -426,17 +416,12 @@ export class ApiError extends Error {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const MAX_BODY_CHARS = 4_000_000;
+const MAX_BODY_DEPTH = 64;
+const MAX_RETRY_AFTER_SECONDS = 2;
 
 function defaultBaseUrl(region: string): string {
   return `https://cognito-identity.${region}.amazonaws.com`;
-}
-
-/** Reject CR/LF sequences so header values cannot be injected. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -450,7 +435,7 @@ function parseBody(text: string): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return sanitizePayload(JSON.parse(text));
   } catch {
     return text;
   }
@@ -471,6 +456,20 @@ interface CallArgs {
   readonly signal?: AbortSignal;
 }
 
+/** Serialise a payload after stripping prototype-polluting keys. */
+function serializePayload(body: unknown): string {
+  const clean = sanitizePayload(body ?? {});
+  const stats = inspectInput(clean);
+  if (stats.depth > MAX_BODY_DEPTH || stats.unbounded) {
+    throw new Error("Request payload rejected: too deep or unbounded");
+  }
+  const text = JSON.stringify(clean);
+  if (text.length > MAX_BODY_CHARS) {
+    throw new Error("Request payload rejected: exceeds maximum size");
+  }
+  return text;
+}
+
 /**
  * Typed client for the Amazon Cognito Identity API.
  *
@@ -486,6 +485,10 @@ export class CognitoIdentityClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly allowPrivateHosts: boolean;
+  private bearerToken: string | null = null;
+  private refreshPromise: Promise<string> | null = null;
+  private refreshFn: (() => Promise<string>) | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
@@ -495,6 +498,46 @@ export class CognitoIdentityClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.allowPrivateHosts = options.allowPrivateHosts ?? false;
+    assertPublicHost(new URL(this.baseUrl).hostname, this.allowPrivateHosts);
+  }
+
+  /**
+   * Install an OAuth refresh callback. Concurrent 401s share ONE refresh
+   * promise, so a burst of failing calls can never stampede the token server.
+   */
+  setRefreshCallback(refresh: () => Promise<string>): void {
+    this.refreshFn = refresh;
+  }
+
+  /** The currently held bearer token (never included in error messages). */
+  get authToken(): string | null {
+    return this.bearerToken;
+  }
+
+  /** Store a bearer token, rejecting CRLF injection attempts. */
+  setAuthToken(token: string | null): void {
+    this.bearerToken = token === null ? null : sanitizeHeaderValue(token);
+  }
+
+  /** Refresh the bearer token, coalescing concurrent callers. */
+  refreshAuth(): Promise<string> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+    const refresh = this.refreshFn;
+    if (!refresh) {
+      return Promise.reject(new Error("No refresh callback configured"));
+    }
+    this.refreshPromise = refresh()
+      .then((token) => {
+        this.setAuthToken(token);
+        return token;
+      })
+      .finally(() => {
+        this.refreshPromise = null;
+      });
+    return this.refreshPromise;
   }
 
   /**
@@ -510,7 +553,8 @@ export class CognitoIdentityClient {
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
-    const rawPath = path.split("#")[0] ?? path;
+    assertPublicHost(origin.hostname, this.allowPrivateHosts);
+    const rawPath = assertSafePath(path.split("#")[0] ?? path);
     const relative = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
     const url = new URL(`${base}${relative}`);
     if (url.origin !== origin.origin) {
@@ -522,6 +566,22 @@ export class CognitoIdentityClient {
       }
     }
     return url;
+  }
+
+  /** Build the request headers for one call, validating every name/value. */
+  private buildHeaders(target: string, extra: Readonly<Record<string, string>>): Headers {
+    const headers = new Headers();
+    const merged: Record<string, string> = { ...this.headers, ...extra };
+    for (const [key, value] of Object.entries(merged)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Content-Type", "application/x-amz-json-1.1");
+    headers.set("Accept", "application/json");
+    headers.set("X-Amz-Target", assertOperationId(target));
+    if (this.bearerToken !== null) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.bearerToken)}`);
+    }
+    return headers;
   }
 
   /** `POST /#X-Amz-Target=AWSCognitoIdentityService.CreateIdentityPool` - create an identity pool. */
@@ -537,9 +597,7 @@ export class CognitoIdentityClient {
     input: DeleteIdentitiesInput,
     options: RequestOptions = {}
   ): Promise<DeleteIdentitiesResponse> {
-    return asResponse<DeleteIdentitiesResponse>(
-      await this.call("DeleteIdentities", input, options)
-    );
+    return asResponse<DeleteIdentitiesResponse>(await this.call("DeleteIdentities", input, options));
   }
 
   /** `POST /#X-Amz-Target=AWSCognitoIdentityService.DeleteIdentityPool` - delete an identity pool. */
@@ -629,13 +687,10 @@ export class CognitoIdentityClient {
     input: ListIdentityPoolsInput,
     options: RequestOptions = {}
   ): Promise<ListIdentityPoolsResponse> {
+    const body = { MaxResults: input.MaxResults, NextToken: input.NextToken };
+    const query = { MaxResults: input.MaxResults, NextToken: input.NextToken };
     return asResponse<ListIdentityPoolsResponse>(
-      await this.call(
-        "ListIdentityPools",
-        { MaxResults: input.MaxResults, NextToken: input.NextToken },
-        options,
-        { MaxResults: input.MaxResults, NextToken: input.NextToken }
-      )
+      await this.call("ListIdentityPools", body, options, query)
     );
   }
 
@@ -724,16 +779,16 @@ export class CognitoIdentityClient {
     options: RequestOptions,
     query?: Readonly<Record<string, QueryValue>>
   ): Promise<unknown> {
+    const target = `${TARGET_PREFIX}.${assertOperationId(operationId)}`;
     const args: CallArgs = {
-      target: `${TARGET_PREFIX}.${operationId}`,
+      target,
       body,
       query,
       headers: options.headers,
       signal: options.signal,
     };
-    const path = targetPath(operationId);
-    const url = this.buildUrl(path, args.query);
-    const payload = JSON.stringify(args.body ?? {});
+    const url = this.buildUrl(targetPath(operationId), args.query);
+    const payload = serializePayload(args.body);
     const extraHeaders = args.headers ?? {};
     let lastError: unknown = null;
 
@@ -743,14 +798,7 @@ export class CognitoIdentityClient {
       const forwardAbort = (): void => controller.abort();
       args.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Content-Type", "application/x-amz-json-1.1");
-        headers.set("Accept", "application/json");
-        headers.set("X-Amz-Target", args.target);
-
+        const headers = this.buildHeaders(args.target, extraHeaders);
         const response = await this.fetchFn(url, {
           method: "POST",
           headers,
@@ -763,15 +811,19 @@ export class CognitoIdentityClient {
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401 && this.refreshFn && attempt < this.maxRetries) {
+          try {
+            await this.refreshAuth();
+          } catch {
+            throw new ApiError(`HTTP 401 for POST ${args.target}`, 401, parsed);
+          }
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for POST ${args.target}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(`HTTP ${response.status} for POST ${args.target}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -797,7 +849,7 @@ export class CognitoIdentityClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter, MAX_RETRY_AFTER_SECONDS) * 1000;
     }
     return this.baseDelayMs * (attempt + 1);
   }

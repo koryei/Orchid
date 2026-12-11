@@ -3,6 +3,7 @@ export {
   CognitoIdentityClient,
   SDK_ENDPOINTS,
   createClient,
+  sanitizeHeaderValue,
   type ClientOptions,
   type CognitoIdentityProvider,
   type CreateIdentityPoolInput,
@@ -54,6 +55,18 @@ export {
   type UnprocessedIdentityId,
   type UntagResourceInput,
 } from "./client";
+
+export {
+  assertOperationId,
+  assertPublicHost,
+  assertSafePath,
+  inspectInput,
+  isPrivateHost,
+  redactSecret,
+  sanitizeHeaderName,
+  sanitizePayload,
+  type InputStats,
+} from "./guard";
 
 export {
   MCP_SERVER,

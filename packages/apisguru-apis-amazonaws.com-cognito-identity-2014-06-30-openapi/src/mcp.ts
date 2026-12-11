@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, CognitoIdentityClient, type ClientOptions } from "./client";
+import { inspectInput, redactSecret } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +36,41 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-amazonaws.com-cognito-identity-2014-06-30-openapi";
 const SERVER_VERSION = "2014-06-30";
+
+/** Cheap pre-parse limits: hostile payloads are refused before Zod runs. */
+const MAX_INPUT_BYTES = 200_000;
+const MAX_INPUT_DEPTH = 24;
+const MAX_MAP_KEYS = 100;
+
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+function hasUnsafeKey(record: Record<string, unknown>): boolean {
+  return Object.keys(record).some((key) => UNSAFE_KEYS.has(key));
+}
+
+/**
+ * Detect pollution keys on the RAW input: Zod rebuilds records, so a
+ * `__proto__` entry is already invisible by the time a refine runs.
+ */
+function hasUnsafeKeyDeep(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  const seen = new Set<object>();
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== "object" || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    const record = current as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (UNSAFE_KEYS.has(key)) {
+        return true;
+      }
+      stack.push(record[key]);
+    }
+  }
+  return false;
+}
 
 const identityPoolIdSchema = z
   .string()
@@ -78,19 +114,37 @@ const developerUserIdentifierSchema = z
 
 const providerNameSchema = z.string().min(1).max(128).describe("Identity provider name");
 
-const loginsMapSchema = z
-  .record(z.string().min(1).max(128), z.string().min(1).max(50000))
+/** A string map with a bounded key count and no prototype-polluting keys. */
+function boundedMap<Value extends z.ZodTypeAny>(key: z.ZodString, value: Value, label: string) {
+  return z
+    .record(key, value)
+    .refine((record) => Object.keys(record).length <= MAX_MAP_KEYS, {
+      message: `${label} must have at most ${MAX_MAP_KEYS} keys`,
+    })
+    .refine((record) => !hasUnsafeKey(record), {
+      message: `${label} contains an unsafe key`,
+    });
+}
+
+const loginsMapSchema = boundedMap(
+  z.string().min(1).max(128),
+  z.string().min(1).max(50_000),
+  "Logins"
+)
   .refine((value) => Object.keys(value).length <= 10, {
     message: "at most 10 login providers are allowed",
   })
   .describe("Map of provider names to provider tokens");
 
-const tagsMapSchema = z
-  .record(z.string().min(1).max(128), z.string().max(256))
-  .describe("Tags assigned to the identity pool");
+const tagsMapSchema = boundedMap(z.string().min(1).max(128), z.string().max(256), "Tags").describe(
+  "Tags assigned to the identity pool"
+);
 
-const principalTagsSchema = z
-  .record(z.string().min(1).max(128), z.string().min(1).max(256))
+const principalTagsSchema = boundedMap(
+  z.string().min(1).max(128),
+  z.string().min(1).max(256),
+  "PrincipalTags"
+)
   .refine((value) => Object.keys(value).length <= 50, {
     message: "at most 50 principal tags are allowed",
   })
@@ -143,13 +197,16 @@ const roleMappingSchema = z
 
 const rolesMapSchema = z
   .record(z.enum(["authenticated", "unauthenticated"]), arnSchema)
+  .refine((value) => !hasUnsafeKey(value), { message: "Roles contains an unsafe key" })
   .describe('Map of "authenticated"/"unauthenticated" to role ARN');
 
-const roleMappingsSchema = z
-  .record(z.string().min(1).max(128), roleMappingSchema)
-  .refine((value) => Object.keys(value).length <= 10, {
-    message: "at most 10 role mappings are allowed",
-  });
+const roleMappingsSchema = boundedMap(
+  z.string().min(1).max(128),
+  roleMappingSchema,
+  "RoleMappings"
+).refine((value) => Object.keys(value).length <= 10, {
+  message: "at most 10 role mappings are allowed",
+});
 
 const identityPoolShape = {
   IdentityPoolId: identityPoolIdSchema,
@@ -158,17 +215,20 @@ const identityPoolShape = {
     .boolean()
     .describe("TRUE if the identity pool supports unauthenticated logins"),
   AllowClassicFlow: z.boolean().optional().describe("Enables the Basic (Classic) flow"),
-  SupportedLoginProviders: z
-    .record(z.string().min(1).max(128))
+  SupportedLoginProviders: boundedMap(
+    z.string().min(1).max(128),
+    z.string().max(128),
+    "SupportedLoginProviders"
+  )
     .refine((value) => Object.keys(value).length <= 10, {
       message: "at most 10 login providers are allowed",
     })
     .optional()
     .describe("Optional key:value pairs mapping provider names to app IDs"),
   DeveloperProviderName: developerProviderNameSchema.optional(),
-  OpenIdConnectProviderARNs: z.array(arnSchema).optional(),
-  CognitoIdentityProviders: z.array(cognitoIdentityProviderSchema).optional(),
-  SamlProviderARNs: z.array(arnSchema).optional(),
+  OpenIdConnectProviderARNs: z.array(arnSchema).max(50).optional(),
+  CognitoIdentityProviders: z.array(cognitoIdentityProviderSchema).max(50).optional(),
+  SamlProviderARNs: z.array(arnSchema).max(50).optional(),
   IdentityPoolTags: tagsMapSchema.optional(),
 };
 
@@ -188,8 +248,10 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/** Error envelope that never echoes a bearer token or credential value. */
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = secrets.reduce((text, secret) => redactSecret(text, secret), raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -216,6 +278,13 @@ function define<Schema extends z.ZodTypeAny>(config: ToolConfig<Schema>): McpToo
     operationId: config.operationId,
     inputSchema: config.schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      const stats = inspectInput(input);
+      if (stats.unbounded || stats.depth > MAX_INPUT_DEPTH || stats.bytes > MAX_INPUT_BYTES) {
+        return errorResult(new Error("Input rejected: oversized or too deeply nested"));
+      }
+      if (hasUnsafeKeyDeep(input)) {
+        return errorResult(new Error("Input rejected: unsafe key"));
+      }
       const parsed = config.schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(
@@ -257,9 +326,7 @@ export function createMcpTools(client: CognitoIdentityClient): readonly McpTool[
       method: "POST",
       path: targetPath("DeleteIdentities"),
       operationId: "DeleteIdentities",
-      schema: z
-        .object({ IdentityIdsToDelete: z.array(identityIdSchema).min(1).max(60) })
-        .strict(),
+      schema: z.object({ IdentityIdsToDelete: z.array(identityIdSchema).min(1).max(60) }).strict(),
       execute: (p) => client.deleteIdentities(p),
     }),
     define({
@@ -511,7 +578,7 @@ export function createMcpTools(client: CognitoIdentityClient): readonly McpTool[
         .object({
           IdentityId: identityIdSchema,
           Logins: loginsMapSchema,
-          LoginsToRemove: z.array(providerNameSchema).min(1),
+          LoginsToRemove: z.array(providerNameSchema).min(1).max(50),
         })
         .strict(),
       execute: (p) => client.unlinkIdentity(p),
@@ -525,7 +592,7 @@ export function createMcpTools(client: CognitoIdentityClient): readonly McpTool[
       schema: z
         .object({
           ResourceArn: arnSchema,
-          TagKeys: z.array(z.string().min(1).max(128)).min(1),
+          TagKeys: z.array(z.string().min(1).max(128)).min(1).max(50),
         })
         .strict(),
       execute: (p) => client.untagResource(p),
@@ -558,7 +625,7 @@ export function createMcpServer(client: CognitoIdentityClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
