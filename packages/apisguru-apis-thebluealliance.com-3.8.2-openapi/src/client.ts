@@ -342,11 +342,192 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Typed operation methods exposed by {@link TBAClient}.
+ *
+ * Every method is generated at construction time from {@link SDK_ENDPOINTS}, so
+ * the runtime cost of the full OpenAPI surface stays close to zero.
+ */
+export interface TBAClientMethods {
+  /** `GET /district/{district_key}/events` */
+  getDistrictEvents(districtKey: string, o?: RequestOptions): Promise<Event[]>;
+  /** `GET /district/{district_key}/events/keys` */
+  getDistrictEventsKeys(districtKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /district/{district_key}/events/simple` */
+  getDistrictEventsSimple(districtKey: string, o?: RequestOptions): Promise<EventSimple[]>;
+  /** `GET /district/{district_key}/rankings` */
+  getDistrictRankings(districtKey: string, o?: RequestOptions): Promise<DistrictRanking[]>;
+  /** `GET /district/{district_key}/teams` */
+  getDistrictTeams(districtKey: string, o?: RequestOptions): Promise<Team[]>;
+  /** `GET /district/{district_key}/teams/keys` */
+  getDistrictTeamsKeys(districtKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /district/{district_key}/teams/simple` */
+  getDistrictTeamsSimple(districtKey: string, o?: RequestOptions): Promise<TeamSimple[]>;
+  /** `GET /districts/{year}` */
+  getDistrictsByYear(year: number, o?: RequestOptions): Promise<DistrictList[]>;
+  /** `GET /event/{event_key}` */
+  getEvent(eventKey: string, o?: RequestOptions): Promise<Event>;
+  /** `GET /event/{event_key}/alliances` */
+  getEventAlliances(eventKey: string, o?: RequestOptions): Promise<EliminationAlliance[]>;
+  /** `GET /event/{event_key}/awards` */
+  getEventAwards(eventKey: string, o?: RequestOptions): Promise<Award[]>;
+  /** `GET /event/{event_key}/district_points` */
+  getEventDistrictPoints(eventKey: string, o?: RequestOptions): Promise<EventDistrictPoints>;
+  /** `GET /event/{event_key}/insights` */
+  getEventInsights(eventKey: string, o?: RequestOptions): Promise<EventInsights>;
+  /** `GET /event/{event_key}/matches` */
+  getEventMatches(eventKey: string, o?: RequestOptions): Promise<Match[]>;
+  /** `GET /event/{event_key}/matches/keys` */
+  getEventMatchesKeys(eventKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /event/{event_key}/matches/simple` */
+  getEventMatchesSimple(eventKey: string, o?: RequestOptions): Promise<MatchSimple[]>;
+  /** `GET /event/{event_key}/matches/timeseries` */
+  getEventMatchTimeseries(eventKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /event/{event_key}/oprs` */
+  getEventOPRs(eventKey: string, o?: RequestOptions): Promise<EventOPRs>;
+  /** `GET /event/{event_key}/predictions` */
+  getEventPredictions(eventKey: string, o?: RequestOptions): Promise<EventPredictions>;
+  /** `GET /event/{event_key}/rankings` */
+  getEventRankings(eventKey: string, o?: RequestOptions): Promise<EventRanking>;
+  /** `GET /event/{event_key}/simple` */
+  getEventSimple(eventKey: string, o?: RequestOptions): Promise<EventSimple>;
+  /** `GET /event/{event_key}/teams` */
+  getEventTeams(eventKey: string, o?: RequestOptions): Promise<Team[]>;
+  /** `GET /event/{event_key}/teams/keys` */
+  getEventTeamsKeys(eventKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /event/{event_key}/teams/simple` */
+  getEventTeamsSimple(eventKey: string, o?: RequestOptions): Promise<TeamSimple[]>;
+  /** `GET /event/{event_key}/teams/statuses` */
+  getEventTeamsStatuses(eventKey: string, o?: RequestOptions): Promise<Record<string, TeamEventStatus>>;
+  /** `GET /events/{year}` */
+  getEventsByYear(year: number, o?: RequestOptions): Promise<Event[]>;
+  /** `GET /events/{year}/keys` */
+  getEventsByYearKeys(year: number, o?: RequestOptions): Promise<string[]>;
+  /** `GET /events/{year}/simple` */
+  getEventsByYearSimple(year: number, o?: RequestOptions): Promise<EventSimple[]>;
+  /** `GET /match/{match_key}` */
+  getMatch(matchKey: string, o?: RequestOptions): Promise<Match>;
+  /** `GET /match/{match_key}/simple` */
+  getMatchSimple(matchKey: string, o?: RequestOptions): Promise<MatchSimple>;
+  /** `GET /match/{match_key}/timeseries` */
+  getMatchTimeseries(matchKey: string, o?: RequestOptions): Promise<Json[]>;
+  /** `GET /match/{match_key}/zebra_motionworks` */
+  getMatchZebra(matchKey: string, o?: RequestOptions): Promise<Zebra>;
+  /** `GET /status` */
+  getStatus(o?: RequestOptions): Promise<ApiStatus>;
+  /** `GET /team/{team_key}` */
+  getTeam(teamKey: string, o?: RequestOptions): Promise<Team>;
+  /** `GET /team/{team_key}/awards` */
+  getTeamAwards(teamKey: string, o?: RequestOptions): Promise<Award[]>;
+  /** `GET /team/{team_key}/awards/{year}` */
+  getTeamAwardsByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Award[]>;
+  /** `GET /team/{team_key}/districts` */
+  getTeamDistricts(teamKey: string, o?: RequestOptions): Promise<DistrictList[]>;
+  /** `GET /team/{team_key}/event/{event_key}/awards` */
+  getTeamEventAwards(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Award[]>;
+  /** `GET /team/{team_key}/event/{event_key}/matches` */
+  getTeamEventMatches(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Match[]>;
+  /** `GET /team/{team_key}/event/{event_key}/matches/keys` */
+  getTeamEventMatchesKeys(teamKey: string, eventKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /team/{team_key}/event/{event_key}/matches/simple` */
+  getTeamEventMatchesSimple(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Match[]>;
+  /** `GET /team/{team_key}/event/{event_key}/status` */
+  getTeamEventStatus(teamKey: string, eventKey: string, o?: RequestOptions): Promise<TeamEventStatus>;
+  /** `GET /team/{team_key}/events` */
+  getTeamEvents(teamKey: string, o?: RequestOptions): Promise<Event[]>;
+  /** `GET /team/{team_key}/events/keys` */
+  getTeamEventsKeys(teamKey: string, o?: RequestOptions): Promise<string[]>;
+  /** `GET /team/{team_key}/events/simple` */
+  getTeamEventsSimple(teamKey: string, o?: RequestOptions): Promise<EventSimple[]>;
+  /** `GET /team/{team_key}/events/{year}` */
+  getTeamEventsByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Event[]>;
+  /** `GET /team/{team_key}/events/{year}/keys` */
+  getTeamEventsByYearKeys(teamKey: string, year: number, o?: RequestOptions): Promise<string[]>;
+  /** `GET /team/{team_key}/events/{year}/simple` */
+  getTeamEventsByYearSimple(teamKey: string, year: number, o?: RequestOptions): Promise<EventSimple[]>;
+  /** `GET /team/{team_key}/events/{year}/statuses` */
+  getTeamEventsStatusesByYear(
+    teamKey: string,
+    year: number,
+    o?: RequestOptions
+  ): Promise<Record<string, TeamEventStatus>>;
+  /** `GET /team/{team_key}/matches/{year}` */
+  getTeamMatchesByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Match[]>;
+  /** `GET /team/{team_key}/matches/{year}/keys` */
+  getTeamMatchesByYearKeys(teamKey: string, year: number, o?: RequestOptions): Promise<string[]>;
+  /** `GET /team/{team_key}/matches/{year}/simple` */
+  getTeamMatchesByYearSimple(teamKey: string, year: number, o?: RequestOptions): Promise<MatchSimple[]>;
+  /** `GET /team/{team_key}/media/tag/{media_tag}` */
+  getTeamMediaByTag(teamKey: string, mediaTag: string, o?: RequestOptions): Promise<Media[]>;
+  /** `GET /team/{team_key}/media/tag/{media_tag}/{year}` */
+  getTeamMediaByTagYear(teamKey: string, mediaTag: string, year: number, o?: RequestOptions): Promise<Media[]>;
+  /** `GET /team/{team_key}/media/{year}` */
+  getTeamMediaByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Media[]>;
+  /** `GET /team/{team_key}/robots` */
+  getTeamRobots(teamKey: string, o?: RequestOptions): Promise<TeamRobot[]>;
+  /** `GET /team/{team_key}/simple` */
+  getTeamSimple(teamKey: string, o?: RequestOptions): Promise<TeamSimple>;
+  /** `GET /team/{team_key}/social_media` */
+  getTeamSocialMedia(teamKey: string, o?: RequestOptions): Promise<Media[]>;
+  /** `GET /team/{team_key}/years_participated` */
+  getTeamYearsParticipated(teamKey: string, o?: RequestOptions): Promise<number[]>;
+  /** `GET /teams/{page_num}` */
+  getTeams(pageNum: number, o?: RequestOptions): Promise<Team[]>;
+  /** `GET /teams/{page_num}/keys` */
+  getTeamsKeys(pageNum: number, o?: RequestOptions): Promise<string[]>;
+  /** `GET /teams/{page_num}/simple` */
+  getTeamsSimple(pageNum: number, o?: RequestOptions): Promise<TeamSimple[]>;
+  /** `GET /teams/{year}/{page_num}` */
+  getTeamsByYear(year: number, pageNum: number, o?: RequestOptions): Promise<Team[]>;
+  /** `GET /teams/{year}/{page_num}/keys` */
+  getTeamsByYearKeys(year: number, pageNum: number, o?: RequestOptions): Promise<string[]>;
+  /** `GET /teams/{year}/{page_num}/simple` */
+  getTeamsByYearSimple(year: number, pageNum: number, o?: RequestOptions): Promise<TeamSimple[]>;
+}
+
 const DEFAULT_BASE_URL = "https://www.thebluealliance.com/api/v3";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
+const PATH_PARAM = /\{([^}]+)\}/g;
+const UNSAFE_SEGMENT = /(?:\.\.|\/|\\|%2e|%2f)/i;
+const CRLF = /[\r\n]/;
+
+/** Path parameter names of an OpenAPI path template, in template order. */
+function paramNames(path: string): string[] {
+  return Array.from(path.matchAll(PATH_PARAM), (match) => match[1] ?? "");
+}
+
+/** One callable operation method. */
+type OperationMethod = (this: TBAClient, ...args: unknown[]) => Promise<unknown>;
+
+/** Build the full typed method surface from {@link SDK_ENDPOINTS}. */
+function operationMethods(): Record<string, OperationMethod> {
+  const methods: Record<string, OperationMethod> = {};
+  for (const endpoint of SDK_ENDPOINTS) {
+    const names = paramNames(endpoint.path);
+    methods[endpoint.operationId] = async function (
+      this: TBAClient,
+      ...args: unknown[]
+    ): Promise<unknown> {
+      const params: Record<string, PathValue> = {};
+      names.forEach((name, index) => {
+        const value = args[index];
+        if (typeof value === "string" || typeof value === "number") {
+          params[name] = value;
+        }
+      });
+      const options = args[names.length];
+      return this.call(
+        endpoint.operationId,
+        params,
+        typeof options === "object" && options !== null ? (options as RequestOptions) : {}
+      );
+    };
+  }
+  return methods;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -357,7 +538,7 @@ function sanitizePathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (UNSAFE_SEGMENT.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -407,6 +588,7 @@ export class TBAClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    Object.assign(this, operationMethods());
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -415,7 +597,7 @@ export class TBAClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = path.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
@@ -449,339 +631,6 @@ export class TBAClient {
     return this.request<T>(endpoint.method, endpoint.path, pathParams, options);
   }
 
-  /** `GET /district/{district_key}/events` */
-  getDistrictEvents(districtKey: string, o?: RequestOptions): Promise<Event[]> {
-    return this.call<Event[]>("getDistrictEvents", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/events/keys` */
-  getDistrictEventsKeys(districtKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getDistrictEventsKeys", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/events/simple` */
-  getDistrictEventsSimple(districtKey: string, o?: RequestOptions): Promise<EventSimple[]> {
-    return this.call<EventSimple[]>("getDistrictEventsSimple", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/rankings` */
-  getDistrictRankings(districtKey: string, o?: RequestOptions): Promise<DistrictRanking[]> {
-    return this.call<DistrictRanking[]>("getDistrictRankings", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/teams` */
-  getDistrictTeams(districtKey: string, o?: RequestOptions): Promise<Team[]> {
-    return this.call<Team[]>("getDistrictTeams", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/teams/keys` */
-  getDistrictTeamsKeys(districtKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getDistrictTeamsKeys", { district_key: districtKey }, o);
-  }
-
-  /** `GET /district/{district_key}/teams/simple` */
-  getDistrictTeamsSimple(districtKey: string, o?: RequestOptions): Promise<TeamSimple[]> {
-    return this.call<TeamSimple[]>("getDistrictTeamsSimple", { district_key: districtKey }, o);
-  }
-
-  /** `GET /districts/{year}` */
-  getDistrictsByYear(year: number, o?: RequestOptions): Promise<DistrictList[]> {
-    return this.call<DistrictList[]>("getDistrictsByYear", { year }, o);
-  }
-
-  /** `GET /event/{event_key}` */
-  getEvent(eventKey: string, o?: RequestOptions): Promise<Event> {
-    return this.call<Event>("getEvent", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/alliances` */
-  getEventAlliances(eventKey: string, o?: RequestOptions): Promise<EliminationAlliance[]> {
-    return this.call<EliminationAlliance[]>("getEventAlliances", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/awards` */
-  getEventAwards(eventKey: string, o?: RequestOptions): Promise<Award[]> {
-    return this.call<Award[]>("getEventAwards", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/district_points` */
-  getEventDistrictPoints(eventKey: string, o?: RequestOptions): Promise<EventDistrictPoints> {
-    return this.call<EventDistrictPoints>("getEventDistrictPoints", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/insights` */
-  getEventInsights(eventKey: string, o?: RequestOptions): Promise<EventInsights> {
-    return this.call<EventInsights>("getEventInsights", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/matches` */
-  getEventMatches(eventKey: string, o?: RequestOptions): Promise<Match[]> {
-    return this.call<Match[]>("getEventMatches", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/matches/keys` */
-  getEventMatchesKeys(eventKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getEventMatchesKeys", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/matches/simple` */
-  getEventMatchesSimple(eventKey: string, o?: RequestOptions): Promise<MatchSimple[]> {
-    return this.call<MatchSimple[]>("getEventMatchesSimple", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/matches/timeseries` */
-  getEventMatchTimeseries(eventKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getEventMatchTimeseries", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/oprs` */
-  getEventOPRs(eventKey: string, o?: RequestOptions): Promise<EventOPRs> {
-    return this.call<EventOPRs>("getEventOPRs", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/predictions` */
-  getEventPredictions(eventKey: string, o?: RequestOptions): Promise<EventPredictions> {
-    return this.call<EventPredictions>("getEventPredictions", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/rankings` */
-  getEventRankings(eventKey: string, o?: RequestOptions): Promise<EventRanking> {
-    return this.call<EventRanking>("getEventRankings", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/simple` */
-  getEventSimple(eventKey: string, o?: RequestOptions): Promise<EventSimple> {
-    return this.call<EventSimple>("getEventSimple", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/teams` */
-  getEventTeams(eventKey: string, o?: RequestOptions): Promise<Team[]> {
-    return this.call<Team[]>("getEventTeams", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/teams/keys` */
-  getEventTeamsKeys(eventKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getEventTeamsKeys", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/teams/simple` */
-  getEventTeamsSimple(eventKey: string, o?: RequestOptions): Promise<TeamSimple[]> {
-    return this.call<TeamSimple[]>("getEventTeamsSimple", { event_key: eventKey }, o);
-  }
-
-  /** `GET /event/{event_key}/teams/statuses` */
-  getEventTeamsStatuses(eventKey: string, o?: RequestOptions): Promise<Record<string, TeamEventStatus>> {
-    return this.call<Record<string, TeamEventStatus>>("getEventTeamsStatuses", { event_key: eventKey }, o);
-  }
-
-  /** `GET /events/{year}` */
-  getEventsByYear(year: number, o?: RequestOptions): Promise<Event[]> {
-    return this.call<Event[]>("getEventsByYear", { year }, o);
-  }
-
-  /** `GET /events/{year}/keys` */
-  getEventsByYearKeys(year: number, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getEventsByYearKeys", { year }, o);
-  }
-
-  /** `GET /events/{year}/simple` */
-  getEventsByYearSimple(year: number, o?: RequestOptions): Promise<EventSimple[]> {
-    return this.call<EventSimple[]>("getEventsByYearSimple", { year }, o);
-  }
-
-  /** `GET /match/{match_key}` */
-  getMatch(matchKey: string, o?: RequestOptions): Promise<Match> {
-    return this.call<Match>("getMatch", { match_key: matchKey }, o);
-  }
-
-  /** `GET /match/{match_key}/simple` */
-  getMatchSimple(matchKey: string, o?: RequestOptions): Promise<MatchSimple> {
-    return this.call<MatchSimple>("getMatchSimple", { match_key: matchKey }, o);
-  }
-
-  /** `GET /match/{match_key}/timeseries` */
-  getMatchTimeseries(matchKey: string, o?: RequestOptions): Promise<Json[]> {
-    return this.call<Json[]>("getMatchTimeseries", { match_key: matchKey }, o);
-  }
-
-  /** `GET /match/{match_key}/zebra_motionworks` */
-  getMatchZebra(matchKey: string, o?: RequestOptions): Promise<Zebra> {
-    return this.call<Zebra>("getMatchZebra", { match_key: matchKey }, o);
-  }
-
-  /** `GET /status` */
-  getStatus(o?: RequestOptions): Promise<ApiStatus> {
-    return this.call<ApiStatus>("getStatus", {}, o);
-  }
-
-  /** `GET /team/{team_key}` */
-  getTeam(teamKey: string, o?: RequestOptions): Promise<Team> {
-    return this.call<Team>("getTeam", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/awards` */
-  getTeamAwards(teamKey: string, o?: RequestOptions): Promise<Award[]> {
-    return this.call<Award[]>("getTeamAwards", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/awards/{year}` */
-  getTeamAwardsByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Award[]> {
-    return this.call<Award[]>("getTeamAwardsByYear", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/districts` */
-  getTeamDistricts(teamKey: string, o?: RequestOptions): Promise<DistrictList[]> {
-    return this.call<DistrictList[]>("getTeamDistricts", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/event/{event_key}/awards` */
-  getTeamEventAwards(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Award[]> {
-    return this.call<Award[]>("getTeamEventAwards", { team_key: teamKey, event_key: eventKey }, o);
-  }
-
-  /** `GET /team/{team_key}/event/{event_key}/matches` */
-  getTeamEventMatches(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Match[]> {
-    return this.call<Match[]>("getTeamEventMatches", { team_key: teamKey, event_key: eventKey }, o);
-  }
-
-  /** `GET /team/{team_key}/event/{event_key}/matches/keys` */
-  getTeamEventMatchesKeys(teamKey: string, eventKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamEventMatchesKeys", { team_key: teamKey, event_key: eventKey }, o);
-  }
-
-  /** `GET /team/{team_key}/event/{event_key}/matches/simple` */
-  getTeamEventMatchesSimple(teamKey: string, eventKey: string, o?: RequestOptions): Promise<Match[]> {
-    return this.call<Match[]>("getTeamEventMatchesSimple", { team_key: teamKey, event_key: eventKey }, o);
-  }
-
-  /** `GET /team/{team_key}/event/{event_key}/status` */
-  getTeamEventStatus(teamKey: string, eventKey: string, o?: RequestOptions): Promise<TeamEventStatus> {
-    return this.call<TeamEventStatus>("getTeamEventStatus", { team_key: teamKey, event_key: eventKey }, o);
-  }
-
-  /** `GET /team/{team_key}/events` */
-  getTeamEvents(teamKey: string, o?: RequestOptions): Promise<Event[]> {
-    return this.call<Event[]>("getTeamEvents", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/events/keys` */
-  getTeamEventsKeys(teamKey: string, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamEventsKeys", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/events/simple` */
-  getTeamEventsSimple(teamKey: string, o?: RequestOptions): Promise<EventSimple[]> {
-    return this.call<EventSimple[]>("getTeamEventsSimple", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/events/{year}` */
-  getTeamEventsByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Event[]> {
-    return this.call<Event[]>("getTeamEventsByYear", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/events/{year}/keys` */
-  getTeamEventsByYearKeys(teamKey: string, year: number, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamEventsByYearKeys", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/events/{year}/simple` */
-  getTeamEventsByYearSimple(teamKey: string, year: number, o?: RequestOptions): Promise<EventSimple[]> {
-    return this.call<EventSimple[]>("getTeamEventsByYearSimple", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/events/{year}/statuses` */
-  getTeamEventsStatusesByYear(
-    teamKey: string,
-    year: number,
-    o?: RequestOptions
-  ): Promise<Record<string, TeamEventStatus>> {
-    return this.call<Record<string, TeamEventStatus>>(
-      "getTeamEventsStatusesByYear",
-      { team_key: teamKey, year },
-      o
-    );
-  }
-
-  /** `GET /team/{team_key}/matches/{year}` */
-  getTeamMatchesByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Match[]> {
-    return this.call<Match[]>("getTeamMatchesByYear", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/matches/{year}/keys` */
-  getTeamMatchesByYearKeys(teamKey: string, year: number, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamMatchesByYearKeys", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/matches/{year}/simple` */
-  getTeamMatchesByYearSimple(teamKey: string, year: number, o?: RequestOptions): Promise<MatchSimple[]> {
-    return this.call<MatchSimple[]>("getTeamMatchesByYearSimple", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/media/tag/{media_tag}` */
-  getTeamMediaByTag(teamKey: string, mediaTag: string, o?: RequestOptions): Promise<Media[]> {
-    return this.call<Media[]>("getTeamMediaByTag", { team_key: teamKey, media_tag: mediaTag }, o);
-  }
-
-  /** `GET /team/{team_key}/media/tag/{media_tag}/{year}` */
-  getTeamMediaByTagYear(teamKey: string, mediaTag: string, year: number, o?: RequestOptions): Promise<Media[]> {
-    return this.call<Media[]>("getTeamMediaByTagYear", { team_key: teamKey, media_tag: mediaTag, year }, o);
-  }
-
-  /** `GET /team/{team_key}/media/{year}` */
-  getTeamMediaByYear(teamKey: string, year: number, o?: RequestOptions): Promise<Media[]> {
-    return this.call<Media[]>("getTeamMediaByYear", { team_key: teamKey, year }, o);
-  }
-
-  /** `GET /team/{team_key}/robots` */
-  getTeamRobots(teamKey: string, o?: RequestOptions): Promise<TeamRobot[]> {
-    return this.call<TeamRobot[]>("getTeamRobots", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/simple` */
-  getTeamSimple(teamKey: string, o?: RequestOptions): Promise<TeamSimple> {
-    return this.call<TeamSimple>("getTeamSimple", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/social_media` */
-  getTeamSocialMedia(teamKey: string, o?: RequestOptions): Promise<Media[]> {
-    return this.call<Media[]>("getTeamSocialMedia", { team_key: teamKey }, o);
-  }
-
-  /** `GET /team/{team_key}/years_participated` */
-  getTeamYearsParticipated(teamKey: string, o?: RequestOptions): Promise<number[]> {
-    return this.call<number[]>("getTeamYearsParticipated", { team_key: teamKey }, o);
-  }
-
-  /** `GET /teams/{page_num}` */
-  getTeams(pageNum: number, o?: RequestOptions): Promise<Team[]> {
-    return this.call<Team[]>("getTeams", { page_num: pageNum }, o);
-  }
-
-  /** `GET /teams/{page_num}/keys` */
-  getTeamsKeys(pageNum: number, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamsKeys", { page_num: pageNum }, o);
-  }
-
-  /** `GET /teams/{page_num}/simple` */
-  getTeamsSimple(pageNum: number, o?: RequestOptions): Promise<TeamSimple[]> {
-    return this.call<TeamSimple[]>("getTeamsSimple", { page_num: pageNum }, o);
-  }
-
-  /** `GET /teams/{year}/{page_num}` */
-  getTeamsByYear(year: number, pageNum: number, o?: RequestOptions): Promise<Team[]> {
-    return this.call<Team[]>("getTeamsByYear", { year, page_num: pageNum }, o);
-  }
-
-  /** `GET /teams/{year}/{page_num}/keys` */
-  getTeamsByYearKeys(year: number, pageNum: number, o?: RequestOptions): Promise<string[]> {
-    return this.call<string[]>("getTeamsByYearKeys", { year, page_num: pageNum }, o);
-  }
-
-  /** `GET /teams/{year}/{page_num}/simple` */
-  getTeamsByYearSimple(year: number, pageNum: number, o?: RequestOptions): Promise<TeamSimple[]> {
-    return this.call<TeamSimple[]>("getTeamsByYearSimple", { year, page_num: pageNum }, o);
-  }
-
   private async request<T>(
     method: string,
     path: string,
@@ -789,9 +638,8 @@ export class TBAClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -810,37 +658,25 @@ export class TBAClient {
         headers.set("Accept", "application/json");
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -851,6 +687,9 @@ export class TBAClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** Operation methods merged into {@link TBAClient} at construction time. */
+export interface TBAClient extends TBAClientMethods {}
 
 /** Convenience factory mirroring `new TBAClient(options)`. */
 export function createClient(options: ClientOptions = {}): TBAClient {

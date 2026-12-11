@@ -24,6 +24,7 @@ export {
   type Media,
   type PathValue,
   type RequestOptions,
+  type TBAClientMethods,
   type Team,
   type TeamEventStatus,
   type TeamRobot,
