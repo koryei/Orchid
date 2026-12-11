@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MesheryApiError, MesheryClient, SDK_ENDPOINTS, buildUrl, pathSegment } from "../src/client";
 import { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "../src/mcp";
+import { ENDPOINTS } from "../src/endpoints";
 
 interface RecordedCall {
   url: string;
@@ -50,11 +51,20 @@ function makeClient(
   });
 }
 
+const VERSION = ENDPOINTS.find((row) => row.path === "/api/system/version")!;
+const PROVIDERS = ENDPOINTS.find((row) => row.path === "/api/providers")!;
+const APPLICATION = ENDPOINTS.find((row) => row.sdk === "getMesheryApplication")!;
+const PATTERN_POST = ENDPOINTS.find((row) => row.path === "/api/pattern" && row.method === "POST")!;
+const PROVIDER_SELECT = ENDPOINTS.find((row) => row.path === "/api/provider")!;
+const K8S = ENDPOINTS.find((row) => row.path === "/api/system/kubernetes" && row.method === "DELETE")!;
+const SCHEDULES = ENDPOINTS.find((row) => row.path === "/api/user/schedules" && row.method === "GET")!;
+const FILTER = ENDPOINTS.find((row) => row.sdk === "getMesheryFilter")!;
+
 describe("MesheryClient", () => {
   test("getSystemVersion issues a GET on /api/system/version", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { build: "abc", outdated: false }));
     const client = makeClient(fetch);
-    const version = await client.getSystemVersion();
+    const version = (await client.call(VERSION)) as { build: string };
     expect(version.build).toBe("abc");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe("GET");
@@ -66,7 +76,7 @@ describe("MesheryClient", () => {
       jsonResponse(200, { Meshery: { provider_name: "Meshery", provider_type: "local" } })
     );
     const client = makeClient(fetch);
-    const providers = (await client.getProvidersList()) as Record<string, { provider_name: string }>;
+    const providers = (await client.call(PROVIDERS)) as Record<string, { provider_name: string }>;
     expect(providers.Meshery?.provider_name).toBe("Meshery");
     expect(calls[0]?.headers.get("Cookie")).toBe("token=session-token");
   });
@@ -74,14 +84,14 @@ describe("MesheryClient", () => {
   test("getMesheryApplication encodes the id path parameter", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { name: "app" }));
     const client = makeClient(fetch);
-    await client.getMesheryApplication("3f0a6b0e-4a1b-4d6c");
+    await client.call(APPLICATION, { params: { id: "3f0a6b0e-4a1b-4d6c" } });
     expect(calls[0]?.url).toBe("http://meshery.local/api/application/3f0a6b0e-4a1b-4d6c");
   });
 
   test("postPatternFile sends a JSON body with the right content type", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { name: "pattern" }));
     const client = makeClient(fetch);
-    await client.postPatternFile({ name: "pattern", pattern_file: "name: demo" });
+    await client.call(PATTERN_POST, { body: { name: "pattern", pattern_file: "name: demo" } });
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(calls[0]?.body))).toEqual({ name: "pattern", pattern_file: "name: demo" });
@@ -90,14 +100,14 @@ describe("MesheryClient", () => {
   test("choiceProvider forwards query parameters", async () => {
     const { fetch, calls } = mockTransport(() => new Response("", { status: 200 }));
     const client = makeClient(fetch);
-    await expect(client.choiceProvider({ provider: "Meshery" })).resolves.toBeUndefined();
+    await expect(client.call(PROVIDER_SELECT, { query: { provider: "Meshery" } })).resolves.toBeUndefined();
     expect(calls[0]?.url).toBe("http://meshery.local/api/provider?provider=Meshery");
   });
 
   test("accepts a 204 No Content response", async () => {
     const { fetch, calls } = mockTransport(() => new Response(null, { status: 204 }));
     const client = makeClient(fetch);
-    await expect(client.deleteK8sConfig()).resolves.toBeUndefined();
+    await expect(client.call(K8S)).resolves.toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
   });
 
@@ -106,7 +116,7 @@ describe("MesheryClient", () => {
       index === 0 ? jsonResponse(503, { message: "unavailable" }) : jsonResponse(200, { build: "ok" })
     );
     const client = makeClient(fetch, { maxRetries: 2, baseDelayMs: 1 });
-    const version = await client.getSystemVersion();
+    const version = (await client.call(VERSION)) as { build: string };
     expect(version.build).toBe("ok");
     expect(calls).toHaveLength(2);
   });
@@ -118,14 +128,14 @@ describe("MesheryClient", () => {
         : jsonResponse(200, [])
     );
     const client = makeClient(fetch, { maxRetries: 1, baseDelayMs: 1 });
-    await expect(client.getSchedules()).resolves.toEqual([]);
+    await expect(client.call(SCHEDULES)).resolves.toEqual([]);
     expect(calls).toHaveLength(2);
   });
 
   test("surfaces a MesheryApiError carrying the status and parsed body", async () => {
     const { fetch } = mockTransport(() => jsonResponse(404, { message: "Filter not found" }));
     const client = makeClient(fetch);
-    const err = await client.getMesheryFilter("missing").catch((caught: unknown) => caught);
+    const err = await client.call(FILTER, { params: { id: "missing" } }).catch((caught: unknown) => caught);
     expect(err instanceof MesheryApiError).toBe(true);
     const apiError = err as MesheryApiError;
     expect(apiError.status).toBe(404);
@@ -197,6 +207,13 @@ describe("MCP tools", () => {
     expect(calls[0]?.url).toBe(
       "http://meshery.local/api/system/adapter/operation?adapter=istio&namespace=default"
     );
+  });
+
+  test("select_provider forwards the optional provider query", async () => {
+    const { fetch, calls } = mockTransport(() => new Response("", { status: 200 }));
+    const client = makeClient(fetch);
+    await callMcpTool("select_provider", { provider: "Meshery" }, client);
+    expect(calls[0]?.url).toBe("http://meshery.local/api/provider?provider=Meshery");
   });
 
   test("rejects arguments that violate the strict input schema", () => {

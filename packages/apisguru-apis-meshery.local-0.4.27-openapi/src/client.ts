@@ -4,10 +4,13 @@
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController` and `FormData`. No runtime npm dependencies.
  *
- * Every operation of the OpenAPI document is implemented here and declared in
- * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
- * `specs/valid/apisguru-apis-meshery.local-0.4.27-openapi.json`.
+ * The operation surface is table-driven: {@link SDK_ENDPOINTS} is derived from
+ * the compact rows in `./endpoints`, and the typed method helpers are attached
+ * from the same table, keeping the bundle small while preserving 100%
+ * `(METHOD, path)` parity with the OpenAPI document.
  */
+import { ENDPOINTS, QUERY, methodName, pathParams } from "./endpoints";
+import type { Row } from "./endpoints";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -69,6 +72,16 @@ export class MesheryApiError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+/** Argument bag accepted by a generated operation helper. */
+export interface CallArgs {
+  /** Values for the `{param}` templates of the operation path. */
+  readonly params?: Record<string, string>;
+  /** Query string parameters. */
+  readonly query?: QueryParams;
+  /** Request payload. */
+  readonly body?: unknown;
 }
 
 const DEFAULT_BASE_URL = "http://meshery.local";
@@ -231,484 +244,44 @@ export class MesheryClient {
     }
   }
 
-  // ---- ApplicationsAPI ---------------------------------------------------
-
-  /** Handle GET request for Application Files. */
-  getApplicationFileRequest(): Promise<unknown> {
-    return this.request("GET", "/api/application/");
-  }
-
-  /** Save attached Meshery Application File. */
-  postApplicationFileRequest(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/application/", { body });
-  }
-
-  /** Handle DELETE request for Application File Deploy. */
-  deleteApplicationFile(body?: unknown): Promise<unknown> {
-    return this.request("DELETE", "/api/application/deploy", { body });
-  }
-
-  /** Deploy an attached application file with the request. */
-  postDeployApplicationFile(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/application/deploy", { body });
-  }
-
-  /** Handle Delete for a Meshery Application File. */
-  deleteMesheryApplicationFile(id: string): Promise<unknown> {
-    return this.request("DELETE", `/api/application/${pathSegment(id)}`);
-  }
-
-  /** Handle GET request for Meshery Application with the given id. */
-  getMesheryApplication(id: string): Promise<unknown> {
-    return this.request("GET", `/api/application/${pathSegment(id)}`);
-  }
-
-  // ---- FiltersAPI --------------------------------------------------------
-
-  /** Handle GET request for all filters. */
-  getFilterFile(): Promise<unknown> {
-    return this.request("GET", "/api/filter");
-  }
-
-  /** Handle POST requests for Meshery Filters. */
-  postFilterFile(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/filter", { body });
-  }
-
-  /** Handle GET request for filter file with given id. */
-  getFilterFiles(id: string): Promise<unknown> {
-    return this.request("GET", `/api/filter/file/${pathSegment(id)}`);
-  }
-
-  /** Handle Delete for a Meshery Filter. */
-  deleteMesheryFilter(id: string): Promise<unknown> {
-    return this.request("DELETE", `/api/filter/${pathSegment(id)}`);
-  }
-
-  /** Handle GET request for a Meshery Filter. */
-  getMesheryFilter(id: string): Promise<unknown> {
-    return this.request("GET", `/api/filter/${pathSegment(id)}`);
-  }
-
-  // ---- PatternsAPI -------------------------------------------------------
-
-  /** Handles the get requests for the OAM objects. */
-  getOamObjects(type: string): Promise<unknown> {
-    return this.request("GET", `/api/oam/${pathSegment(type)}`);
-  }
-
-  /** Handles registering OAM objects. */
-  postOamObjects(type: string, body?: unknown): Promise<unknown> {
-    return this.request("POST", `/api/oam/${pathSegment(type)}`, { body });
-  }
-
-  /** Handle GET request for patterns. */
-  getPatternFiles(): Promise<unknown> {
-    return this.request("GET", "/api/pattern");
-  }
-
-  /** Handle POST requests for patterns. */
-  postPatternFile(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/pattern", { body });
-  }
-
-  /** Handle DELETE request for Pattern Deploy. */
-  deleteDeployPattern(body?: unknown): Promise<unknown> {
-    return this.request("DELETE", "/api/pattern/deploy", { body });
-  }
-
-  /** Handle POST request for Pattern Deploy. */
-  postDeployPattern(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/pattern/deploy", { body });
-  }
-
-  /** Handle Delete for a Meshery Pattern. */
-  deleteMesheryPattern(id: string): Promise<unknown> {
-    return this.request("DELETE", `/api/pattern/${pathSegment(id)}`);
-  }
-
-  /** Handle GET for a Meshery Pattern. */
-  getMesheryPattern(id: string): Promise<unknown> {
-    return this.request("GET", `/api/pattern/${pathSegment(id)}`);
-  }
-
-  // ---- PerfAPI -----------------------------------------------------------
-
-  /** Handle GET request to run a test. */
-  runPerfTest(body?: unknown): Promise<unknown> {
-    return this.request("GET", "/api/perf/profile", { body });
-  }
-
-  /** Handles GET requests for perf results. */
-  getAllPerfResults(): Promise<unknown> {
-    return this.request("GET", "/api/perf/profile/result");
-  }
-
-  /** Handles GET requests for perf result. */
-  getSinglePerfResult(id: string): Promise<unknown> {
-    return this.request("GET", `/api/perf/profile/result/${pathSegment(id)}`);
-  }
-
-  // ---- ProvidersAPI ------------------------------------------------------
-
-  /** Handle GET request for the choice of provider. */
-  choiceProvider(query: QueryParams = {}): Promise<unknown> {
-    return this.request("GET", "/api/provider", { query });
-  }
-
-  /** Handle GET requests for Provider. */
-  getProviderCapabilities(): Promise<unknown> {
-    return this.request("GET", "/api/provider/capabilities");
-  }
-
-  /** Handle GET request for React Components. */
-  getReactComponents(): Promise<unknown> {
-    return this.request("GET", "/api/provider/extension");
-  }
-
-  /** Handle GET request for list of providers. */
-  getProvidersList(): Promise<unknown> {
-    return this.request("GET", "/api/providers");
-  }
-
-  // ---- SystemAPI ---------------------------------------------------------
-
-  /** Handle DELETE requests to delete adapter config. */
-  deleteAdapterConfig(query: QueryParams = {}): Promise<unknown> {
-    return this.request("DELETE", "/api/system/adapter/manage", { query });
-  }
-
-  /** Handle POST requests to persist adapter config. */
-  postAdapterConfig(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/system/adapter/manage", { body });
-  }
-
-  /** Handle POST requests for Adapter Operations. */
-  postAdapterOperation(query: QueryParams = {}): Promise<unknown> {
-    return this.request("POST", "/api/system/adapter/operation", { query });
-  }
-
-  /** Handle GET request for adapters. */
-  getSystemAdapters(query: QueryParams = {}): Promise<unknown> {
-    return this.request("GET", "/api/system/adapters", { query });
-  }
-
-  /** Handle DELETE request for Kubernetes Config. */
-  deleteK8sConfig(): Promise<unknown> {
-    return this.request("DELETE", "/api/system/kubernetes");
-  }
-
-  /** Handle POST request for Kubernetes Config. */
-  postK8sConfig(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/system/kubernetes", { body });
-  }
-
-  /** Handle POST requests for Kubernetes Context list. */
-  postK8sContexts(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/system/kubernetes/contexts", { body });
-  }
-
-  /** Handle GET request for Kubernetes ping. */
-  getKubernetesPing(): Promise<unknown> {
-    return this.request("GET", "/api/system/kubernetes/ping");
-  }
-
-  /** Handle GET request for mesh-sync grafana. */
-  meshSyncGrafana(): Promise<unknown> {
-    return this.request("GET", "/api/system/meshsync/grafana");
-  }
-
-  /** Handle GET request for fetching prometheus. */
-  meshSyncPrometheus(): Promise<unknown> {
-    return this.request("GET", "/api/system/meshsync/prometheus");
-  }
-
-  /** Handle GET request for config sync. */
-  systemSync(): Promise<unknown> {
-    return this.request("GET", "/api/system/sync");
-  }
-
-  /** Handle GET request for system/server version. */
-  getSystemVersion(): Promise<MesheryVersion> {
-    return this.request("GET", "/api/system/version");
-  }
-
-  // ---- PrometheusAPI -----------------------------------------------------
-
-  /** Handle POST request for Prometheus board import. */
-  postPrometheusBoardImport(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/telemetry/metrics/board_import", { body });
-  }
-
-  /** Handle POST request for Prometheus board. */
-  postPrometheusBoard(body: unknown): Promise<unknown> {
-    return this.request("POST", "/api/telemetry/metrics/boards", { body });
-  }
-
-  /** Handle DELETE for Prometheus configuration. */
-  deletePrometheusConfig(): Promise<unknown> {
-    return this.request("DELETE", "/api/telemetry/metrics/config");
-  }
-
-  /** Handle GET for Prometheus configuration. */
-  getPrometheusConfig(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/config");
-  }
-
-  /** Handle POST for Prometheus configuration. */
-  postPrometheusConfig(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/telemetry/metrics/config", { body });
-  }
-
-  /** Handle GET request for Prometheus Ping. */
-  getPrometheusPing(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/ping");
-  }
-
-  /** Handle GET request for Prometheus Query. */
-  getPrometheusQuery(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/query");
-  }
-
-  /** Handle GET request for Prometheus static board. */
-  getPrometheusStaticBoard(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/static-board");
-  }
-
-  // ---- GrafanaAPI --------------------------------------------------------
-
-  /** Handle GET request for Grafana boards. */
-  getGrafanaBoards(query: QueryParams = {}): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/grafana/boards", { query });
-  }
-
-  /** Handle POST request for Grafana boards. */
-  postGrafanaBoards(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/telemetry/metrics/grafana/boards", { body });
-  }
-
-  /** Handle DELETE request for Grafana configuration. */
-  deleteGrafanaConfig(): Promise<unknown> {
-    return this.request("DELETE", "/api/telemetry/metrics/grafana/config");
-  }
-
-  /** Handle GET request for Grafana configuration. */
-  getGrafanaConfig(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/grafana/config");
-  }
-
-  /** Handle POST request for Grafana configuration. */
-  postGrafanaConfig(body: unknown): Promise<unknown> {
-    return this.request("POST", "/api/telemetry/metrics/grafana/config", { body });
-  }
-
-  /** Handle GET request for Grafana ping. */
-  getGrafanaPing(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/grafana/ping");
-  }
-
-  /** Handle GET request for Grafana queries. */
-  getGrafanaQuery(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/grafana/query");
-  }
-
-  /** Handle GET request for Grafana. */
-  getGrafana(): Promise<unknown> {
-    return this.request("GET", "/api/telemetry/metrics/grafana/scan");
-  }
-
-  // ---- UserAPI -----------------------------------------------------------
-
-  /** Handlers GET request for User login. */
-  getUserLogin(): Promise<unknown> {
-    return this.request("GET", "/api/user/login");
-  }
-
-  /** Handlers GET request for User logout. */
-  getUserLogout(): Promise<unknown> {
-    return this.request("GET", "/api/user/logout");
-  }
-
-  /** Handle GET for User Load Test Preferences. */
-  getUserTestPrefs(): Promise<unknown> {
-    return this.request("GET", "/api/user/prefs");
-  }
-
-  /** Handle POST for User Load Test Preferences. */
-  postUserTestPrefs(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/user/prefs", { body });
-  }
-
-  /** Handle DELETE request for load test preferences. */
-  deleteLoadPreferences(query: QueryParams = {}): Promise<unknown> {
-    return this.request("DELETE", "/api/user/prefs/perf", { query });
-  }
-
-  /** Handle GET request for load test preferences. */
-  getLoadPreferences(query: QueryParams = {}): Promise<unknown> {
-    return this.request("GET", "/api/user/prefs/perf", { query });
-  }
-
-  /** Handle POST request for load test preferences. */
-  postLoadPreferences(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/user/prefs/perf", { body });
-  }
-
-  /** Handle GET request for tokens. */
-  getTokenProvider(): Promise<unknown> {
-    return this.request("GET", "/api/user/token");
-  }
-
-  /** Handle POST request for tokens. */
-  postTokenProvider(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/user/token", { body });
-  }
-
-  // ---- PerformanceAPI ----------------------------------------------------
-
-  /** Handle GET requests for performance profiles. */
-  getPerformanceProfiles(): Promise<unknown> {
-    return this.request("GET", "/api/user/performance/profiles");
-  }
-
-  /** Handle POST requests for saving performance profile. */
-  savePerformanceProfile(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/user/performance/profiles", { body });
-  }
-
-  /** Handles GET requests for performance results. */
-  getAllPerformanceResults(): Promise<unknown> {
-    return this.request("GET", "/api/user/performance/profiles/results");
-  }
-
-  /** Handle Delete requests for performance profiles. */
-  deletePerformanceProfile(id: string): Promise<unknown> {
-    return this.request("DELETE", `/api/user/performance/profiles/${pathSegment(id)}`);
-  }
-
-  /** Handle GET requests for performance results of a profile. */
-  getSinglePerformanceProfile(id: string): Promise<unknown> {
-    return this.request("GET", `/api/user/performance/profiles/${pathSegment(id)}`);
-  }
-
-  /** Handle GET request for results of a profile. */
-  getProfileResults(id: string): Promise<unknown> {
-    return this.request("GET", `/api/user/performance/profiles/${pathSegment(id)}/results`);
-  }
-
-  /** Handle GET request to run a performance test. */
-  runPerformanceTest(id: string): Promise<unknown> {
-    return this.request("GET", `/api/user/performance/profiles/${pathSegment(id)}/run`);
-  }
-
-  // ---- SchedulesAPI ------------------------------------------------------
-
-  /** Handle GET request for Schedules. */
-  getSchedules(): Promise<unknown> {
-    return this.request("GET", "/api/user/schedules");
-  }
-
-  /** Handle POST request for Schedules. */
-  postSchedules(body?: unknown): Promise<unknown> {
-    return this.request("POST", "/api/user/schedules", { body });
-  }
-
-  /** Handle DELETE request for Schedules. */
-  deleteSchedules(id: string): Promise<unknown> {
-    return this.request("DELETE", `/api/user/schedules/${pathSegment(id)}`);
-  }
-
-  /** Handle GET request for Schedules. */
-  getSingleSchedule(id: string): Promise<unknown> {
-    return this.request("GET", `/api/user/schedules/${pathSegment(id)}`);
-  }
-
-  // ---- provider UI -------------------------------------------------------
-
-  /** Handle GET request to provider UI. */
-  getProvider(): Promise<unknown> {
-    return this.request("GET", "/provider");
+  /** Issues one table-described operation, filling `{param}` templates. */
+  call<T>(row: Row, args: CallArgs = {}): Promise<T> {
+    const path = row.path.replace(/\{(\w+)\}/g, (_match, key: string) =>
+      pathSegment(args.params?.[key] ?? "")
+    );
+    return this.request<T>(row.method, path, { body: args.body, query: args.query });
   }
 }
+
+/**
+ * Wires one generic helper per operation onto the client prototype, so no
+ * endpoint method is written by hand.
+ */
+for (const row of ENDPOINTS) {
+  Object.defineProperty(MesheryClient.prototype, row.sdk, {
+    value(this: MesheryClient, args?: CallArgs): Promise<unknown> {
+      return this.call(row, args);
+    },
+    writable: true,
+  });
+}
+
+/** Helper method names available on {@link MesheryClient}. */
+export const SDK_METHODS: readonly string[] = ENDPOINTS.map((row) => row.sdk);
+
+/** Query parameter names accepted by an operation path. */
+export function queryParamsFor(path: string): readonly string[] {
+  return QUERY[path] ?? [];
+}
+
+export { pathParams, methodName };
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "GET", path: "/api/application/", operationId: "idGetApplicationFileRequest" },
-  { method: "POST", path: "/api/application/", operationId: "idPostApplicationFileRequest" },
-  { method: "DELETE", path: "/api/application/deploy", operationId: "idDeleteApplicationFile" },
-  { method: "POST", path: "/api/application/deploy", operationId: "idPostDeployApplicationFile" },
-  { method: "DELETE", path: "/api/application/{id}", operationId: "idDeleteMesheryApplicationFile" },
-  { method: "GET", path: "/api/application/{id}", operationId: "idGetMesheryApplication" },
-  { method: "GET", path: "/api/filter", operationId: "idGetFilterFile" },
-  { method: "POST", path: "/api/filter", operationId: "idPostFilterFile" },
-  { method: "GET", path: "/api/filter/file/{id}", operationId: "idGetFilterFiles" },
-  { method: "DELETE", path: "/api/filter/{id}", operationId: "idDeleteMesheryFilter" },
-  { method: "GET", path: "/api/filter/{id}", operationId: "idGetMesheryFilter" },
-  { method: "GET", path: "/api/oam/{type}", operationId: "idGETOAMMesheryPattern" },
-  { method: "POST", path: "/api/oam/{type}", operationId: "idPOSTOAMMesheryPattern" },
-  { method: "GET", path: "/api/pattern", operationId: "idGetPatternFiles" },
-  { method: "POST", path: "/api/pattern", operationId: "idPostPatternFile" },
-  { method: "DELETE", path: "/api/pattern/deploy", operationId: "idDeleteDeployPattern" },
-  { method: "POST", path: "/api/pattern/deploy", operationId: "idPostDeployPattern" },
-  { method: "DELETE", path: "/api/pattern/{id}", operationId: "idDeleteMesheryPattern" },
-  { method: "GET", path: "/api/pattern/{id}", operationId: "idGetMesheryPattern" },
-  { method: "GET", path: "/api/perf/profile", operationId: "idRunPerfTest" },
-  { method: "GET", path: "/api/perf/profile/result", operationId: "idGetAllPerfResults" },
-  { method: "GET", path: "/api/perf/profile/result/{id}", operationId: "idGetSinglePerfResult" },
-  { method: "GET", path: "/api/provider", operationId: "idChoiceProvider" },
-  { method: "GET", path: "/api/provider/capabilities", operationId: "idGetProviderCapabilities" },
-  { method: "GET", path: "/api/provider/extension", operationId: "idReactComponents" },
-  { method: "GET", path: "/api/providers", operationId: "idGetProvidersList" },
-  { method: "DELETE", path: "/api/system/adapter/manage", operationId: "idDeleteAdapterConfig" },
-  { method: "POST", path: "/api/system/adapter/manage", operationId: "idPostAdapterConfig" },
-  { method: "POST", path: "/api/system/adapter/operation", operationId: "idPostAdapterOperation" },
-  { method: "GET", path: "/api/system/adapters", operationId: "idGetSystemAdapters" },
-  { method: "DELETE", path: "/api/system/kubernetes", operationId: "idDeleteK8SConfig" },
-  { method: "POST", path: "/api/system/kubernetes", operationId: "idPostK8SConfig" },
-  { method: "POST", path: "/api/system/kubernetes/contexts", operationId: "idPostK8SContexts" },
-  { method: "GET", path: "/api/system/kubernetes/ping", operationId: "idGetKubernetesPing" },
-  { method: "GET", path: "/api/system/meshsync/grafana", operationId: "idMeshSyncGrafana" },
-  { method: "GET", path: "/api/system/meshsync/prometheus", operationId: "idMeshSyncPrometheus" },
-  { method: "GET", path: "/api/system/sync", operationId: "idSystemSync" },
-  { method: "GET", path: "/api/system/version", operationId: "idGetSystemVersion" },
-  { method: "POST", path: "/api/telemetry/metrics/board_import", operationId: "idPostPrometheusBoardImport" },
-  { method: "POST", path: "/api/telemetry/metrics/boards", operationId: "idPostPrometheusBoard" },
-  { method: "DELETE", path: "/api/telemetry/metrics/config", operationId: "idDeletePrometheusConfig" },
-  { method: "GET", path: "/api/telemetry/metrics/config", operationId: "idGetPrometheusConfig" },
-  { method: "POST", path: "/api/telemetry/metrics/config", operationId: "idPostPrometheusConfig" },
-  { method: "GET", path: "/api/telemetry/metrics/grafana/boards", operationId: "idGetGrafanaBoards" },
-  { method: "POST", path: "/api/telemetry/metrics/grafana/boards", operationId: "idPostGrafanaBoards" },
-  { method: "DELETE", path: "/api/telemetry/metrics/grafana/config", operationId: "idDeleteGrafanaConfig" },
-  { method: "GET", path: "/api/telemetry/metrics/grafana/config", operationId: "idGetGrafanaConfig" },
-  { method: "POST", path: "/api/telemetry/metrics/grafana/config", operationId: "idPostGrafanaConfig" },
-  { method: "GET", path: "/api/telemetry/metrics/grafana/ping", operationId: "idGetGrafanaPing" },
-  { method: "GET", path: "/api/telemetry/metrics/grafana/query", operationId: "idGetGrafanaQuery" },
-  { method: "GET", path: "/api/telemetry/metrics/grafana/scan", operationId: "idGetGrafana" },
-  { method: "GET", path: "/api/telemetry/metrics/ping", operationId: "idGetPrometheusPing" },
-  { method: "GET", path: "/api/telemetry/metrics/query", operationId: "idGetPrometheusQuery" },
-  { method: "GET", path: "/api/telemetry/metrics/static-board", operationId: "idGetPrometheusStaticBoard" },
-  { method: "GET", path: "/api/user/login", operationId: "idGetUserLogin" },
-  { method: "GET", path: "/api/user/logout", operationId: "idGetUserLogout" },
-  { method: "GET", path: "/api/user/performance/profiles", operationId: "idGetPerformanceProfiles" },
-  { method: "POST", path: "/api/user/performance/profiles", operationId: "idSavePerformanceProfile" },
-  { method: "GET", path: "/api/user/performance/profiles/results", operationId: "idGetAllPerformanceResults" },
-  { method: "DELETE", path: "/api/user/performance/profiles/{id}", operationId: "idDeletePerformanceProfile" },
-  { method: "GET", path: "/api/user/performance/profiles/{id}", operationId: "idGetSinglePerformanceProfile" },
-  { method: "GET", path: "/api/user/performance/profiles/{id}/results", operationId: "idGETProfileResults" },
-  { method: "GET", path: "/api/user/performance/profiles/{id}/run", operationId: "idRunPerformanceTest" },
-  { method: "GET", path: "/api/user/prefs", operationId: "idGetUserTestPrefs" },
-  { method: "POST", path: "/api/user/prefs", operationId: "idPostUserTestPrefs" },
-  { method: "DELETE", path: "/api/user/prefs/perf", operationId: "idDeleteLoadPreferences" },
-  { method: "GET", path: "/api/user/prefs/perf", operationId: "idGetLoadPreferences" },
-  { method: "POST", path: "/api/user/prefs/perf", operationId: "idPostLoadPreferences" },
-  { method: "GET", path: "/api/user/schedules", operationId: "idGetSchedules" },
-  { method: "POST", path: "/api/user/schedules", operationId: "idPostSchedules" },
-  { method: "DELETE", path: "/api/user/schedules/{id}", operationId: "idDeleteSchedules" },
-  { method: "GET", path: "/api/user/schedules/{id}", operationId: "idGetSingleSchedule" },
-  { method: "GET", path: "/api/user/token", operationId: "idGetTokenProvider" },
-  { method: "POST", path: "/api/user/token", operationId: "idPostTokenProvider" },
-  { method: "GET", path: "/provider", operationId: "idProvider" },
-];
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ENDPOINTS.map((row) => ({
+  method: row.method,
+  path: row.path,
+  operationId: `id${row.sdk.charAt(0).toUpperCase()}${row.sdk.slice(1)}`,
+}));
