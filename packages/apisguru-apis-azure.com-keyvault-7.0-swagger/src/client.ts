@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-keyvault-7.0-swagger`).
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every value that reaches a URL, a header or a JSON body is validated first so
+ * hostile input (SSRF hosts, path traversal, prototype pollution, CRLF/header
+ * injection, deep-nesting denial of service) is refused instead of forwarded.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -286,19 +289,50 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when hostile input is refused before it reaches the network. */
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://azure.local";
 const DEFAULT_API_VERSION = "7.0";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_BASE_DELAY_MS = 100;
 const MAX_RETRY_DELAY_MS = 5_000;
+const MAX_JSON_BYTES = 1_048_576;
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 20_000;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+const TOKEN_PARAM = /(?:^|[^a-z0-9])(?:sig|se|sp|sv|sr|ss|srt|st|skoid|sktid|skt|ske|sk|token|secret|password|pwd|code|access_token|refresh_token|authorization|api[-_]?key|client[-_]?secret)(?:[^a-z0-9]|$)/gi;
+const TOKEN_SHAPE = /\b(?:bearer\s+)?[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|\bBearer\s+\S+/gi;
+const SCHEME_PREFIX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+
+/** Replace anything that looks like a credential with a fixed marker. */
+export function redact(value: string): string {
+  return value
+    .replace(TOKEN_PARAM, (match: string): string => `${match.replace(/[=:].*$/s, "")}=[REDACTED]`)
+    .replace(TOKEN_SHAPE, "[REDACTED]");
+}
+
+/** True for keys that could poison an object prototype. */
+export function isPollutingKey(key: string): boolean {
+  return key === "__proto__" || key === "constructor" || key === "prototype";
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new ValidationError("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+function retryAfterMs(header: string | null): number {
+  const seconds = Number(header ?? "0");
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_DELAY_MS) : 0;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -315,50 +349,82 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, "[unparsable payload]");
     }
     return text;
   }
 }
 
+function jsonField(source: unknown, name: string): unknown {
+  if (typeof source !== "object" || source === null || Array.isArray(source)) {
+    return undefined;
+  }
+  return Object.prototype.hasOwnProperty.call(source, name)
+    ? (source as Record<string, unknown>)[name]
+    : undefined;
+}
+
 function errorCode(body: unknown): string | undefined {
-  if (typeof body !== "object" || body === null) {
-    return undefined;
-  }
-  const envelope = (body as JsonObject)["error"];
-  if (typeof envelope !== "object" || envelope === null) {
-    return undefined;
-  }
-  const code = (envelope as JsonObject)["code"];
+  const code = jsonField(jsonField(body, "error"), "code");
   return typeof code === "string" ? code : undefined;
 }
 
 function errorMessage(status: number, body: unknown, method: string, path: string): string {
   const code = errorCode(body);
-  let detail: string | undefined;
-  if (typeof body === "object" && body !== null) {
-    const envelope = (body as JsonObject)["error"];
-    if (typeof envelope === "object" && envelope !== null) {
-      const message = (envelope as JsonObject)["message"];
-      detail = typeof message === "string" ? message : undefined;
-    }
+  const detail = jsonField(jsonField(body, "error"), "message");
+  const text = typeof detail === "string" ? redact(detail) : undefined;
+  if (code !== undefined && text !== undefined) {
+    return `${status} ${code}: ${text}`;
   }
-  if (code !== undefined && detail !== undefined) {
-    return `${status} ${code}: ${detail}`;
-  }
-  if (detail !== undefined) {
-    return `${status}: ${detail}`;
+  if (text !== undefined) {
+    return `${status}: ${text}`;
   }
   return `HTTP ${status} for ${method} ${path}`;
 }
 
 function retryDelay(response: Response | undefined, attempt: number, baseDelayMs: number): number {
-  const header = response?.headers.get("Retry-After") ?? "0";
-  const retryAfter = Number(header);
-  if (Number.isFinite(retryAfter) && retryAfter > 0) {
-    return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
+  const fromHeader = retryAfterMs(response?.headers.get("Retry-After") ?? null);
+  return fromHeader > 0 ? fromHeader : Math.min(baseDelayMs * attempt, MAX_RETRY_DELAY_MS);
+}
+
+/** Fully decode a percent-encoded value, stopping at the first malformed escape. */
+function fullyDecode(value: string): string {
+  let decoded = value;
+  for (let round = 0; round < 4; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
   }
-  return Math.min(baseDelayMs * attempt, MAX_RETRY_DELAY_MS);
+  return decoded;
+}
+
+/** Percent-encode one path segment, refusing traversal and hidden encoded slashes. */
+export function encodePathSegment(value: string): string {
+  if (value.length === 0) {
+    throw new ValidationError("Empty path parameter");
+  }
+  if (/[\\\u0000-\u001f\u007f]/.test(value)) {
+    throw new ValidationError("Illegal character in path parameter");
+  }
+  if (SCHEME_PREFIX.test(value) || value.includes("@") || value.startsWith("/") || value.includes("//")) {
+    throw new ValidationError("Path traversal blocked");
+  }
+  const encoded = encodeURIComponent(value);
+  const decoded = fullyDecode(encoded);
+  if (decoded.includes("\\") || decoded.split(/[/\\]/).includes("..")) {
+    throw new ValidationError("Path traversal blocked");
+  }
+  if (decoded.includes("/") && decoded !== value) {
+    throw new ValidationError("Path traversal blocked");
+  }
+  return encoded;
 }
 
 function fillPath(template: string, params: Record<string, string | number> = {}): string {
@@ -367,8 +433,94 @@ function fillPath(template: string, params: Record<string, string | number> = {}
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    return encodePathSegment(String(value));
   });
+}
+
+/** Reject a resolved URL that leaves the configured vault origin or path prefix. */
+export function assertSameOriginUrl(target: URL, base: URL): void {
+  const prefix = base.pathname.replace(/\/+$/, "");
+  if (
+    target.origin !== base.origin ||
+    target.username.length > 0 ||
+    target.password.length > 0 ||
+    !target.pathname.startsWith(prefix || "/")
+  ) {
+    throw new ValidationError("URL origin mismatch (SSRF blocked)");
+  }
+}
+
+/**
+ * Deep-copy a JSON-ish value while refusing prototype-polluting keys, cycles,
+ * excessive depth and oversized payloads.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  let nodes = 0;
+  const seen = new Set<object>();
+  const walk = (input: unknown, depth: number): unknown => {
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) {
+      throw new ValidationError("JSON payload too large");
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      throw new ValidationError("JSON payload nested too deeply");
+    }
+    if (input === null || typeof input === "string" || typeof input === "boolean") {
+      return input;
+    }
+    if (typeof input === "number") {
+      if (!Number.isFinite(input)) {
+        throw new ValidationError("Non-finite number in JSON payload");
+      }
+      return input;
+    }
+    if (typeof input !== "object") {
+      throw new ValidationError("Unsupported value in JSON payload");
+    }
+    if (seen.has(input)) {
+      throw new ValidationError("Cyclic JSON payload");
+    }
+    seen.add(input);
+    if (Array.isArray(input)) {
+      const list = input.map((entry: unknown): unknown => walk(entry, depth + 1));
+      seen.delete(input);
+      return list;
+    }
+    const proto: unknown = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) {
+      throw new ValidationError("Unsupported object in JSON payload");
+    }
+    const output: Record<string, unknown> = {};
+    for (const key of Object.keys(input)) {
+      if (isPollutingKey(key)) {
+        throw new ValidationError(`Prototype pollution blocked: ${key}`);
+      }
+      output[key] = walk((input as Record<string, unknown>)[key], depth + 1);
+    }
+    seen.delete(input);
+    return output;
+  };
+  return walk(value, 0);
+}
+
+/** Serialise a request body safely, enforcing size, depth and polluting keys. */
+export function serializeJsonBody(body: unknown): string {
+  const text = JSON.stringify(sanitizeJson(body));
+  if (text === undefined) {
+    throw new ValidationError("Unserialisable JSON payload");
+  }
+  if (text.length > MAX_JSON_BYTES) {
+    throw new ValidationError("JSON payload too large");
+  }
+  return text;
+}
+
+/** Copy the own enumerable entries of a record without touching the prototype chain. */
+function ownEntries(source: Record<string, unknown> | undefined): [string, unknown][] {
+  if (!source || typeof source !== "object") {
+    return [];
+  }
+  return Object.keys(source).map((key): [string, unknown] => [key, source[key]]);
 }
 
 /**
@@ -403,16 +555,23 @@ export class KeyVaultClient {
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+      throw new ValidationError(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new ValidationError("Credentials in URL blocked");
+    }
+    if (/[\\\u0000-\u001f\u007f]/.test(path)) {
+      throw new ValidationError("Illegal character in request path");
     }
     const prefix = base.pathname.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base.origin}${prefix}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSameOriginUrl(url, base);
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query)) {
+    for (const [key, value] of ownEntries(query)) {
+      if (isPollutingKey(key)) {
+        throw new ValidationError(`Prototype pollution blocked: ${key}`);
+      }
       if (value !== undefined && value !== null) {
         url.searchParams.set(key, String(value));
       }
@@ -565,6 +724,7 @@ export class KeyVaultClient {
     options: RequestOptions = {}
   ): Promise<readonly T[]> {
     const collected: T[] = [];
+    const base = new URL(this.baseUrl);
     let page: ListResult<T> | undefined = first;
     for (let guard = 0; guard < 1000 && page; guard += 1) {
       for (const item of page.value ?? []) {
@@ -575,8 +735,11 @@ export class KeyVaultClient {
         return collected;
       }
       const target: URL = new URL(next, this.baseUrl);
-      if (target.origin !== new URL(this.baseUrl).origin) {
-        throw new Error("nextLink origin mismatch (SSRF blocked)");
+      if (target.origin !== base.origin) {
+        throw new ValidationError("nextLink origin mismatch (SSRF blocked)");
+      }
+      if (!target.pathname.startsWith(base.pathname.replace(/\/+$/, "")) || target.username.length > 0) {
+        throw new ValidationError("nextLink origin mismatch (SSRF blocked)");
       }
       page = await this.requestRaw<ListResult<T>>(method, `${target.pathname}${target.search}`, {
         signal: options.signal,
@@ -587,7 +750,7 @@ export class KeyVaultClient {
 
   private async send(method: string, path: string, options: RequestOptions): Promise<unknown> {
     const url = this.buildUrl(path, options.query ?? {});
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : serializeJsonBody(options.body);
     let attempt = 0;
     for (;;) {
       const controller = new AbortController();
@@ -597,9 +760,21 @@ export class KeyVaultClient {
       let response: Response | undefined;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const applyHeaders = (source: Record<string, unknown> | undefined): void => {
+          for (const [key, raw] of ownEntries(source)) {
+            if (!HEADER_NAME.test(key)) {
+              throw new ValidationError("Invalid header name");
+            }
+            if (key.toLowerCase() === "host") {
+              throw new ValidationError("Host header override blocked");
+            }
+            if (typeof raw !== "string") {
+              throw new ValidationError("Invalid header value");
+            }
+            headers.set(key, sanitizeHeaderValue(raw));
+          }
+        };
+        applyHeaders(this.headers);
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -607,9 +782,7 @@ export class KeyVaultClient {
         if (this.token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        applyHeaders(options.headers);
 
         response = await this.fetchFn(url, {
           method,
@@ -634,7 +807,7 @@ export class KeyVaultClient {
           errorCode(data)
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof ValidationError) {
           throw error;
         }
         if (attempt < this.maxRetries) {
@@ -655,3 +828,6 @@ export class KeyVaultClient {
 export function createClient(options: ClientOptions = {}): KeyVaultClient {
   return new KeyVaultClient(options);
 }
+
+/** RFC 7230 token characters permitted in a header name. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;

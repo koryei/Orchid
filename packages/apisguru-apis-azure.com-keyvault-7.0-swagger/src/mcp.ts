@@ -3,10 +3,15 @@ import {
   ApiError,
   KeyVaultClient,
   SDK_ENDPOINTS,
+  ValidationError,
+  encodePathSegment,
+  isPollutingKey,
+  sanitizeJson,
   type EndpointSpec,
   type JsonObject,
   type ListResult,
 } from "./client";
+import { MAX_OBJECT_KEYS, MAX_PATH_PARAM_LENGTH, MAX_STRING_LENGTH, safeBody } from "./hardening";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -83,14 +88,19 @@ const includePending = z
   .optional()
   .describe("Specifies whether to include certificates which are not completely provisioned.");
 
-const tags = z.record(z.string(), z.string()).describe("Application specific metadata as key-value pairs.");
+const tags = z
+  .record(z.string().max(MAX_STRING_LENGTH), z.string().max(MAX_STRING_LENGTH))
+  .refine((value: Record<string, string>): boolean => Object.keys(value).length <= MAX_OBJECT_KEYS, {
+    message: "Too many tag entries",
+  })
+  .describe("Application specific metadata as key-value pairs.");
 const attributes = z
   .object({
     enabled: z.boolean().optional().describe("Determines whether the object is enabled."),
-    exp: z.number().optional().describe("Expiry date in UTC (unix time)."),
-    nbf: z.number().optional().describe("Not before date in UTC (unix time)."),
+    exp: z.number().finite().optional().describe("Expiry date in UTC (unix time)."),
+    nbf: z.number().finite().optional().describe("Not before date in UTC (unix time)."),
   })
-  .passthrough()
+  .strict()
   .describe("The object attributes managed by the Key Vault service.");
 const keyOps = z
   .array(z.enum(["encrypt", "decrypt", "sign", "verify", "wrapKey", "unwrapKey"]))
@@ -101,7 +111,7 @@ const alg = z
 const signatureAlg = z
   .enum(["PS256", "PS384", "PS512", "RS256", "RS384", "RS512", "RSNULL", "ES256", "ES384", "ES512", "ES256K"])
   .describe("The signing/verification algorithm identifier.");
-const base64url = z.string().min(1).describe("Base64url encoded value.");
+const base64url = z.string().min(1).max(MAX_STRING_LENGTH).describe("Base64url encoded value.");
 
 const keyOperationsBody = z
   .object({ alg, value: base64url.describe("The value to operate on.") })
@@ -117,24 +127,27 @@ const keySignBody = z
   .object({ alg: signatureAlg, value: base64url.describe("The value to sign.") })
   .describe("The key sign parameters.");
 const backupBlobBody = (label: string): z.ZodTypeAny =>
-  z.object({ value: z.string().describe(label) }).describe("The restore parameters.");
+  z.object({ value: z.string().max(MAX_STRING_LENGTH).describe(label) }).describe("The restore parameters.");
 const kvAttributes = attributes;
 const jwk = z
   .object({
-    kid: z.string().optional().describe("Key identifier."),
+    kid: z.string().max(MAX_STRING_LENGTH).optional().describe("Key identifier."),
     kty: z.enum(["EC", "EC-HSM", "RSA", "RSA-HSM", "oct"]).optional().describe("JsonWebKey key type."),
-    key_ops: z.array(z.string()).optional().describe("Supported key operations."),
-    n: z.string().optional().describe("RSA modulus."),
-    e: z.string().optional().describe("RSA public exponent."),
-    crv: z.string().optional().describe("Elliptic curve name."),
-    x: z.string().optional().describe("X component of an EC public key."),
-    y: z.string().optional().describe("Y component of an EC public key."),
-    k: z.string().optional().describe("Symmetric key."),
+    key_ops: z.array(z.string().max(MAX_STRING_LENGTH)).optional().describe("Supported key operations."),
+    n: z.string().max(MAX_STRING_LENGTH).optional().describe("RSA modulus."),
+    e: z.string().max(MAX_STRING_LENGTH).optional().describe("RSA public exponent."),
+    crv: z.string().max(MAX_STRING_LENGTH).optional().describe("Elliptic curve name."),
+    x: z.string().max(MAX_STRING_LENGTH).optional().describe("X component of an EC public key."),
+    y: z.string().max(MAX_STRING_LENGTH).optional().describe("Y component of an EC public key."),
+    k: z.string().max(MAX_STRING_LENGTH).optional().describe("Symmetric key."),
   })
-  .passthrough()
+  .strict()
   .describe("Asymmetric or symmetric key material in JSON Web Key form.");
 
-/** Per-operation metadata for the 75 operations of the Key Vault specification. */
+const restorable = (label: string): z.ZodTypeAny =>
+  z.object({ value: z.string().max(MAX_STRING_LENGTH).describe(label) }).describe("The restore parameters.");
+
+/** Per-operation metadata for the 78 operations of the Key Vault specification. */
 export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   GetCertificates: {
     description: "List certificates in a specified key vault.",
@@ -144,7 +157,16 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   GetCertificateContacts: { description: "List the certificate contacts for a key vault." },
   SetCertificateContacts: {
     description: "Set the certificate contacts for a key vault.",
-    body: z.object({ contacts: z.array(z.record(z.string(), z.unknown())).optional().describe("The contact list.") }).passthrough().describe("The contacts for the vault certificates."),
+    body: z
+      .object({
+        contacts: z
+          .array(z.record(z.string().max(MAX_STRING_LENGTH), z.string().max(MAX_STRING_LENGTH)))
+          .max(MAX_OBJECT_KEYS)
+          .optional()
+          .describe("The contact list."),
+      })
+      .strict()
+      .describe("The contacts for the vault certificates."),
   },
   GetCertificateIssuers: { description: "List certificate issuers for a key vault.", query: { maxresults } },
   DeleteCertificateIssuer: { description: "Delete the specified certificate issuer." },
@@ -153,24 +175,24 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Update the specified certificate issuer.",
     body: z
       .object({
-        provider: z.string().optional().describe("The issuer provider."),
+        provider: z.string().max(MAX_STRING_LENGTH).optional().describe("The issuer provider."),
         attributes: attributes.optional(),
         credentials: z.record(z.string(), z.unknown()).optional().describe("The issuer credentials."),
         org_details: z.record(z.string(), z.unknown()).optional().describe("The issuer organization details."),
       })
-      .passthrough()
+      .strict()
       .describe("The certificate issuer update parameters."),
   },
   SetCertificateIssuer: {
     description: "Add or update the specified certificate issuer.",
     body: z
       .object({
-        provider: z.string().min(1).describe("The issuer provider."),
+        provider: z.string().min(1).max(MAX_STRING_LENGTH).describe("The issuer provider."),
         attributes: attributes.optional(),
         credentials: z.record(z.string(), z.unknown()).optional().describe("The issuer credentials."),
         org_details: z.record(z.string(), z.unknown()).optional().describe("The issuer organization details."),
       })
-      .passthrough()
+      .strict()
       .describe("The certificate issuer set parameters."),
   },
   RestoreCertificate: {
@@ -182,21 +204,25 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   CreateCertificate: {
     description: "Create a new certificate, or the first version of a certificate resource.",
     body: z
-      .object({ policy: z.record(z.string(), z.unknown()).optional().describe("The certificate policy."), attributes: attributes.optional(), tags: tags.optional() })
-      .passthrough()
+      .object({
+        policy: z.record(z.string(), z.unknown()).optional().describe("The certificate policy."),
+        attributes: attributes.optional(),
+        tags: tags.optional(),
+      })
+      .strict()
       .describe("The certificate create parameters."),
   },
   ImportCertificate: {
     description: "Import an existing certificate containing a private key into the vault.",
     body: z
       .object({
-        value: z.string().min(1).describe("Base64 encoded representation of the certificate object to import."),
-        pwd: z.string().optional().describe("Password used to encrypt the certificate."),
+        value: z.string().min(1).max(MAX_STRING_LENGTH).describe("Base64 encoded certificate object to import."),
+        pwd: z.string().max(MAX_STRING_LENGTH).optional().describe("Password used to encrypt the certificate."),
         policy: z.record(z.string(), z.unknown()).optional().describe("The certificate policy."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The certificate import parameters."),
   },
   DeleteCertificateOperation: { description: "Delete the creation operation of a certificate in progress." },
@@ -205,17 +231,18 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Update a certificate creation operation that is already in progress.",
     body: z
       .object({ cancellation_requested: z.boolean().describe("Indicates if cancellation was requested.") })
+      .strict()
       .describe("The certificate operation update parameters."),
   },
   MergeCertificate: {
     description: "Merge a certificate or certificate chain with a key pair available in the service.",
     body: z
       .object({
-        x5c: z.array(z.string()).min(1).describe("The certificate or the certificate chain to merge."),
+        x5c: z.array(z.string().max(MAX_STRING_LENGTH)).min(1).describe("The certificate chain to merge."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The certificate merge parameters."),
   },
   GetCertificatePolicy: { description: "Read the policy for a certificate." },
@@ -223,14 +250,14 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Set the specified members of a certificate policy.",
     body: z
       .object({
-        issuer: z.record(z.string(), z.unknown()).optional().describe("Parameters for the issuer of the X509 component."),
-        key_props: z.record(z.string(), z.unknown()).optional().describe("Properties of the key pair backing a certificate."),
-        secret_props: z.record(z.string(), z.unknown()).optional().describe("Properties of the secret backing a certificate."),
+        issuer: z.record(z.string(), z.unknown()).optional().describe("Parameters for the issuer."),
+        key_props: z.record(z.string(), z.unknown()).optional().describe("Properties of the key pair."),
+        secret_props: z.record(z.string(), z.unknown()).optional().describe("Properties of the secret."),
         x509_props: z.record(z.string(), z.unknown()).optional().describe("Properties of the X509 component."),
-        lifetime_actions: z.array(z.record(z.string(), z.unknown())).optional().describe("Actions performed over the lifetime."),
+        lifetime_actions: z.array(z.record(z.string(), z.unknown())).optional().describe("Lifetime actions."),
         attributes: attributes.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("Management policy for a certificate."),
   },
   GetCertificateVersions: { description: "List the versions of a certificate.", query: { maxresults } },
@@ -238,8 +265,12 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   UpdateCertificate: {
     description: "Update the attributes associated with a certificate.",
     body: z
-      .object({ attributes: attributes.optional(), tags: tags.optional(), policy: z.record(z.string(), z.unknown()).optional() })
-      .passthrough()
+      .object({
+        attributes: attributes.optional(),
+        tags: tags.optional(),
+        policy: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict()
       .describe("The certificate update parameters."),
   },
   GetDeletedCertificates: {
@@ -267,7 +298,7 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   GetKeys: { description: "List keys in the vault.", query: { maxresults } },
   RestoreKey: {
     description: "Restore a backed up key to the vault.",
-    body: backupBlobBody("The backup blob associated with a key bundle."),
+    body: restorable("The backup blob associated with a key bundle."),
   },
   DeleteKey: { description: "Delete a key of any type from storage in the vault." },
   ImportKey: {
@@ -279,7 +310,7 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
         attributes: kvAttributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The key import parameters."),
   },
   BackupKey: { description: "Download a backup of the specified key." },
@@ -288,13 +319,13 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     body: z
       .object({
         kty: z.enum(["EC", "EC-HSM", "RSA", "RSA-HSM", "oct"]).describe("The type of key to create."),
-        key_size: z.number().int().optional().describe("The key size in bits."),
+        key_size: z.number().int().finite().optional().describe("The key size in bits."),
         crv: z.enum(["P-256", "P-384", "P-521", "P-256K"]).optional().describe("Elliptic curve name."),
         key_ops: keyOps.optional(),
         attributes: kvAttributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The key create parameters."),
   },
   GetKeyVersions: { description: "List individual key versions sharing a key name.", query: { maxresults } },
@@ -303,7 +334,7 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Change the specified attributes of a stored key.",
     body: z
       .object({ attributes: kvAttributes.optional(), key_ops: keyOps.optional(), tags: tags.optional() })
-      .passthrough()
+      .strict()
       .describe("The key update parameters."),
   },
   decrypt: { description: "Decrypt a single block of encrypted data.", body: keyOperationsBody },
@@ -315,19 +346,19 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
   GetSecrets: { description: "List secrets in the vault.", query: { maxresults } },
   RestoreSecret: {
     description: "Restore a backed up secret and all its versions to the vault.",
-    body: backupBlobBody("The backup blob associated with a secret bundle."),
+    body: restorable("The backup blob associated with a secret bundle."),
   },
   DeleteSecret: { description: "Delete a secret from the vault." },
   SetSecret: {
     description: "Add a secret to the vault, or create a new version of it.",
     body: z
       .object({
-        value: z.string().describe("The value of the secret."),
+        value: z.string().max(MAX_STRING_LENGTH).describe("The value of the secret."),
         tags: tags.optional(),
-        contentType: z.string().optional().describe("Type of the secret value such as a password."),
+        contentType: z.string().max(MAX_STRING_LENGTH).optional().describe("Type of the secret value."),
         attributes: kvAttributes.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The secret set parameters."),
   },
   BackupSecret: { description: "Download a backup of every version of the specified secret." },
@@ -337,17 +368,17 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Update the attributes associated with a specified secret.",
     body: z
       .object({
-        contentType: z.string().optional().describe("Type of the secret value."),
+        contentType: z.string().max(MAX_STRING_LENGTH).optional().describe("Type of the secret value."),
         attributes: kvAttributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The secret update parameters."),
   },
   GetStorageAccounts: { description: "List storage accounts managed by the vault.", query: { maxresults } },
   RestoreStorageAccount: {
     description: "Restore a backed up storage account to the vault.",
-    body: backupBlobBody("The backup blob associated with a storage account bundle."),
+    body: restorable("The backup blob associated with a storage account bundle."),
   },
   DeleteStorageAccount: { description: "Delete a storage account." },
   GetStorageAccount: { description: "Read information about a storage account." },
@@ -355,35 +386,35 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Update the attributes of a storage account.",
     body: z
       .object({
-        activeKeyName: z.string().optional().describe("The current active storage account key name."),
+        activeKeyName: z.string().max(MAX_STRING_LENGTH).optional().describe("The active storage key name."),
         autoRegenerateKey: z.boolean().optional().describe("Whether key vault should regenerate the key."),
-        regenerationPeriod: z.string().optional().describe("The period, in ISO 8601, to regenerate the key."),
+        regenerationPeriod: z.string().max(MAX_STRING_LENGTH).optional().describe("ISO 8601 period."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The storage account update parameters."),
   },
   SetStorageAccount: {
     description: "Create or update a storage account.",
     body: z
       .object({
-        resourceId: z.string().min(1).describe("The resource id of the storage account."),
-        activeKeyName: z.string().min(1).describe("The current active storage account key name."),
+        resourceId: z.string().min(1).max(MAX_STRING_LENGTH).describe("The resource id of the storage account."),
+        activeKeyName: z.string().min(1).max(MAX_STRING_LENGTH).describe("The current active key name."),
         autoRegenerateKey: z.boolean().describe("Whether key vault should regenerate the key."),
-        regenerationPeriod: z.string().optional().describe("The period, in ISO 8601, to regenerate the key."),
+        regenerationPeriod: z.string().max(MAX_STRING_LENGTH).optional().describe("ISO 8601 period."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The storage account create parameters."),
   },
   BackupStorageAccount: { description: "Download a backup of the specified storage account." },
   RegenerateStorageAccountKey: {
     description: "Regenerate the specified key value for a storage account.",
     body: z
-      .object({ keyName: z.string().min(1).describe("The storage account key name to regenerate.") })
-      .passthrough()
+      .object({ keyName: z.string().min(1).max(MAX_STRING_LENGTH).describe("The key name to regenerate.") })
+      .strict()
       .describe("The storage account key regenerate parameters."),
   },
   GetSasDefinitions: { description: "List SAS definitions for a storage account.", query: { maxresults } },
@@ -393,26 +424,26 @@ export const OPERATION_META: Readonly<Record<string, OperationMeta>> = {
     description: "Update the attributes of a SAS definition.",
     body: z
       .object({
-        templateUri: z.string().optional().describe("The SAS definition token template."),
-        sasType: z.enum(["account", "service"]).optional().describe("The type of SAS token the definition creates."),
-        validityPeriod: z.string().optional().describe("The validity period of SAS tokens."),
+        templateUri: z.string().max(MAX_STRING_LENGTH).optional().describe("The SAS definition token template."),
+        sasType: z.enum(["account", "service"]).optional().describe("The type of SAS token."),
+        validityPeriod: z.string().max(MAX_STRING_LENGTH).optional().describe("The validity period."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The SAS definition update parameters."),
   },
   SetSasDefinition: {
     description: "Create or update a SAS definition for a storage account.",
     body: z
       .object({
-        templateUri: z.string().min(1).describe("The SAS definition token template."),
+        templateUri: z.string().min(1).max(MAX_STRING_LENGTH).describe("The SAS definition token template."),
         sasType: z.enum(["account", "service"]).describe("The type of SAS token the definition creates."),
-        validityPeriod: z.string().min(1).describe("The validity period of SAS tokens."),
+        validityPeriod: z.string().min(1).max(MAX_STRING_LENGTH).describe("The validity period of SAS tokens."),
         attributes: attributes.optional(),
         tags: tags.optional(),
       })
-      .passthrough()
+      .strict()
       .describe("The SAS definition create parameters."),
   },
 };
@@ -444,6 +475,10 @@ export function buildInputSchema(operationId: string): z.ZodTypeAny {
     shape[pathKey(template)] = z
       .string()
       .min(1)
+      .max(MAX_PATH_PARAM_LENGTH)
+      .refine((value: string): boolean => !/[\u0000-\u001f\u007f\\]/.test(value), {
+        message: `Illegal characters in path parameter ${template}`,
+      })
       .describe(`Path parameter ${template}.`);
   }
   for (const [name, schema] of Object.entries(meta.query ?? {})) {
@@ -455,6 +490,9 @@ export function buildInputSchema(operationId: string): z.ZodTypeAny {
   return z
     .object(shape)
     .strict()
+    .refine((value: Record<string, unknown>): boolean => Object.keys(value).every((key) => !isPollutingKey(key)), {
+      message: "Prototype pollution blocked",
+    })
     .describe(`${meta.description} (${spec.method} ${spec.path})`);
 }
 
@@ -463,9 +501,9 @@ export function resolvePath(spec: EndpointSpec, input: Record<string, unknown>):
   return spec.path.replace(/\{([^}]+)\}/g, (_match: string, template: string): string => {
     const value = input[pathKey(template)];
     if (value === undefined) {
-      throw new Error(`Missing path parameter: ${template}`);
+      throw new ValidationError(`Missing path parameter: ${template}`);
     }
-    return String(value);
+    return encodePathSegment(String(value));
   });
 }
 
@@ -500,9 +538,9 @@ export function createMcpTools(client: KeyVaultClient): readonly McpTool[] {
       handler: async (input: unknown): Promise<McpToolResult> => {
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+          return errorResult(new ValidationError(parsed.error.issues.map((issue) => issue.message).join("; ")));
         }
-        const data = parsed.data as Record<string, unknown>;
+        const data = sanitizeJson(parsed.data) as Record<string, unknown>;
         try {
           const result = await client.request(spec.operationId, {
             path: Object.fromEntries(
@@ -552,6 +590,20 @@ export const MCP_SERVER: McpServer = createMcpServer(new KeyVaultClient());
 export const listResultSchema: z.ZodType<ListResult<unknown>> = z
   .object({
     value: z.array(z.unknown()).optional().describe("The items of the current page."),
-    nextLink: z.string().optional().describe("URL of the next page."),
+    nextLink: z.string().max(MAX_STRING_LENGTH).optional().describe("URL of the next page."),
   })
-  .passthrough();
+  .strict();
+
+/** Path parameter schema shared by every generated MCP tool. */
+export const pathParamSchema = z
+  .string()
+  .min(1)
+  .max(MAX_PATH_PARAM_LENGTH)
+  .refine((value: string): boolean => !/[\u0000-\u001f\u007f\\]/.test(value), {
+    message: "Path parameter contains illegal characters",
+  });
+
+/** True when a parsed MCP input carries no prototype-polluting keys. */
+export function hasSafeKeys(value: Record<string, unknown>): boolean {
+  return Object.keys(value).every((key) => !isPollutingKey(key));
+}

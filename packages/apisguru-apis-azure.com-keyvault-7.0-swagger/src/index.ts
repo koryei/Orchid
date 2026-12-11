@@ -2,7 +2,13 @@ export {
   ApiError,
   KeyVaultClient,
   SDK_ENDPOINTS,
+  ValidationError,
   createClient,
+  encodePathSegment,
+  isPollutingKey,
+  redact,
+  sanitizeJson,
+  serializeJsonBody,
 } from "./client";
 export type {
   Attributes,
@@ -41,3 +47,4 @@ export {
   snakeCase,
 } from "./mcp";
 export type { McpServer, McpTextContent, McpTool, McpToolResult, OperationMeta } from "./mcp";
+export { resolvePath as resolveOpenApiPath } from "./hardening";

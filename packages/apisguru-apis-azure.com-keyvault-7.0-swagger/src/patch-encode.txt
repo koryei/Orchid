@@ -1,0 +1,7 @@
+import { describe, expect } from "bun:test";
+import { encodePathSegment } from "./client";
+
+// Scratch note kept out of the shipped SDK: see encodePathSegment in client.ts.
+describe("encodePathSegment", () => {
+  expect(typeof encodePathSegment).toBe("function");
+});
