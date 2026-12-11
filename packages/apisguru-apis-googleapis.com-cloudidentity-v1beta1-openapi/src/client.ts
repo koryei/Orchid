@@ -2,6 +2,8 @@
  * Zero-dependency TypeScript SDK for the Google Cloud Identity API (v1beta1).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is dispatched from one compact route table, so the runtime
+ * footprint stays tiny while the typed surface covers the whole document.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -10,45 +12,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1beta1/devices", operationId: "cloudidentity.devices.list" },
-  { method: "POST", path: "/v1beta1/devices", operationId: "cloudidentity.devices.create" },
-  { method: "GET", path: "/v1beta1/groups", operationId: "cloudidentity.groups.list" },
-  { method: "POST", path: "/v1beta1/groups", operationId: "cloudidentity.groups.create" },
-  { method: "GET", path: "/v1beta1/groups:lookup", operationId: "cloudidentity.groups.lookup" },
-  { method: "GET", path: "/v1beta1/groups:search", operationId: "cloudidentity.groups.search" },
-  { method: "GET", path: "/v1beta1/inboundSamlSsoProfiles", operationId: "cloudidentity.inboundSamlSsoProfiles.list" },
-  { method: "POST", path: "/v1beta1/inboundSamlSsoProfiles", operationId: "cloudidentity.inboundSamlSsoProfiles.create" },
-  { method: "GET", path: "/v1beta1/inboundSsoAssignments", operationId: "cloudidentity.inboundSsoAssignments.list" },
-  { method: "POST", path: "/v1beta1/inboundSsoAssignments", operationId: "cloudidentity.inboundSsoAssignments.create" },
-  { method: "DELETE", path: "/v1beta1/{name}", operationId: "cloudidentity.inboundSsoAssignments.delete" },
-  { method: "GET", path: "/v1beta1/{name}", operationId: "cloudidentity.inboundSsoAssignments.get" },
-  { method: "PATCH", path: "/v1beta1/{name}", operationId: "cloudidentity.inboundSsoAssignments.patch" },
-  { method: "POST", path: "/v1beta1/{name}:approve", operationId: "cloudidentity.devices.deviceUsers.approve" },
-  { method: "POST", path: "/v1beta1/{name}:block", operationId: "cloudidentity.devices.deviceUsers.block" },
-  { method: "POST", path: "/v1beta1/{name}:cancel", operationId: "cloudidentity.customers.userinvitations.cancel" },
-  { method: "POST", path: "/v1beta1/{name}:cancelWipe", operationId: "cloudidentity.devices.deviceUsers.cancelWipe" },
-  { method: "GET", path: "/v1beta1/{name}:isInvitableUser", operationId: "cloudidentity.customers.userinvitations.isInvitableUser" },
-  { method: "POST", path: "/v1beta1/{name}:modifyMembershipRoles", operationId: "cloudidentity.groups.memberships.modifyMembershipRoles" },
-  { method: "POST", path: "/v1beta1/{name}:move", operationId: "cloudidentity.orgUnits.memberships.move" },
-  { method: "POST", path: "/v1beta1/{name}:send", operationId: "cloudidentity.customers.userinvitations.send" },
-  { method: "POST", path: "/v1beta1/{name}:wipe", operationId: "cloudidentity.devices.deviceUsers.wipe" },
-  { method: "GET", path: "/v1beta1/{parent}/deviceUsers", operationId: "cloudidentity.devices.deviceUsers.list" },
-  { method: "GET", path: "/v1beta1/{parent}/idpCredentials", operationId: "cloudidentity.inboundSamlSsoProfiles.idpCredentials.list" },
-  { method: "POST", path: "/v1beta1/{parent}/idpCredentials:add", operationId: "cloudidentity.inboundSamlSsoProfiles.idpCredentials.add" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships", operationId: "cloudidentity.orgUnits.memberships.list" },
-  { method: "POST", path: "/v1beta1/{parent}/memberships", operationId: "cloudidentity.groups.memberships.create" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:checkTransitiveMembership", operationId: "cloudidentity.groups.memberships.checkTransitiveMembership" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:getMembershipGraph", operationId: "cloudidentity.groups.memberships.getMembershipGraph" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:lookup", operationId: "cloudidentity.groups.memberships.lookup" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:searchDirectGroups", operationId: "cloudidentity.groups.memberships.searchDirectGroups" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:searchTransitiveGroups", operationId: "cloudidentity.groups.memberships.searchTransitiveGroups" },
-  { method: "GET", path: "/v1beta1/{parent}/memberships:searchTransitiveMemberships", operationId: "cloudidentity.groups.memberships.searchTransitiveMemberships" },
-  { method: "GET", path: "/v1beta1/{parent}/userinvitations", operationId: "cloudidentity.customers.userinvitations.list" },
-  { method: "GET", path: "/v1beta1/{parent}:lookup", operationId: "cloudidentity.devices.deviceUsers.lookup" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -373,22 +336,72 @@ export interface GoogleApiQuery {
   "$.xgafv"?: "1" | "2";
 }
 
-const DEFAULT_BASE_URL = "https://cloudidentity.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+/**
+ * Argument shape of one route: `0` query only, `1` body at a fixed path,
+ * `2` `{name}` plus query, `3` `{name}` plus body, `4` `{parent}` plus query,
+ * `5` `{parent}` plus body.
+ */
+type RouteMode = 0 | 1 | 2 | 3 | 4 | 5;
 
-function sanitizeHeaderValue(value: string): string {
+/** One routed operation: verb, path template, method name, operationId, mode. */
+type Route = readonly [verb: string, path: string, fn: string, operationId: string, mode: RouteMode];
+
+/** Every operation of the OpenAPI document, packed as a single table. */
+const ROUTES: readonly Route[] = [
+  ["GET", "/v1beta1/devices", "devicesList", "cloudidentity.devices.list", 0],
+  ["POST", "/v1beta1/devices", "devicesCreate", "cloudidentity.devices.create", 1],
+  ["GET", "/v1beta1/groups", "groupsList", "cloudidentity.groups.list", 0],
+  ["POST", "/v1beta1/groups", "groupsCreate", "cloudidentity.groups.create", 1],
+  ["GET", "/v1beta1/groups:lookup", "groupsLookup", "cloudidentity.groups.lookup", 0],
+  ["GET", "/v1beta1/groups:search", "groupsSearch", "cloudidentity.groups.search", 0],
+  ["GET", "/v1beta1/inboundSamlSsoProfiles", "inboundSamlSsoProfilesList", "cloudidentity.inboundSamlSsoProfiles.list", 0],
+  ["POST", "/v1beta1/inboundSamlSsoProfiles", "inboundSamlSsoProfilesCreate", "cloudidentity.inboundSamlSsoProfiles.create", 1],
+  ["GET", "/v1beta1/inboundSsoAssignments", "inboundSsoAssignmentsList", "cloudidentity.inboundSsoAssignments.list", 0],
+  ["POST", "/v1beta1/inboundSsoAssignments", "inboundSsoAssignmentsCreate", "cloudidentity.inboundSsoAssignments.create", 1],
+  ["DELETE", "/v1beta1/{name}", "inboundSsoAssignmentsDelete", "cloudidentity.inboundSsoAssignments.delete", 2],
+  ["GET", "/v1beta1/{name}", "inboundSsoAssignmentsGet", "cloudidentity.inboundSsoAssignments.get", 2],
+  ["PATCH", "/v1beta1/{name}", "inboundSsoAssignmentsPatch", "cloudidentity.inboundSsoAssignments.patch", 3],
+  ["POST", "/v1beta1/{name}:approve", "deviceUsersApprove", "cloudidentity.devices.deviceUsers.approve", 3],
+  ["POST", "/v1beta1/{name}:block", "deviceUsersBlock", "cloudidentity.devices.deviceUsers.block", 3],
+  ["POST", "/v1beta1/{name}:cancel", "userInvitationsCancel", "cloudidentity.customers.userinvitations.cancel", 3],
+  ["POST", "/v1beta1/{name}:cancelWipe", "deviceUsersCancelWipe", "cloudidentity.devices.deviceUsers.cancelWipe", 3],
+  ["GET", "/v1beta1/{name}:isInvitableUser", "userInvitationsIsInvitableUser", "cloudidentity.customers.userinvitations.isInvitableUser", 2],
+  ["POST", "/v1beta1/{name}:modifyMembershipRoles", "membershipsModifyMembershipRoles", "cloudidentity.groups.memberships.modifyMembershipRoles", 3],
+  ["POST", "/v1beta1/{name}:move", "orgMembershipsMove", "cloudidentity.orgUnits.memberships.move", 3],
+  ["POST", "/v1beta1/{name}:send", "userInvitationsSend", "cloudidentity.customers.userinvitations.send", 3],
+  ["POST", "/v1beta1/{name}:wipe", "deviceUsersWipe", "cloudidentity.devices.deviceUsers.wipe", 3],
+  ["GET", "/v1beta1/{parent}/deviceUsers", "deviceUsersList", "cloudidentity.devices.deviceUsers.list", 4],
+  ["GET", "/v1beta1/{parent}/idpCredentials", "idpCredentialsList", "cloudidentity.inboundSamlSsoProfiles.idpCredentials.list", 4],
+  ["POST", "/v1beta1/{parent}/idpCredentials:add", "idpCredentialsAdd", "cloudidentity.inboundSamlSsoProfiles.idpCredentials.add", 5],
+  ["GET", "/v1beta1/{parent}/memberships", "orgMembershipsList", "cloudidentity.orgUnits.memberships.list", 4],
+  ["POST", "/v1beta1/{parent}/memberships", "membershipsCreate", "cloudidentity.groups.memberships.create", 5],
+  ["GET", "/v1beta1/{parent}/memberships:checkTransitiveMembership", "membershipsCheckTransitiveMembership", "cloudidentity.groups.memberships.checkTransitiveMembership", 4],
+  ["GET", "/v1beta1/{parent}/memberships:getMembershipGraph", "membershipsGetMembershipGraph", "cloudidentity.groups.memberships.getMembershipGraph", 4],
+  ["GET", "/v1beta1/{parent}/memberships:lookup", "membershipsLookup", "cloudidentity.groups.memberships.lookup", 4],
+  ["GET", "/v1beta1/{parent}/memberships:searchDirectGroups", "membershipsSearchDirectGroups", "cloudidentity.groups.memberships.searchDirectGroups", 4],
+  ["GET", "/v1beta1/{parent}/memberships:searchTransitiveGroups", "membershipsSearchTransitiveGroups", "cloudidentity.groups.memberships.searchTransitiveGroups", 4],
+  ["GET", "/v1beta1/{parent}/memberships:searchTransitiveMemberships", "membershipsSearchTransitiveMemberships", "cloudidentity.groups.memberships.searchTransitiveMemberships", 4],
+  ["GET", "/v1beta1/{parent}/userinvitations", "userInvitationsList", "cloudidentity.customers.userinvitations.list", 4],
+  ["GET", "/v1beta1/{parent}:lookup", "deviceUsersLookupSelf", "cloudidentity.devices.deviceUsers.lookup", 4],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, , operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error("CRLF in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: string | number): string {
+function encodePathParam(value: string | number): string {
   const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\") || /[\r\n]/.test(raw) || /%2e|%2f|%5c/i.test(raw)) {
+  if (raw.length === 0 || raw.includes("..") || raw.includes("\\") || /[\r\n]/.test(raw) || /%2e|%2f|%5c/i.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return raw
@@ -403,17 +416,76 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+/** Perform one request with timeout, auth, retries and JSON decoding. */
+async function send<T>(
+  client: CloudIdentityClient,
+  verb: string,
+  path: string,
+  pathParams: Record<string, string | number>,
+  query: Record<string, unknown>,
+  body: unknown,
+  options: CallOptions
+): Promise<T> {
+  const url = client.buildUrl(path, pathParams, query);
+  for (let attempt = 0; ; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), client.timeoutMs);
+    const signal = options.signal;
+    const forwardAbort = (): void => controller.abort();
+    signal?.addEventListener("abort", forwardAbort, { once: true });
+    try {
+      const headers = new Headers({ Accept: "application/json" });
+      for (const [key, value] of Object.entries(client.headers)) {
+        headers.set(key, sanitize(value));
+      }
+      if (client.getAccessToken) {
+        const token = await client.getAccessToken();
+        if (token) {
+          headers.set("Authorization", sanitize(`Bearer ${token}`));
+        }
+      }
+      let payload: string | undefined;
+      if (body !== undefined) {
+        headers.set("Content-Type", "application/json");
+        payload = JSON.stringify(body);
+      }
+      const response = await client.fetchFn(url, {
+        method: verb,
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      let parsed: unknown;
+      if (text.length > 0) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          if (response.ok) {
+            throw new ApiError("Malformed JSON response", 200, text);
+          }
+          parsed = text;
+        }
+      }
+      if (response.ok) {
+        return parsed as T;
+      }
+      const status = response.status;
+      if (attempt < client.maxRetries && (status === 429 || (status > 501 && status < 505))) {
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : client.baseDelayMs * (attempt + 1));
+        continue;
+      }
+      throw new ApiError(`HTTP ${status}`, status, parsed);
+    } catch (error) {
+      if (error instanceof ApiError || attempt >= client.maxRetries) {
+        throw error;
+      }
+      await sleep(client.baseDelayMs * (attempt + 1));
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forwardAbort);
     }
-    return text;
   }
 }
 
@@ -425,16 +497,16 @@ function parseBody(text: string, ok: boolean): unknown {
  * const groups = await client.groupsList({ parent: "customers/C046psxkn" });
  */
 export class CloudIdentityClient {
-  readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private readonly getAccessToken?: () => Promise<string | undefined> | string | undefined;
+  declare readonly baseUrl: string;
+  declare readonly headers: Readonly<Record<string, string>>;
+  declare readonly timeoutMs: number;
+  declare readonly maxRetries: number;
+  declare readonly baseDelayMs: number;
+  declare readonly fetchFn: FetchLike;
+  declare readonly getAccessToken?: () => Promise<string | undefined> | string | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://cloudidentity.googleapis.com";
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -450,21 +522,16 @@ export class CloudIdentityClient {
     query?: Record<string, QueryValue> | object
   ): URL {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw new Error(`Missing path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return encodePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${resolved.replace(/^\/+/, "")}`);
     if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new Error("Origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -473,258 +540,181 @@ export class CloudIdentityClient {
     }
     return url;
   }
+}
 
+/** Runtime shape of one generated operation method. */
+type RouteHandler = (this: CloudIdentityClient, a?: unknown, b?: unknown, c?: unknown) => Promise<unknown>;
+
+const prototype = CloudIdentityClient.prototype as unknown as Record<string, RouteHandler>;
+
+for (const [verb, path, fn, , mode] of ROUTES) {
+  const hasPath = mode > 1;
+  const hasBody = mode % 2 === 1;
+  const paramsIndex = mode === 1 ? 1 : 0;
+  const bodyIndex = hasPath ? 1 : 0;
+  const optionsIndex = hasBody ? 2 : 1;
+
+  prototype[fn] = async function (a, b, c) {
+    const args: readonly unknown[] = [a, b, c];
+    const params = { ...((args[paramsIndex] ?? {}) as Record<string, unknown>) };
+    const pathParams: Record<string, string | number> = {};
+    if (hasPath) {
+      const key = mode < 4 ? "name" : "parent";
+      pathParams[key] = params[key] as string | number;
+      delete params[key];
+    }
+    const body = hasBody ? (args[bodyIndex] ?? {}) : undefined;
+    const options = (args[optionsIndex] as CallOptions | undefined) ?? {};
+    return send(this, verb, path, pathParams, params, body, options);
+  };
+}
+
+/** Convenience factory mirroring `new CloudIdentityClient(options)`. */
+export function createClient(options: ClientOptions = {}): CloudIdentityClient {
+  return new CloudIdentityClient(options);
+}
+
+/**
+ * Typed operation surface of {@link CloudIdentityClient}.
+ *
+ * Declared separately from the class body: implementations are generated from
+ * {@link ROUTES} at module load, while these signatures are erased at build
+ * time and therefore cost nothing in the shipped bundle.
+ */
+export interface CloudIdentityClient {
   /** `GET /v1beta1/devices` — lists or searches devices. */
-  async devicesList(
-    params: GoogleApiQuery & {
+  devicesList(
+    params?: GoogleApiQuery & {
       customer?: string;
       filter?: string;
       orderBy?: string;
       pageSize?: number;
       pageToken?: string;
       view?: "VIEW_UNSPECIFIED" | "COMPANY_INVENTORY" | "USER_ASSIGNED_DEVICES";
-    } = {},
-    options: CallOptions = {}
-  ): Promise<ListDevicesResponse> {
-    return this.request<ListDevicesResponse>("GET", "/v1beta1/devices", {}, params, undefined, options);
-  }
-
+    },
+    options?: CallOptions
+  ): Promise<ListDevicesResponse>;
   /** `POST /v1beta1/devices` — creates a company-owned device. */
-  async devicesCreate(
-    body: JsonObject,
-    params: GoogleApiQuery = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1beta1/devices", {}, params, body, options);
-  }
-
+  devicesCreate(body: JsonObject, params?: GoogleApiQuery, options?: CallOptions): Promise<Operation>;
   /** `GET /v1beta1/groups` — lists group resources under a parent. */
-  async groupsList(
-    params: GoogleApiQuery & {
+  groupsList(
+    params?: GoogleApiQuery & {
       pageSize?: number;
       pageToken?: string;
       parent?: string;
       view?: "VIEW_UNSPECIFIED" | "BASIC" | "FULL";
-    } = {},
-    options: CallOptions = {}
-  ): Promise<ListGroupsResponse> {
-    return this.request<ListGroupsResponse>("GET", "/v1beta1/groups", {}, params, undefined, options);
-  }
-
+    },
+    options?: CallOptions
+  ): Promise<ListGroupsResponse>;
   /** `POST /v1beta1/groups` — creates a group. */
-  async groupsCreate(
+  groupsCreate(
     body: JsonObject,
-    params: GoogleApiQuery & {
+    params?: GoogleApiQuery & {
       initialGroupConfig?: "INITIAL_GROUP_CONFIG_UNSPECIFIED" | "WITH_INITIAL_OWNER" | "EMPTY";
-    } = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1beta1/groups", {}, params, body, options);
-  }
-
+    },
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/groups:lookup` — looks up a group resource name by entity key. */
-  async groupsLookup(
-    params: GoogleApiQuery & { "groupKey.id"?: string; "groupKey.namespace"?: string } = {},
-    options: CallOptions = {}
-  ): Promise<LookupGroupNameResponse> {
-    return this.request<LookupGroupNameResponse>("GET", "/v1beta1/groups:lookup", {}, params, undefined, options);
-  }
-
+  groupsLookup(
+    params?: GoogleApiQuery & { "groupKey.id"?: string; "groupKey.namespace"?: string },
+    options?: CallOptions
+  ): Promise<LookupGroupNameResponse>;
   /** `GET /v1beta1/groups:search` — searches groups matching a query. */
-  async groupsSearch(
-    params: GoogleApiQuery & {
+  groupsSearch(
+    params?: GoogleApiQuery & {
       orderBy?: string;
       pageSize?: number;
       pageToken?: string;
       query?: string;
       view?: "BASIC" | "FULL";
-    } = {},
-    options: CallOptions = {}
-  ): Promise<SearchGroupsResponse> {
-    return this.request<SearchGroupsResponse>("GET", "/v1beta1/groups:search", {}, params, undefined, options);
-  }
-
+    },
+    options?: CallOptions
+  ): Promise<SearchGroupsResponse>;
   /** `GET /v1beta1/inboundSamlSsoProfiles` — lists inbound SAML SSO profiles. */
-  async inboundSamlSsoProfilesList(
-    params: GoogleApiQuery & { filter?: string; pageSize?: number; pageToken?: string } = {},
-    options: CallOptions = {}
-  ): Promise<ListInboundSamlSsoProfilesResponse> {
-    return this.request<ListInboundSamlSsoProfilesResponse>(
-      "GET",
-      "/v1beta1/inboundSamlSsoProfiles",
-      {},
-      params,
-      undefined,
-      options
-    );
-  }
-
+  inboundSamlSsoProfilesList(
+    params?: GoogleApiQuery & { filter?: string; pageSize?: number; pageToken?: string },
+    options?: CallOptions
+  ): Promise<ListInboundSamlSsoProfilesResponse>;
   /** `POST /v1beta1/inboundSamlSsoProfiles` — creates an inbound SAML SSO profile. */
-  async inboundSamlSsoProfilesCreate(
-    body: JsonObject,
-    params: GoogleApiQuery = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1beta1/inboundSamlSsoProfiles", {}, params, body, options);
-  }
-
+  inboundSamlSsoProfilesCreate(body: JsonObject, params?: GoogleApiQuery, options?: CallOptions): Promise<Operation>;
   /** `GET /v1beta1/inboundSsoAssignments` — lists inbound SSO assignments. */
-  async inboundSsoAssignmentsList(
-    params: GoogleApiQuery & { filter?: string; pageSize?: number; pageToken?: string } = {},
-    options: CallOptions = {}
-  ): Promise<ListInboundSsoAssignmentsResponse> {
-    return this.request<ListInboundSsoAssignmentsResponse>(
-      "GET",
-      "/v1beta1/inboundSsoAssignments",
-      {},
-      params,
-      undefined,
-      options
-    );
-  }
-
+  inboundSsoAssignmentsList(
+    params?: GoogleApiQuery & { filter?: string; pageSize?: number; pageToken?: string },
+    options?: CallOptions
+  ): Promise<ListInboundSsoAssignmentsResponse>;
   /** `POST /v1beta1/inboundSsoAssignments` — creates an inbound SSO assignment. */
-  async inboundSsoAssignmentsCreate(
-    body: JsonObject,
-    params: GoogleApiQuery = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1beta1/inboundSsoAssignments", {}, params, body, options);
-  }
-
+  inboundSsoAssignmentsCreate(body: JsonObject, params?: GoogleApiQuery, options?: CallOptions): Promise<Operation>;
   /** `DELETE /v1beta1/{name}` — deletes an inbound SSO assignment. */
-  async inboundSsoAssignmentsDelete(
+  inboundSsoAssignmentsDelete(
     params: GoogleApiQuery & { name: string; customer?: string },
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("DELETE", "/v1beta1/{name}", { name }, query, undefined, options);
-  }
-
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{name}` — gets an inbound SSO assignment. */
-  async inboundSsoAssignmentsGet(
+  inboundSsoAssignmentsGet(
     params: GoogleApiQuery & { name: string; readMask?: string },
-    options: CallOptions = {}
-  ): Promise<InboundSsoAssignment> {
-    const { name, ...query } = params;
-    return this.request<InboundSsoAssignment>("GET", "/v1beta1/{name}", { name }, query, undefined, options);
-  }
-
+    options?: CallOptions
+  ): Promise<InboundSsoAssignment>;
   /** `PATCH /v1beta1/{name}` — updates an inbound SSO assignment. */
-  async inboundSsoAssignmentsPatch(
+  inboundSsoAssignmentsPatch(
     params: GoogleApiQuery & { name: string; updateMask?: string },
     body: JsonObject,
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("PATCH", "/v1beta1/{name}", { name }, query, body, options);
-  }
-
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:approve` — approves a device user. */
-  async deviceUsersApprove(
+  deviceUsersApprove(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:approve", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:block` — blocks a device user. */
-  async deviceUsersBlock(
+  deviceUsersBlock(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:block", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:cancel` — cancels a sent user invitation. */
-  async userInvitationsCancel(
+  userInvitationsCancel(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:cancel", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:cancelWipe` — cancels an unfinished user account wipe. */
-  async deviceUsersCancelWipe(
+  deviceUsersCancelWipe(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:cancelWipe", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{name}:isInvitableUser` — checks whether a user is invitable. */
-  async userInvitationsIsInvitableUser(
+  userInvitationsIsInvitableUser(
     params: GoogleApiQuery & { name: string },
-    options: CallOptions = {}
-  ): Promise<IsInvitableUserResponse> {
-    const { name, ...query } = params;
-    return this.request<IsInvitableUserResponse>(
-      "GET",
-      "/v1beta1/{name}:isInvitableUser",
-      { name },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<IsInvitableUserResponse>;
   /** `POST /v1beta1/{name}:modifyMembershipRoles` — modifies membership roles. */
-  async membershipsModifyMembershipRoles(
+  membershipsModifyMembershipRoles(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<ModifyMembershipRolesResponse> {
-    const { name, ...query } = params;
-    return this.request<ModifyMembershipRolesResponse>(
-      "POST",
-      "/v1beta1/{name}:modifyMembershipRoles",
-      { name },
-      query,
-      body,
-      options
-    );
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<ModifyMembershipRolesResponse>;
   /** `POST /v1beta1/{name}:move` — moves an org membership to a new org unit. */
-  async orgMembershipsMove(
+  orgMembershipsMove(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:move", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:send` — sends a user invitation email. */
-  async userInvitationsSend(
+  userInvitationsSend(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:send", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `POST /v1beta1/{name}:wipe` — wipes the user's account on a device. */
-  async deviceUsersWipe(
+  deviceUsersWipe(
     params: GoogleApiQuery & { name: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { name, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{name}:wipe", { name }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{parent}/deviceUsers` — lists or searches device users. */
-  async deviceUsersList(
+  deviceUsersList(
     params: GoogleApiQuery & {
       parent: string;
       customer?: string;
@@ -733,54 +723,21 @@ export class CloudIdentityClient {
       pageSize?: number;
       pageToken?: string;
     },
-    options: CallOptions = {}
-  ): Promise<ListDeviceUsersResponse> {
-    const { parent, ...query } = params;
-    return this.request<ListDeviceUsersResponse>(
-      "GET",
-      "/v1beta1/{parent}/deviceUsers",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<ListDeviceUsersResponse>;
   /** `GET /v1beta1/{parent}/idpCredentials` — lists IdP credentials of a SAML profile. */
-  async idpCredentialsList(
+  idpCredentialsList(
     params: GoogleApiQuery & { parent: string; pageSize?: number; pageToken?: string },
-    options: CallOptions = {}
-  ): Promise<ListIdpCredentialsResponse> {
-    const { parent, ...query } = params;
-    return this.request<ListIdpCredentialsResponse>(
-      "GET",
-      "/v1beta1/{parent}/idpCredentials",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<ListIdpCredentialsResponse>;
   /** `POST /v1beta1/{parent}/idpCredentials:add` — adds an IdP credential. */
-  async idpCredentialsAdd(
+  idpCredentialsAdd(
     params: GoogleApiQuery & { parent: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { parent, ...query } = params;
-    return this.request<Operation>(
-      "POST",
-      "/v1beta1/{parent}/idpCredentials:add",
-      { parent },
-      query,
-      body,
-      options
-    );
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{parent}/memberships` — lists org memberships of an org unit. */
-  async orgMembershipsList(
+  orgMembershipsList(
     params: GoogleApiQuery & {
       parent: string;
       customer?: string;
@@ -788,79 +745,31 @@ export class CloudIdentityClient {
       pageSize?: number;
       pageToken?: string;
     },
-    options: CallOptions = {}
-  ): Promise<ListOrgMembershipsResponse> {
-    const { parent, ...query } = params;
-    return this.request<ListOrgMembershipsResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<ListOrgMembershipsResponse>;
   /** `POST /v1beta1/{parent}/memberships` — creates a membership. */
-  async membershipsCreate(
+  membershipsCreate(
     params: GoogleApiQuery & { parent: string },
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { parent, ...query } = params;
-    return this.request<Operation>("POST", "/v1beta1/{parent}/memberships", { parent }, query, body, options);
-  }
-
+    body?: JsonObject,
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{parent}/memberships:checkTransitiveMembership` — checks transitive membership. */
-  async membershipsCheckTransitiveMembership(
+  membershipsCheckTransitiveMembership(
     params: GoogleApiQuery & { parent: string; query?: string },
-    options: CallOptions = {}
-  ): Promise<CheckTransitiveMembershipResponse> {
-    const { parent, ...query } = params;
-    return this.request<CheckTransitiveMembershipResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships:checkTransitiveMembership",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<CheckTransitiveMembershipResponse>;
   /** `GET /v1beta1/{parent}/memberships:getMembershipGraph` — returns a membership graph. */
-  async membershipsGetMembershipGraph(
+  membershipsGetMembershipGraph(
     params: GoogleApiQuery & { parent: string; query?: string },
-    options: CallOptions = {}
-  ): Promise<Operation> {
-    const { parent, ...query } = params;
-    return this.request<Operation>(
-      "GET",
-      "/v1beta1/{parent}/memberships:getMembershipGraph",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<Operation>;
   /** `GET /v1beta1/{parent}/memberships:lookup` — looks up a membership resource name. */
-  async membershipsLookup(
+  membershipsLookup(
     params: GoogleApiQuery & { parent: string; "memberKey.id"?: string; "memberKey.namespace"?: string },
-    options: CallOptions = {}
-  ): Promise<LookupMembershipNameResponse> {
-    const { parent, ...query } = params;
-    return this.request<LookupMembershipNameResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships:lookup",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<LookupMembershipNameResponse>;
   /** `GET /v1beta1/{parent}/memberships:searchDirectGroups` — searches direct groups of a member. */
-  async membershipsSearchDirectGroups(
+  membershipsSearchDirectGroups(
     params: GoogleApiQuery & {
       parent: string;
       orderBy?: string;
@@ -868,53 +777,20 @@ export class CloudIdentityClient {
       pageToken?: string;
       query?: string;
     },
-    options: CallOptions = {}
-  ): Promise<SearchDirectGroupsResponse> {
-    const { parent, ...query } = params;
-    return this.request<SearchDirectGroupsResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships:searchDirectGroups",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<SearchDirectGroupsResponse>;
   /** `GET /v1beta1/{parent}/memberships:searchTransitiveGroups` — searches transitive groups. */
-  async membershipsSearchTransitiveGroups(
+  membershipsSearchTransitiveGroups(
     params: GoogleApiQuery & { parent: string; pageSize?: number; pageToken?: string; query?: string },
-    options: CallOptions = {}
-  ): Promise<SearchTransitiveGroupsResponse> {
-    const { parent, ...query } = params;
-    return this.request<SearchTransitiveGroupsResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships:searchTransitiveGroups",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<SearchTransitiveGroupsResponse>;
   /** `GET /v1beta1/{parent}/memberships:searchTransitiveMemberships` — searches transitive memberships. */
-  async membershipsSearchTransitiveMemberships(
+  membershipsSearchTransitiveMemberships(
     params: GoogleApiQuery & { parent: string; pageSize?: number; pageToken?: string },
-    options: CallOptions = {}
-  ): Promise<SearchTransitiveMembershipsResponse> {
-    const { parent, ...query } = params;
-    return this.request<SearchTransitiveMembershipsResponse>(
-      "GET",
-      "/v1beta1/{parent}/memberships:searchTransitiveMemberships",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<SearchTransitiveMembershipsResponse>;
   /** `GET /v1beta1/{parent}/userinvitations` — lists user invitations. */
-  async userInvitationsList(
+  userInvitationsList(
     params: GoogleApiQuery & {
       parent: string;
       filter?: string;
@@ -922,21 +798,10 @@ export class CloudIdentityClient {
       pageSize?: number;
       pageToken?: string;
     },
-    options: CallOptions = {}
-  ): Promise<ListUserInvitationsResponse> {
-    const { parent, ...query } = params;
-    return this.request<ListUserInvitationsResponse>(
-      "GET",
-      "/v1beta1/{parent}/userinvitations",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
+    options?: CallOptions
+  ): Promise<ListUserInvitationsResponse>;
   /** `GET /v1beta1/{parent}:lookup` — looks up the caller's device user resource names. */
-  async deviceUsersLookupSelf(
+  deviceUsersLookupSelf(
     params: GoogleApiQuery & {
       parent: string;
       androidId?: string;
@@ -945,102 +810,6 @@ export class CloudIdentityClient {
       rawResourceId?: string;
       userId?: string;
     },
-    options: CallOptions = {}
-  ): Promise<LookupSelfDeviceUsersResponse> {
-    const { parent, ...query } = params;
-    return this.request<LookupSelfDeviceUsersResponse>(
-      "GET",
-      "/v1beta1/{parent}:lookup",
-      { parent },
-      query,
-      undefined,
-      options
-    );
-  }
-
-  private async request<T>(
-    method: string,
-    path: string,
-    pathParams: Record<string, string | number>,
-    query: object | undefined,
-    body: unknown,
-    options: CallOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, pathParams, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.getAccessToken) {
-          const token = await this.getAccessToken();
-          if (token) {
-            headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
-          }
-        }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-/** Convenience factory mirroring `new CloudIdentityClient(options)`. */
-export function createClient(options: ClientOptions = {}): CloudIdentityClient {
-  return new CloudIdentityClient(options);
+    options?: CallOptions
+  ): Promise<LookupSelfDeviceUsersResponse>;
 }
