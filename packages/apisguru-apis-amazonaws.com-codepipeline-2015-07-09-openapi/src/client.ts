@@ -1,13 +1,12 @@
 /**
  * Zero-dependency TypeScript SDK for the AWS CodePipeline API (2015-07-09).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. CodePipeline speaks the AWS JSON 1.1 protocol: every
- * operation is a JSON POST whose `X-Amz-Target` header selects the action,
- * matching the OpenAPI document at
- * `specs/valid/apisguru-apis-amazonaws.com-codepipeline-2015-07-09-openapi.json`.
+ * Pure Web Standards only: fetch, URL, URLSearchParams, Headers and
+ * AbortController. CodePipeline speaks the AWS JSON 1.1 protocol, so every
+ * operation is a JSON POST whose `X-Amz-Target` header selects the action.
+ * That makes the whole surface one generic transport plus a table of
+ * operation names, which keeps the bundle tiny and the code honest.
  */
-import { appendQuery, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -56,6 +55,129 @@ export const DEFAULT_BASE_URL = `https://codepipeline.${DEFAULT_REGION}.amazonaw
 export const TARGET_PREFIX = "CodePipeline_20150709";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const ENCODED_TRAVERSAL = /%(?:2e|2f|5c|00|0d|0a)/i;
+const EMBEDDED_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+
+/**
+ * Refuses paths that could escape the configured origin: protocol-relative
+ * paths, embedded schemes, backslashes, control characters, encoded
+ * separators and any `..` segment, also when double-encoded.
+ */
+function guardPath(path: string): void {
+  const cut = path.search(/[?#]/);
+  const head = cut < 0 ? path : path.slice(0, cut);
+  let decoded = head;
+  for (let round = 0; round < 3; round += 1) {
+    const next = decodeURIComponent(decoded);
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (
+    CONTROL_CHARACTERS.test(head) ||
+    head.startsWith("//") ||
+    head.includes("\\") ||
+    ENCODED_TRAVERSAL.test(head) ||
+    EMBEDDED_SCHEME.test(head) ||
+    EMBEDDED_SCHEME.test(head.replace(/^\/+/, "")) ||
+    decoded.startsWith("//") ||
+    decoded.includes("\\") ||
+    decoded.split("/").includes("..")
+  ) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+}
+
+/** Appends defined, non-empty parameters as a query string before the fragment. */
+function withQuery(path: string, params: Record<string, string | number | undefined>): string {
+  const entries = Object.entries(params).filter(([, value]) => value !== undefined && value !== "");
+  if (entries.length === 0) {
+    return path;
+  }
+  const query = new URLSearchParams(entries.map(([key, value]) => [key, String(value)])).toString();
+  const cut = path.indexOf("#");
+  const head = cut < 0 ? path : path.slice(0, cut);
+  const tail = cut < 0 ? "" : path.slice(cut);
+  return `${head}${head.includes("?") ? "&" : "?"}${query}${tail}`;
+}
+
+function parseBody(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function backoff(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
+}
+
+const target = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+
+/** Every operation of the service, one per row. */
+const OPERATIONS = [
+  "AcknowledgeJob",
+  "AcknowledgeThirdPartyJob",
+  "CreateCustomActionType",
+  "CreatePipeline",
+  "DeleteCustomActionType",
+  "DeletePipeline",
+  "DeleteWebhook",
+  "DeregisterWebhookWithThirdParty",
+  "DisableStageTransition",
+  "EnableStageTransition",
+  "GetActionType",
+  "GetJobDetails",
+  "GetPipeline",
+  "GetPipelineExecution",
+  "GetPipelineState",
+  "GetThirdPartyJobDetails",
+  "ListActionExecutions",
+  "ListActionTypes",
+  "ListPipelineExecutions",
+  "ListPipelines",
+  "ListTagsForResource",
+  "ListWebhooks",
+  "PollForJobs",
+  "PollForThirdPartyJobs",
+  "PutActionRevision",
+  "PutApprovalResult",
+  "PutJobFailureResult",
+  "PutJobSuccessResult",
+  "PutThirdPartyJobFailureResult",
+  "PutThirdPartyJobSuccessResult",
+  "PutWebhook",
+  "RegisterWebhookWithThirdParty",
+  "RetryStageExecution",
+  "StartPipelineExecution",
+  "StopPipelineExecution",
+  "TagResource",
+  "UntagResource",
+  "UpdateActionType",
+  "UpdatePipeline",
+] as const;
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((operationId) => ({
+  method: "POST",
+  path: target(operationId),
+  operationId,
+}));
+
+export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
 /** Name of a pipeline, unique per account. */
 export type PipelineName = string;
@@ -370,99 +492,11 @@ export interface UpdatePipelineInput extends JsonObject {
 /** Generic operation output: the service returns a JSON document. */
 export type OperationOutput = JsonObject;
 
-const PATH = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
-
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: PATH("AcknowledgeJob"), operationId: "AcknowledgeJob" },
-  { method: "POST", path: PATH("AcknowledgeThirdPartyJob"), operationId: "AcknowledgeThirdPartyJob" },
-  { method: "POST", path: PATH("CreateCustomActionType"), operationId: "CreateCustomActionType" },
-  { method: "POST", path: PATH("CreatePipeline"), operationId: "CreatePipeline" },
-  { method: "POST", path: PATH("DeleteCustomActionType"), operationId: "DeleteCustomActionType" },
-  { method: "POST", path: PATH("DeletePipeline"), operationId: "DeletePipeline" },
-  { method: "POST", path: PATH("DeleteWebhook"), operationId: "DeleteWebhook" },
-  {
-    method: "POST",
-    path: PATH("DeregisterWebhookWithThirdParty"),
-    operationId: "DeregisterWebhookWithThirdParty",
-  },
-  { method: "POST", path: PATH("DisableStageTransition"), operationId: "DisableStageTransition" },
-  { method: "POST", path: PATH("EnableStageTransition"), operationId: "EnableStageTransition" },
-  { method: "POST", path: PATH("GetActionType"), operationId: "GetActionType" },
-  { method: "POST", path: PATH("GetJobDetails"), operationId: "GetJobDetails" },
-  { method: "POST", path: PATH("GetPipeline"), operationId: "GetPipeline" },
-  { method: "POST", path: PATH("GetPipelineExecution"), operationId: "GetPipelineExecution" },
-  { method: "POST", path: PATH("GetPipelineState"), operationId: "GetPipelineState" },
-  { method: "POST", path: PATH("GetThirdPartyJobDetails"), operationId: "GetThirdPartyJobDetails" },
-  { method: "POST", path: PATH("ListActionExecutions"), operationId: "ListActionExecutions" },
-  { method: "POST", path: PATH("ListActionTypes"), operationId: "ListActionTypes" },
-  { method: "POST", path: PATH("ListPipelineExecutions"), operationId: "ListPipelineExecutions" },
-  { method: "POST", path: PATH("ListPipelines"), operationId: "ListPipelines" },
-  { method: "POST", path: PATH("ListTagsForResource"), operationId: "ListTagsForResource" },
-  { method: "POST", path: PATH("ListWebhooks"), operationId: "ListWebhooks" },
-  { method: "POST", path: PATH("PollForJobs"), operationId: "PollForJobs" },
-  { method: "POST", path: PATH("PollForThirdPartyJobs"), operationId: "PollForThirdPartyJobs" },
-  { method: "POST", path: PATH("PutActionRevision"), operationId: "PutActionRevision" },
-  { method: "POST", path: PATH("PutApprovalResult"), operationId: "PutApprovalResult" },
-  { method: "POST", path: PATH("PutJobFailureResult"), operationId: "PutJobFailureResult" },
-  { method: "POST", path: PATH("PutJobSuccessResult"), operationId: "PutJobSuccessResult" },
-  {
-    method: "POST",
-    path: PATH("PutThirdPartyJobFailureResult"),
-    operationId: "PutThirdPartyJobFailureResult",
-  },
-  {
-    method: "POST",
-    path: PATH("PutThirdPartyJobSuccessResult"),
-    operationId: "PutThirdPartyJobSuccessResult",
-  },
-  { method: "POST", path: PATH("PutWebhook"), operationId: "PutWebhook" },
-  {
-    method: "POST",
-    path: PATH("RegisterWebhookWithThirdParty"),
-    operationId: "RegisterWebhookWithThirdParty",
-  },
-  { method: "POST", path: PATH("RetryStageExecution"), operationId: "RetryStageExecution" },
-  { method: "POST", path: PATH("StartPipelineExecution"), operationId: "StartPipelineExecution" },
-  { method: "POST", path: PATH("StopPipelineExecution"), operationId: "StopPipelineExecution" },
-  { method: "POST", path: PATH("TagResource"), operationId: "TagResource" },
-  { method: "POST", path: PATH("UntagResource"), operationId: "UntagResource" },
-  { method: "POST", path: PATH("UpdateActionType"), operationId: "UpdateActionType" },
-  { method: "POST", path: PATH("UpdatePipeline"), operationId: "UpdatePipeline" },
-] as const;
-
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
-
 /**
  * Client for the AWS CodePipeline API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (origin locking, timeouts, abort signals, retry with
+ * backoff) live in one place; each endpoint method is a thin typed wrapper.
  */
 export class CodePipelineClient {
   private readonly baseUrl: string;
@@ -491,7 +525,14 @@ export class CodePipelineClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
+    const base = new URL(this.baseUrl);
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    guardPath(relative);
+    const url = new URL(`${base.origin}${relative}`);
+    if (url.origin !== base.origin || url.protocol !== base.protocol) {
+      throw new Error("Refusing to send a request to a foreign origin");
+    }
+    return url.toString();
   }
 
   private async request<T>(
@@ -522,13 +563,12 @@ export class CodePipelineClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new CodePipelineApiError(
@@ -542,7 +582,7 @@ export class CodePipelineClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoff(attempt, null));
           continue;
         }
         throw error;
@@ -556,335 +596,203 @@ export class CodePipelineClient {
 
   /** Returns information about a job and whether the job worker received it. */
   acknowledgeJob(body: AcknowledgeJobInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("AcknowledgeJob", PATH("AcknowledgeJob"), body, options);
+    return this.request("AcknowledgeJob", target("AcknowledgeJob"), body, options);
   }
 
   /** Confirms a job worker received a third party job. */
-  acknowledgeThirdPartyJob(
-    body: AcknowledgeThirdPartyJobInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "AcknowledgeThirdPartyJob",
-      PATH("AcknowledgeThirdPartyJob"),
-      body,
-      options
-    );
+  acknowledgeThirdPartyJob(body: AcknowledgeThirdPartyJobInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("AcknowledgeThirdPartyJob", target("AcknowledgeThirdPartyJob"), body, options);
   }
 
   /** Creates a custom action usable by every pipeline in the account. */
-  createCustomActionType(
-    body: CreateCustomActionTypeInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("CreateCustomActionType", PATH("CreateCustomActionType"), body, options);
+  createCustomActionType(body: CreateCustomActionTypeInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("CreateCustomActionType", target("CreateCustomActionType"), body, options);
   }
 
   /** Creates a pipeline. */
-  createPipeline(
-    body: CreatePipelineInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("CreatePipeline", PATH("CreatePipeline"), body, options);
+  createPipeline(body: CreatePipelineInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("CreatePipeline", target("CreatePipeline"), body, options);
   }
 
   /** Marks a custom action as deleted. */
-  deleteCustomActionType(
-    body: DeleteCustomActionTypeInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("DeleteCustomActionType", PATH("DeleteCustomActionType"), body, options);
+  deleteCustomActionType(body: DeleteCustomActionTypeInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("DeleteCustomActionType", target("DeleteCustomActionType"), body, options);
   }
 
   /** Deletes the specified pipeline. */
-  deletePipeline(
-    body: DeletePipelineInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("DeletePipeline", PATH("DeletePipeline"), body, options);
+  deletePipeline(body: DeletePipelineInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("DeletePipeline", target("DeletePipeline"), body, options);
   }
 
   /** Deletes a webhook by name. */
   deleteWebhook(body: DeleteWebhookInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("DeleteWebhook", PATH("DeleteWebhook"), body, options);
+    return this.request("DeleteWebhook", target("DeleteWebhook"), body, options);
   }
 
   /** Removes the connection between a webhook and its third party tool. */
-  deregisterWebhookWithThirdParty(
-    body: DeregisterWebhookWithThirdPartyInput = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "DeregisterWebhookWithThirdParty",
-      PATH("DeregisterWebhookWithThirdParty"),
-      body,
-      options
-    );
+  deregisterWebhookWithThirdParty(body: DeregisterWebhookWithThirdPartyInput = {}, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("DeregisterWebhookWithThirdParty", target("DeregisterWebhookWithThirdParty"), body, options);
   }
 
   /** Prevents artifacts from transitioning to the next stage. */
-  disableStageTransition(
-    body: DisableStageTransitionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("DisableStageTransition", PATH("DisableStageTransition"), body, options);
+  disableStageTransition(body: DisableStageTransitionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("DisableStageTransition", target("DisableStageTransition"), body, options);
   }
 
   /** Enables artifacts to transition to a stage. */
-  enableStageTransition(
-    body: EnableStageTransitionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("EnableStageTransition", PATH("EnableStageTransition"), body, options);
+  enableStageTransition(body: EnableStageTransitionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("EnableStageTransition", target("EnableStageTransition"), body, options);
   }
 
   /** Returns information about an externally provided action type. */
   getActionType(body: GetActionTypeInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("GetActionType", PATH("GetActionType"), body, options);
+    return this.request("GetActionType", target("GetActionType"), body, options);
   }
 
   /** Returns information about a job. */
   getJobDetails(body: GetJobDetailsInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("GetJobDetails", PATH("GetJobDetails"), body, options);
+    return this.request("GetJobDetails", target("GetJobDetails"), body, options);
   }
 
   /** Returns the structure and metadata of a pipeline. */
   getPipeline(body: GetPipelineInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("GetPipeline", PATH("GetPipeline"), body, options);
+    return this.request("GetPipeline", target("GetPipeline"), body, options);
   }
 
   /** Returns information about one execution of a pipeline. */
-  getPipelineExecution(
-    body: GetPipelineExecutionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("GetPipelineExecution", PATH("GetPipelineExecution"), body, options);
+  getPipelineExecution(body: GetPipelineExecutionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("GetPipelineExecution", target("GetPipelineExecution"), body, options);
   }
 
   /** Returns the current state of the stages and actions of a pipeline. */
-  getPipelineState(
-    body: GetPipelineStateInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("GetPipelineState", PATH("GetPipelineState"), body, options);
+  getPipelineState(body: GetPipelineStateInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("GetPipelineState", target("GetPipelineState"), body, options);
   }
 
   /** Returns the details of a third party job. */
-  getThirdPartyJobDetails(
-    body: GetThirdPartyJobDetailsInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "GetThirdPartyJobDetails",
-      PATH("GetThirdPartyJobDetails"),
-      body,
-      options
-    );
+  getThirdPartyJobDetails(body: GetThirdPartyJobDetailsInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("GetThirdPartyJobDetails", target("GetThirdPartyJobDetails"), body, options);
   }
 
   /** Lists the action executions that have occurred in a pipeline. */
-  listActionExecutions(
-    body: ListActionExecutionsInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListActionExecutions"), {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
+  listActionExecutions(body: ListActionExecutionsInput, options?: RequestOptions): Promise<OperationOutput> {
+    const path = withQuery(target("ListActionExecutions"), { maxResults: body.maxResults, nextToken: body.nextToken });
     return this.request("ListActionExecutions", path, body, options);
   }
 
   /** Gets a summary of all action types associated with the account. */
-  listActionTypes(
-    body: ListActionTypesInput = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListActionTypes"), { nextToken: body.nextToken });
+  listActionTypes(body: ListActionTypesInput = {}, options?: RequestOptions): Promise<OperationOutput> {
+    const path = withQuery(target("ListActionTypes"), { nextToken: body.nextToken });
     return this.request("ListActionTypes", path, body, options);
   }
 
   /** Gets a summary of the most recent executions for a pipeline. */
-  listPipelineExecutions(
-    body: ListPipelineExecutionsInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListPipelineExecutions"), {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
+  listPipelineExecutions(body: ListPipelineExecutionsInput, options?: RequestOptions): Promise<OperationOutput> {
+    const path = withQuery(target("ListPipelineExecutions"), { maxResults: body.maxResults, nextToken: body.nextToken });
     return this.request("ListPipelineExecutions", path, body, options);
   }
 
   /** Gets a summary of every pipeline in the account. */
-  listPipelines(
-    body: ListPipelinesInput = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListPipelines"), {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
+  listPipelines(body: ListPipelinesInput = {}, options?: RequestOptions): Promise<OperationOutput> {
+    const path = withQuery(target("ListPipelines"), { maxResults: body.maxResults, nextToken: body.nextToken });
     return this.request("ListPipelines", path, body, options);
   }
 
   /** Gets the tags attached to a resource. */
-  listTagsForResource(
-    body: ListTagsForResourceInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListTagsForResource"), {
-      maxResults: body.maxResults,
-      nextToken: body.nextToken,
-    });
+  listTagsForResource(body: ListTagsForResourceInput, options?: RequestOptions): Promise<OperationOutput> {
+    const path = withQuery(target("ListTagsForResource"), { maxResults: body.maxResults, nextToken: body.nextToken });
     return this.request("ListTagsForResource", path, body, options);
   }
 
   /** Lists the webhooks registered in this Region for this account. */
   listWebhooks(body: ListWebhooksInput = {}, options?: RequestOptions): Promise<OperationOutput> {
-    const path = appendQuery(PATH("ListWebhooks"), {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
+    const path = withQuery(target("ListWebhooks"), { MaxResults: body.MaxResults, NextToken: body.NextToken });
     return this.request("ListWebhooks", path, body, options);
   }
 
   /** Returns information about jobs a custom action can act on. */
   pollForJobs(body: PollForJobsInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("PollForJobs", PATH("PollForJobs"), body, options);
+    return this.request("PollForJobs", target("PollForJobs"), body, options);
   }
 
   /** Determines whether there are third party jobs for a job worker. */
-  pollForThirdPartyJobs(
-    body: PollForThirdPartyJobsInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("PollForThirdPartyJobs", PATH("PollForThirdPartyJobs"), body, options);
+  pollForThirdPartyJobs(body: PollForThirdPartyJobsInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PollForThirdPartyJobs", target("PollForThirdPartyJobs"), body, options);
   }
 
   /** Provides information about new revisions to a source. */
-  putActionRevision(
-    body: PutActionRevisionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("PutActionRevision", PATH("PutActionRevision"), body, options);
+  putActionRevision(body: PutActionRevisionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutActionRevision", target("PutActionRevision"), body, options);
   }
 
   /** Provides the response to a manual approval request. */
-  putApprovalResult(
-    body: PutApprovalResultInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("PutApprovalResult", PATH("PutApprovalResult"), body, options);
+  putApprovalResult(body: PutApprovalResultInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutApprovalResult", target("PutApprovalResult"), body, options);
   }
 
   /** Reports the failure of a job to the pipeline. */
-  putJobFailureResult(
-    body: PutJobFailureResultInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("PutJobFailureResult", PATH("PutJobFailureResult"), body, options);
+  putJobFailureResult(body: PutJobFailureResultInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutJobFailureResult", target("PutJobFailureResult"), body, options);
   }
 
   /** Reports the success of a job to the pipeline. */
-  putJobSuccessResult(
-    body: PutJobSuccessResultInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("PutJobSuccessResult", PATH("PutJobSuccessResult"), body, options);
+  putJobSuccessResult(body: PutJobSuccessResultInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutJobSuccessResult", target("PutJobSuccessResult"), body, options);
   }
 
   /** Reports the failure of a third party job. */
-  putThirdPartyJobFailureResult(
-    body: PutThirdPartyJobFailureResultInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "PutThirdPartyJobFailureResult",
-      PATH("PutThirdPartyJobFailureResult"),
-      body,
-      options
-    );
+  putThirdPartyJobFailureResult(body: PutThirdPartyJobFailureResultInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutThirdPartyJobFailureResult", target("PutThirdPartyJobFailureResult"), body, options);
   }
 
   /** Reports the success of a third party job. */
-  putThirdPartyJobSuccessResult(
-    body: PutThirdPartyJobSuccessResultInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "PutThirdPartyJobSuccessResult",
-      PATH("PutThirdPartyJobSuccessResult"),
-      body,
-      options
-    );
+  putThirdPartyJobSuccessResult(body: PutThirdPartyJobSuccessResultInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("PutThirdPartyJobSuccessResult", target("PutThirdPartyJobSuccessResult"), body, options);
   }
 
   /** Defines a webhook and returns its unique URL. */
   putWebhook(body: PutWebhookInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("PutWebhook", PATH("PutWebhook"), body, options);
+    return this.request("PutWebhook", target("PutWebhook"), body, options);
   }
 
   /** Configures the connection between a webhook and an external tool. */
-  registerWebhookWithThirdParty(
-    body: RegisterWebhookWithThirdPartyInput = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request(
-      "RegisterWebhookWithThirdParty",
-      PATH("RegisterWebhookWithThirdParty"),
-      body,
-      options
-    );
+  registerWebhookWithThirdParty(body: RegisterWebhookWithThirdPartyInput = {}, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("RegisterWebhookWithThirdParty", target("RegisterWebhookWithThirdParty"), body, options);
   }
 
   /** Retries the last failed actions in a stage. */
-  retryStageExecution(
-    body: RetryStageExecutionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("RetryStageExecution", PATH("RetryStageExecution"), body, options);
+  retryStageExecution(body: RetryStageExecutionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("RetryStageExecution", target("RetryStageExecution"), body, options);
   }
 
   /** Starts the specified pipeline. */
-  startPipelineExecution(
-    body: StartPipelineExecutionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("StartPipelineExecution", PATH("StartPipelineExecution"), body, options);
+  startPipelineExecution(body: StartPipelineExecutionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("StartPipelineExecution", target("StartPipelineExecution"), body, options);
   }
 
   /** Stops the specified pipeline execution. */
-  stopPipelineExecution(
-    body: StopPipelineExecutionInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("StopPipelineExecution", PATH("StopPipelineExecution"), body, options);
+  stopPipelineExecution(body: StopPipelineExecutionInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("StopPipelineExecution", target("StopPipelineExecution"), body, options);
   }
 
   /** Adds or modifies the tags of a resource. */
   tagResource(body: TagResourceInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("TagResource", PATH("TagResource"), body, options);
+    return this.request("TagResource", target("TagResource"), body, options);
   }
 
   /** Removes tags from a resource. */
   untagResource(body: UntagResourceInput, options?: RequestOptions): Promise<OperationOutput> {
-    return this.request("UntagResource", PATH("UntagResource"), body, options);
+    return this.request("UntagResource", target("UntagResource"), body, options);
   }
 
   /** Updates an action type created with a supported integration model. */
-  updateActionType(
-    body: UpdateActionTypeInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("UpdateActionType", PATH("UpdateActionType"), body, options);
+  updateActionType(body: UpdateActionTypeInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("UpdateActionType", target("UpdateActionType"), body, options);
   }
 
   /** Updates a pipeline with edits or changes to its structure. */
-  updatePipeline(
-    body: UpdatePipelineInput,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.request("UpdatePipeline", PATH("UpdatePipeline"), body, options);
+  updatePipeline(body: UpdatePipelineInput, options?: RequestOptions): Promise<OperationOutput> {
+    return this.request("UpdatePipeline", target("UpdatePipeline"), body, options);
   }
 }
 
