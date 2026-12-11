@@ -70,6 +70,7 @@ import {
   type UpdateLagRequest,
   type UpdateVirtualInterfaceAttributesRequest,
 } from "./client";
+import { assertBoundedInput, sanitizePayload } from "./guard";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -113,9 +114,10 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: DirectConnectClient): Promise<unknown> => {
+      assertBoundedInput(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
-      return spec.handler(parsed, active);
+      return spec.handler(sanitizePayload(parsed), active);
     },
   };
 }

@@ -5,6 +5,7 @@
  * follow the AWS JSON 1.1 protocol: every operation is a POST to the service
  * root with an `X-Amz-Target` header naming the operation and a JSON body.
  */
+import { assertSafeHeader, redactSecrets, sanitizePayload } from "./guard";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -52,13 +53,35 @@ export class DirectConnectApiError extends Error {
   readonly body: unknown;
   readonly code: string | undefined;
 
-  constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+  constructor(message: string, status: number, body: unknown, code?: string, secrets: string[] = []) {
+    super(redactSecrets(message, secrets));
     this.name = "DirectConnectApiError";
     this.status = status;
-    this.body = body;
+    this.body =
+      typeof body === "string" ? redactSecrets(body, secrets) : redactBody(body, secrets);
     this.code = code;
   }
+}
+
+/** Redacts secrets from every string leaf of a parsed error body. */
+function redactBody(body: unknown, secrets: string[]): unknown {
+  if (secrets.length === 0) {
+    return body;
+  }
+  if (typeof body === "string") {
+    return redactSecrets(body, secrets);
+  }
+  if (body === null || typeof body !== "object") {
+    return body;
+  }
+  if (Array.isArray(body)) {
+    return body.map((item) => redactBody(item, secrets));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    out[key] = redactBody(value, secrets);
+  }
+  return out;
 }
 
 export const DEFAULT_REGION = "us-east-1";
@@ -1057,6 +1080,20 @@ function errorCode(body: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Collects the credential values that must never appear in an error message.
+ *
+ * Only the trailing token of a `Bearer`-style credential is kept: the scheme
+ * prefix is public, the secret is not.
+ */
+function secretsOf(authorization: string | null): string[] {
+  if (authorization === null || authorization.length === 0) {
+    return [];
+  }
+  const space = authorization.lastIndexOf(" ");
+  return space < 0 ? [authorization] : [authorization.slice(space + 1), authorization];
+}
+
 const MAX_BACKOFF_MS = 2_000;
 
 /** Abortable sleep used between retries so a cancelled request stops at once. */
@@ -1104,13 +1141,15 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  *
  * Concurrent callers share one in-flight refresh: a second call while a
  * refresh is running receives the same promise instead of starting another.
- * A rejected refresh clears the slot so the next caller retries cleanly.
+ * A rejected refresh clears the slot so the next caller retries cleanly, and
+ * the last token is remembered only so errors can be redacted.
  */
 export class TokenRefresher {
   private readonly provider: TokenProvider;
   private inflight: Promise<string> | null = null;
   private cached: string | null = null;
   private started = 0;
+  private last: string | null = null;
 
   constructor(provider: TokenProvider) {
     this.provider = provider;
@@ -1119,6 +1158,11 @@ export class TokenRefresher {
   /** Number of refreshes actually started so far. */
   get refreshes(): number {
     return this.started;
+  }
+
+  /** The most recent credential, kept only for redaction. */
+  get latest(): string | null {
+    return this.last;
   }
 
   /** Returns the cached token or awaits the single in-flight refresh. */
@@ -1131,6 +1175,7 @@ export class TokenRefresher {
       this.inflight = this.provider()
         .then((token) => {
           this.cached = token;
+          this.last = token;
           return token;
         })
         .finally(() => {
@@ -1193,6 +1238,9 @@ export class DirectConnectClient {
       Accept: "application/json",
       ...config.headers,
     };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -1217,8 +1265,12 @@ export class DirectConnectClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(this.operationPath(operationId));
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
+    const extraHeaders = Object.entries(options?.headers ?? {});
+    for (const [name, value] of extraHeaders) {
+      assertSafeHeader(name, value);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1235,7 +1287,7 @@ export class DirectConnectClient {
         if (this.tokens !== null) {
           headers.set("Authorization", await this.tokens.get());
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of extraHeaders) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -1263,11 +1315,13 @@ export class DirectConnectClient {
           await sleepOrAbort(backoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
+        const secrets = secretsOf(headers.get("Authorization"));
         throw new DirectConnectApiError(
           `HTTP ${response.status} for ${operationId}`,
           response.status,
           parsed,
-          errorCode(parsed)
+          errorCode(parsed),
+          secrets
         );
       } catch (error) {
         lastError = error;

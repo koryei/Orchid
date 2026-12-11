@@ -154,3 +154,17 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  MAX_MCP_INPUT_DEPTH,
+  MAX_MCP_INPUT_NODES,
+  MAX_MCP_STRING_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  REDACTED,
+  assertBoundedInput,
+  assertSafeHeader,
+  assertSafePath,
+  redactError,
+  redactSecrets,
+  sanitizePayload,
+} from "./guard";
