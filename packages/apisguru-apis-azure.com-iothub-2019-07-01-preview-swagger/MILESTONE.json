@@ -1,20 +1,25 @@
 {
   "package": "apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger",
-  "milestone": "redteam",
+  "milestone": "chaos-tests",
   "spec": "specs/valid/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger.json",
   "endpoints": 32,
   "parity": "100% (SDK_ENDPOINTS + MCP_TOOLS)",
-  "tests": 41,
-  "redteamTests": 17,
+  "tests": 78,
+  "chaosTests": 37,
   "skipped": 0,
-  "gzipBytes": 3364,
+  "gzipBytes": 3184,
   "typecheck": "tsc --noEmit exit 0",
-  "exploitClasses": [
-    "SSRF / origin override",
-    "path traversal (raw, %2e%2e, double-encoded, encoded slashes)",
-    "prototype pollution (__proto__, constructor.prototype) in JSON bodies, query and headers",
-    "CRLF / header injection in auth, If-Match and custom headers",
-    "ReDoS / oversized payload and deep-nesting denial-of-service in Zod MCP schemas",
-    "auth token leakage in error messages and concurrent OAuth refresh races"
+  "bench": "bench/bench.ts (20000 SDK/MCP dispatch iterations, prints {opsPerSec, iterations})",
+  "chaosClasses": [
+    "429 rate limit with Retry-After seconds, hostile cap, exponential fallback",
+    "502/503/504 transient outage retries with identical request replay",
+    "AbortController per-attempt timeout, caller abort forwarding, pre-aborted signal",
+    "malformed JSON on success and error bodies, empty 200/204 responses",
+    "single-flight OAuth refresh races, failed refresh not cached, refresh during retry"
+  ],
+  "sdkFixes": [
+    "an aborted attempt is no longer silently retried",
+    "an already-aborted caller signal aborts the request before dispatch",
+    "Retry-After backoff is bounded by the configurable retryAfterMs option"
   ]
 }

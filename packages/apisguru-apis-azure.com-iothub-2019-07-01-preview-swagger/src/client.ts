@@ -416,6 +416,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound honoured for a server `Retry-After` header (default 2000). */
+  retryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -519,6 +521,7 @@ export class OrchidClient {
   private readonly t: number;
   private readonly m: number;
   private readonly d: number;
+  private readonly r: number;
   private readonly f: FetchLike;
   private p: Promise<string | undefined> | null = null;
 
@@ -530,6 +533,7 @@ export class OrchidClient {
     this.t = options.timeoutMs ?? 15_000;
     this.m = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
+    this.r = options.retryAfterMs ?? 2_000;
     this.f = options.fetch ?? globalThis.fetch;
   }
 
@@ -862,7 +866,11 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      } else {
+        options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }
       let token: string | undefined;
       try {
         const headers = new Headers();
@@ -897,11 +905,16 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.m) {
+        const aborted = controller.signal.aborted;
+        if (attempt < this.m && !aborted) {
           await wait(this.d * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
+        const message = aborted
+          ? `Request aborted after ${this.t}ms for ${method} ${path}`
+          : error instanceof Error
+            ? error.message
+            : "Request failed";
         throw new Error(redactSecrets(message, token));
       } finally {
         clearTimeout(timer);
@@ -919,7 +932,7 @@ export class OrchidClient {
   private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.r);
     }
     return this.d * (attempt + 1);
   }
