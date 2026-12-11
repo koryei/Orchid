@@ -3,6 +3,9 @@
  * (`apisguru-apis-wikimedia.org-1.0.0-swagger`).
  *
  * Only Web Standards are used: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one short row of the dispatch table; the typed methods are
+ * generated from that table at construction time and one generic request
+ * function resolves path parameters, query strings and form bodies.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,140 +15,53 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Wikimedia OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/feed/availability", operationId: "getFeedAvailability" },
-  { method: "POST", path: "/media/math/check/{type}", operationId: "checkMathFormula" },
-  { method: "GET", path: "/media/math/formula/{hash}", operationId: "getMathFormula" },
-  { method: "GET", path: "/media/math/render/{format}/{hash}", operationId: "renderMathFormula" },
-  {
-    method: "GET",
-    path: "/metrics/bytes-difference/absolute/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}",
-    operationId: "getBytesDifferenceAbsoluteAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/bytes-difference/absolute/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}",
-    operationId: "getBytesDifferenceAbsolutePerPage",
-  },
-  {
-    method: "GET",
-    path: "/metrics/bytes-difference/net/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}",
-    operationId: "getBytesDifferenceNetAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/bytes-difference/net/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}",
-    operationId: "getBytesDifferenceNetPerPage",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edited-pages/aggregate/{project}/{editor-type}/{page-type}/{activity-level}/{granularity}/{start}/{end}",
-    operationId: "getEditedPagesAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edited-pages/new/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}",
-    operationId: "getEditedPagesNew",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edited-pages/top-by-absolute-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditedPagesTopByAbsoluteBytesDifference",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edited-pages/top-by-edits/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditedPagesTopByEdits",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edited-pages/top-by-net-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditedPagesTopByNetBytesDifference",
-  },
-  {
-    method: "GET",
-    path: "/metrics/editors/aggregate/{project}/{editor-type}/{page-type}/{activity-level}/{granularity}/{start}/{end}",
-    operationId: "getEditorsAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/editors/top-by-absolute-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditorsTopByAbsoluteBytesDifference",
-  },
-  {
-    method: "GET",
-    path: "/metrics/editors/top-by-edits/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditorsTopByEdits",
-  },
-  {
-    method: "GET",
-    path: "/metrics/editors/top-by-net-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}",
-    operationId: "getEditorsTopByNetBytesDifference",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edits/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}",
-    operationId: "getEditsAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/edits/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}",
-    operationId: "getEditsPerPage",
-  },
-  {
-    method: "GET",
-    path: "/metrics/legacy/pagecounts/aggregate/{project}/{access-site}/{granularity}/{start}/{end}",
-    operationId: "getLegacyPagecountsAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/pageviews/aggregate/{project}/{access}/{agent}/{granularity}/{start}/{end}",
-    operationId: "getPageviewsAggregate",
-  },
-  {
-    method: "GET",
-    path: "/metrics/pageviews/per-article/{project}/{access}/{agent}/{article}/{granularity}/{start}/{end}",
-    operationId: "getPageviewsPerArticle",
-  },
-  {
-    method: "GET",
-    path: "/metrics/pageviews/top-by-country/{project}/{access}/{year}/{month}",
-    operationId: "getPageviewsTopByCountry",
-  },
-  {
-    method: "GET",
-    path: "/metrics/pageviews/top/{project}/{access}/{year}/{month}/{day}",
-    operationId: "getPageviewsTop",
-  },
-  {
-    method: "GET",
-    path: "/metrics/registered-users/new/{project}/{granularity}/{start}/{end}",
-    operationId: "getRegisteredUsersNew",
-  },
-  {
-    method: "GET",
-    path: "/metrics/unique-devices/{project}/{access-site}/{granularity}/{start}/{end}",
-    operationId: "getUniqueDevices",
-  },
-  { method: "POST", path: "/transform/html/from/{from_lang}/to/{to_lang}", operationId: "postTransformHtml" },
-  {
-    method: "POST",
-    path: "/transform/html/from/{from_lang}/to/{to_lang}/{provider}",
-    operationId: "postTransformHtmlWithProvider",
-  },
-  { method: "GET", path: "/transform/list/languagepairs/", operationId: "getTransformLanguagePairs" },
-  { method: "GET", path: "/transform/list/pair/{from}/{to}/", operationId: "getTransformPair" },
-  { method: "GET", path: "/transform/list/tool/{tool}", operationId: "getTransformTool" },
-  { method: "GET", path: "/transform/list/tool/{tool}/{from}", operationId: "getTransformToolFrom" },
-  { method: "GET", path: "/transform/list/tool/{tool}/{from}/{to}", operationId: "getTransformToolFromTo" },
-  { method: "GET", path: "/transform/word/from/{from_lang}/to/{to_lang}/{word}", operationId: "getTransformWord" },
-  {
-    method: "GET",
-    path: "/transform/word/from/{from_lang}/to/{to_lang}/{word}/{provider}",
-    operationId: "getTransformWordWithProvider",
-  },
+/** Compact dispatch row: HTTP method, OpenAPI path template, operation id, form fields. */
+type Row = readonly [method: string, path: string, operationId: string, body?: readonly string[]];
+
+const ROWS: readonly Row[] = [
+  ["GET", "/feed/availability", "getFeedAvailability"],
+  ["POST", "/media/math/check/{type}", "checkMathFormula", ["q"]],
+  ["GET", "/media/math/formula/{hash}", "getMathFormula"],
+  ["GET", "/media/math/render/{format}/{hash}", "renderMathFormula"],
+  ["GET", "/metrics/bytes-difference/absolute/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}", "getBytesDifferenceAbsoluteAggregate"],
+  ["GET", "/metrics/bytes-difference/absolute/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}", "getBytesDifferenceAbsolutePerPage"],
+  ["GET", "/metrics/bytes-difference/net/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}", "getBytesDifferenceNetAggregate"],
+  ["GET", "/metrics/bytes-difference/net/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}", "getBytesDifferenceNetPerPage"],
+  ["GET", "/metrics/edited-pages/aggregate/{project}/{editor-type}/{page-type}/{activity-level}/{granularity}/{start}/{end}", "getEditedPagesAggregate"],
+  ["GET", "/metrics/edited-pages/new/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}", "getEditedPagesNew"],
+  ["GET", "/metrics/edited-pages/top-by-absolute-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditedPagesTopByAbsoluteBytesDifference"],
+  ["GET", "/metrics/edited-pages/top-by-edits/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditedPagesTopByEdits"],
+  ["GET", "/metrics/edited-pages/top-by-net-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditedPagesTopByNetBytesDifference"],
+  ["GET", "/metrics/editors/aggregate/{project}/{editor-type}/{page-type}/{activity-level}/{granularity}/{start}/{end}", "getEditorsAggregate"],
+  ["GET", "/metrics/editors/top-by-absolute-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditorsTopByAbsoluteBytesDifference"],
+  ["GET", "/metrics/editors/top-by-edits/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditorsTopByEdits"],
+  ["GET", "/metrics/editors/top-by-net-bytes-difference/{project}/{editor-type}/{page-type}/{year}/{month}/{day}", "getEditorsTopByNetBytesDifference"],
+  ["GET", "/metrics/edits/aggregate/{project}/{editor-type}/{page-type}/{granularity}/{start}/{end}", "getEditsAggregate"],
+  ["GET", "/metrics/edits/per-page/{project}/{page-title}/{editor-type}/{granularity}/{start}/{end}", "getEditsPerPage"],
+  ["GET", "/metrics/legacy/pagecounts/aggregate/{project}/{access-site}/{granularity}/{start}/{end}", "getLegacyPagecountsAggregate"],
+  ["GET", "/metrics/pageviews/aggregate/{project}/{access}/{agent}/{granularity}/{start}/{end}", "getPageviewsAggregate"],
+  ["GET", "/metrics/pageviews/per-article/{project}/{access}/{agent}/{article}/{granularity}/{start}/{end}", "getPageviewsPerArticle"],
+  ["GET", "/metrics/pageviews/top-by-country/{project}/{access}/{year}/{month}", "getPageviewsTopByCountry"],
+  ["GET", "/metrics/pageviews/top/{project}/{access}/{year}/{month}/{day}", "getPageviewsTop"],
+  ["GET", "/metrics/registered-users/new/{project}/{granularity}/{start}/{end}", "getRegisteredUsersNew"],
+  ["GET", "/metrics/unique-devices/{project}/{access-site}/{granularity}/{start}/{end}", "getUniqueDevices"],
+  ["POST", "/transform/html/from/{from_lang}/to/{to_lang}", "postTransformHtml", ["html"]],
+  ["POST", "/transform/html/from/{from_lang}/to/{to_lang}/{provider}", "postTransformHtmlWithProvider", ["html"]],
+  ["GET", "/transform/list/languagepairs/", "getTransformLanguagePairs"],
+  ["GET", "/transform/list/pair/{from}/{to}/", "getTransformPair"],
+  ["GET", "/transform/list/tool/{tool}", "getTransformTool"],
+  ["GET", "/transform/list/tool/{tool}/{from}", "getTransformToolFrom"],
+  ["GET", "/transform/list/tool/{tool}/{from}/{to}", "getTransformToolFromTo"],
+  ["GET", "/transform/word/from/{from_lang}/to/{to_lang}/{word}", "getTransformWord"],
+  ["GET", "/transform/word/from/{from_lang}/to/{to_lang}/{word}/{provider}", "getTransformWordWithProvider"],
 ];
+
+/** 100% of the operations defined in the Wikimedia OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** A JSON value returned by the API. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -229,71 +145,6 @@ export interface TokenSourceOptions {
   readonly clock?: () => number;
 }
 
-/**
- * Single-flight OAuth token cache.
- *
- * Concurrent callers that observe an expired or rejected token share exactly
- * one refresh round-trip, so a burst of 401s never stampedes the token endpoint.
- */
-export class TokenSource implements TokenSourceLike {
-  private readonly refreshFn: () => Promise<TokenResponse>;
-  private readonly clock: () => number;
-  private token: string | null = null;
-  private expiresAt = Number.POSITIVE_INFINITY;
-  private inflight: Promise<string> | null = null;
-  private refreshes = 0;
-
-  constructor(options: TokenSourceOptions) {
-    this.refreshFn = options.refresh;
-    this.clock = options.clock ?? Date.now;
-  }
-
-  /** Number of real refresh round-trips performed so far. */
-  get refreshCount(): number {
-    return this.refreshes;
-  }
-
-  async getToken(): Promise<string> {
-    const current = this.token;
-    if (current !== null && this.clock() < this.expiresAt) {
-      return current;
-    }
-    return this.refreshToken(current ?? "");
-  }
-
-  async refreshToken(rejected: string): Promise<string> {
-    const pending = this.inflight;
-    if (pending !== null) {
-      return pending;
-    }
-    const current = this.token;
-    if (current !== null && current !== rejected && this.clock() < this.expiresAt) {
-      return current;
-    }
-    const started = this.runRefresh();
-    this.inflight = started;
-    try {
-      return await started;
-    } finally {
-      if (this.inflight === started) {
-        this.inflight = null;
-      }
-    }
-  }
-
-  private async runRefresh(): Promise<string> {
-    this.refreshes += 1;
-    const response = await this.refreshFn();
-    if (response.token.length === 0) {
-      throw new Error("OAuth refresh returned an empty token");
-    }
-    this.token = response.token;
-    this.expiresAt =
-      response.expiresInMs === undefined ? Number.POSITIVE_INFINITY : this.clock() + response.expiresInMs;
-    return response.token;
-  }
-}
-
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -344,11 +195,123 @@ export class TimeoutError extends Error {
     this.timeoutMs = timeoutMs;
   }
 }
+/**
+ * Single-flight OAuth token cache.
+ *
+ * Concurrent callers that observe an expired or rejected token share exactly
+ * one refresh round-trip, so a burst of 401s never stampedes the token endpoint.
+ */
+export class TokenSource implements TokenSourceLike {
+  private readonly mint: () => Promise<TokenResponse>;
+  private readonly clock: () => number;
+  private token: string | null = null;
+  private expiresAt = Number.POSITIVE_INFINITY;
+  private inflight: Promise<string> | null = null;
+  private refreshes = 0;
 
-const DEFAULT_BASE_URL = "https://wikimedia.org/api/rest_v1";
-const DEFAULT_USER_AGENT = "orchid-wikimedia-sdk/0.0.1 (+https://www.mediawiki.org/wiki/REST_API)";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+  constructor(options: TokenSourceOptions) {
+    this.mint = options.refresh;
+    this.clock = options.clock ?? Date.now;
+  }
+
+  /** Number of real refresh round-trips performed so far. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  async getToken(): Promise<string> {
+    const current = this.token;
+    if (current !== null && this.clock() < this.expiresAt) {
+      return current;
+    }
+    return this.refreshToken(current ?? "");
+  }
+
+  async refreshToken(rejected: string): Promise<string> {
+    const pending = this.inflight;
+    if (pending !== null) {
+      return pending;
+    }
+    const current = this.token;
+    if (current !== null && current !== rejected && this.clock() < this.expiresAt) {
+      return current;
+    }
+    const started = this.mint().then((response) => {
+      if (response.token.length === 0) {
+        throw new Error("OAuth refresh returned an empty token");
+      }
+      this.token = response.token;
+      this.expiresAt =
+        response.expiresInMs === undefined ? Number.POSITIVE_INFINITY : this.clock() + response.expiresInMs;
+      return response.token;
+    });
+    this.refreshes += 1;
+    this.inflight = started;
+    try {
+      return await started;
+    } finally {
+      if (this.inflight === started) {
+        this.inflight = null;
+      }
+    }
+  }
+}
+
+/** Typed surface of the client: one method per OpenAPI operation. */
+export interface Api {
+  getFeedAvailability(o?: RequestOptions): Promise<JsonValue>;
+  checkMathFormula(p: { type: MathInputType; q: string }, o?: RequestOptions): Promise<JsonValue>;
+  getMathFormula(p: { hash: string }, o?: RequestOptions): Promise<JsonValue>;
+  renderMathFormula(p: { format: MathRenderFormat; hash: string }, o?: RequestOptions): Promise<MathRender>;
+  getBytesDifferenceAbsoluteAggregate(p: Metric & Period, o?: RequestOptions): Promise<JsonValue>;
+  getBytesDifferenceAbsolutePerPage(p: PerPage & Period, o?: RequestOptions): Promise<JsonValue>;
+  getBytesDifferenceNetAggregate(p: Metric & Period, o?: RequestOptions): Promise<JsonValue>;
+  getBytesDifferenceNetPerPage(p: PerPage & Period, o?: RequestOptions): Promise<JsonValue>;
+  getEditedPagesAggregate(p: Metric & Period & { activityLevel: ActivityLevel }, o?: RequestOptions): Promise<JsonValue>;
+  getEditedPagesNew(p: Metric & Period, o?: RequestOptions): Promise<JsonValue>;
+  getEditedPagesTopByAbsoluteBytesDifference(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditedPagesTopByEdits(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditedPagesTopByNetBytesDifference(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditorsAggregate(p: Metric & Period & { activityLevel: ActivityLevel }, o?: RequestOptions): Promise<JsonValue>;
+  getEditorsTopByAbsoluteBytesDifference(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditorsTopByEdits(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditorsTopByNetBytesDifference(p: Top, o?: RequestOptions): Promise<JsonValue>;
+  getEditsAggregate(p: Metric & Period, o?: RequestOptions): Promise<JsonValue>;
+  getEditsPerPage(p: PerPage & Period, o?: RequestOptions): Promise<JsonValue>;
+  getLegacyPagecountsAggregate(p: { project: string; accessSite: AccessSite } & TimePeriod, o?: RequestOptions): Promise<JsonValue>;
+  getPageviewsAggregate(p: { project: string; access: AccessMethod; agent: AgentType } & TimePeriod, o?: RequestOptions): Promise<JsonValue>;
+  getPageviewsPerArticle(p: { project: string; access: AccessMethod; agent: AgentType; article: string } & Period, o?: RequestOptions): Promise<JsonValue>;
+  getPageviewsTopByCountry(p: { project: string; access: AccessMethod; year: string; month: string }, o?: RequestOptions): Promise<JsonValue>;
+  getPageviewsTop(p: { project: string; access: AccessMethod; year: string; month: string; day: string }, o?: RequestOptions): Promise<JsonValue>;
+  getRegisteredUsersNew(p: { project: string } & Period, o?: RequestOptions): Promise<JsonValue>;
+  getUniqueDevices(p: { project: string; accessSite: AccessSite } & Period, o?: RequestOptions): Promise<JsonValue>;
+  postTransformHtml(p: { fromLang: string; toLang: string; html: string }, o?: RequestOptions): Promise<JsonValue>;
+  postTransformHtmlWithProvider(p: { fromLang: string; toLang: string; provider: TranslationProvider; html: string }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformLanguagePairs(o?: RequestOptions): Promise<JsonValue>;
+  getTransformPair(p: { from: string; to: string }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformTool(p: { tool: TransformTool }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformToolFrom(p: { tool: TransformTool; from: string }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformToolFromTo(p: { tool: TransformTool; from: string; to: string }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformWord(p: { fromLang: string; toLang: string; word: string }, o?: RequestOptions): Promise<JsonValue>;
+  getTransformWordWithProvider(p: { fromLang: string; toLang: string; word: string; provider: DictionaryProvider }, o?: RequestOptions): Promise<JsonValue>;
+}
+
+/** Operation that answers with a rendered document instead of JSON. */
+const RENDER = "renderMathFormula";
+
+const BASE = "https://wikimedia.org/api/rest_v1";
+const AGENT = "orchid-wikimedia-sdk/0.0.1";
+const ACCEPT = "application/json, application/problem+json, */*";
+const RETRYABLE = "429 502 503 504";
+const FORM = "application/x-www-form-urlencoded";
+
+const BY_ID = new Map<string, Row>(ROWS.map((row) => [row[2], row]));
+
+const SEGMENT = /\{([^}]+)\}/g;
+
+function camel(name: string): string {
+  return name.replace(/[-_]([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
 
 function abortError(): Error {
   const error = new Error("Request aborted");
@@ -382,40 +345,19 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text);
   } catch {
-    return text;
+    return text.length === 0 ? undefined : text;
   }
 }
 
 function decode(text: string): JsonValue {
-  if (text.length === 0) {
-    return null;
-  }
   try {
-    return JSON.parse(text) as JsonValue;
+    return JSON.parse(text || "null") as JsonValue;
   } catch {
     throw new ApiError("Malformed JSON response", 200, text);
   }
-}
-
-function form(fields: Record<string, string | undefined>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(fields)) {
-    if (value !== undefined) {
-      params.set(key, value);
-    }
-  }
-  return params.toString();
-}
-
-/** URI-encode one path segment so `/`, `?` and `%` survive inside a segment. */
-function seg(value: string | number): string {
-  return encodeURIComponent(String(value));
 }
 
 /** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
@@ -435,41 +377,97 @@ export function parseRetryAfter(header: string | null, now: number = Date.now())
   return null;
 }
 
+/** Path and body parameters keyed by camelCase name. */
+type Params = Record<string, unknown>;
+
+/** Raw response returned by the transport layer. */
+interface Raw {
+  readonly status: number;
+  readonly body: string;
+  readonly contentType: string;
+}
+
+/** Any generated operation method. */
+type Method = (p?: Params, o?: RequestOptions) => Promise<JsonValue | MathRender>;
+
+type Period = { granularity: Granularity; start: string; end: string };
+type TimePeriod = { granularity: TimeGranularity; start: string; end: string };
+type Metric = { project: string; editorType: EditorType; pageType: PageType };
+type Top = Metric & { year: string; month: string; day: string };
+type PerPage = { project: string; pageTitle: string; editorType: EditorType };
+
 /**
  * Typed client for the Wikimedia REST API.
+ *
+ * Every operation is one row of the dispatch table; the typed methods are
+ * generated from it, and a single generic request function sends them.
  *
  * @example
  * const client = new OrchidClient();
  * const availability = await client.getFeedAvailability();
  */
-export class OrchidClient {
+export class OrchidClient implements Api {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly userAgent: string;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxRetryDelayMs: number;
-  private readonly tokenSource: TokenSourceLike | null;
-  private readonly fetchFn: FetchLike;
+  private readonly opt: ClientOptions;
+  private readonly f: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? {};
-    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2_000;
-    this.tokenSource = options.tokenSource ?? null;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.opt = options;
+    this.f = options.fetch ?? globalThis.fetch;
+    const self = this as unknown as Record<string, Method>;
+    for (const row of ROWS) {
+      const id = row[2];
+      const takesParams = row[1].includes("{") || row[3] !== undefined;
+      self[id] = (p: Params = {}, o: RequestOptions = {}) => {
+        const sent = this.send(id, takesParams ? p : {}, takesParams ? o : (p as RequestOptions));
+        return id === RENDER
+          ? sent.then((r): MathRender => ({ status: r.status, contentType: r.contentType, body: r.body }))
+          : sent.then((r) => decode(r.body));
+      };
+    }
   }
+
+  declare getFeedAvailability: Api["getFeedAvailability"];
+  declare checkMathFormula: Api["checkMathFormula"];
+  declare getMathFormula: Api["getMathFormula"];
+  declare renderMathFormula: Api["renderMathFormula"];
+  declare getBytesDifferenceAbsoluteAggregate: Api["getBytesDifferenceAbsoluteAggregate"];
+  declare getBytesDifferenceAbsolutePerPage: Api["getBytesDifferenceAbsolutePerPage"];
+  declare getBytesDifferenceNetAggregate: Api["getBytesDifferenceNetAggregate"];
+  declare getBytesDifferenceNetPerPage: Api["getBytesDifferenceNetPerPage"];
+  declare getEditedPagesAggregate: Api["getEditedPagesAggregate"];
+  declare getEditedPagesNew: Api["getEditedPagesNew"];
+  declare getEditedPagesTopByAbsoluteBytesDifference: Api["getEditedPagesTopByAbsoluteBytesDifference"];
+  declare getEditedPagesTopByEdits: Api["getEditedPagesTopByEdits"];
+  declare getEditedPagesTopByNetBytesDifference: Api["getEditedPagesTopByNetBytesDifference"];
+  declare getEditorsAggregate: Api["getEditorsAggregate"];
+  declare getEditorsTopByAbsoluteBytesDifference: Api["getEditorsTopByAbsoluteBytesDifference"];
+  declare getEditorsTopByEdits: Api["getEditorsTopByEdits"];
+  declare getEditorsTopByNetBytesDifference: Api["getEditorsTopByNetBytesDifference"];
+  declare getEditsAggregate: Api["getEditsAggregate"];
+  declare getEditsPerPage: Api["getEditsPerPage"];
+  declare getLegacyPagecountsAggregate: Api["getLegacyPagecountsAggregate"];
+  declare getPageviewsAggregate: Api["getPageviewsAggregate"];
+  declare getPageviewsPerArticle: Api["getPageviewsPerArticle"];
+  declare getPageviewsTopByCountry: Api["getPageviewsTopByCountry"];
+  declare getPageviewsTop: Api["getPageviewsTop"];
+  declare getRegisteredUsersNew: Api["getRegisteredUsersNew"];
+  declare getUniqueDevices: Api["getUniqueDevices"];
+  declare postTransformHtml: Api["postTransformHtml"];
+  declare postTransformHtmlWithProvider: Api["postTransformHtmlWithProvider"];
+  declare getTransformLanguagePairs: Api["getTransformLanguagePairs"];
+  declare getTransformPair: Api["getTransformPair"];
+  declare getTransformTool: Api["getTransformTool"];
+  declare getTransformToolFrom: Api["getTransformToolFrom"];
+  declare getTransformToolFromTo: Api["getTransformToolFromTo"];
+  declare getTransformWord: Api["getTransformWord"];
+  declare getTransformWordWithProvider: Api["getTransformWordWithProvider"];
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -484,516 +482,47 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /feed/availability` - featured feed availability by wiki domain. */
-  async getFeedAvailability(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.json("GET", "/feed/availability", {}, undefined, options);
+  /** Execute one table-driven operation and decode its JSON payload. */
+  async request(operationId: string, p: Params = {}, o: RequestOptions = {}): Promise<JsonValue> {
+    return decode((await this.send(operationId, p, o)).body);
   }
 
-  /** `POST /media/math/check/{type}` - check and normalize a TeX formula. */
-  async checkMathFormula(
-    params: { type: MathInputType; q: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json("POST", `/media/math/check/${seg(params.type)}`, {}, form({ q: params.q }), options);
-  }
+  /** Resolve, send and retry one operation, returning the raw response. */
+  private async send(operationId: string, p: Params, o: RequestOptions): Promise<Raw> {
+    const row = BY_ID.get(operationId);
+    if (row === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const method = row[0];
+    const path = row[1].replace(SEGMENT, (_match, name: string) => encodeURIComponent(String(p[camel(name)])));
+    let body: string | undefined;
+    if (row[3] !== undefined) {
+      const form = new URLSearchParams();
+      for (const field of row[3]) {
+        const value = p[field];
+        if (value !== undefined) {
+          form.set(field, String(value));
+        }
+      }
+      body = form.toString();
+    }
+    const url = this.buildUrl(path);
+    const {
+      maxRetries = 2,
+      baseDelayMs = 50,
+      maxRetryDelayMs = 2e3,
+      timeoutMs = 15e3,
+      tokenSource = null,
+      headers: extraHeaders = {},
+      userAgent = AGENT,
+    } = this.opt;
+    const signal = o.signal;
 
-  /** `GET /media/math/formula/{hash}` - stored formula for a previous check hash. */
-  async getMathFormula(params: { hash: string }, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.json("GET", `/media/math/formula/${seg(params.hash)}`, {}, undefined, options);
-  }
-
-  /** `GET /media/math/render/{format}/{hash}` - rendered formula (svg, mml or png). */
-  async renderMathFormula(
-    params: { format: MathRenderFormat; hash: string },
-    options: RequestOptions = {}
-  ): Promise<MathRender> {
-    const result = await this.send(
-      "GET",
-      `/media/math/render/${seg(params.format)}/${seg(params.hash)}`,
-      {},
-      undefined,
-      options
-    );
-    return { status: result.status, contentType: result.contentType, body: result.body };
-  }
-
-  /** `GET /metrics/bytes-difference/absolute/aggregate/...` */
-  async getBytesDifferenceAbsoluteAggregate(
-    params: {
-      project: string;
-      editorType: EditorType;
-      pageType: PageType;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/bytes-difference/absolute/aggregate/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/bytes-difference/absolute/per-page/...` */
-  async getBytesDifferenceAbsolutePerPage(
-    params: {
-      project: string;
-      pageTitle: string;
-      editorType: EditorType;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/bytes-difference/absolute/per-page/${seg(params.project)}/${seg(params.pageTitle)}/${seg(params.editorType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/bytes-difference/net/aggregate/...` */
-  async getBytesDifferenceNetAggregate(
-    params: {
-      project: string;
-      editorType: EditorType;
-      pageType: PageType;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/bytes-difference/net/aggregate/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/bytes-difference/net/per-page/...` */
-  async getBytesDifferenceNetPerPage(
-    params: {
-      project: string;
-      pageTitle: string;
-      editorType: EditorType;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/bytes-difference/net/per-page/${seg(params.project)}/${seg(params.pageTitle)}/${seg(params.editorType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edited-pages/aggregate/...` */
-  async getEditedPagesAggregate(
-    params: {
-      project: string;
-      editorType: EditorType;
-      pageType: PageType;
-      activityLevel: ActivityLevel;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edited-pages/aggregate/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.activityLevel)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edited-pages/new/...` */
-  async getEditedPagesNew(
-    params: { project: string; editorType: EditorType; pageType: PageType; granularity: Granularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edited-pages/new/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edited-pages/top-by-absolute-bytes-difference/...` */
-  async getEditedPagesTopByAbsoluteBytesDifference(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edited-pages/top-by-absolute-bytes-difference/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edited-pages/top-by-edits/...` */
-  async getEditedPagesTopByEdits(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edited-pages/top-by-edits/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edited-pages/top-by-net-bytes-difference/...` */
-  async getEditedPagesTopByNetBytesDifference(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edited-pages/top-by-net-bytes-difference/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/editors/aggregate/...` */
-  async getEditorsAggregate(
-    params: {
-      project: string;
-      editorType: EditorType;
-      pageType: PageType;
-      activityLevel: ActivityLevel;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/editors/aggregate/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.activityLevel)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/editors/top-by-absolute-bytes-difference/...` */
-  async getEditorsTopByAbsoluteBytesDifference(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/editors/top-by-absolute-bytes-difference/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/editors/top-by-edits/...` */
-  async getEditorsTopByEdits(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/editors/top-by-edits/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/editors/top-by-net-bytes-difference/...` */
-  async getEditorsTopByNetBytesDifference(
-    params: { project: string; editorType: EditorType; pageType: PageType; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/editors/top-by-net-bytes-difference/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edits/aggregate/...` */
-  async getEditsAggregate(
-    params: { project: string; editorType: EditorType; pageType: PageType; granularity: Granularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edits/aggregate/${seg(params.project)}/${seg(params.editorType)}/${seg(params.pageType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/edits/per-page/...` */
-  async getEditsPerPage(
-    params: { project: string; pageTitle: string; editorType: EditorType; granularity: Granularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/edits/per-page/${seg(params.project)}/${seg(params.pageTitle)}/${seg(params.editorType)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/legacy/pagecounts/aggregate/...` */
-  async getLegacyPagecountsAggregate(
-    params: { project: string; accessSite: AccessSite; granularity: TimeGranularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/legacy/pagecounts/aggregate/${seg(params.project)}/${seg(params.accessSite)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/pageviews/aggregate/...` */
-  async getPageviewsAggregate(
-    params: { project: string; access: AccessMethod; agent: AgentType; granularity: TimeGranularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/pageviews/aggregate/${seg(params.project)}/${seg(params.access)}/${seg(params.agent)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/pageviews/per-article/...` */
-  async getPageviewsPerArticle(
-    params: {
-      project: string;
-      access: AccessMethod;
-      agent: AgentType;
-      article: string;
-      granularity: Granularity;
-      start: string;
-      end: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/pageviews/per-article/${seg(params.project)}/${seg(params.access)}/${seg(params.agent)}/${seg(params.article)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/pageviews/top-by-country/...` */
-  async getPageviewsTopByCountry(
-    params: { project: string; access: AccessMethod; year: string; month: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/pageviews/top-by-country/${seg(params.project)}/${seg(params.access)}/${seg(params.year)}/${seg(params.month)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/pageviews/top/...` */
-  async getPageviewsTop(
-    params: { project: string; access: AccessMethod; year: string; month: string; day: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/pageviews/top/${seg(params.project)}/${seg(params.access)}/${seg(params.year)}/${seg(params.month)}/${seg(params.day)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/registered-users/new/...` */
-  async getRegisteredUsersNew(
-    params: { project: string; granularity: Granularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/registered-users/new/${seg(params.project)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /metrics/unique-devices/...` */
-  async getUniqueDevices(
-    params: { project: string; accessSite: AccessSite; granularity: Granularity; start: string; end: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/metrics/unique-devices/${seg(params.project)}/${seg(params.accessSite)}/${seg(params.granularity)}/${seg(params.start)}/${seg(params.end)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /transform/html/from/{from_lang}/to/{to_lang}` - machine-translate HTML. */
-  async postTransformHtml(
-    params: { fromLang: string; toLang: string; html: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "POST",
-      `/transform/html/from/${seg(params.fromLang)}/to/${seg(params.toLang)}`,
-      {},
-      form({ html: params.html }),
-      options
-    );
-  }
-
-  /** `POST /transform/html/from/{from_lang}/to/{to_lang}/{provider}` - translate via a provider. */
-  async postTransformHtmlWithProvider(
-    params: { fromLang: string; toLang: string; provider: TranslationProvider; html: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "POST",
-      `/transform/html/from/${seg(params.fromLang)}/to/${seg(params.toLang)}/${seg(params.provider)}`,
-      {},
-      form({ html: params.html }),
-      options
-    );
-  }
-
-  /** `GET /transform/list/languagepairs/` - languages supported by the back-end. */
-  async getTransformLanguagePairs(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.json("GET", "/transform/list/languagepairs/", {}, undefined, options);
-  }
-
-  /** `GET /transform/list/pair/{from}/{to}/` - tools available for a language pair. */
-  async getTransformPair(params: { from: string; to: string }, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.json("GET", `/transform/list/pair/${seg(params.from)}/${seg(params.to)}/`, {}, undefined, options);
-  }
-
-  /** `GET /transform/list/tool/{tool}` - language pairs for a tool category. */
-  async getTransformTool(params: { tool: TransformTool }, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.json("GET", `/transform/list/tool/${seg(params.tool)}`, {}, undefined, options);
-  }
-
-  /** `GET /transform/list/tool/{tool}/{from}` - pairs for a tool category and source language. */
-  async getTransformToolFrom(
-    params: { tool: TransformTool; from: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json("GET", `/transform/list/tool/${seg(params.tool)}/${seg(params.from)}`, {}, undefined, options);
-  }
-
-  /** `GET /transform/list/tool/{tool}/{from}/{to}` - pairs for a tool category and language pair. */
-  async getTransformToolFromTo(
-    params: { tool: TransformTool; from: string; to: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/transform/list/tool/${seg(params.tool)}/${seg(params.from)}/${seg(params.to)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /transform/word/from/{from_lang}/to/{to_lang}/{word}` - dictionary lookup. */
-  async getTransformWord(
-    params: { fromLang: string; toLang: string; word: string },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/transform/word/from/${seg(params.fromLang)}/to/${seg(params.toLang)}/${seg(params.word)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /transform/word/from/{from_lang}/to/{to_lang}/{word}/{provider}` - dictionary lookup via provider. */
-  async getTransformWordWithProvider(
-    params: { fromLang: string; toLang: string; word: string; provider: DictionaryProvider },
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.json(
-      "GET",
-      `/transform/word/from/${seg(params.fromLang)}/to/${seg(params.toLang)}/${seg(params.word)}/${seg(params.provider)}`,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  private async json(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: string | undefined,
-    options: RequestOptions
-  ): Promise<JsonValue> {
-    const result = await this.send(method, path, query, body, options);
-    return decode(result.body);
-  }
-
-  private async send(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: string | undefined,
-    options: RequestOptions
-  ): Promise<{ status: number; headers: Headers; body: string; contentType: string }> {
-    const url = this.buildUrl(path, query);
     let attempt = 0;
     let refreshUsed = false;
 
     for (;;) {
-      if (options.signal?.aborted) {
+      if (signal?.aborted) {
         throw abortError();
       }
       const controller = new AbortController();
@@ -1001,47 +530,43 @@ export class OrchidClient {
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, this.timeoutMs);
+      }, timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       let usedToken: string | null = null;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
-        headers.set("Accept", "application/json, application/problem+json, */*");
-        headers.set("User-Agent", sanitizeHeaderValue(this.userAgent));
+        headers.set("Accept", ACCEPT);
+        headers.set("User-Agent", sanitizeHeaderValue(userAgent));
         if (body !== undefined) {
-          headers.set("Content-Type", FORM_CONTENT_TYPE);
+          headers.set("Content-Type", FORM);
         }
-        if (this.tokenSource !== null) {
-          usedToken = await this.tokenSource.getToken();
+        if (tokenSource !== null) {
+          usedToken = await tokenSource.getToken();
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(usedToken)}`);
         }
 
-        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
+        const response = await this.f(url, { method, headers, body, signal: controller.signal });
         const text = await response.text();
 
         if (response.ok) {
-          return {
-            status: response.status,
-            headers: response.headers,
-            body: text,
-            contentType: response.headers.get("Content-Type") ?? "",
-          };
+          return { status: response.status, body: text, contentType: response.headers.get("Content-Type") ?? "" };
         }
 
-        if (response.status === 401 && this.tokenSource !== null && usedToken !== null && !refreshUsed) {
+        if (response.status === 401 && tokenSource !== null && usedToken !== null && !refreshUsed) {
           refreshUsed = true;
-          await this.tokenSource.refreshToken(usedToken);
+          await tokenSource.refreshToken(usedToken);
           continue;
         }
 
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const delay = this.retryDelay(response, attempt);
+        if (RETRYABLE.includes(String(response.status)) && attempt < maxRetries) {
+          const parsed = parseRetryAfter(response.headers.get("Retry-After"));
+          const delay = Math.min(parsed === null ? baseDelayMs * (attempt + 1) : parsed, maxRetryDelayMs);
           attempt += 1;
-          await sleep(delay, options.signal);
+          await sleep(delay, signal);
           continue;
         }
 
@@ -1050,33 +575,22 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (options.signal?.aborted) {
+        if (signal?.aborted) {
           throw abortError();
         }
-        if (attempt >= this.maxRetries) {
+        if (attempt >= maxRetries) {
           if (timedOut) {
-            throw new TimeoutError(this.timeoutMs);
+            throw new TimeoutError(timeoutMs);
           }
           throw error;
         }
-        const backoff = this.baseDelayMs * (attempt + 1);
         attempt += 1;
-        await sleep(backoff, options.signal);
-        if (timedOut) {
-          continue;
-        }
-        continue;
+        await sleep(baseDelayMs * attempt, signal);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const parsed = parseRetryAfter(response.headers.get("Retry-After"));
-    const delay = parsed === null ? this.baseDelayMs * (attempt + 1) : parsed;
-    return Math.min(delay, this.maxRetryDelayMs);
   }
 }
 

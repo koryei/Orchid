@@ -6,7 +6,7 @@
  * execution) and prints `{"opsPerSec": number, "iterations": number}` as JSON.
  */
 import { OrchidClient, SDK_ENDPOINTS, type FetchLike } from "../src/client";
-import { createMcpTools } from "../src/mcp";
+import { createMcpTools, type McpTool } from "../src/mcp";
 
 const ITERATIONS = 12_000;
 
@@ -17,12 +17,17 @@ const mockFetch: FetchLike = async () =>
 
 const client = new OrchidClient({ fetch: mockFetch, maxRetries: 0 });
 const tools = createMcpTools(client);
-const uniqueDevicesTool = tools.find((tool) => tool.name === "get_unique_devices");
-const transformTool = tools.find((tool) => tool.name === "get_transform_word");
-if (!uniqueDevicesTool || !transformTool) {
-  throw new Error("benchmark requires the get_unique_devices and get_transform_word tools");
+
+function tool(name: string): McpTool {
+  const found = tools.find((entry) => entry.name === name);
+  if (!found) {
+    throw new Error(`benchmark requires the ${name} tool`);
+  }
+  return found;
 }
 
+const uniqueDevicesTool = tool("get_unique_devices");
+const transformTool = tool("get_transform_word");
 const endpointCount = SDK_ENDPOINTS.length;
 
 async function dispatch(iteration: number): Promise<number> {
@@ -34,18 +39,18 @@ async function dispatch(iteration: number): Promise<number> {
   if (!url.pathname.startsWith("/")) {
     throw new Error("invalid url");
   }
-  const result = await uniqueDevicesTool?.handler({
+  const result = await uniqueDevicesTool.handler({
     project: "en.wikipedia",
     accessSite: "all-sites",
     granularity: "daily",
     start: "20200101",
     end: "20200102",
   });
-  if (result?.isError) {
+  if (result.isError) {
     throw new Error("tool handler failed");
   }
-  const invalid = transformTool?.inputSchema.safeParse({ fromLang: "en", toLang: "fr" });
-  if (invalid?.success) {
+  const invalid = transformTool.inputSchema.safeParse({ fromLang: "en", toLang: "fr" });
+  if (invalid.success) {
     throw new Error("schema accepted an incomplete payload");
   }
   return url.pathname.length;
