@@ -7,6 +7,7 @@ import {
   type FetchLike,
 } from "../src/client";
 import { MCP_TOOLS, createMcpServer } from "../src/mcp";
+import { LOCATION, SUBSCRIPTION } from "./constants";
 
 interface Recorded {
   url: string;
@@ -36,14 +37,9 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-const SUBSCRIPTION = "11111111-2222-3333-4444-555555555555";
-const LOCATION = "centralus";
-
 describe("red team: SSRF and origin override", () => {
   test("never lets a hostile base URL or path retarget the request origin", () => {
     const client = createClient({ baseUrl: "https://management.azure.com" });
-    // A protocol-relative path is normalised against the configured base, so the
-    // origin is preserved and the hostile host becomes a path segment.
     expect(new URL(client.buildUrl("//attacker.test/providers").toString()).origin).toBe(
       "https://management.azure.com"
     );
@@ -132,7 +128,6 @@ describe("red team: CRLF and header injection", () => {
     const badName = createClient({ fetch, headers: { "X-Bad: Name": "v" }, maxRetries: 0 });
     await expect(badName.operationsList()).rejects.toThrow("Invalid header name");
 
-    // Nothing hostile ever reached fetch.
     expect(calls).toHaveLength(0);
 
     const clean = createClient({ fetch, token: "good-token" });

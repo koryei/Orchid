@@ -8,6 +8,7 @@ import {
   type JitNetworkAccessPolicy,
 } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
+import { LOCATION, RG, SCOPE, SUBSCRIPTION } from "./constants";
 
 interface Recorded {
   url: string;
@@ -37,11 +38,6 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-const SUBSCRIPTION = "11111111-2222-3333-4444-555555555555";
-const LOCATION = "centralus";
-const RG = "myRg1";
-const base = `/subscriptions/${SUBSCRIPTION}`;
-
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
     const keys = SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`);
@@ -69,7 +65,7 @@ describe("SecurityCenterClient", () => {
     expect(call?.method).toBe("GET");
     const url = new URL(call?.url ?? "");
     expect(url.origin).toBe("https://management.azure.com");
-    expect(url.pathname).toBe(`${base}/providers/Microsoft.Security/alerts`);
+    expect(url.pathname).toBe(`${SCOPE}/providers/Microsoft.Security/alerts`);
     expect(url.searchParams.get("api-version")).toBe("2015-06-01-preview");
     expect(url.searchParams.get("$filter")).toBe("state eq 'Active'");
     expect(url.searchParams.get("$select")).toBe("name");
@@ -83,7 +79,7 @@ describe("SecurityCenterClient", () => {
     const result = await client.locationsGet(SUBSCRIPTION, LOCATION);
     expect(result).toEqual({ name: LOCATION });
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
-      `${base}/providers/Microsoft.Security/locations/${LOCATION}`
+      `${SCOPE}/providers/Microsoft.Security/locations/${LOCATION}`
     );
   });
 
@@ -128,7 +124,7 @@ describe("SecurityCenterClient", () => {
     expect(result).toEqual(accepted);
     expect(calls[0]?.method).toBe("POST");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
-      `${base}/resourceGroups/${RG}/providers/Microsoft.Security/locations/${LOCATION}/jitNetworkAccessPolicies/default/initiate`
+      `${SCOPE}/resourceGroups/${RG}/providers/Microsoft.Security/locations/${LOCATION}/jitNetworkAccessPolicies/default/initiate`
     );
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
       virtualMachines: [{ id: "vm1", ports: [{ endTimeUtc: "2018-07-12T09:53:03Z", number: 3389 }] }],
@@ -144,7 +140,7 @@ describe("SecurityCenterClient", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.body).toBeUndefined();
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
-      `${base}/providers/Microsoft.Security/locations/${LOCATION}/alerts/alert-1/Dismiss`
+      `${SCOPE}/providers/Microsoft.Security/locations/${LOCATION}/alerts/alert-1/Dismiss`
     );
   });
 
