@@ -5,6 +5,10 @@
  * input schema and an executable handler wired to the zero-dependency SDK
  * client. Path parameters, query parameters and the JSON request body are
  * distinguished per tool so callers send one flat, documented object.
+ *
+ * Handlers harden untrusted input before validation: prototype-polluting keys,
+ * control characters, oversized payloads and deeply nested JSON are rejected
+ * up front, and errors are redacted so credentials never leak to the caller.
  */
 import { z } from "zod";
 import {
@@ -14,6 +18,7 @@ import {
   type JsonObject,
   type OperationId,
 } from "./client";
+import { assertSafeJsonInput, safeCopy, toSafeError } from "./security";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -48,16 +53,12 @@ function endpointFor(operationId: OperationId): EndpointSpec {
   return found;
 }
 
-/** Narrows an unknown value to a plain JSON object. */
+/** Narrows an unknown value to a plain JSON object, dropping unsafe keys. */
 function toJsonObject(value: unknown): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("MCP tool input must be a JSON object");
   }
-  const out: JsonObject = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = entry;
-  }
-  return out;
+  return safeCopy(value as Record<string, unknown>) as JsonObject;
 }
 
 /**
@@ -99,10 +100,15 @@ function defineTool(def: ToolDefinition): McpTool {
     method: endpoint.method,
     path: endpoint.path,
     inputSchema: def.schema,
-    handler: (input: unknown, client?: VpcLatticeClient): Promise<unknown> => {
-      const parsed = def.schema.parse(input);
-      const active = client ?? getSharedClient();
-      return active.call(def.op, callInput(toJsonObject(parsed), def.bodyKeys ?? []));
+    handler: async (input: unknown, client?: VpcLatticeClient): Promise<unknown> => {
+      try {
+        assertSafeJsonInput(input);
+        const parsed = def.schema.parse(input);
+        const active = client ?? getSharedClient();
+        return await active.call(def.op, callInput(toJsonObject(parsed), def.bodyKeys ?? []));
+      } catch (error) {
+        throw toSafeError(error);
+      }
     },
   };
 }

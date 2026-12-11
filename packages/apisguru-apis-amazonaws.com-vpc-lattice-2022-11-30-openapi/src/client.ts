@@ -6,6 +6,13 @@
  * (for example through {@link VpcLatticeClientConfig.headers}); this package
  * never ships a signing implementation or any runtime dependency.
  */
+import {
+  assertSafeHeader,
+  assertSafePathValue,
+  hasControlCharacters,
+  isUnsafeObjectKey,
+  ownValue,
+} from "./security";
 
 /** Loose JSON object shape used for free-form AWS payloads. */
 export interface JsonObject {
@@ -207,20 +214,19 @@ const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 /**
  * Substitutes `{name}` placeholders of `template` with URL-encoded values.
  * Values are always encoded, so a slash inside an ARN stays inside the single
- * path segment it belongs to; `..` sequences and backslashes are rejected.
+ * path segment it belongs to; traversal sequences (including percent-encoded
+ * and double-encoded ones), backslashes and control characters are rejected.
  *
  * @throws Error when a placeholder has no value or the value is unsafe.
  */
 export function fillPath(template: string, params: Record<string, unknown>): string {
   return template.replace(PATH_PARAM, (_match, key: string) => {
-    const value = params[key];
+    const value = ownValue(params, key);
     if (value === undefined || value === null) {
       throw new Error(`Missing path parameter: ${key}`);
     }
     const raw = String(value);
-    if (raw.includes("..") || raw.includes("\\")) {
-      throw new Error(`Unsafe path parameter: ${key}`);
-    }
+    assertSafePathValue(key, raw);
     return encodeURIComponent(raw);
   });
 }
@@ -234,12 +240,21 @@ export function fillPath(template: string, params: Record<string, unknown>): str
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error("Refusing to use a non-HTTP base URL");
+  }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Refusing to use a base URL with embedded credentials");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (relative.startsWith("//") || relative.includes("\\") || hasControlCharacters(relative)) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (url.username !== "" || url.password !== "") {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   url.hash = "";
@@ -277,6 +292,8 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * Builds the request path for `endpoint` from the supplied input: `{param}`
  * placeholders are filled from `input`, every other key becomes a query
  * parameter (arrays repeat the key) and `input.body` is the JSON payload.
+ * Keys that would pollute an object prototype are ignored and query values
+ * containing CR/LF/NUL are rejected.
  */
 function buildPath(endpoint: EndpointSpec, input: JsonObject): { path: string; body: unknown } {
   const hashAt = endpoint.path.indexOf("#");
@@ -290,23 +307,45 @@ function buildPath(endpoint: EndpointSpec, input: JsonObject): { path: string; b
   }
   const filled = fillPath(template, input);
   const query: Array<[string, string]> = [];
-  for (const [key, value] of Object.entries(input)) {
+  for (const key of Object.keys(input)) {
+    if (isUnsafeObjectKey(key)) {
+      continue;
+    }
+    const value = ownValue(input, key);
     if (key === "body" || pathParamNames.has(key) || value === undefined || value === null) {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        query.push([key, String(item)]);
+    const values = Array.isArray(value) ? value : [value];
+    for (const item of values) {
+      const text = String(item);
+      if (hasControlCharacters(text)) {
+        throw new Error(`Invalid query parameter: ${key}`);
       }
-      continue;
+      query.push([key, text]);
     }
-    query.push([key, String(value)]);
   }
   if (query.length === 0) {
-    return { path: filled, body: input.body };
+    return { path: filled, body: ownValue(input, "body") };
   }
   const search = new URLSearchParams(query).toString();
-  return { path: `${filled}${filled.includes("?") ? "&" : "?"}${search}`, body: input.body };
+  return { path: `${filled}${filled.includes("?") ? "&" : "?"}${search}`, body: ownValue(input, "body") };
+}
+
+/** Header names whose values are redacted before an error is surfaced. */
+const SENSITIVE_HEADERS = new Set(["authorization", "cookie", "x-amz-security-token", "proxy-authorization"]);
+
+function assertSafeHeaders(headers: Record<string, string>): void {
+  for (const [name, value] of Object.entries(headers)) {
+    assertSafeHeader(name, String(value));
+  }
+}
+
+function redactHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    out[name] = SENSITIVE_HEADERS.has(name.toLowerCase()) ? "[redacted]" : value;
+  }
+  return out;
 }
 
 /**
@@ -330,7 +369,11 @@ export class VpcLatticeClient {
       /\/+$/,
       ""
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    // Rejects non-HTTP protocols and credentials embedded in the base URL.
+    resolveSameOrigin(this.baseUrl, "/");
+    const headers = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(headers);
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -347,6 +390,11 @@ export class VpcLatticeClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
+  /** Headers sent with every request, with secrets redacted (for logging). */
+  describeHeaders(): Record<string, string> {
+    return redactHeaders(this.defaultHeaders);
+  }
+
   /**
    * Invokes one OpenAPI operation by id.
    *
@@ -360,6 +408,9 @@ export class VpcLatticeClient {
     const endpoint = OPERATION_INDEX[operationId];
     if (endpoint === undefined) {
       throw new Error(`Unknown operation: ${operationId}`);
+    }
+    if (options?.headers !== undefined) {
+      assertSafeHeaders(options.headers);
     }
     const { path, body } = buildPath(endpoint, input);
     const url = this.buildUrl(path);

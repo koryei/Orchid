@@ -32,3 +32,20 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  UNSAFE_OBJECT_KEYS,
+  assertSafeHeader,
+  assertSafeJsonInput,
+  assertSafePathValue,
+  hasControlCharacters,
+  inspectJsonInput,
+  isUnsafeObjectKey,
+  ownValue,
+  redactSecrets,
+  safeCopy,
+  singleFlight,
+  toSafeError,
+} from "./security";
