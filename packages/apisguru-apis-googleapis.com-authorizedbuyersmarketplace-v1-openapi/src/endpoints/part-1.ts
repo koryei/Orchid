@@ -1,19 +1,26 @@
-import type { EndpointRow } from "../client";
+import type { EndpointRow } from "../types";
 
-/** Endpoint rows 1-14 of the Authorized Buyers Marketplace API. */
+/**
+ * Endpoint rows 1-14, in document order: auction packages, proposals,
+ * finalized deals, clients and publisher profiles.
+ *
+ * Each row is `[method, path, operationId suffix, SDK method name]`. The
+ * operationId suffix is appended to the shared `authorizedbuyersmarketplace.
+ * buyers.` prefix, which keeps the table (and the shipped bundle) tiny.
+ */
 export const PART_1: readonly EndpointRow[] = [
-  { method: "POST", path: "/v1/{auctionPackage}:subscribeClients", operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.subscribeClients", name: "subscribeClients" },
-  { method: "POST", path: "/v1/{auctionPackage}:unsubscribeClients", operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.unsubscribeClients", name: "unsubscribeClients" },
-  { method: "POST", path: "/v1/{buyer}/proposals:sendRfp", operationId: "authorizedbuyersmarketplace.buyers.proposals.sendRfp", name: "sendRfp" },
-  { method: "POST", path: "/v1/{deal}:addCreative", operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.addCreative", name: "addCreative" },
-  { method: "POST", path: "/v1/{deal}:setReadyToServe", operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.setReadyToServe", name: "setReadyToServe" },
-  { method: "DELETE", path: "/v1/{name}", operationId: "authorizedbuyersmarketplace.buyers.clients.users.delete", name: "deleteClientUser" },
-  { method: "GET", path: "/v1/{name}", operationId: "authorizedbuyersmarketplace.buyers.publisherProfiles.get", name: "getPublisherProfile" },
-  { method: "PATCH", path: "/v1/{name}", operationId: "authorizedbuyersmarketplace.buyers.proposals.deals.patch", name: "patchDeal" },
-  { method: "POST", path: "/v1/{name}:accept", operationId: "authorizedbuyersmarketplace.buyers.proposals.accept", name: "acceptProposal" },
-  { method: "POST", path: "/v1/{name}:activate", operationId: "authorizedbuyersmarketplace.buyers.clients.users.activate", name: "activateClientUser" },
-  { method: "POST", path: "/v1/{name}:deactivate", operationId: "authorizedbuyersmarketplace.buyers.clients.users.deactivate", name: "deactivateClientUser" },
-  { method: "POST", path: "/v1/{name}:pause", operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.pause", name: "pauseFinalizedDeal" },
-  { method: "POST", path: "/v1/{name}:resume", operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.resume", name: "resumeFinalizedDeal" },
-  { method: "POST", path: "/v1/{name}:subscribe", operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.subscribe", name: "subscribeAuctionPackage" },
+  ["POST", "/v1/{auctionPackage}:subscribeClients", "auctionPackages.subscribeClients", "subscribeClients"],
+  ["POST", "/v1/{auctionPackage}:unsubscribeClients", "auctionPackages.unsubscribeClients", "unsubscribeClients"],
+  ["POST", "/v1/{buyer}/proposals:sendRfp", "proposals.sendRfp", "sendRfp"],
+  ["POST", "/v1/{deal}:addCreative", "finalizedDeals.addCreative", "addCreative"],
+  ["POST", "/v1/{deal}:setReadyToServe", "finalizedDeals.setReadyToServe", "setReadyToServe"],
+  ["DELETE", "/v1/{name}", "clients.users.delete", "deleteClientUser"],
+  ["GET", "/v1/{name}", "publisherProfiles.get", "getPublisherProfile"],
+  ["PATCH", "/v1/{name}", "proposals.deals.patch", "patchDeal"],
+  ["POST", "/v1/{name}:accept", "proposals.accept", "acceptProposal"],
+  ["POST", "/v1/{name}:activate", "clients.users.activate", "activateClientUser"],
+  ["POST", "/v1/{name}:deactivate", "clients.users.deactivate", "deactivateClientUser"],
+  ["POST", "/v1/{name}:pause", "finalizedDeals.pause", "pauseFinalizedDeal"],
+  ["POST", "/v1/{name}:resume", "finalizedDeals.resume", "resumeFinalizedDeal"],
+  ["POST", "/v1/{name}:subscribe", "auctionPackages.subscribe", "subscribeAuctionPackage"],
 ];

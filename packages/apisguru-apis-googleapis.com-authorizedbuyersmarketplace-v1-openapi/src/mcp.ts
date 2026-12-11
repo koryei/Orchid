@@ -2,8 +2,13 @@ import { z } from "zod";
 import {
   ApiError,
   AuthorizedBuyersMarketplaceClient,
+  ENDPOINT_ROWS,
+  OP_PREFIX,
+  pathKeys,
   redactSecrets,
   type ClientOptions,
+  type EndpointRow,
+  type QueryParams,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -322,47 +327,83 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function runTool<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  try {
-    assertInputBudget(input);
-  } catch (error) {
-    return errorResult(error);
-  }
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
-  }
-  try {
-    return textResult(await execute(parsed.data));
-  } catch (error) {
-    return errorResult(error);
-  }
+/**
+ * Per-operation schema extras, keyed by SDK method name: the request body
+ * schema and the operation-specific query parameters. Everything else
+ * (path parameters, common parameters, pagination) is derived from the row.
+ */
+interface ToolExtras {
+  readonly body?: z.ZodTypeAny;
+  readonly query?: z.ZodRawShape;
 }
 
-interface ToolSpec<Schema extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly execute: (parsed: z.infer<Schema>) => Promise<unknown>;
+const TOOL_EXTRAS: Readonly<Record<string, ToolExtras>> = {
+  subscribeClients: { body: subscribeClientsSchema },
+  unsubscribeClients: { body: unsubscribeClientsSchema },
+  sendRfp: { body: sendRfpSchema },
+  addCreative: { body: addCreativeSchema },
+  acceptProposal: { body: acceptProposalSchema },
+  pauseFinalizedDeal: { body: pauseSchema },
+  patchDeal: { body: dealSchema, query: { updateMask: z.string().max(1_024).optional() } },
+  createClient: { body: clientSchema },
+  createClientUser: { body: clientUserSchema },
+  batchUpdateDeals: { body: batchUpdateDealsSchema },
+  addNote: { body: addNoteSchema },
+  listClients: { query: { filter: filterShape } },
+  listProposals: { query: { filter: filterShape } },
+  listPublisherProfiles: { query: { filter: filterShape } },
+  listFinalizedDeals: { query: { filter: filterShape, orderBy: z.string().max(256).optional() } },
+};
+
+/** `auctionPackages.subscribeClients` -> `buyers_auction_packages_subscribe_clients`. */
+function toolName(suffix: string): string {
+  return `buyers_${suffix.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/\./g, "_").toLowerCase()}`;
 }
 
-function defineTool<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpTool<Schema> {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    operationId: spec.operationId,
-    inputSchema: spec.inputSchema,
-    handler: (input) => runTool(spec.inputSchema, input, spec.execute),
-  };
+/** `proposals.deals.patch` -> `Proposals deals patch`. */
+function describeSuffix(suffix: string): string {
+  const words = suffix.replace(/\./g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Build the strict input schema of one tool from its table row. */
+function toolSchema(row: EndpointRow): z.ZodTypeAny {
+  const [method, path, , name] = row;
+  const extras = TOOL_EXTRAS[name] ?? {};
+  const pathShape: z.ZodRawShape = {};
+  for (const key of pathKeys(path)) {
+    pathShape[key] = resourceName;
+  }
+  const bodyShape: z.ZodRawShape =
+    method === "GET" || method === "DELETE" ? {} : { body: (extras.body ?? emptyBodySchema).optional() };
+  return z
+    .object({
+      ...commonShape,
+      ...(method === "GET" ? pageShape : {}),
+      ...extras.query,
+      ...pathShape,
+      ...bodyShape,
+    })
+    .strict();
+}
+
+/** Split validated tool input into path parameters, query and body. */
+function toolExecute(client: AuthorizedBuyersMarketplaceClient, row: EndpointRow, input: unknown): Promise<unknown> {
+  const [method, path] = row;
+  const parsed = input as Record<string, unknown>;
+  const pathParams: Record<string, string> = {};
+  const query: Record<string, unknown> = {};
+  const keys = new Set(pathKeys(path));
+  for (const [key, value] of Object.entries(parsed)) {
+    if (keys.has(key)) {
+      pathParams[key] = String(value);
+    } else if (key !== "body") {
+      query[key] = value;
+    }
+  }
+  return method === "GET" || method === "DELETE"
+    ? client.call(row, pathParams, query as QueryParams)
+    : client.call(row, pathParams, parsed.body, query as QueryParams);
 }
 
 /* ------------------------------------------------------------------ */
@@ -371,267 +412,34 @@ function defineTool<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpToo
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: AuthorizedBuyersMarketplaceClient): readonly McpTool[] {
-  return [
-    defineTool({
-      name: "buyers_auction_packages_subscribe_clients",
-      description: "Subscribe clients of the buyer to an auction package (POST /v1/{auctionPackage}:subscribeClients).",
-      method: "POST",
-      path: "/v1/{auctionPackage}:subscribeClients",
-      operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.subscribeClients",
-      inputSchema: z
-        .object({ ...commonShape, auctionPackage: resourceName, body: subscribeClientsSchema.optional() })
-        .strict(),
-      execute: (parsed) => client.subscribeClients(parsed.auctionPackage, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_auction_packages_unsubscribe_clients",
-      description: "Unsubscribe clients of the buyer from an auction package (POST /v1/{auctionPackage}:unsubscribeClients).",
-      method: "POST",
-      path: "/v1/{auctionPackage}:unsubscribeClients",
-      operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.unsubscribeClients",
-      inputSchema: z
-        .object({ ...commonShape, auctionPackage: resourceName, body: unsubscribeClientsSchema.optional() })
-        .strict(),
-      execute: (parsed) => client.unsubscribeClients(parsed.auctionPackage, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_auction_packages_subscribe",
-      description: "Subscribe the specified buyer to an auction package (POST /v1/{name}:subscribe).",
-      method: "POST",
-      path: "/v1/{name}:subscribe",
-      operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.subscribe",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.subscribeAuctionPackage(parsed.name, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_auction_packages_unsubscribe",
-      description: "Unsubscribe the specified buyer from an auction package (POST /v1/{name}:unsubscribe).",
-      method: "POST",
-      path: "/v1/{name}:unsubscribe",
-      operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.unsubscribe",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.unsubscribeAuctionPackage(parsed.name, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_auction_packages_list",
-      description: "List auction packages subscribed by a buyer and its clients (GET /v1/{parent}/auctionPackages).",
-      method: "GET",
-      path: "/v1/{parent}/auctionPackages",
-      operationId: "authorizedbuyersmarketplace.buyers.auctionPackages.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName }).strict(),
-      execute: (parsed) => client.listAuctionPackages(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_send_rfp",
-      description: "Send a request for proposal to a publisher (POST /v1/{buyer}/proposals:sendRfp).",
-      method: "POST",
-      path: "/v1/{buyer}/proposals:sendRfp",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.sendRfp",
-      inputSchema: z.object({ ...commonShape, buyer: resourceName, body: sendRfpSchema.optional() }).strict(),
-      execute: (parsed) => client.sendRfp(parsed.buyer, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_finalized_deals_add_creative",
-      description: "Add a creative to a finalized deal (POST /v1/{deal}:addCreative).",
-      method: "POST",
-      path: "/v1/{deal}:addCreative",
-      operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.addCreative",
-      inputSchema: z.object({ ...commonShape, deal: resourceName, body: addCreativeSchema.optional() }).strict(),
-      execute: (parsed) => client.addCreative(parsed.deal, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_finalized_deals_set_ready_to_serve",
-      description: "Mark a finalized deal as ready to serve (POST /v1/{deal}:setReadyToServe).",
-      method: "POST",
-      path: "/v1/{deal}:setReadyToServe",
-      operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.setReadyToServe",
-      inputSchema: z.object({ ...commonShape, deal: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.setReadyToServe(parsed.deal, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_users_delete",
-      description: "Delete a client user (DELETE /v1/{name}).",
-      method: "DELETE",
-      path: "/v1/{name}",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.users.delete",
-      inputSchema: z.object({ ...commonShape, name: resourceName }).strict(),
-      execute: (parsed) => client.deleteClientUser(parsed.name, parsed),
-    }),
-    defineTool({
-      name: "buyers_publisher_profiles_get",
-      description: "Get a publisher profile by name (GET /v1/{name}).",
-      method: "GET",
-      path: "/v1/{name}",
-      operationId: "authorizedbuyersmarketplace.buyers.publisherProfiles.get",
-      inputSchema: z.object({ ...commonShape, name: resourceName }).strict(),
-      execute: (parsed) => client.getPublisherProfile(parsed.name, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_deals_patch",
-      description: "Update a deal at the buyer known revision number (PATCH /v1/{name}).",
-      method: "PATCH",
-      path: "/v1/{name}",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.deals.patch",
-      inputSchema: z
-        .object({ ...commonShape, name: resourceName, updateMask: z.string().max(1_024).optional(), body: dealSchema.optional() })
-        .strict(),
-      execute: (parsed) => client.patchDeal(parsed.name, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_accept",
-      description: "Accept a proposal at the given revision number (POST /v1/{name}:accept).",
-      method: "POST",
-      path: "/v1/{name}:accept",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.accept",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: acceptProposalSchema.optional() }).strict(),
-      execute: (parsed) => client.acceptProposal(parsed.name, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_users_activate",
-      description: "Activate an existing client user (POST /v1/{name}:activate).",
-      method: "POST",
-      path: "/v1/{name}:activate",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.users.activate",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.activateClientUser(parsed.name, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_users_deactivate",
-      description: "Deactivate an existing client user (POST /v1/{name}:deactivate).",
-      method: "POST",
-      path: "/v1/{name}:deactivate",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.users.deactivate",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.deactivateClientUser(parsed.name, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_finalized_deals_pause",
-      description: "Pause serving of a finalized deal (POST /v1/{name}:pause).",
-      method: "POST",
-      path: "/v1/{name}:pause",
-      operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.pause",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: pauseSchema.optional() }).strict(),
-      execute: (parsed) => client.pauseFinalizedDeal(parsed.name, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_finalized_deals_resume",
-      description: "Resume serving of a finalized deal (POST /v1/{name}:resume).",
-      method: "POST",
-      path: "/v1/{name}:resume",
-      operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.resume",
-      inputSchema: z.object({ ...commonShape, name: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.resumeFinalizedDeal(parsed.name, {}, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_list",
-      description: "List all clients of the current buyer (GET /v1/{parent}/clients).",
-      method: "GET",
-      path: "/v1/{parent}/clients",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName, filter: filterShape }).strict(),
-      execute: (parsed) => client.listClients(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_create",
-      description: "Create a new client (POST /v1/{parent}/clients).",
-      method: "POST",
-      path: "/v1/{parent}/clients",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.create",
-      inputSchema: z.object({ ...commonShape, parent: resourceName, body: clientSchema.optional() }).strict(),
-      execute: (parsed) => client.createClient(parsed.parent, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_deals_list",
-      description: "List all deals in a proposal (GET /v1/{parent}/deals).",
-      method: "GET",
-      path: "/v1/{parent}/deals",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.deals.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName }).strict(),
-      execute: (parsed) => client.listDeals(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_deals_batch_update",
-      description: "Batch update multiple deals in the same proposal (POST /v1/{parent}/deals:batchUpdate).",
-      method: "POST",
-      path: "/v1/{parent}/deals:batchUpdate",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.deals.batchUpdate",
-      inputSchema: z
-        .object({ ...commonShape, parent: resourceName, body: batchUpdateDealsSchema.optional() })
-        .strict(),
-      execute: (parsed) => client.batchUpdateDeals(parsed.parent, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_finalized_deals_list",
-      description: "List finalized deals for a buyer or bidder (GET /v1/{parent}/finalizedDeals).",
-      method: "GET",
-      path: "/v1/{parent}/finalizedDeals",
-      operationId: "authorizedbuyersmarketplace.buyers.finalizedDeals.list",
-      inputSchema: z
-        .object({
-          ...commonShape,
-          ...pageShape,
-          parent: resourceName,
-          filter: filterShape,
-          orderBy: z.string().max(256).optional(),
-        })
-        .strict(),
-      execute: (parsed) => client.listFinalizedDeals(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_list",
-      description: "List proposals owned by a buyer (GET /v1/{parent}/proposals).",
-      method: "GET",
-      path: "/v1/{parent}/proposals",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName, filter: filterShape }).strict(),
-      execute: (parsed) => client.listProposals(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_publisher_profiles_list",
-      description: "List publisher profiles visible to a buyer (GET /v1/{parent}/publisherProfiles).",
-      method: "GET",
-      path: "/v1/{parent}/publisherProfiles",
-      operationId: "authorizedbuyersmarketplace.buyers.publisherProfiles.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName, filter: filterShape }).strict(),
-      execute: (parsed) => client.listPublisherProfiles(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_users_list",
-      description: "List all client users of a client (GET /v1/{parent}/users).",
-      method: "GET",
-      path: "/v1/{parent}/users",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.users.list",
-      inputSchema: z.object({ ...commonShape, ...pageShape, parent: resourceName }).strict(),
-      execute: (parsed) => client.listClientUsers(parsed.parent, parsed),
-    }),
-    defineTool({
-      name: "buyers_clients_users_create",
-      description: "Create a new client user in INVITED state (POST /v1/{parent}/users).",
-      method: "POST",
-      path: "/v1/{parent}/users",
-      operationId: "authorizedbuyersmarketplace.buyers.clients.users.create",
-      inputSchema: z.object({ ...commonShape, parent: resourceName, body: clientUserSchema.optional() }).strict(),
-      execute: (parsed) => client.createClientUser(parsed.parent, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_add_note",
-      description: "Create a note for a proposal and send it to the seller (POST /v1/{proposal}:addNote).",
-      method: "POST",
-      path: "/v1/{proposal}:addNote",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.addNote",
-      inputSchema: z.object({ ...commonShape, proposal: resourceName, body: addNoteSchema.optional() }).strict(),
-      execute: (parsed) => client.addNote(parsed.proposal, parsed.body, parsed),
-    }),
-    defineTool({
-      name: "buyers_proposals_cancel_negotiation",
-      description: "Cancel an ongoing negotiation on a proposal (POST /v1/{proposal}:cancelNegotiation).",
-      method: "POST",
-      path: "/v1/{proposal}:cancelNegotiation",
-      operationId: "authorizedbuyersmarketplace.buyers.proposals.cancelNegotiation",
-      inputSchema: z.object({ ...commonShape, proposal: resourceName, body: emptyBodySchema.optional() }).strict(),
-      execute: (parsed) => client.cancelNegotiation(parsed.proposal, {}, parsed),
-    }),
-  ];
+  return ENDPOINT_ROWS.map((row) => {
+    const [method, path, suffix] = row;
+    const inputSchema = toolSchema(row);
+    return {
+      name: toolName(suffix),
+      description: `${describeSuffix(suffix)} (${method} ${path}).`,
+      method,
+      path,
+      operationId: OP_PREFIX + suffix,
+      inputSchema,
+      handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          assertInputBudget(input);
+        } catch (error) {
+          return errorResult(error);
+        }
+        const parsed = inputSchema.safeParse(input);
+        if (!parsed.success) {
+          return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+        }
+        try {
+          return textResult(await toolExecute(client, row, parsed.data));
+        } catch (error) {
+          return errorResult(error);
+        }
+      },
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */

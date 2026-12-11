@@ -3,26 +3,25 @@
  * (`apisguru-apis-googleapis.com-authorizedbuyersmarketplace-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every operation is one row of a table; a single generic request path drives
- * all of them.
+ * Every operation is one tuple of a table; a single generic request path
+ * drives all of them.
  */
+import { buildUrl, pathKeys } from "./buildurl.part";
 import { PART_1 } from "./endpoints/part-1";
 import { PART_2 } from "./endpoints/part-2";
 import {
   ApiError,
   MAX_PAYLOAD_BYTES,
-  MAX_QUERY_VALUE_LENGTH,
   MAX_RESPONSE_BYTES,
   RETRYABLE_STATUS,
   abortError,
   assertSafePayload,
   byteLength,
-  encodePathParam,
   parseBody,
   sanitizeHeader,
   sleep,
 } from "./http";
-import type { EndpointSpec } from "./types";
+import type { EndpointRow, EndpointSpec, PathParams, QueryValue } from "./row";
 import type {
   AcceptProposalRequest,
   AddCreativeRequest,
@@ -51,7 +50,8 @@ import type {
   UnsubscribeClientsRequest,
 } from "./types";
 
-export type { EndpointSpec };
+export type { EndpointRow, EndpointSpec, PathParams, QueryValue };
+export { PLACEHOLDER, pathKeys } from "./buildurl.part";
 export {
   ApiError,
   MAX_NESTING_DEPTH,
@@ -65,32 +65,24 @@ export {
   sanitizeHeader,
 } from "./http";
 
-/** One table row: an OpenAPI operation plus the SDK method name bound to it. */
-export interface EndpointRow extends EndpointSpec {
-  readonly name: string;
-}
+/** Shared prefix of every operationId in the OpenAPI document. */
+export const OP_PREFIX = "authorizedbuyersmarketplace.buyers.";
 
 /** Every operation of the OpenAPI document, in document order. */
 export const ENDPOINT_ROWS: readonly EndpointRow[] = [...PART_1, ...PART_2];
 
 /** 100% of the operations defined in the OpenAPI document (27 endpoints). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map((row) => ({
-  method: row.method,
-  path: row.path,
-  operationId: row.operationId,
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(([method, path, suffix]) => ({
+  method,
+  path,
+  operationId: OP_PREFIX + suffix,
 }));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
 /** Query-string parameters of one call. */
 export type QueryParams = Readonly<Record<string, QueryValue>>;
-
-/** Path parameters of one call, keyed by the `{placeholder}` name. */
-export type PathParams = Readonly<Record<string, string>>;
 
 /** Google API "system parameters" accepted by every operation. */
 export interface CommonQuery {
@@ -143,31 +135,6 @@ export interface ClientOptions {
 
 const DEFAULT_BASE_URL = "https://authorizedbuyersmarketplace.googleapis.com";
 
-/** camelCase option names mapped to their wire (query-string) names. */
-const WIRE_KEYS: Readonly<Record<string, string>> = {
-  xgafv: "$.xgafv",
-  accessToken: "access_token",
-  oauthToken: "oauth_token",
-  uploadProtocol: "upload_protocol",
-};
-
-/** `{placeholder}` names of a path template. */
-export function pathKeys(path: string): readonly string[] {
-  return Array.from(path.matchAll(/\{([^}]+)\}/g), (match) => match[1] ?? "");
-}
-
-/** Map camelCase option names onto their wire names. */
-function wireQuery(query: QueryParams | undefined): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  if (query === undefined) {
-    return out;
-  }
-  for (const [key, value] of Object.entries(query)) {
-    out[WIRE_KEYS[key] ?? key] = value;
-  }
-  return out;
-}
-
 /** Signature shared by every generated SDK method. */
 type EndpointMethod = (params: PathParams | string, a?: unknown, b?: unknown, c?: unknown) => Promise<unknown>;
 
@@ -197,39 +164,7 @@ export class AuthorizedBuyersMarketplaceClient {
 
   /** Expand `{param}` placeholders and build a same-origin URL. */
   buildUrl(path: string, pathParams: PathParams = {}, query: QueryParams = {}): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    if (base.username !== "" || base.password !== "") {
-      throw new Error("Credentials in the base URL are not allowed");
-    }
-    const expanded = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
-      if (value === undefined || value === "") {
-        throw new Error(`Missing path parameter: ${key}`);
-      }
-      return encodePathParam(key, value);
-    });
-    const prefix = base.pathname.replace(/\/+$/, "");
-    const url = new URL(`${base.origin}${prefix}${expanded.startsWith("/") ? expanded : `/${expanded}`}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query)) {
-      if (value === undefined || value === null || value === "") {
-        continue;
-      }
-      const text = String(value);
-      if (text.length > MAX_QUERY_VALUE_LENGTH) {
-        throw new Error(`Query parameter too long: ${key}`);
-      }
-      if (/[\u0000\r\n]/.test(text)) {
-        throw new Error(`Invalid control character in query parameter: ${key}`);
-      }
-      url.searchParams.set(key, text);
-    }
-    return url;
+    return buildUrl(this.baseUrl, path, pathParams, query);
   }
 
   /**
@@ -238,13 +173,13 @@ export class AuthorizedBuyersMarketplaceClient {
    * arguments are `(params, body, query, options)`; for `GET`/`DELETE` they are
    * `(params, query, options)`.
    */
-  async call<T>(row: EndpointRow, params: PathParams | string, a?: unknown, b?: unknown, c?: unknown): Promise<T> {
-    const read = row.method === "GET" || row.method === "DELETE";
+  call<T>(row: EndpointRow, params: PathParams | string, a?: unknown, b?: unknown, c?: unknown): Promise<T> {
+    const read = row[0][0] !== "P";
     const options = (read ? b : c) as RequestOptions | undefined;
-    const pathParams: PathParams = typeof params === "string" ? { [pathKeys(row.path)[0] ?? ""]: params } : params;
-    return this.request<T>(row.method, row.path, {
+    const pathParams = typeof params === "string" ? { [pathKeys(row[1])[0] ?? ""]: params } : params;
+    return this.request<T>(row[0], row[1], {
       pathParams,
-      query: wireQuery((read ? a : b) as QueryParams | undefined),
+      query: (read ? a : b) as QueryParams | undefined,
       body: read ? undefined : a,
       signal: options?.signal,
     });
@@ -267,22 +202,22 @@ export class AuthorizedBuyersMarketplaceClient {
     if (call.body !== undefined) {
       assertSafePayload(call.body);
       payload = JSON.stringify(call.body);
-      if (payload === undefined) {
-        throw new Error("Request body is not JSON serializable");
-      }
       if (byteLength(payload) > MAX_PAYLOAD_BYTES) {
         throw new Error("Request payload too large");
       }
       headers.set("Content-Type", "application/json");
     }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const response = await this.fetchFn(url, {
+          method,
+          headers,
+          body: payload,
+          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        });
         const text = await response.text();
         if (text.length > MAX_RESPONSE_BYTES) {
           throw new ApiError("Response payload too large", response.status, undefined);
@@ -294,7 +229,8 @@ export class AuthorizedBuyersMarketplaceClient {
         if (!RETRYABLE_STATUS.has(response.status) || attempt === this.maxRetries) {
           throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        await sleep(this.retryDelay(response, attempt));
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -308,18 +244,8 @@ export class AuthorizedBuyersMarketplaceClient {
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
       }
     }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
@@ -357,7 +283,7 @@ export interface AuthorizedBuyersMarketplaceClient {
 const prototype = AuthorizedBuyersMarketplaceClient.prototype as unknown as Record<string, EndpointMethod>;
 
 for (const row of ENDPOINT_ROWS) {
-  prototype[row.name] = function (
+  prototype[row[3]] = function (
     this: AuthorizedBuyersMarketplaceClient,
     params: PathParams | string,
     a?: unknown,

@@ -5,6 +5,7 @@
  * Everything here is erased at compile time, so it costs nothing in the
  * shipped bundle.
  */
+export type { EndpointRow, EndpointSpec } from "./row";
 
 /** Loose JSON object used for request payloads. */
 export type JsonObject = Record<string, unknown>;
@@ -288,11 +289,4 @@ export interface PauseFinalizedDealRequest {
 
 export interface AddNoteRequest {
   readonly note?: Note;
-}
-
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
 }
