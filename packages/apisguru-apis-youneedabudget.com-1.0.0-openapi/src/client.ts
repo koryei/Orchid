@@ -3,6 +3,9 @@
  * (`apisguru-apis-youneedabudget.com-1.0.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is declared once in a compact route table; the typed client
+ * methods are generated from it on the prototype, which keeps the minified
+ * gzipped bundle far below 5 KB.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,88 +15,49 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/budgets", operationId: "getBudgets" },
-  { method: "GET", path: "/budgets/{budget_id}", operationId: "getBudgetById" },
-  { method: "GET", path: "/budgets/{budget_id}/accounts", operationId: "getAccounts" },
-  { method: "POST", path: "/budgets/{budget_id}/accounts", operationId: "createAccount" },
-  { method: "GET", path: "/budgets/{budget_id}/accounts/{account_id}", operationId: "getAccountById" },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/accounts/{account_id}/transactions",
-    operationId: "getTransactionsByAccount",
-  },
-  { method: "GET", path: "/budgets/{budget_id}/categories", operationId: "getCategories" },
-  { method: "GET", path: "/budgets/{budget_id}/categories/{category_id}", operationId: "getCategoryById" },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/categories/{category_id}/transactions",
-    operationId: "getTransactionsByCategory",
-  },
-  { method: "GET", path: "/budgets/{budget_id}/months", operationId: "getBudgetMonths" },
-  { method: "GET", path: "/budgets/{budget_id}/months/{month}", operationId: "getBudgetMonth" },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/months/{month}/categories/{category_id}",
-    operationId: "getMonthCategoryById",
-  },
-  {
-    method: "PATCH",
-    path: "/budgets/{budget_id}/months/{month}/categories/{category_id}",
-    operationId: "updateMonthCategory",
-  },
-  { method: "GET", path: "/budgets/{budget_id}/payee_locations", operationId: "getPayeeLocations" },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/payee_locations/{payee_location_id}",
-    operationId: "getPayeeLocationById",
-  },
-  { method: "GET", path: "/budgets/{budget_id}/payees", operationId: "getPayees" },
-  { method: "GET", path: "/budgets/{budget_id}/payees/{payee_id}", operationId: "getPayeeById" },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/payees/{payee_id}/payee_locations",
-    operationId: "getPayeeLocationsByPayee",
-  },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/payees/{payee_id}/transactions",
-    operationId: "getTransactionsByPayee",
-  },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/scheduled_transactions",
-    operationId: "getScheduledTransactions",
-  },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/scheduled_transactions/{scheduled_transaction_id}",
-    operationId: "getScheduledTransactionById",
-  },
-  { method: "GET", path: "/budgets/{budget_id}/settings", operationId: "getBudgetSettingsById" },
-  { method: "GET", path: "/budgets/{budget_id}/transactions", operationId: "getTransactions" },
-  { method: "PATCH", path: "/budgets/{budget_id}/transactions", operationId: "updateTransactions" },
-  { method: "POST", path: "/budgets/{budget_id}/transactions", operationId: "createTransaction" },
-  { method: "POST", path: "/budgets/{budget_id}/transactions/bulk", operationId: "bulkCreateTransactions" },
-  { method: "POST", path: "/budgets/{budget_id}/transactions/import", operationId: "importTransactions" },
-  {
-    method: "DELETE",
-    path: "/budgets/{budget_id}/transactions/{transaction_id}",
-    operationId: "deleteTransaction",
-  },
-  {
-    method: "GET",
-    path: "/budgets/{budget_id}/transactions/{transaction_id}",
-    operationId: "getTransactionById",
-  },
-  {
-    method: "PUT",
-    path: "/budgets/{budget_id}/transactions/{transaction_id}",
-    operationId: "updateTransaction",
-  },
-  { method: "GET", path: "/user", operationId: "getUser" },
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/budgets", "getBudgets"],
+  ["GET", "/budgets/{budget_id}", "getBudgetById"],
+  ["GET", "/budgets/{budget_id}/accounts", "getAccounts"],
+  ["POST", "/budgets/{budget_id}/accounts", "createAccount"],
+  ["GET", "/budgets/{budget_id}/accounts/{account_id}", "getAccountById"],
+  ["GET", "/budgets/{budget_id}/accounts/{account_id}/transactions", "getTransactionsByAccount"],
+  ["GET", "/budgets/{budget_id}/categories", "getCategories"],
+  ["GET", "/budgets/{budget_id}/categories/{category_id}", "getCategoryById"],
+  ["GET", "/budgets/{budget_id}/categories/{category_id}/transactions", "getTransactionsByCategory"],
+  ["GET", "/budgets/{budget_id}/months", "getBudgetMonths"],
+  ["GET", "/budgets/{budget_id}/months/{month}", "getBudgetMonth"],
+  ["GET", "/budgets/{budget_id}/months/{month}/categories/{category_id}", "getMonthCategoryById"],
+  ["PATCH", "/budgets/{budget_id}/months/{month}/categories/{category_id}", "updateMonthCategory"],
+  ["GET", "/budgets/{budget_id}/payee_locations", "getPayeeLocations"],
+  ["GET", "/budgets/{budget_id}/payee_locations/{payee_location_id}", "getPayeeLocationById"],
+  ["GET", "/budgets/{budget_id}/payees", "getPayees"],
+  ["GET", "/budgets/{budget_id}/payees/{payee_id}", "getPayeeById"],
+  ["GET", "/budgets/{budget_id}/payees/{payee_id}/payee_locations", "getPayeeLocationsByPayee"],
+  ["GET", "/budgets/{budget_id}/payees/{payee_id}/transactions", "getTransactionsByPayee"],
+  ["GET", "/budgets/{budget_id}/scheduled_transactions", "getScheduledTransactions"],
+  ["GET", "/budgets/{budget_id}/scheduled_transactions/{scheduled_transaction_id}", "getScheduledTransactionById"],
+  ["GET", "/budgets/{budget_id}/settings", "getBudgetSettingsById"],
+  ["GET", "/budgets/{budget_id}/transactions", "getTransactions"],
+  ["PATCH", "/budgets/{budget_id}/transactions", "updateTransactions"],
+  ["POST", "/budgets/{budget_id}/transactions", "createTransaction"],
+  ["POST", "/budgets/{budget_id}/transactions/bulk", "bulkCreateTransactions"],
+  ["POST", "/budgets/{budget_id}/transactions/import", "importTransactions"],
+  ["DELETE", "/budgets/{budget_id}/transactions/{transaction_id}", "deleteTransaction"],
+  ["GET", "/budgets/{budget_id}/transactions/{transaction_id}", "getTransactionById"],
+  ["PUT", "/budgets/{budget_id}/transactions/{transaction_id}", "updateTransaction"],
+  ["GET", "/user", "getUser"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Query-string parameters understood by this API. */
+const QUERY_KEYS: readonly string[] = ["include_accounts", "last_knowledge_of_server", "since_date", "type"];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -360,7 +324,7 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://api.ynab.com/v1";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 502, 503, 504];
 const PATH_PARAM = /\{([^}]+)\}/g;
 
 function sanitizeHeaderValue(value: string): string {
@@ -390,13 +354,13 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
+function fillPath(template: string, params: Readonly<Record<string, unknown>>): string {
   return template.replace(PATH_PARAM, (_match, key: string) => {
     const value = params[key];
-    if (value === undefined) {
+    if (value === undefined || value === null) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(String(value));
   });
 }
 
@@ -405,6 +369,12 @@ interface RequestConfig {
   readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
+
+/** Arguments accepted by every generated client method. */
+type CallParams = Readonly<Record<string, unknown>>;
+
+/** Shape of a generated prototype method. */
+type GeneratedMethod = (params?: CallParams, options?: RequestOptions) => Promise<unknown>;
 
 /**
  * Typed client for the YNAB API.
@@ -415,6 +385,7 @@ interface RequestConfig {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -423,7 +394,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+    this.baseUrl = base;
+    this.origin = new URL(base).origin;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -434,14 +407,11 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -452,455 +422,31 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /budgets` — budgets with summary information. */
-  getBudgets(
-    params: { readonly include_accounts?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ budgets: BudgetSummary[]; default_budget?: BudgetSummary }>> {
-    return this.request("GET", "/budgets", {
-      query: { include_accounts: params.include_accounts },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}` — single budget with all related entities. */
-  getBudgetById(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ budget: BudgetSummary; server_knowledge: number }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}", { budget_id: params.budget_id }), {
-      query: { last_knowledge_of_server: params.last_knowledge_of_server },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/accounts` — all accounts of a budget. */
-  getAccounts(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ accounts: Account[]; server_knowledge: number }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}/accounts", { budget_id: params.budget_id }), {
-      query: { last_knowledge_of_server: params.last_knowledge_of_server },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /budgets/{budget_id}/accounts` — create a new account. */
-  createAccount(
-    params: { readonly budget_id: string; readonly account: SaveAccount },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ account: Account }>> {
-    return this.request("POST", fillPath("/budgets/{budget_id}/accounts", { budget_id: params.budget_id }), {
-      body: { account: params.account },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/accounts/{account_id}` — single account. */
-  getAccountById(
-    params: { readonly budget_id: string; readonly account_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ account: Account }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/accounts/{account_id}", {
-        budget_id: params.budget_id,
-        account_id: params.account_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/accounts/{account_id}/transactions` — account transactions. */
-  getTransactionsByAccount(
-    params: { readonly budget_id: string; readonly account_id: string } & TransactionFilterParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/accounts/{account_id}/transactions", {
-        budget_id: params.budget_id,
-        account_id: params.account_id,
-      }),
-      {
-        query: {
-          since_date: params.since_date,
-          type: params.type,
-          last_knowledge_of_server: params.last_knowledge_of_server,
-        },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/categories` — categories grouped by category group. */
-  getCategories(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ category_groups: CategoryGroupWithCategories[]; server_knowledge: number }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}/categories", { budget_id: params.budget_id }), {
-      query: { last_knowledge_of_server: params.last_knowledge_of_server },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/categories/{category_id}` — single category. */
-  getCategoryById(
-    params: { readonly budget_id: string; readonly category_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ category: Category }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/categories/{category_id}", {
-        budget_id: params.budget_id,
-        category_id: params.category_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/categories/{category_id}/transactions` — category transactions. */
-  getTransactionsByCategory(
-    params: { readonly budget_id: string; readonly category_id: string } & TransactionFilterParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/categories/{category_id}/transactions", {
-        budget_id: params.budget_id,
-        category_id: params.category_id,
-      }),
-      {
-        query: {
-          since_date: params.since_date,
-          type: params.type,
-          last_knowledge_of_server: params.last_knowledge_of_server,
-        },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/months` — all budget months. */
-  getBudgetMonths(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ months: MonthSummary[]; server_knowledge: number }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}/months", { budget_id: params.budget_id }), {
-      query: { last_knowledge_of_server: params.last_knowledge_of_server },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/months/{month}` — single budget month. */
-  getBudgetMonth(
-    params: { readonly budget_id: string; readonly month: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ month: MonthSummary }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/months/{month}", {
-        budget_id: params.budget_id,
-        month: params.month,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/months/{month}/categories/{category_id}` — month category. */
-  getMonthCategoryById(
-    params: { readonly budget_id: string; readonly month: string; readonly category_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ category: Category }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/months/{month}/categories/{category_id}", {
-        budget_id: params.budget_id,
-        month: params.month,
-        category_id: params.category_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PATCH /budgets/{budget_id}/months/{month}/categories/{category_id}` — update the budgeted amount. */
-  updateMonthCategory(
-    params: {
-      readonly budget_id: string;
-      readonly month: string;
-      readonly category_id: string;
-      readonly category: SaveMonthCategory;
-    },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ category: Category; server_knowledge: number }>> {
-    return this.request(
-      "PATCH",
-      fillPath("/budgets/{budget_id}/months/{month}/categories/{category_id}", {
-        budget_id: params.budget_id,
-        month: params.month,
-        category_id: params.category_id,
-      }),
-      { body: { category: params.category }, signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/payee_locations` — all payee locations. */
-  getPayeeLocations(
-    params: { readonly budget_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ payee_locations: PayeeLocation[] }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/payee_locations", { budget_id: params.budget_id }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/payee_locations/{payee_location_id}` — single payee location. */
-  getPayeeLocationById(
-    params: { readonly budget_id: string; readonly payee_location_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ payee_location: PayeeLocation }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/payee_locations/{payee_location_id}", {
-        budget_id: params.budget_id,
-        payee_location_id: params.payee_location_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/payees` — all payees. */
-  getPayees(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ payees: Payee[]; server_knowledge: number }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}/payees", { budget_id: params.budget_id }), {
-      query: { last_knowledge_of_server: params.last_knowledge_of_server },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/payees/{payee_id}` — single payee. */
-  getPayeeById(
-    params: { readonly budget_id: string; readonly payee_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ payee: Payee }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/payees/{payee_id}", {
-        budget_id: params.budget_id,
-        payee_id: params.payee_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/payees/{payee_id}/payee_locations` — locations of one payee. */
-  getPayeeLocationsByPayee(
-    params: { readonly budget_id: string; readonly payee_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ payee_locations: PayeeLocation[] }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/payees/{payee_id}/payee_locations", {
-        budget_id: params.budget_id,
-        payee_id: params.payee_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/payees/{payee_id}/transactions` — payee transactions. */
-  getTransactionsByPayee(
-    params: { readonly budget_id: string; readonly payee_id: string } & TransactionFilterParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/payees/{payee_id}/transactions", {
-        budget_id: params.budget_id,
-        payee_id: params.payee_id,
-      }),
-      {
-        query: {
-          since_date: params.since_date,
-          type: params.type,
-          last_knowledge_of_server: params.last_knowledge_of_server,
-        },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/scheduled_transactions` — all scheduled transactions. */
-  getScheduledTransactions(
-    params: { readonly budget_id: string } & DeltaParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ scheduled_transactions: ScheduledTransactionSummary[]; server_knowledge: number }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/scheduled_transactions", { budget_id: params.budget_id }),
-      {
-        query: { last_knowledge_of_server: params.last_knowledge_of_server },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/scheduled_transactions/{scheduled_transaction_id}` — one scheduled transaction. */
-  getScheduledTransactionById(
-    params: { readonly budget_id: string; readonly scheduled_transaction_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ scheduled_transaction: ScheduledTransactionSummary }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/scheduled_transactions/{scheduled_transaction_id}", {
-        budget_id: params.budget_id,
-        scheduled_transaction_id: params.scheduled_transaction_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/settings` — budget settings. */
-  getBudgetSettingsById(
-    params: { readonly budget_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ settings: BudgetSettings }>> {
-    return this.request("GET", fillPath("/budgets/{budget_id}/settings", { budget_id: params.budget_id }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /budgets/{budget_id}/transactions` — budget transactions. */
-  getTransactions(
-    params: { readonly budget_id: string } & TransactionFilterParams,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/transactions", { budget_id: params.budget_id }),
-      {
-        query: {
-          since_date: params.since_date,
-          type: params.type,
-          last_knowledge_of_server: params.last_knowledge_of_server,
-        },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `PATCH /budgets/{budget_id}/transactions` — update multiple transactions by id or import_id. */
-  updateTransactions(
-    params: { readonly budget_id: string; readonly transactions: readonly SaveTransactionWithId[] },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction_ids: string[]; server_knowledge: number }>> {
-    return this.request(
-      "PATCH",
-      fillPath("/budgets/{budget_id}/transactions", { budget_id: params.budget_id }),
-      { body: { transactions: params.transactions }, signal: options.signal }
-    );
-  }
-
-  /** `POST /budgets/{budget_id}/transactions` — create one or many transactions. */
-  createTransaction(
-    params: { readonly budget_id: string } & PostTransactionsWrapper,
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction_ids: string[]; server_knowledge: number }>> {
-    const body: PostTransactionsWrapper = {};
-    const payload: { transaction?: SaveTransaction; transactions?: readonly SaveTransaction[] } = body;
-    if (params.transaction !== undefined) {
-      payload.transaction = params.transaction;
+  static {
+    const proto = OrchidClient.prototype as unknown as Record<string, GeneratedMethod>;
+    for (const [method, path, operationId] of ROUTES) {
+      proto[operationId] = function (
+        this: OrchidClient,
+        params: CallParams = {},
+        options: RequestOptions = {}
+      ): Promise<unknown> {
+        const { signal, ...rest } = params;
+        const query: Record<string, QueryValue> = {};
+        const body: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(rest)) {
+          if (QUERY_KEYS.includes(key)) {
+            query[key] = value as QueryValue;
+          } else if (!path.includes(`{${key}}`)) {
+            body[key] = value;
+          }
+        }
+        return this.request(method, fillPath(path, rest), {
+          query,
+          body: Object.keys(body).length > 0 ? body : undefined,
+          signal: options.signal ?? (signal as AbortSignal | undefined),
+        });
+      };
     }
-    if (params.transactions !== undefined) {
-      payload.transactions = params.transactions;
-    }
-    return this.request(
-      "POST",
-      fillPath("/budgets/{budget_id}/transactions", { budget_id: params.budget_id }),
-      { body: payload, signal: options.signal }
-    );
-  }
-
-  /** `POST /budgets/{budget_id}/transactions/bulk` — legacy bulk create. */
-  bulkCreateTransactions(
-    params: { readonly budget_id: string; readonly transactions: readonly SaveTransaction[] },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ bulk: { transaction_ids: string[]; duplicate_import_ids: string[] } }>> {
-    return this.request(
-      "POST",
-      fillPath("/budgets/{budget_id}/transactions/bulk", { budget_id: params.budget_id }),
-      { body: { transactions: params.transactions }, signal: options.signal }
-    );
-  }
-
-  /** `POST /budgets/{budget_id}/transactions/import` — import from linked accounts. */
-  importTransactions(
-    params: { readonly budget_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction_ids: string[] }>> {
-    return this.request(
-      "POST",
-      fillPath("/budgets/{budget_id}/transactions/import", { budget_id: params.budget_id }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `DELETE /budgets/{budget_id}/transactions/{transaction_id}` — delete a transaction. */
-  deleteTransaction(
-    params: { readonly budget_id: string; readonly transaction_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>> {
-    return this.request(
-      "DELETE",
-      fillPath("/budgets/{budget_id}/transactions/{transaction_id}", {
-        budget_id: params.budget_id,
-        transaction_id: params.transaction_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /budgets/{budget_id}/transactions/{transaction_id}` — single transaction. */
-  getTransactionById(
-    params: { readonly budget_id: string; readonly transaction_id: string },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>> {
-    return this.request(
-      "GET",
-      fillPath("/budgets/{budget_id}/transactions/{transaction_id}", {
-        budget_id: params.budget_id,
-        transaction_id: params.transaction_id,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT /budgets/{budget_id}/transactions/{transaction_id}` — update one transaction. */
-  updateTransaction(
-    params: {
-      readonly budget_id: string;
-      readonly transaction_id: string;
-      readonly transaction: SaveTransaction;
-    },
-    options: RequestOptions = {}
-  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>> {
-    return this.request(
-      "PUT",
-      fillPath("/budgets/{budget_id}/transactions/{transaction_id}", {
-        budget_id: params.budget_id,
-        transaction_id: params.transaction_id,
-      }),
-      { body: { transaction: params.transaction }, signal: options.signal }
-    );
-  }
-
-  /** `GET /user` — authenticated user information. */
-  getUser(options: RequestOptions = {}): Promise<DataEnvelope<{ user: User }>> {
-    return this.request("GET", "/user", { signal: options.signal });
   }
 
   private async request<T>(method: string, path: string, config: RequestConfig = {}): Promise<T> {
@@ -931,13 +477,12 @@ export class OrchidClient {
           body: hasBody ? JSON.stringify(config.body) : undefined,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -965,6 +510,174 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/**
+ * Typed surface of {@link OrchidClient}: exactly one method per OpenAPI
+ * operation, all implemented by the generated dispatcher above.
+ */
+export interface OrchidClient {
+  /** `GET /budgets` — budgets with summary information. */
+  getBudgets(
+    params?: { readonly include_accounts?: boolean },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ budgets: BudgetSummary[]; default_budget?: BudgetSummary }>>;
+  /** `GET /budgets/{budget_id}` — single budget with all related entities. */
+  getBudgetById(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ budget: BudgetSummary; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/accounts` — all accounts of a budget. */
+  getAccounts(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ accounts: Account[]; server_knowledge: number }>>;
+  /** `POST /budgets/{budget_id}/accounts` — create a new account. */
+  createAccount(
+    params: { readonly budget_id: string; readonly account: SaveAccount },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ account: Account }>>;
+  /** `GET /budgets/{budget_id}/accounts/{account_id}` — single account. */
+  getAccountById(
+    params: { readonly budget_id: string; readonly account_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ account: Account }>>;
+  /** `GET /budgets/{budget_id}/accounts/{account_id}/transactions` — account transactions. */
+  getTransactionsByAccount(
+    params: { readonly budget_id: string; readonly account_id: string } & TransactionFilterParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/categories` — categories grouped by category group. */
+  getCategories(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ category_groups: CategoryGroupWithCategories[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/categories/{category_id}` — single category. */
+  getCategoryById(
+    params: { readonly budget_id: string; readonly category_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ category: Category }>>;
+  /** `GET /budgets/{budget_id}/categories/{category_id}/transactions` — category transactions. */
+  getTransactionsByCategory(
+    params: { readonly budget_id: string; readonly category_id: string } & TransactionFilterParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/months` — all budget months. */
+  getBudgetMonths(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ months: MonthSummary[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/months/{month}` — single budget month. */
+  getBudgetMonth(
+    params: { readonly budget_id: string; readonly month: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ month: MonthSummary }>>;
+  /** `GET /budgets/{budget_id}/months/{month}/categories/{category_id}` — month category. */
+  getMonthCategoryById(
+    params: { readonly budget_id: string; readonly month: string; readonly category_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ category: Category }>>;
+  /** `PATCH /budgets/{budget_id}/months/{month}/categories/{category_id}` — update the budgeted amount. */
+  updateMonthCategory(
+    params: {
+      readonly budget_id: string;
+      readonly month: string;
+      readonly category_id: string;
+      readonly category: SaveMonthCategory;
+    },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ category: Category; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/payee_locations` — all payee locations. */
+  getPayeeLocations(
+    params: { readonly budget_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ payee_locations: PayeeLocation[] }>>;
+  /** `GET /budgets/{budget_id}/payee_locations/{payee_location_id}` — single payee location. */
+  getPayeeLocationById(
+    params: { readonly budget_id: string; readonly payee_location_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ payee_location: PayeeLocation }>>;
+  /** `GET /budgets/{budget_id}/payees` — all payees. */
+  getPayees(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ payees: Payee[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/payees/{payee_id}` — single payee. */
+  getPayeeById(
+    params: { readonly budget_id: string; readonly payee_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ payee: Payee }>>;
+  /** `GET /budgets/{budget_id}/payees/{payee_id}/payee_locations` — locations of one payee. */
+  getPayeeLocationsByPayee(
+    params: { readonly budget_id: string; readonly payee_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ payee_locations: PayeeLocation[] }>>;
+  /** `GET /budgets/{budget_id}/payees/{payee_id}/transactions` — payee transactions. */
+  getTransactionsByPayee(
+    params: { readonly budget_id: string; readonly payee_id: string } & TransactionFilterParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/scheduled_transactions` — all scheduled transactions. */
+  getScheduledTransactions(
+    params: { readonly budget_id: string } & DeltaParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ scheduled_transactions: ScheduledTransactionSummary[]; server_knowledge: number }>>;
+  /** `GET /budgets/{budget_id}/scheduled_transactions/{scheduled_transaction_id}` — one scheduled transaction. */
+  getScheduledTransactionById(
+    params: { readonly budget_id: string; readonly scheduled_transaction_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ scheduled_transaction: ScheduledTransactionSummary }>>;
+  /** `GET /budgets/{budget_id}/settings` — budget settings. */
+  getBudgetSettingsById(
+    params: { readonly budget_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ settings: BudgetSettings }>>;
+  /** `GET /budgets/{budget_id}/transactions` — budget transactions. */
+  getTransactions(
+    params: { readonly budget_id: string } & TransactionFilterParams,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transactions: TransactionSummary[]; server_knowledge: number }>>;
+  /** `PATCH /budgets/{budget_id}/transactions` — update multiple transactions by id or import_id. */
+  updateTransactions(
+    params: { readonly budget_id: string; readonly transactions: readonly SaveTransactionWithId[] },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction_ids: string[]; server_knowledge: number }>>;
+  /** `POST /budgets/{budget_id}/transactions` — create one or many transactions. */
+  createTransaction(
+    params: { readonly budget_id: string } & PostTransactionsWrapper,
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction_ids: string[]; server_knowledge: number }>>;
+  /** `POST /budgets/{budget_id}/transactions/bulk` — legacy bulk create. */
+  bulkCreateTransactions(
+    params: { readonly budget_id: string; readonly transactions: readonly SaveTransaction[] },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ bulk: { transaction_ids: string[]; duplicate_import_ids: string[] } }>>;
+  /** `POST /budgets/{budget_id}/transactions/import` — import from linked accounts. */
+  importTransactions(
+    params: { readonly budget_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction_ids: string[] }>>;
+  /** `DELETE /budgets/{budget_id}/transactions/{transaction_id}` — delete a transaction. */
+  deleteTransaction(
+    params: { readonly budget_id: string; readonly transaction_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>>;
+  /** `GET /budgets/{budget_id}/transactions/{transaction_id}` — single transaction. */
+  getTransactionById(
+    params: { readonly budget_id: string; readonly transaction_id: string },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>>;
+  /** `PUT /budgets/{budget_id}/transactions/{transaction_id}` — update one transaction. */
+  updateTransaction(
+    params: {
+      readonly budget_id: string;
+      readonly transaction_id: string;
+      readonly transaction: SaveTransaction;
+    },
+    options?: RequestOptions
+  ): Promise<DataEnvelope<{ transaction: TransactionSummary }>>;
+  /** `GET /user` — authenticated user information. */
+  getUser(options?: RequestOptions): Promise<DataEnvelope<{ user: User }>>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
