@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS } from "./client";
+import { MAX_PARAM_LENGTH, assertSafeJson } from "./guard";
 import type { EndpointSpec, RequestOptions } from "./types";
 
 /** Text content block returned by an MCP tool handler. */
@@ -67,15 +68,23 @@ export function pathParams(path: string): string[] {
   return [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "").filter((name) => name.length > 0);
 }
 
-/** Build a strict Zod schema from the path parameters of a row. */
+/**
+ * Build a strict Zod schema from the path parameters of a row. Every string is
+ * length-bounded so an oversized payload is refused before it reaches a URL.
+ */
 function inputSchemaFor(endpoint: EndpointSpec): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams(endpoint.path)) {
-    shape[name] = z.string().min(1).describe(PARAM_DOCS[name] ?? `The value of ${name}`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(MAX_PARAM_LENGTH)
+      .describe(PARAM_DOCS[name] ?? `The value of ${name}`);
   }
   shape.apiVersion = z
     .string()
     .min(1)
+    .max(MAX_PARAM_LENGTH)
     .optional()
     .describe("Client API version query parameter, e.g. 2017-04-30-preview");
   if (BODY_OPS.has(endpoint.operationId)) {
@@ -103,6 +112,17 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Refuse a prototype-polluting or oversized body before Zod even parses it. */
+function precheckBody(input: unknown): void {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    return;
+  }
+  const record = input as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(record, "body")) {
+    assertSafeJson(record.body);
+  }
+}
+
 function describeEndpoint(endpoint: EndpointSpec): string {
   return `${endpoint.operationId} from ${endpoint.method} ${endpoint.path}`;
 }
@@ -119,6 +139,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: endpoint.operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          precheckBody(input);
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
           return errorResult(parsed.error);
