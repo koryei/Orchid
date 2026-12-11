@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type ClientOptions,
   type Command,
   type Empty,
@@ -56,19 +57,120 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-androidmanagement-v1-openapi";
 const SERVER_VERSION = "0.1.0";
 
-const nameSchema = z.string().min(1).describe("Resource name, e.g. enterprises/LC0123456/devices/abc");
-const parentSchema = z.string().min(1).describe("Enterprise name in the form enterprises/{enterpriseId}");
+const MAX_NAME_LENGTH = 1024;
+const MAX_TOKEN_LENGTH = 4096;
+const MAX_BODY_DEPTH = 16;
+const MAX_BODY_KEYS = 2048;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set<string>(["__proto__", "prototype", "constructor"]);
+
+/** True when a resource name contains a traversal or control-character segment. */
+function isUnsafeResourceName(value: string): boolean {
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) {
+    return true;
+  }
+  return value.split("/").some((segment) => {
+    const decoded = segment.replace(/%2e/gi, ".").replace(/%2f/gi, "/").replace(/%5c/gi, "\\");
+    return decoded === "" || decoded === "." || decoded === ".." || /[\\/]/.test(decoded);
+  });
+}
+
+/** Maximum nesting depth of a JSON-like value, measured iteratively. */
+function measureDepth(value: unknown): number {
+  let max = 0;
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    if (current.depth > max) {
+      max = current.depth;
+    }
+    if (current.node === null || typeof current.node !== "object") {
+      continue;
+    }
+    if (Array.isArray(current.node)) {
+      for (const item of current.node) {
+        stack.push({ node: item, depth: current.depth + 1 });
+      }
+    } else {
+      for (const entry of Object.values(current.node as Record<string, unknown>)) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    }
+  }
+  return max;
+}
+
+/** Count keys and detect prototype-polluting property names. */
+function inspectObject(root: unknown): { keys: number; polluted: boolean } {
+  let keys = 0;
+  let polluted = false;
+  const seen = new Set<object>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (seen.has(node as object)) {
+      continue;
+    }
+    seen.add(node as object);
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push(item);
+      }
+      continue;
+    }
+    for (const key of Object.keys(node as Record<string, unknown>)) {
+      keys += 1;
+      if (FORBIDDEN_KEYS.has(key)) {
+        polluted = true;
+      }
+      stack.push((node as Record<string, unknown>)[key]);
+    }
+  }
+  return { keys, polluted };
+}
+
+function resourceNameSchema(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => !isUnsafeResourceName(value), { message: "Resource name contains an unsafe path segment" })
+    .describe(description);
+}
+
+const parentSchema = resourceNameSchema("Enterprise name in the form enterprises/{enterpriseId}");
 
 const pageFields = {
-  pageSize: z.number().int().positive().optional().describe("Maximum number of results to return"),
-  pageToken: z.string().min(1).optional().describe("Token identifying the next page of results"),
+  pageSize: z.number().int().positive().max(1000).optional().describe("Maximum number of results to return"),
+  pageToken: z.string().min(1).max(MAX_TOKEN_LENGTH).optional().describe("Token identifying the next page of results"),
 };
 
-const jsonObject = z.record(z.unknown());
+const boundedString = (max: number) => z.string().max(max);
+
+const jsonObject = z
+  .preprocess((raw) => {
+    const { keys, polluted } = inspectObject(raw);
+    if (polluted) {
+      throw new Error("Prototype-polluting key rejected");
+    }
+    if (keys > MAX_BODY_KEYS) {
+      throw new Error("Payload contains too many keys");
+    }
+    if (measureDepth(raw) > MAX_BODY_DEPTH) {
+      throw new Error("Payload nesting depth exceeded");
+    }
+    return raw;
+  }, z.record(z.unknown()))
+  .describe("JSON request body");
 
 const enterprisesListSchema = z
   .object({
-    projectId: z.string().min(1).optional().describe("Cloud project ID of the EMM managing the enterprises"),
+    projectId: boundedString(256).min(1).optional().describe("Cloud project ID of the EMM managing the enterprises"),
     view: z.enum(["ENTERPRISE_VIEW_UNSPECIFIED", "BASIC"]).optional().describe("Which Enterprise fields to return"),
     ...pageFields,
   })
@@ -78,24 +180,25 @@ const enterprisesCreateSchema = z
   .object({
     body: jsonObject.describe("Enterprise resource to create"),
     agreementAccepted: z.boolean().optional().describe("Whether the admin accepted the managed Google Play agreement"),
-    enterpriseToken: z.string().min(1).optional().describe("Enterprise token appended to the callback URL"),
-    projectId: z.string().min(1).optional().describe("Cloud project ID that will own the enterprise"),
-    signupUrlName: z.string().min(1).optional().describe("Name of the SignupUrl used to sign up"),
+    enterpriseToken: boundedString(MAX_TOKEN_LENGTH).min(1).optional().describe("Enterprise token appended to the callback URL"),
+    projectId: boundedString(256).min(1).optional().describe("Cloud project ID that will own the enterprise"),
+    signupUrlName: boundedString(MAX_NAME_LENGTH).min(1).optional().describe("Name of the SignupUrl used to sign up"),
   })
   .strict();
 
 const signupUrlsCreateSchema = z
   .object({
-    callbackUrl: z.string().min(1).optional().describe("URL the admin is redirected to after creating an enterprise"),
-    projectId: z.string().min(1).optional().describe("Cloud project ID that will own the enterprise"),
+    callbackUrl: boundedString(2048).min(1).optional().describe("URL the admin is redirected to after creating an enterprise"),
+    projectId: boundedString(256).min(1).optional().describe("Cloud project ID that will own the enterprise"),
   })
   .strict();
 
 const webAppsDeleteSchema = z
   .object({
-    name: z.string().min(1).describe("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
+    name: resourceNameSchema("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
     wipeDataFlags: z
       .array(z.enum(["WIPE_DATA_FLAG_UNSPECIFIED", "PRESERVE_RESET_PROTECTION_DATA", "WIPE_EXTERNAL_STORAGE"]))
+      .max(3)
       .optional()
       .describe("Flags controlling the device wiping behavior"),
     wipeReasonMessage: z.string().max(200).optional().describe("Short message shown to the user before wiping"),
@@ -104,29 +207,29 @@ const webAppsDeleteSchema = z
 
 const provisioningInfoGetSchema = z
   .object({
-    name: z.string().min(1).describe("The provisioning info identifier: provisioningInfo/{provisioning_info}"),
-    filter: z.string().optional().describe("The standard list filter"),
+    name: resourceNameSchema("The provisioning info identifier: provisioningInfo/{provisioning_info}"),
+    filter: boundedString(1024).optional().describe("The standard list filter"),
     ...pageFields,
   })
   .strict();
 
 const webAppsPatchSchema = z
   .object({
-    name: z.string().min(1).describe("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
+    name: resourceNameSchema("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
     body: jsonObject.describe("WebApp fields to update"),
-    updateMask: z.string().optional().describe("Field mask of the fields to update"),
+    updateMask: boundedString(1024).optional().describe("Field mask of the fields to update"),
   })
   .strict();
 
 const operationsCancelSchema = z
   .object({
-    name: z.string().min(1).describe("The name of the operation resource to cancel"),
+    name: resourceNameSchema("The name of the operation resource to cancel"),
   })
   .strict();
 
 const devicesIssueCommandSchema = z
   .object({
-    name: z.string().min(1).describe("Device name: enterprises/{enterpriseId}/devices/{deviceId}"),
+    name: resourceNameSchema("Device name: enterprises/{enterpriseId}/devices/{deviceId}"),
     body: jsonObject.describe("Command to issue to the device"),
   })
   .strict();
@@ -147,14 +250,15 @@ const webTokensCreateSchema = z.object({ parent: parentSchema, body: jsonObject.
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -395,7 +499,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

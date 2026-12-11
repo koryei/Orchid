@@ -73,3 +73,4 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+export { redactSecrets, sanitizeHeaderName, sanitizeHeaderValue, sanitizePayload } from "./client";
