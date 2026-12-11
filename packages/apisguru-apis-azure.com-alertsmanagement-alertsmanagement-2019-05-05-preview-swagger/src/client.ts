@@ -1,7 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Alerts Management Resource Provider
- * (`apisguru-apis-azure.com-alertsmanagement-alertsmanagement-2019-05-05-preview-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Alerts Management Resource Provider.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -12,94 +10,33 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const ROOT = "/providers/Microsoft.AlertsManagement";
+const SUB = `/subscriptions/{subscriptionId}${ROOT}`;
+const RG = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${ROOT}`;
+const RULE = `${RG}/actionRules/{actionRuleName}`;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/Microsoft.AlertsManagement/alertsMetaData",
-    operationId: "Alerts_MetaData",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.AlertsManagement/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/actionRules",
-    operationId: "ActionRules_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts",
-    operationId: "Alerts_GetAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}",
-    operationId: "Alerts_GetById",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/changestate",
-    operationId: "Alerts_ChangeState",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/history",
-    operationId: "Alerts_GetHistory",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alertsSummary",
-    operationId: "Alerts_GetSummary",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups",
-    operationId: "SmartGroups_GetAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}",
-    operationId: "SmartGroups_GetById",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/changeState",
-    operationId: "SmartGroups_ChangeState",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/history",
-    operationId: "SmartGroups_GetHistory",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules",
-    operationId: "ActionRules_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-    operationId: "ActionRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-    operationId: "ActionRules_GetByName",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-    operationId: "ActionRules_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-    operationId: "ActionRules_CreateUpdate",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
+  [
+    ["GET", `${ROOT}/alertsMetaData`, "Alerts_MetaData"],
+    ["GET", `${ROOT}/operations`, "Operations_List"],
+    ["GET", `${SUB}/actionRules`, "ActionRules_ListBySubscription"],
+    ["GET", `${SUB}/alerts`, "Alerts_GetAll"],
+    ["GET", `${SUB}/alerts/{alertId}`, "Alerts_GetById"],
+    ["POST", `${SUB}/alerts/{alertId}/changestate`, "Alerts_ChangeState"],
+    ["GET", `${SUB}/alerts/{alertId}/history`, "Alerts_GetHistory"],
+    ["GET", `${SUB}/alertsSummary`, "Alerts_GetSummary"],
+    ["GET", `${SUB}/smartGroups`, "SmartGroups_GetAll"],
+    ["GET", `${SUB}/smartGroups/{smartGroupId}`, "SmartGroups_GetById"],
+    ["POST", `${SUB}/smartGroups/{smartGroupId}/changeState`, "SmartGroups_ChangeState"],
+    ["GET", `${SUB}/smartGroups/{smartGroupId}/history`, "SmartGroups_GetHistory"],
+    ["GET", `${RG}/actionRules`, "ActionRules_ListByResourceGroup"],
+    ["DELETE", RULE, "ActionRules_Delete"],
+    ["GET", RULE, "ActionRules_GetByName"],
+    ["PATCH", RULE, "ActionRules_Update"],
+    ["PUT", RULE, "ActionRules_CreateUpdate"],
+  ] as const
+).map(([method, path, operationId]) => ({ method, path, operationId }));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -495,29 +432,29 @@ export interface SmartGroupsListQuery {
 }
 
 /** Parameters identifying a subscription scoped alert. */
-export interface AlertParams {
+export type AlertParams = {
   subscriptionId: string;
   alertId: string;
-}
+};
 
 /** Parameters identifying a subscription scoped smart group. */
-export interface SmartGroupParams {
+export type SmartGroupParams = {
   subscriptionId: string;
   smartGroupId: string;
-}
+};
 
 /** Parameters identifying an action rule resource. */
-export interface ActionRuleParams {
+export type ActionRuleParams = {
   subscriptionId: string;
   resourceGroupName: string;
   actionRuleName: string;
-}
+};
 
 /** Parameters identifying a resource group. */
-export interface ResourceGroupParams {
+export type ResourceGroupParams = {
   subscriptionId: string;
   resourceGroupName: string;
-}
+};
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -534,18 +471,18 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-05-05-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error("Invalid header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function segment(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  if (/[\\/]|\.\./.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -557,26 +494,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
-    return text;
-  }
-}
-
 /**
  * Typed client for the Azure Alerts Management Resource Provider.
  *
  * @example
  * const client = new AlertsManagementClient({ accessToken: process.env.AZURE_TOKEN });
- * const alerts = await client.alertsGetAll({ subscriptionId: SUB }, { severity: "Sev1" });
+ * const alerts = await client.alertsGetAll(SUB, { severity: "Sev1" });
  */
 export class AlertsManagementClient {
   readonly baseUrl: string;
@@ -588,15 +511,15 @@ export class AlertsManagementClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? DEFAULT_BASE_URL;
+    this.apiVersion = o.apiVersion ?? DEFAULT_API_VERSION;
+    this.accessToken = o.accessToken;
+    this.headers = o.headers ?? {};
+    this.timeoutMs = o.timeoutMs ?? 15_000;
+    this.maxRetries = o.maxRetries ?? 2;
+    this.baseDelayMs = o.baseDelayMs ?? 50;
+    this.fetchFn = o.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -606,21 +529,21 @@ export class AlertsManagementClient {
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
+    if (!/^https?:$/.test(base.protocol)) {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return sanitizePathParam(value);
-    });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(
+      pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+        const value = pathParams[key];
+        if (value === undefined) {
+          throw new Error(`Missing required path parameter: ${key}`);
+        }
+        return segment(value);
+      }),
+      base
+    );
     if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new Error("Origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -631,361 +554,209 @@ export class AlertsManagementClient {
   }
 
   /** `GET /providers/Microsoft.AlertsManagement/alertsMetaData` */
-  async alertsMetaData(
-    identifier: MetadataIdentifier,
-    options: RequestOptions = {}
-  ): Promise<AlertsMetaData> {
-    return this.request<AlertsMetaData>(
-      "GET",
-      "/providers/Microsoft.AlertsManagement/alertsMetaData",
-      {},
-      { identifier },
-      undefined,
-      options
-    );
+  alertsMetaData(identifier: MetadataIdentifier, options: RequestOptions = {}): Promise<AlertsMetaData> {
+    return this.req<AlertsMetaData>("GET", `${ROOT}/alertsMetaData`, {}, { identifier }, options);
   }
 
   /** `GET /providers/Microsoft.AlertsManagement/operations` */
-  async operationsList(options: RequestOptions = {}): Promise<OperationsList> {
-    return this.request<OperationsList>(
-      "GET",
-      "/providers/Microsoft.AlertsManagement/operations",
-      {},
-      {},
-      undefined,
-      options
-    );
+  operationsList(options: RequestOptions = {}): Promise<OperationsList> {
+    return this.req<OperationsList>("GET", `${ROOT}/operations`, {}, {}, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/actionRules` */
-  async actionRulesListBySubscription(
+  actionRulesListBySubscription(
     subscriptionId: string,
     query: ActionRulesListQuery = {},
     options: RequestOptions = {}
   ): Promise<ActionRulesList> {
-    return this.request<ActionRulesList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/actionRules",
-      { subscriptionId },
-      { ...query },
-      undefined,
-      options
-    );
+    return this.req<ActionRulesList>("GET", `${SUB}/actionRules`, { subscriptionId }, query, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts` */
-  async alertsGetAll(
+  alertsGetAll(
     subscriptionId: string,
     query: AlertsListQuery = {},
     options: RequestOptions = {}
   ): Promise<AlertsList> {
-    return this.request<AlertsList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts",
-      { subscriptionId },
-      { ...query },
-      undefined,
-      options
-    );
+    return this.req<AlertsList>("GET", `${SUB}/alerts`, { subscriptionId }, query, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}` */
-  async alertsGetById(params: AlertParams, options: RequestOptions = {}): Promise<Alert> {
-    return this.request<Alert>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}",
-      { subscriptionId: params.subscriptionId, alertId: params.alertId },
-      {},
-      undefined,
-      options
-    );
+  alertsGetById(params: AlertParams, options: RequestOptions = {}): Promise<Alert> {
+    return this.req<Alert>("GET", `${SUB}/alerts/{alertId}`, { ...params }, {}, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/changestate` */
-  async alertsChangeState(
-    params: AlertParams,
-    newState: AlertState,
-    options: RequestOptions = {}
-  ): Promise<Alert> {
-    return this.request<Alert>(
+  alertsChangeState(params: AlertParams, newState: AlertState, options: RequestOptions = {}): Promise<Alert> {
+    return this.req<Alert>(
       "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/changestate",
-      { subscriptionId: params.subscriptionId, alertId: params.alertId },
+      `${SUB}/alerts/{alertId}/changestate`,
+      { ...params },
       { newState },
-      undefined,
       options
     );
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/history` */
-  async alertsGetHistory(
-    params: AlertParams,
-    options: RequestOptions = {}
-  ): Promise<AlertModification> {
-    return this.request<AlertModification>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alerts/{alertId}/history",
-      { subscriptionId: params.subscriptionId, alertId: params.alertId },
-      {},
-      undefined,
-      options
-    );
+  alertsGetHistory(params: AlertParams, options: RequestOptions = {}): Promise<AlertModification> {
+    return this.req<AlertModification>("GET", `${SUB}/alerts/{alertId}/history`, { ...params }, {}, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alertsSummary` */
-  async alertsGetSummary(
+  alertsGetSummary(
     subscriptionId: string,
     query: AlertsSummaryQuery,
     options: RequestOptions = {}
   ): Promise<AlertsSummary> {
-    return this.request<AlertsSummary>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/alertsSummary",
-      { subscriptionId },
-      { ...query },
-      undefined,
-      options
-    );
+    return this.req<AlertsSummary>("GET", `${SUB}/alertsSummary`, { subscriptionId }, query, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups` */
-  async smartGroupsGetAll(
+  smartGroupsGetAll(
     subscriptionId: string,
     query: SmartGroupsListQuery = {},
     options: RequestOptions = {}
   ): Promise<SmartGroupsList> {
-    return this.request<SmartGroupsList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups",
-      { subscriptionId },
-      { ...query },
-      undefined,
-      options
-    );
+    return this.req<SmartGroupsList>("GET", `${SUB}/smartGroups`, { subscriptionId }, query, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}` */
-  async smartGroupsGetById(
-    params: SmartGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SmartGroup> {
-    return this.request<SmartGroup>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}",
-      { subscriptionId: params.subscriptionId, smartGroupId: params.smartGroupId },
-      {},
-      undefined,
-      options
-    );
+  smartGroupsGetById(params: SmartGroupParams, options: RequestOptions = {}): Promise<SmartGroup> {
+    return this.req<SmartGroup>("GET", `${SUB}/smartGroups/{smartGroupId}`, { ...params }, {}, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/changeState` */
-  async smartGroupsChangeState(
+  smartGroupsChangeState(
     params: SmartGroupParams,
     newState: AlertState,
     options: RequestOptions = {}
   ): Promise<SmartGroup> {
-    return this.request<SmartGroup>(
+    return this.req<SmartGroup>(
       "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/changeState",
-      { subscriptionId: params.subscriptionId, smartGroupId: params.smartGroupId },
+      `${SUB}/smartGroups/{smartGroupId}/changeState`,
+      { ...params },
       { newState },
-      undefined,
       options
     );
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/history` */
-  async smartGroupsGetHistory(
-    params: SmartGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SmartGroupModification> {
-    return this.request<SmartGroupModification>(
+  smartGroupsGetHistory(params: SmartGroupParams, options: RequestOptions = {}): Promise<SmartGroupModification> {
+    return this.req<SmartGroupModification>(
       "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.AlertsManagement/smartGroups/{smartGroupId}/history",
-      { subscriptionId: params.subscriptionId, smartGroupId: params.smartGroupId },
+      `${SUB}/smartGroups/{smartGroupId}/history`,
+      { ...params },
       {},
-      undefined,
       options
     );
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules` */
-  async actionRulesListByResourceGroup(
+  actionRulesListByResourceGroup(
     params: ResourceGroupParams,
     query: ActionRulesListQuery = {},
     options: RequestOptions = {}
   ): Promise<ActionRulesList> {
-    return this.request<ActionRulesList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules",
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      { ...query },
-      undefined,
-      options
-    );
+    return this.req<ActionRulesList>("GET", `${RG}/actionRules`, { ...params }, query, options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}` */
-  async actionRulesDelete(params: ActionRuleParams, options: RequestOptions = {}): Promise<boolean> {
-    return this.request<boolean>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        actionRuleName: params.actionRuleName,
-      },
-      {},
-      undefined,
-      options
-    );
+  actionRulesDelete(params: ActionRuleParams, options: RequestOptions = {}): Promise<boolean> {
+    return this.req<boolean>("DELETE", RULE, { ...params }, {}, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}` */
-  async actionRulesGetByName(
-    params: ActionRuleParams,
-    options: RequestOptions = {}
-  ): Promise<ActionRule> {
-    return this.request<ActionRule>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        actionRuleName: params.actionRuleName,
-      },
-      {},
-      undefined,
-      options
-    );
+  actionRulesGetByName(params: ActionRuleParams, options: RequestOptions = {}): Promise<ActionRule> {
+    return this.req<ActionRule>("GET", RULE, { ...params }, {}, options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}` */
-  async actionRulesUpdate(
+  actionRulesUpdate(
     params: ActionRuleParams,
     body: PatchObject,
     options: RequestOptions = {}
   ): Promise<ActionRule> {
-    return this.request<ActionRule>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        actionRuleName: params.actionRuleName,
-      },
-      {},
-      body,
-      options
-    );
+    return this.req<ActionRule>("PATCH", RULE, { ...params }, {}, options, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}` */
-  async actionRulesCreateUpdate(
+  actionRulesCreateUpdate(
     params: ActionRuleParams,
     body: ActionRule,
     options: RequestOptions = {}
   ): Promise<ActionRule> {
-    return this.request<ActionRule>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.AlertsManagement/actionRules/{actionRuleName}",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        actionRuleName: params.actionRuleName,
-      },
-      {},
-      body,
-      options
-    );
+    return this.req<ActionRule>("PUT", RULE, { ...params }, {}, options, body);
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private async request<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+  private async req<T>(
+    m: string,
+    p: string,
+    pp: Record<string, PathValue> = {},
+    q: object = {},
+    o: RequestOptions = {},
+    body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      ...query,
-      "api-version": options.apiVersion ?? this.apiVersion,
+    const url = this.buildUrl(p, pp, {
+      ...(q as Record<string, QueryValue>),
+      "api-version": o.apiVersion ?? this.apiVersion,
     });
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    for (let i = 0; ; i += 1) {
+      const retry = i < this.maxRetries;
+      const c = new AbortController();
+      const timer = setTimeout(() => c.abort(), this.timeoutMs);
+      const forward = (): void => c.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        const h = new Headers();
+        for (const [k, v] of Object.entries(this.headers)) {
+          h.set(k, header(v));
         }
-        headers.set("Accept", "application/json");
+        h.set("Accept", "application/json");
         if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
+          h.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          h.set("Authorization", header(`Bearer ${token}`));
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
+        const res = await this.fetchFn(url, {
+          method: m,
+          headers: h,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: controller.signal,
+          signal: c.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const text = await res.text();
+        let parsed: unknown;
+        try {
+          parsed = text ? JSON.parse(text) : undefined;
+        } catch {
+          if (res.ok) {
+            throw new ApiError("Malformed JSON response", res.status, text);
+          }
+          parsed = text;
+        }
 
-        if (response.ok) {
+        if (res.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (retry && RETRYABLE.includes(res.status)) {
+          const after = Number(res.headers.get("Retry-After") ?? 0);
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (i + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${res.status} for ${m} ${p}`, res.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || !retry) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (i + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
