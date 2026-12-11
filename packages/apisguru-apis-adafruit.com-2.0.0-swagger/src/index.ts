@@ -16,6 +16,7 @@ export {
   type Dashboard,
   type DashboardInput,
   type DataInput,
+  type EndpointMethods,
   type EndpointSpec,
   type Feed,
   type FeedData,

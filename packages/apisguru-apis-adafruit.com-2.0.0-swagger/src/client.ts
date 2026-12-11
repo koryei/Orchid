@@ -16,6 +16,37 @@ import {
   redactSecrets,
   serializeBody,
 } from "./security";
+import type {
+  Activity,
+  Block,
+  BlockInput,
+  Call,
+  ChartResponse,
+  ClientOptions,
+  Dashboard,
+  DashboardInput,
+  DataInput,
+  Feed,
+  FeedData,
+  FeedInput,
+  FetchLike,
+  Group,
+  GroupDataInput,
+  GroupInput,
+  PathParams,
+  Permission,
+  PermissionInput,
+  QueryValue,
+  RequestOptions,
+  Throttle,
+  Token,
+  TokenInput,
+  Trigger,
+  TriggerInput,
+  User,
+} from "./types";
+
+export * from "./types";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -24,329 +55,87 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Compact route table entry: `[method, path, operationId, rawFlag?]`. */
-type Route = readonly [string, string, string, number?];
+/** Every path except `/user` and the webhook receivers is user scoped. */
+const U = "/{username}";
 
-const ROUTES: readonly Route[] = [
-  ["GET", "/user", "currentUser"],
-  ["POST", "/webhooks/feed/:token", "createWebhookFeedData"],
-  ["POST", "/webhooks/feed/:token/raw", "createRawWebhookFeedData"],
-  ["DELETE", "/{username}/activities", "destroyActivities"],
-  ["GET", "/{username}/activities", "allActivities"],
-  ["GET", "/{username}/activities/{type}", "getActivity"],
-  ["GET", "/{username}/dashboards", "allDashboards"],
-  ["POST", "/{username}/dashboards", "createDashboard"],
-  ["GET", "/{username}/dashboards/{dashboard_id}/blocks", "allBlocks"],
-  ["POST", "/{username}/dashboards/{dashboard_id}/blocks", "createBlock"],
-  ["DELETE", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "destroyBlock"],
-  ["GET", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "getBlock"],
-  ["PATCH", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "updateBlock"],
-  ["PUT", "/{username}/dashboards/{dashboard_id}/blocks/{id}", "replaceBlock"],
-  ["DELETE", "/{username}/dashboards/{id}", "destroyDashboard"],
-  ["GET", "/{username}/dashboards/{id}", "getDashboard"],
-  ["PATCH", "/{username}/dashboards/{id}", "updateDashboard"],
-  ["PUT", "/{username}/dashboards/{id}", "replaceDashboard"],
-  ["GET", "/{username}/feeds", "allFeeds"],
-  ["POST", "/{username}/feeds", "createFeed"],
-  ["DELETE", "/{username}/feeds/{feed_key}", "destroyFeed"],
-  ["GET", "/{username}/feeds/{feed_key}", "getFeed"],
-  ["PATCH", "/{username}/feeds/{feed_key}", "updateFeed"],
-  ["PUT", "/{username}/feeds/{feed_key}", "replaceFeed"],
-  ["GET", "/{username}/feeds/{feed_key}/data", "allData"],
-  ["POST", "/{username}/feeds/{feed_key}/data", "createData"],
-  ["POST", "/{username}/feeds/{feed_key}/data/batch", "batchCreateData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/chart", "chartData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/first", "firstData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/last", "lastData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/next", "nextData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/previous", "previousData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/retain", "retainData", 1],
-  ["DELETE", "/{username}/feeds/{feed_key}/data/{id}", "destroyData"],
-  ["GET", "/{username}/feeds/{feed_key}/data/{id}", "getData"],
-  ["PATCH", "/{username}/feeds/{feed_key}/data/{id}", "updateData"],
-  ["PUT", "/{username}/feeds/{feed_key}/data/{id}", "replaceData"],
-  ["GET", "/{username}/feeds/{feed_key}/details", "getFeedDetails"],
-  ["GET", "/{username}/groups", "allGroups"],
-  ["POST", "/{username}/groups", "createGroup"],
-  ["DELETE", "/{username}/groups/{group_key}", "destroyGroup"],
-  ["GET", "/{username}/groups/{group_key}", "getGroup"],
-  ["PATCH", "/{username}/groups/{group_key}", "updateGroup"],
-  ["PUT", "/{username}/groups/{group_key}", "replaceGroup"],
-  ["POST", "/{username}/groups/{group_key}/add", "addFeedToGroup"],
-  ["POST", "/{username}/groups/{group_key}/data", "createGroupData"],
-  ["GET", "/{username}/groups/{group_key}/feeds", "allGroupFeeds"],
-  ["POST", "/{username}/groups/{group_key}/feeds", "createGroupFeed"],
-  ["GET", "/{username}/groups/{group_key}/feeds/{feed_key}/data", "allGroupFeedData"],
-  ["POST", "/{username}/groups/{group_key}/feeds/{feed_key}/data", "createGroupFeedData"],
-  ["POST", "/{username}/groups/{group_key}/feeds/{feed_key}/data/batch", "batchCreateGroupFeedData"],
-  ["POST", "/{username}/groups/{group_key}/remove", "removeFeedFromGroup"],
-  ["GET", "/{username}/throttle", "getCurrentUserThrottle"],
-  ["GET", "/{username}/tokens", "allTokens"],
-  ["POST", "/{username}/tokens", "createToken"],
-  ["DELETE", "/{username}/tokens/{id}", "destroyToken"],
-  ["GET", "/{username}/tokens/{id}", "getToken"],
-  ["PATCH", "/{username}/tokens/{id}", "updateToken"],
-  ["PUT", "/{username}/tokens/{id}", "replaceToken"],
-  ["GET", "/{username}/triggers", "allTriggers"],
-  ["POST", "/{username}/triggers", "createTrigger"],
-  ["DELETE", "/{username}/triggers/{id}", "destroyTrigger"],
-  ["GET", "/{username}/triggers/{id}", "getTrigger"],
-  ["PATCH", "/{username}/triggers/{id}", "updateTrigger"],
-  ["PUT", "/{username}/triggers/{id}", "replaceTrigger"],
-  ["GET", "/{username}/{type}/{type_id}/acl", "allPermissions"],
-  ["POST", "/{username}/{type}/{type_id}/acl", "createPermission"],
-  ["DELETE", "/{username}/{type}/{type_id}/acl/{id}", "destroyPermission"],
-  ["GET", "/{username}/{type}/{type_id}/acl/{id}", "getPermission"],
-  ["PATCH", "/{username}/{type}/{type_id}/acl/{id}", "updatePermission"],
-  ["PUT", "/{username}/{type}/{type_id}/acl/{id}", "replacePermission"],
-];
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
-
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Path parameters substituted into an endpoint template. */
-export type PathParams = Readonly<Record<string, string | number>>;
-
-/** Per-call options shared by every SDK method. */
-export interface Call<Body = unknown> {
-  readonly path?: PathParams;
-  readonly query?: Readonly<Record<string, QueryValue>>;
-  readonly body?: Body;
-  readonly signal?: AbortSignal;
-  readonly raw?: boolean;
-}
-
-/** A user record returned by `GET /user`. */
-export interface User {
-  readonly id?: number;
-  readonly username?: string;
-  readonly name?: string;
-  readonly color?: string;
-  readonly time_zone?: string;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A feed record. */
-export interface Feed {
-  readonly id?: number;
-  readonly key?: string;
-  readonly name?: string;
-  readonly description?: string;
-  readonly license?: string;
-  readonly history?: boolean;
-  readonly visibility?: "private" | "public";
-  readonly unit_type?: string;
-  readonly unit_symbol?: string;
-  readonly status?: string;
-  readonly status_notify?: boolean;
-  readonly status_timeout?: number;
-  readonly last_value?: string;
-  readonly enabled?: boolean;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A group record. */
-export interface Group {
-  readonly id?: number;
-  readonly name?: string;
-  readonly description?: string;
-  readonly feeds?: readonly Feed[];
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** A dashboard record. */
-export interface Dashboard {
-  readonly key?: string;
-  readonly name?: string;
-  readonly description?: string;
-  readonly blocks?: readonly Block[];
-}
-
-/** A dashboard block record. */
-export interface Block {
-  readonly key?: string;
-  readonly name?: string;
-  readonly description?: string;
-  readonly visual_type?: string;
-  readonly column?: number;
-  readonly row?: number;
-  readonly size_x?: number;
-  readonly size_y?: number;
-}
-
-/** A data record stored on a feed. */
-export interface FeedData {
-  readonly id?: string;
-  readonly value?: string;
-  readonly feed_id?: number;
-  readonly group_id?: number;
-  readonly lat?: number;
-  readonly lon?: number;
-  readonly ele?: number;
-  readonly epoch?: number;
-  readonly created_at?: string;
-  readonly created_epoch?: number;
-  readonly updated_at?: string;
-  readonly completed_at?: string;
-  readonly expiration?: string;
-}
-
-/** An activity log record. */
-export interface Activity {
-  readonly id?: number;
-  readonly user_id?: number;
-  readonly model?: string;
-  readonly action?: string;
-  readonly data?: Record<string, unknown>;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** An API token record. */
-export interface Token {
-  readonly token?: string;
-}
-
-/** A trigger record. */
-export interface Trigger {
-  readonly name?: string;
-}
-
-/** An access-control permission record. */
-export interface Permission {
-  readonly id?: number;
-  readonly user_id?: number;
-  readonly model?: "feed" | "group" | "dashboard";
-  readonly object_id?: number;
-  readonly scope?: "secret" | "public" | "user" | "organization";
-  readonly scope_value?: string;
-  readonly created_at?: string;
-  readonly updated_at?: string;
-}
-
-/** Data rate limit and current activity level. */
-export interface Throttle {
-  readonly data_rate_limit?: number;
-  readonly active_data_rate?: number;
-}
-
-/** Aggregated chart payload for a feed. */
-export interface ChartResponse {
-  readonly columns?: readonly string[];
-  readonly data?: readonly (readonly string[])[];
-  readonly feed?: { readonly id?: number; readonly key?: string; readonly name?: string };
-  readonly parameters?: Record<string, unknown>;
-}
-
-/** Body accepted when creating or updating a feed. */
-export interface FeedInput {
-  readonly name?: string;
-  readonly key?: string;
-  readonly description?: string;
-  readonly license?: string;
-}
-
-/** Body accepted when creating or updating a dashboard. */
-export interface DashboardInput {
-  readonly name?: string;
-  readonly key?: string;
-  readonly description?: string;
-}
-
-/** Body accepted when creating or updating a block. */
-export interface BlockInput {
-  readonly name?: string;
-  readonly key?: string;
-  readonly description?: string;
-  readonly visual_type?: string;
-  readonly column?: number;
-  readonly row?: number;
-  readonly size_x?: number;
-  readonly size_y?: number;
-  readonly dashboard_id?: number;
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Body accepted when creating or updating a data record. */
-export interface DataInput {
-  readonly value?: string;
-  readonly lat?: string;
-  readonly lon?: string;
-  readonly ele?: string;
-  readonly epoch?: number;
-  readonly created_at?: string;
-}
-
-/** Body accepted when creating a group. */
-export interface GroupInput {
-  readonly name?: string;
-  readonly key?: string;
-  readonly description?: string;
-}
-
-/** Body accepted when creating a token. */
-export interface TokenInput {
-  readonly token?: string;
-}
-
-/** Body accepted when creating or updating a trigger. */
-export interface TriggerInput {
-  readonly name?: string;
-}
-
-/** Body accepted when creating a permission. */
-export interface PermissionInput {
-  readonly mode?: "r" | "w" | "rw";
-  readonly scope?: "secret" | "public" | "user" | "organization";
-  readonly scope_value?: string;
-}
-
-/** Body accepted by the group multi-feed data endpoint. */
-export interface GroupDataInput {
-  readonly feeds: readonly { readonly key: string; readonly value: string }[];
-  readonly created_at?: string;
-  readonly location?: { readonly lat: number; readonly lon: number; readonly ele?: number };
-}
-
-/** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
-  baseUrl?: string;
-  /** API key sent as the `X-AIO-Key` header (or `X-AIO-Key` query parameter). */
-  apiKey?: string;
-  /** Send the API key as the `X-AIO-Key` query parameter instead of a header. */
-  apiKeyInQuery?: boolean;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Upper bound applied to a `Retry-After` driven backoff (default 2000). */
-  maxRetryAfterMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
+/**
+ * Every operation of the OpenAPI document as flat whitespace separated
+ * tokens: `METHOD path operationId` repeated, with `~` standing for the
+ * repeated `/{username}` prefix. Keeping the whole catalogue in a single
+ * string (instead of one object or method per endpoint) is what keeps the
+ * minified gzipped bundle small.
+ */
+const TABLE = `GET /user currentUser
+POST /webhooks/feed/:token createWebhookFeedData
+POST /webhooks/feed/:token/raw createRawWebhookFeedData
+DELETE ~/activities destroyActivities
+GET ~/activities allActivities
+GET ~/activities/{type} getActivity
+GET ~/dashboards allDashboards
+POST ~/dashboards createDashboard
+GET ~/dashboards/{dashboard_id}/blocks allBlocks
+POST ~/dashboards/{dashboard_id}/blocks createBlock
+DELETE ~/dashboards/{dashboard_id}/blocks/{id} destroyBlock
+GET ~/dashboards/{dashboard_id}/blocks/{id} getBlock
+PATCH ~/dashboards/{dashboard_id}/blocks/{id} updateBlock
+PUT ~/dashboards/{dashboard_id}/blocks/{id} replaceBlock
+DELETE ~/dashboards/{id} destroyDashboard
+GET ~/dashboards/{id} getDashboard
+PATCH ~/dashboards/{id} updateDashboard
+PUT ~/dashboards/{id} replaceDashboard
+GET ~/feeds allFeeds
+POST ~/feeds createFeed
+DELETE ~/feeds/{feed_key} destroyFeed
+GET ~/feeds/{feed_key} getFeed
+PATCH ~/feeds/{feed_key} updateFeed
+PUT ~/feeds/{feed_key} replaceFeed
+GET ~/feeds/{feed_key}/data allData
+POST ~/feeds/{feed_key}/data createData
+POST ~/feeds/{feed_key}/data/batch batchCreateData
+GET ~/feeds/{feed_key}/data/chart chartData
+GET ~/feeds/{feed_key}/data/first firstData
+GET ~/feeds/{feed_key}/data/last lastData
+GET ~/feeds/{feed_key}/data/next nextData
+GET ~/feeds/{feed_key}/data/previous previousData
+GET ~/feeds/{feed_key}/data/retain retainData
+DELETE ~/feeds/{feed_key}/data/{id} destroyData
+GET ~/feeds/{feed_key}/data/{id} getData
+PATCH ~/feeds/{feed_key}/data/{id} updateData
+PUT ~/feeds/{feed_key}/data/{id} replaceData
+GET ~/feeds/{feed_key}/details getFeedDetails
+GET ~/groups allGroups
+POST ~/groups createGroup
+DELETE ~/groups/{group_key} destroyGroup
+GET ~/groups/{group_key} getGroup
+PATCH ~/groups/{group_key} updateGroup
+PUT ~/groups/{group_key} replaceGroup
+POST ~/groups/{group_key}/add addFeedToGroup
+POST ~/groups/{group_key}/data createGroupData
+GET ~/groups/{group_key}/feeds allGroupFeeds
+POST ~/groups/{group_key}/feeds createGroupFeed
+GET ~/groups/{group_key}/feeds/{feed_key}/data allGroupFeedData
+POST ~/groups/{group_key}/feeds/{feed_key}/data createGroupFeedData
+POST ~/groups/{group_key}/feeds/{feed_key}/data/batch batchCreateGroupFeedData
+POST ~/groups/{group_key}/remove removeFeedFromGroup
+GET ~/throttle getCurrentUserThrottle
+GET ~/tokens allTokens
+POST ~/tokens createToken
+DELETE ~/tokens/{id} destroyToken
+GET ~/tokens/{id} getToken
+PATCH ~/tokens/{id} updateToken
+PUT ~/tokens/{id} replaceToken
+GET ~/triggers allTriggers
+POST ~/triggers createTrigger
+DELETE ~/triggers/{id} destroyTrigger
+GET ~/triggers/{id} getTrigger
+PATCH ~/triggers/{id} updateTrigger
+PUT ~/triggers/{id} replaceTrigger
+GET ~/{type}/{type_id}/acl allPermissions
+POST ~/{type}/{type_id}/acl createPermission
+DELETE ~/{type}/{type_id}/acl/{id} destroyPermission
+GET ~/{type}/{type_id}/acl/{id} getPermission
+PATCH ~/{type}/{type_id}/acl/{id} updatePermission
+PUT ~/{type}/{type_id}/acl/{id} replacePermission`.split(/\s+/);
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -361,14 +150,13 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://io.adafruit.com/api/v2";
-const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const BASE = "https://io.adafruit.com/api/v2";
+const RETRYABLE = [429, 502, 503, 504];
+const ABSOLUTE = /^[a-z][a-z0-9+.-]*:/i;
+const DOT = /\/\.\.?(\/|$)/;
+const PLACEHOLDER = /[:{]/;
+const TRAVERSAL = "Path traversal rejected";
+const SSRF = "URL origin mismatch (SSRF blocked)";
 
 function encodeSegment(key: string, params: PathParams): string {
   const value = params[key];
@@ -383,53 +171,33 @@ export function fillPath(template: string, params: PathParams = {}): string {
   const filled = template
     .split("/")
     .map((segment) => {
-      if (segment.startsWith(":")) {
+      if (segment[0] === ":") {
         return encodeSegment(segment.slice(1), params);
       }
-      if (segment.startsWith("{") && segment.endsWith("}")) {
+      if (segment[0] === "{" && segment.endsWith("}")) {
         return encodeSegment(segment.slice(1, -1), params);
       }
       return segment;
     })
     .join("/");
-  const segments = filled.split("/");
-  if (segments.some((segment) => segment === "." || segment === "..")) {
-    throw new Error("Path traversal rejected in endpoint path");
+  if (DOT.test(filled)) {
+    throw new Error(`${TRAVERSAL} in endpoint path`);
   }
   return filled;
 }
 
-function parseBody(text: string, ok: boolean, raw: boolean): unknown {
-  if (raw || text.trim().length === 0) {
-    return text;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
+/** Route rows: `[method, resolved path template, operationId]`. */
+const ROWS: [string, string, string][] = [];
+for (let i = 0; i < TABLE.length; i += 3) {
+  ROWS.push([TABLE[i]!, TABLE[i + 1]!.replace("~", U), TABLE[i + 2]!]);
 }
 
-/** Install one thin method per route on the client prototype. */
-function install(proto: OrchidClient, routes: readonly Route[]): void {
-  const target = proto as unknown as Record<string, unknown>;
-  for (const [method, template, operationId, raw] of routes) {
-    const needsPath = template.includes("{") || template.includes(":");
-    target[operationId] = function dispatch(
-      this: OrchidClient,
-      first?: unknown,
-      second?: unknown
-    ): Promise<unknown> {
-      const path = needsPath ? (first as PathParams) : undefined;
-      const call = (needsPath ? second : first) as Call | undefined;
-      const options: Call = { ...call, path };
-      return this.request(method, template, raw === 1 ? { ...options, raw: true } : options);
-    };
-  }
-}
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /**
  * Typed operations of {@link OrchidClient}, one per OpenAPI operation.
@@ -564,6 +332,23 @@ export interface EndpointMethods {
 /** The typed operation surface merged onto {@link OrchidClient}. */
 export interface OrchidClient extends EndpointMethods {}
 
+/** Install one thin dispatcher per route on the client prototype. */
+function install(proto: OrchidClient): void {
+  const target = proto as unknown as Record<string, unknown>;
+  for (const [method, template, operationId] of ROWS) {
+    const withPath = PLACEHOLDER.test(template);
+    const raw = template.endsWith("/retain");
+    target[operationId] = function (this: OrchidClient, first?: unknown, second?: unknown) {
+      const call = (withPath ? second : first) as Call | undefined;
+      return this.request(method, template, {
+        ...call,
+        path: withPath ? (first as PathParams) : undefined,
+        raw: raw || call?.raw,
+      });
+    };
+  }
+}
+
 /**
  * Typed client for the Adafruit IO REST API.
  *
@@ -587,11 +372,11 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   static {
-    install(OrchidClient.prototype, ROUTES);
+    install(OrchidClient.prototype);
   }
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = (options.baseUrl ?? BASE).replace(/\/$/, "");
     this.origin = new URL(this.baseUrl).origin;
     this.apiKey = options.apiKey;
     this.apiKeyInQuery = options.apiKeyInQuery ?? false;
@@ -605,26 +390,18 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (ABSOLUTE.test(path) || path.startsWith("//")) {
+      throw new Error(SSRF);
     }
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    let url: URL;
-    try {
-      url = new URL(`${base}${relative}`);
-    } catch {
-      throw new Error("Malformed request URL");
-    }
+    const url = new URL(`${this.baseUrl}${path[0] === "/" ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== this.origin || url.username !== "" || url.password !== "") {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== this.origin || url.username || url.password) {
+      throw new Error(SSRF);
     }
-    const segments = url.pathname.split("/");
-    if (segments.some((segment) => segment === "." || segment === "..")) {
-      throw new Error("Path traversal rejected in request URL");
+    if (DOT.test(url.pathname)) {
+      throw new Error(`${TRAVERSAL} in request URL`);
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (isPrototypePollutionKey(key)) {
@@ -643,19 +420,18 @@ export class OrchidClient {
   /** Execute one OpenAPI operation with retries, timeouts and typed decoding. */
   async request<T>(method: string, template: string, call: Call = {}): Promise<T> {
     const url = this.buildUrl(fillPath(template, call.path), call.query);
-    const hasBody = call.body !== undefined && method !== "GET" && method !== "HEAD";
-    const payload = hasBody ? serializeBody(call.body) : undefined;
-    let lastError: unknown = null;
+    const payload =
+      call.body === undefined || method === "GET" || method === "HEAD"
+        ? undefined
+        : serializeBody(call.body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      if (call.signal?.aborted === true) {
-        controller.abort();
-      } else {
-        call.signal?.addEventListener("abort", forwardAbort, { once: true });
-      }
+      const signal =
+        call.signal === undefined
+          ? controller.signal
+          : AbortSignal.any([controller.signal, call.signal]);
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -668,20 +444,23 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok, call.raw === true);
-
+        let parsed: unknown = text;
+        if (!call.raw && text.trim()) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        }
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await new Promise((resolve) => setTimeout(resolve, this.delay(response, attempt)));
           continue;
         }
         throw new ApiError(
@@ -696,30 +475,21 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await new Promise((resolve) => setTimeout(resolve, this.baseDelayMs * (attempt + 1)));
       } finally {
         clearTimeout(timer);
-        call.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${template}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, this.maxRetryAfterMs);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, this.maxRetryAfterMs)
+      : this.baseDelayMs * (attempt + 1);
   }
 }
 
@@ -727,16 +497,3 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
-
-export {
-  MAX_BODY_DEPTH,
-  MAX_PATH_PARAM_LENGTH,
-  assertSafeHeaderName,
-  assertSafeHeaderValue,
-  assertSafePathParam,
-  assertSafeQueryValue,
-  isPrototypePollutionKey,
-  redactSecrets,
-  sanitizeDeep,
-  serializeBody,
-} from "./security";
