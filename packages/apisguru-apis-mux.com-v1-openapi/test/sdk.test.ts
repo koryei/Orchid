@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { MuxApiError, MuxClient, SDK_ENDPOINTS, buildUrl, getAsset, listAssets } from "../src/client";
+import { MuxApiError, MuxClient, SDK_ENDPOINTS, buildUrl, getAsset, listAssets, operation } from "../src/client";
 import { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "../src/mcp";
 
 interface RecordedCall {
@@ -39,10 +39,7 @@ function jsonResponse(status: number, payload: unknown, headers: Record<string, 
   });
 }
 
-function makeClient(
-  fetchImpl: typeof globalThis.fetch,
-  extra: { maxRetries?: number; baseDelayMs?: number } = {}
-): MuxClient {
+function makeClient(fetchImpl: typeof globalThis.fetch, extra: { maxRetries?: number; baseDelayMs?: number } = {}): MuxClient {
   return new MuxClient({
     baseUrl: "https://api.mux.com",
     tokenId: "token-id",
@@ -57,7 +54,7 @@ describe("MuxClient", () => {
   test("listAssets issues a basic-authenticated GET on the assets path", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { data: [{ id: "asset-1" }] }));
     const client = makeClient(fetch);
-    const result = await listAssets(client, { limit: 5 });
+    const result = await listAssets(client, { query: { limit: 5 } });
     expect(result).toEqual({ data: [{ id: "asset-1" }] });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe("GET");
@@ -68,9 +65,19 @@ describe("MuxClient", () => {
   test("getAsset interpolates the asset path parameter", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { data: { id: "asset-9", status: "ready" } }));
     const client = makeClient(fetch);
-    const asset = await getAsset(client, "asset-9");
+    const asset = await getAsset(client, { pathParams: { ASSET_ID: "asset-9" } });
     expect(asset).toEqual({ data: { id: "asset-9", status: "ready" } });
     expect(calls[0]?.url).toBe("https://api.mux.com/video/v1/assets/asset-9");
+  });
+
+  test("operation() builds a reusable helper bound to one route", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { data: [] }));
+    const client = makeClient(fetch);
+    const listUploads = operation("GET", "/video/v1/uploads");
+    await listUploads(client, { query: { page: 2 } });
+    await listUploads(client);
+    expect(calls[0]?.url).toBe("https://api.mux.com/video/v1/uploads?page=2");
+    expect(calls[1]?.url).toBe("https://api.mux.com/video/v1/uploads");
   });
 
   test("createAsset sends a JSON body with the correct content type", async () => {
@@ -80,6 +87,17 @@ describe("MuxClient", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(calls[0]?.body))).toEqual({ playback_policy: ["public"] });
+  });
+
+  test("a string body is forwarded verbatim without a JSON content type", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, {}));
+    const client = makeClient(fetch);
+    await client.request("PUT", "/video/v1/uploads/{UPLOAD_ID}/cancel", {
+      pathParams: { UPLOAD_ID: "up-1" },
+      body: "raw-payload",
+    });
+    expect(calls[0]?.body).toBe("raw-payload");
+    expect(calls[0]?.headers.get("Content-Type")).toBeNull();
   });
 
   test("deleteAsset accepts a 204 No Content response", async () => {
@@ -101,10 +119,24 @@ describe("MuxClient", () => {
     expect(calls).toHaveLength(2);
   });
 
+  test("retries a 503 with linear backoff and stops after maxRetries", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(503, { error: "unavailable" }));
+    const client = makeClient(fetch, { maxRetries: 2, baseDelayMs: 1 });
+    await expect(listAssets(client)).rejects.toBeInstanceOf(MuxApiError);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("does not retry a 404 response", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(404, { error: "missing" }));
+    const client = makeClient(fetch, { maxRetries: 3 });
+    await expect(listAssets(client)).rejects.toBeInstanceOf(MuxApiError);
+    expect(calls).toHaveLength(1);
+  });
+
   test("surfaces a MuxApiError carrying the status and parsed body", async () => {
     const { fetch } = mockTransport(() => jsonResponse(404, { error: { messages: ["Asset not found"] } }));
     const client = makeClient(fetch);
-    const err = await getAsset(client, "missing").catch((e: unknown) => e);
+    const err = await getAsset(client, { pathParams: { ASSET_ID: "missing" } }).catch((e: unknown) => e);
     expect(err instanceof MuxApiError).toBe(true);
     const apiError = err as MuxApiError;
     expect(apiError.status).toBe(404);
@@ -128,6 +160,20 @@ describe("MuxClient", () => {
     expect(calls[1]?.headers.get("Authorization")).toBe(`Basic ${btoa("id-2:secret-2")}`);
   });
 
+  test("merges default and per-request headers", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, {}));
+    const client = new MuxClient({ fetch, maxRetries: 0, headers: { "X-Default": "1" } });
+    await client.request("GET", "/video/v1/assets", { headers: { "X-Request": "2" } });
+    expect(calls[0]?.headers.get("X-Default")).toBe("1");
+    expect(calls[0]?.headers.get("X-Request")).toBe("2");
+  });
+
+  test("rejects header values containing CR or LF", async () => {
+    const { fetch } = mockTransport(() => jsonResponse(200, {}));
+    const client = new MuxClient({ fetch, maxRetries: 0, headers: { "X-Bad": "a\r\nb" } });
+    await expect(client.request("GET", "/video/v1/assets")).rejects.toThrow();
+  });
+
   test("aborts a request that exceeds the configured timeout", async () => {
     const hanging = ((_input: RequestInfo | URL, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
@@ -149,6 +195,11 @@ describe("buildUrl", () => {
     expect(url).toBe(
       "https://api.mux.com/data/v1/metrics/views/breakdown?filters%5B%5D=country%3AUS&filters%5B%5D=browser%3Achrome&group_by=country"
     );
+  });
+
+  test("keeps a base path prefix and drops null query values", () => {
+    const url = buildUrl("https://proxy.example/mux/", "/video/v1/assets", undefined, { page: 1, cursor: null });
+    expect(url).toBe("https://proxy.example/mux/video/v1/assets?page=1");
   });
 
   test("rejects path traversal attempts", () => {
@@ -177,6 +228,12 @@ describe("MCP tools", () => {
     expect([...sdkKeys].sort()).toEqual([...mcpKeys].sort());
   });
 
+  test("tool names are unique", () => {
+    const names = MCP_TOOLS.map((tool) => tool.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(MCP_TOOLS_BY_NAME.size).toBe(MCP_TOOLS.length);
+  });
+
   test("covers every OpenAPI operation in the committed spec", async () => {
     const specPath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
@@ -194,10 +251,10 @@ describe("MCP tools", () => {
     expect(actual.sort()).toEqual(expected.sort());
   });
 
-  test("list_assets handler reaches the SDK client", async () => {
+  test("list_assets handler reaches the SDK client with query parameters", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { data: [{ id: "asset-1" }] }));
     const client = makeClient(fetch);
-    const result = await callMcpTool("list_assets", { limit: 3 }, client);
+    const result = await callMcpTool("list_assets", { query: { limit: 3 } }, client);
     expect(result).toEqual({ data: [{ id: "asset-1" }] });
     expect(calls[0]?.url).toBe("https://api.mux.com/video/v1/assets?limit=3");
   });
@@ -218,12 +275,11 @@ describe("MCP tools", () => {
     });
   });
 
-  test("create_asset_playback_id handler interpolates the asset id", async () => {
-    const { fetch, calls } = mockTransport(() => jsonResponse(201, { data: { id: "pb-1", policy: "signed" } }));
+  test("get_asset handler interpolates the asset id from the path template", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { data: { id: "asset-1" } }));
     const client = makeClient(fetch);
-    await callMcpTool("create_asset_playback_id", { asset_id: "asset-1", policy: "signed" }, client);
-    expect(calls[0]?.url).toBe("https://api.mux.com/video/v1/assets/asset-1/playback-ids");
-    expect(JSON.parse(String(calls[0]?.body))).toEqual({ policy: "signed" });
+    await callMcpTool("get_asset", { asset_id: "asset-1" }, client);
+    expect(calls[0]?.url).toBe("https://api.mux.com/video/v1/assets/asset-1");
   });
 
   test("rejects arguments that violate the strict input schema", () => {
@@ -250,6 +306,11 @@ describe("package wiring", () => {
       expect(ep.path.startsWith("/")).toBe(true);
       expect(["GET", "POST", "PUT", "PATCH", "DELETE"]).toContain(ep.method);
     }
+  });
+
+  test("operation ids are deterministic snake_case", () => {
+    const asset = SDK_ENDPOINTS.find((ep) => ep.method === "GET" && ep.path === "/video/v1/assets/{ASSET_ID}");
+    expect(asset?.operationId).toBe("get_video_v1_assets_asset_id");
   });
 
   test("package name resolves under the packages directory", () => {
