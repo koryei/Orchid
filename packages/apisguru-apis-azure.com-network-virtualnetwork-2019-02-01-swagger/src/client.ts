@@ -120,6 +120,8 @@ const MAX_QUERY_PARAMS = 32;
 const MAX_QUERY_VALUE = 2048;
 /** Maximum number of characters of a URL echoed back in an error message. */
 const MAX_ERROR_URL = 512;
+/** Upper bound applied to any server supplied Retry-After delay. */
+const MAX_RETRY_AFTER_MS = 10_000;
 
 /** Header names that must never be set from untrusted input. */
 const FORBIDDEN_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection", "upgrade"]);
@@ -143,6 +145,36 @@ export function redactSecrets(text: string): string {
     out = out.replace(pattern, REDACTED);
   }
   return out;
+}
+
+/**
+ * Parses a `Retry-After` header, which may be either delta-seconds or an
+ * HTTP-date, into a bounded millisecond delay.
+ */
+export function parseRetryAfter(raw: string | null | undefined, now = Date.now()): number | undefined {
+  if (raw === null || raw === undefined) {
+    return undefined;
+  }
+  const value = raw.trim();
+  if (value.length === 0) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(value)) {
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return undefined;
+    }
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  const delta = at - now;
+  if (delta <= 0) {
+    return undefined;
+  }
+  return Math.min(delta, MAX_RETRY_AFTER_MS);
 }
 
 function rejectHeaderInjection(value: string): string {
@@ -342,7 +374,7 @@ export class AzureNetworkClient {
         break;
       }
       await this.sleep(this.pollDelayMs);
-      res = await this.execute("GET", pollUrl, {});
+      res = await this.execute("GET", pollUrl, { signal: opts.signal });
       if (res.status !== 202) {
         break;
       }
@@ -409,19 +441,43 @@ export class AzureNetworkClient {
     return { "api-version": opts.apiVersion ?? this.apiVersion, ...(opts.query ?? {}) };
   }
 
+  /** Sleeps for the backoff delay but wakes up immediately when aborted. */
+  private wait(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!signal) {
+      return this.sleep(ms);
+    }
+    if (signal.aborted) {
+      return Promise.reject(new Error("Request aborted"));
+    }
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        reject(new Error("Request aborted"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   private async execute(method: string, url: string, opts: RequestOptions): Promise<RawResponse> {
     for (let attempt = 0; ; attempt += 1) {
+      if (opts.signal?.aborted) {
+        throw new Error("Request aborted");
+      }
       try {
         return await this.attempt(method, url, opts);
       } catch (err) {
-        if (attempt >= this.maxRetries || !isRetryable(err)) {
+        if (attempt >= this.maxRetries || !isRetryable(err) || opts.signal?.aborted) {
           throw err;
         }
         const delay =
           err instanceof AzureApiError && err.retryAfterMs !== undefined
             ? err.retryAfterMs
             : this.baseDelayMs * 2 ** attempt;
-        await this.sleep(delay);
+        await this.wait(delay, opts.signal);
       }
     }
   }
@@ -445,6 +501,9 @@ export class AzureNetworkClient {
     const external = opts.signal;
     const onAbort = (): void => controller.abort();
     external?.addEventListener("abort", onAbort, { once: true });
+    if (external?.aborted) {
+      controller.abort();
+    }
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await this.fetchFn(url, {
@@ -463,9 +522,11 @@ export class AzureNetworkClient {
         parsed,
         errorCode(parsed)
       );
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 10_000);
+      if (RETRYABLE_STATUS.has(response.status)) {
+        const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+        if (retryAfterMs !== undefined) {
+          error.retryAfterMs = retryAfterMs;
+        }
       }
       throw error;
     } finally {
