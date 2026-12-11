@@ -3,6 +3,13 @@
  *
  * Uses only Web Standards: fetch, URL, Headers and AbortController.
  */
+import {
+  assertHeaderSafe,
+  assertPathSafe,
+  assertSameOrigin,
+  redactSecrets,
+  sanitizePayload,
+} from "./security";
 
 /** Loose JSON object shape used for free-form Adyen payloads. */
 export interface JsonObject {
@@ -53,7 +60,7 @@ export class AccountApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "AccountApiError";
     this.status = status;
     this.body = body;
@@ -63,6 +70,9 @@ export class AccountApiError extends Error {
 export const DEFAULT_BASE_URL = "https://cal-test.adyen.com/cal/services/Account/v6";
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+
+/** Matches a base URL that carries `user:password@` credentials. */
+const BASE_USERINFO = /^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -85,6 +95,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function safeMessage(error: unknown): unknown {
+  if (error instanceof Error) {
+    const message = redactSecrets(error.message);
+    if (message !== error.message) {
+      return new Error(message);
+    }
+  }
+  return error;
+}
+
+function applyHeaders(target: Headers, source: Record<string, string>): void {
+  for (const [key, value] of Object.entries(source)) {
+    assertHeaderSafe(key, value);
+    target.set(key, value);
+  }
 }
 
 /** Every (method, path) pair exposed by this SDK. */
@@ -132,10 +159,12 @@ export class AccountServiceClient {
 
   constructor(config: AccountServiceClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const extra = config.headers ?? {};
+    applyHeaders(new Headers(), extra);
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
+      ...extra,
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -146,18 +175,18 @@ export class AccountServiceClient {
 
   /**
    * Resolves a relative endpoint path against the configured base URL.
-   * Protocol-relative and foreign-host paths are rejected (SSRF guard).
+   * Protocol-relative paths, traversal sequences, credential-bearing base
+   * URLs and foreign hosts are rejected (SSRF and path-traversal guard).
    */
   buildUrl(path: string): string {
+    if (BASE_USERINFO.test(this.baseUrl)) {
+      throw new Error("Refusing to send a request with embedded credentials");
+    }
     const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    if (relative.startsWith("//")) {
-      throw new Error("Refusing to send a request to a foreign origin");
-    }
+    assertPathSafe(relative);
     const url = new URL(`${base.pathname.replace(/\/+$/, "")}${relative}`, base.origin);
-    if (url.origin !== base.origin) {
-      throw new Error("Refusing to send a request to a foreign origin");
-    }
+    assertSameOrigin(url, base.origin);
     return url.toString();
   }
 
@@ -195,7 +224,7 @@ export class AccountServiceClient {
     options?: RequestOptions
   ): Promise<JsonObject> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
     let attempts = 0;
     let authRetried = false;
@@ -205,12 +234,11 @@ export class AccountServiceClient {
         throw new Error(`Request aborted before ${method} ${path}`);
       }
       const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, value);
-      }
+      applyHeaders(headers, options?.headers ?? {});
+      let usedToken: string | null = null;
       if (this.auth !== undefined && !headers.has("Authorization")) {
-        const token = await this.ensureToken();
-        headers.set("Authorization", `Bearer ${token}`);
+        usedToken = await this.ensureToken();
+        headers.set("Authorization", `Bearer ${usedToken}`);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -231,7 +259,7 @@ export class AccountServiceClient {
           attempts += 1;
           continue;
         }
-        throw error;
+        throw safeMessage(error);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -258,8 +286,12 @@ export class AccountServiceClient {
       }
       if (response.status === 401 && this.auth !== undefined && !authRetried) {
         authRetried = true;
-        this.authToken = null;
-        await this.refreshToken();
+        if (usedToken !== null && this.authToken === usedToken) {
+          this.authToken = null;
+        }
+        if (usedToken !== null) {
+          await this.ensureToken();
+        }
         continue;
       }
       if (RETRYABLE_STATUS.has(response.status) && attempts < this.maxRetries) {

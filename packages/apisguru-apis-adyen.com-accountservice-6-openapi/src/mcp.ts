@@ -12,6 +12,7 @@ import {
   type DocumentDetail,
   type JsonObject,
 } from "./client";
+import { assertNotPolluted, ownCopy, redactSecrets } from "./security";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -38,20 +39,35 @@ export function getSharedClient(): AccountServiceClient {
   return sharedClient;
 }
 
-/** JSON object payload schema; rejects empty payloads before any network call. */
+/**
+ * JSON object payload schema; rejects empty payloads, prototype-polluting keys,
+ * over-deep nesting and oversized payloads before any network call.
+ */
 export function payloadSchema(what: string): z.ZodTypeAny {
   return z
-    .record(z.string(), z.unknown())
-    .describe(`JSON request body for ${what}.`)
-    .refine((value) => Object.keys(value).length > 0, { message: "Request body must not be empty" });
+    .unknown()
+    .superRefine((value, ctx) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Request body for ${what} must be a JSON object` });
+        return;
+      }
+      if (Object.keys(value).length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Request body must not be empty" });
+        return;
+      }
+      try {
+        assertNotPolluted(value);
+      } catch (error) {
+        const message = error instanceof Error ? redactSecrets(error.message) : "Request payload rejected";
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+      }
+    })
+    .transform((value): JsonObject => ownCopy(value) as JsonObject)
+    .describe(`JSON request body for ${what}.`);
 }
 
 /** Builds one MCP tool for an SDK endpoint row. */
-function buildTool(
-  method: string,
-  path: string,
-  name: string
-): McpTool {
+function buildTool(method: string, path: string, name: string): McpTool {
   const schema = payloadSchema(`${method} ${path}`);
   return {
     name,
@@ -89,7 +105,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error("Unknown MCP tool");
   }
   return tool.handler(input, client);
 }
