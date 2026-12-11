@@ -10,6 +10,7 @@ export {
   sanitizeJson,
   sanitizeQueryKey,
   sanitizeQueryValue,
+  type ApiParams,
   type ApiVersionParams,
   type ArmResource,
   type CacheExpirationActionParameters,
@@ -22,6 +23,7 @@ export {
   type CustomDomain,
   type CustomDomainHttpsParameters,
   type CustomDomainParameters,
+  type CustomDomainParams,
   type CustomDomainProperties,
   type CustomDomainPropertiesParameters,
   type CustomHttpsProvisioningState,
@@ -81,6 +83,8 @@ export {
   type ValidateProbeInput,
   type ValidateProbeOutput,
 } from "./client";
+
+export type { ApiMethod, ApiMethods, OperationMethod } from "./methods";
 
 export {
   MCP_SERVER,
