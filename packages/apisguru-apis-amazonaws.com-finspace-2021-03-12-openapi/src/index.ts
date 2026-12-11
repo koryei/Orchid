@@ -8,6 +8,9 @@ export {
   createClient,
 } from "./client";
 
+export * from "./types";
+export type { FinSpaceOperations } from "./operations";
+
 export {
   appendQuery,
   assertSafeHeader,
@@ -29,84 +32,7 @@ export {
   MAX_INPUT_DEPTH,
 } from "./security";
 
-export type { JsonLimits } from "./security";
-
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
-
-export type {
-  AutoScalingConfiguration,
-  CapacityConfiguration,
-  ChangeRequest,
-  ChangeType,
-  ChangesetId,
-  ClientToken,
-  ClusterName,
-  CodeConfiguration,
-  CreateEnvironmentRequest,
-  CreateEnvironmentResponse,
-  CreateKxClusterRequest,
-  CreateKxDatabaseRequest,
-  CreateKxEnvironmentRequest,
-  CreateKxUserRequest,
-  CredentialRefresher,
-  CustomDNSServer,
-  DatabaseName,
-  EndpointSpec,
-  Environment,
-  EnvironmentId,
-  EnvironmentResponse,
-  EnvironmentStatus,
-  ErrorInfo,
-  FederationMode,
-  FederationParameters,
-  FinSpaceClientConfig,
-  GetKxConnectionStringResponse,
-  JsonObject,
-  KxAzMode,
-  KxCacheStorageConfiguration,
-  KxChangeset,
-  KxChangesetResponse,
-  KxCluster,
-  KxClusterResponse,
-  KxClusterType,
-  KxCommandLineArgument,
-  KxDatabaseCacheConfiguration,
-  KxDatabaseConfiguration,
-  KxDatabaseListEntry,
-  KxDatabaseResponse,
-  KxEnvironment,
-  KxEnvironmentId,
-  KxEnvironmentResponse,
-  KxNode,
-  KxSavedownStorageConfiguration,
-  KxUser,
-  KxUserResponse,
-  ListEnvironmentsResponse,
-  ListKxChangesetsResponse,
-  ListKxClusterNodesResponse,
-  ListKxClustersResponse,
-  ListKxDatabasesResponse,
-  ListKxEnvironmentsResponse,
-  ListKxUsersResponse,
-  ListTagsForResourceResponse,
-  NetworkStatus,
-  PaginationToken,
-  RequestOptions,
-  ResultLimit,
-  SdkEndpoint,
-  SuperuserParameters,
-  TagMap,
-  TagResourceRequest,
-  Timestamp,
-  TransitGatewayConfiguration,
-  UpdateEnvironmentRequest,
-  UpdateKxClusterDatabasesRequest,
-  UpdateKxEnvironmentNetworkRequest,
-  UpdateKxEnvironmentRequest,
-  UpdateKxUserRequest,
-  UserName,
-  VpcConfiguration,
-} from "./client";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
