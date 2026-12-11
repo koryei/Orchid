@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-network-virtualnetworkgateway-2018-02-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Defence in depth: every outbound request is validated for origin pinning
+ * (SSRF), path traversal, prototype pollution, CRLF/header injection, payload
+ * amplification and secret leakage.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -64,6 +68,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Supplies a bearer token, refreshed lazily with single-flight de-duplication. */
+export type TokenProvider = () => Promise<string>;
 
 /** Reference to another sub-resource. */
 export interface SubResource {
@@ -306,6 +313,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async bearer-token source; concurrent callers share one in-flight refresh. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -314,6 +323,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in bytes (default 8388608). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -345,6 +356,22 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-02-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_DEPTH = 64;
+const MAX_NODES = 100_000;
+const POLLUTING_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const SECRET_KEY = /sharedkey|authorizationkey|secret|token|password|authorization/i;
+const SECRET_SHAPE = /bearer\s+[^\s"',;]+/gi;
+const ALLOWED_METHODS: ReadonlySet<string> = new Set([
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+]);
+const TRAVERSAL_TOKENS: ReadonlySet<string> = new Set([".", "..", ".%2e", "%2e.", "%2e%2e", "..%2f", "..%5c"]);
 
 interface RawResult {
   readonly status: number;
@@ -352,17 +379,45 @@ interface RawResult {
   readonly data: unknown;
 }
 
-function sanitizeHeaderValue(value: string): string {
+/** Reject CR/LF and control characters that would split or smuggle a header. */
+export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
+}
+
+function assertHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function isUnsafePathSegment(raw: string): boolean {
+  const lowered = raw.toLowerCase();
+  const parts = lowered.split(/[/\\]/);
+  for (const part of parts) {
+    if (TRAVERSAL_TOKENS.has(part)) {
+      return true;
+    }
+  }
+  if (lowered.includes("%2e%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+    return true;
+  }
+  if (lowered.includes("..") || lowered.includes("\\") || lowered.includes("\u0000")) {
+    return true;
+  }
+  return /[\r\n]/.test(raw);
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -372,13 +427,74 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    for (const part of value.split("/")) {
-      if (part === "." || part === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
+    if (isUnsafePathSegment(value)) {
+      throw new Error("Path traversal segment rejected");
     }
     return encodeURIComponent(value);
   });
+}
+
+/** Walk a value and reject prototype-polluting keys, cycles, and amplification bombs. */
+export function assertSafeValue(value: unknown, maxBytes: number): void {
+  const seen = new Set<object>();
+  let nodes = 0;
+
+  const walk = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error("Payload too complex (node budget exceeded)");
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error("Payload too deeply nested");
+    }
+    if (node === null || typeof node !== "object") {
+      return;
+    }
+    if (seen.has(node)) {
+      throw new Error("Cyclic payload rejected");
+    }
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item, depth + 1);
+      }
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      if (POLLUTING_KEYS.has(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
+      walk((node as Record<string, unknown>)[key], depth + 1);
+    }
+  };
+
+  walk(value, 0);
+  const serialized = JSON.stringify(value);
+  if (serialized !== undefined && serialized.length > maxBytes) {
+    throw new Error("Payload too large");
+  }
+}
+
+/** Remove credentials and bearer material from anything destined for an error or log. */
+export function redactSecrets(value: unknown): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (typeof value === "string") {
+    return value.replace(SECRET_SHAPE, "Bearer [REDACTED]");
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSecrets(item));
+  }
+  if (typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      out[key] = SECRET_KEY.test(key) ? "[REDACTED]" : redactSecrets(source[key]);
+    }
+    return out;
+  }
+  return value;
 }
 
 function parseBody(text: string, contentType: string, ok: boolean): unknown {
@@ -398,6 +514,57 @@ function parseBody(text: string, contentType: string, ok: boolean): unknown {
   }
 }
 
+async function readBounded(response: Response, maxBytes: number): Promise<string> {
+  if (maxBytes <= 0) {
+    return "";
+  }
+  const body: ReadableStream<Uint8Array> | null = response.body;
+  if (body === null || typeof body.getReader !== "function") {
+    const text = await response.text();
+    if (text.length > maxBytes) {
+      throw new Error("Response body exceeds size limit");
+    }
+    return text;
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let out = "";
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) {
+      break;
+    }
+    total += chunk.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error("Response body exceeds size limit");
+    }
+    out += decoder.decode(chunk.value, { stream: true });
+  }
+  return out + decoder.decode();
+}
+
+/** Reject userinfo, fragments and non-network protocols before any request is made. */
+function assertSafeBase(base: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Base URL must not embed credentials (SSRF blocked)");
+  }
+  if (parsed.hostname.length === 0) {
+    throw new Error("Base URL must include a host (SSRF blocked)");
+  }
+  return parsed;
+}
+
 /**
  * Typed client for the Azure Virtual Network Gateway management API.
  *
@@ -409,40 +576,77 @@ export class VirtualNetworkGatewayClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly extraHeaders: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private inFlightToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBase(base).toString().replace(/\/$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.extraHeaders = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    if (!path.startsWith("/") || path.startsWith("//")) {
+      throw new Error("Endpoint path must be rooted and relative");
+    }
+    if (isUnsafePathSegment(path)) {
+      throw new Error("Path traversal segment rejected");
+    }
+    const base = assertSafeBase(this.baseUrl);
+    const url = new URL(`${base.origin}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTING_KEYS.has(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  /** Resolve the bearer token, de-duplicating concurrent refreshes. */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider !== undefined) {
+      if (this.inFlightToken === null) {
+        const pending: Promise<string> = Promise.resolve()
+          .then(() => this.tokenProvider?.() ?? "")
+          .then(
+            (value) => {
+              this.inFlightToken = null;
+              return value;
+            },
+            (error: unknown) => {
+              this.inFlightToken = null;
+              throw error;
+            }
+          );
+        this.inFlightToken = pending;
+      }
+      return this.inFlightToken;
+    }
+    return this.token;
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections` */
@@ -932,6 +1136,13 @@ export class VirtualNetworkGatewayClient {
   }
 
   private async sendRaw(method: string, path: string, options: CallOptions): Promise<RawResult> {
+    const upperMethod = method.toUpperCase();
+    if (!ALLOWED_METHODS.has(upperMethod)) {
+      throw new Error(`Unsupported HTTP method: ${method}`);
+    }
+    if (options.body !== undefined) {
+      assertSafeValue(options.body, this.maxResponseBytes);
+    }
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
@@ -944,23 +1155,24 @@ export class VirtualNetworkGatewayClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const bearer = await this.currentToken();
+        if (bearer !== undefined && bearer.length > 0) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
 
         const response = await this.fetchFn(url, {
-          method,
+          method: upperMethod,
           headers,
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
+        const text = await readBounded(response, this.maxResponseBytes);
         const parsed = parseBody(text, response.headers.get("Content-Type") ?? "", response.ok);
 
         if (response.ok) {
@@ -970,7 +1182,7 @@ export class VirtualNetworkGatewayClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${upperMethod} ${path}`, response.status, redactSecrets(parsed));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -990,7 +1202,7 @@ export class VirtualNetworkGatewayClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${upperMethod}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {

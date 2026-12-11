@@ -1,6 +1,6 @@
 {
   "name": "@orchid/apisguru-apis-azure.com-network-virtualnetworkgateway-2018-02-01-swagger",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
