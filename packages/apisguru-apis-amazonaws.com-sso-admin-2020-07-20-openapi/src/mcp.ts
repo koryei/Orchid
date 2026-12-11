@@ -12,15 +12,9 @@
  * prototype-polluting payloads before Zod validation runs.
  */
 import { z } from "zod";
-import {
-  SsoAdminClient,
-  assertSafePayload,
-  endpointPath,
-  type InstanceArn,
-  type JsonObject,
-  type OperationId,
-  type PermissionSetArn,
-} from "./client";
+import { SsoAdminClient, assertSafePayload, endpointPath } from "./client";
+import type { OperationId } from "./operations";
+import type { InstanceArn, JsonObject, PermissionSetArn } from "./types";
 
 const instanceArnSchema = z
   .string()
@@ -48,12 +42,6 @@ const managedPolicyArnSchema = z
 const taggableResourceArnSchema = permissionSetArnSchema
   .max(2048)
   .describe("ARN of the taggable resource (a permission set).");
-
-const targetIdSchema = z
-  .string()
-  .length(12)
-  .regex(/^\d{12}$/)
-  .describe("Twelve-digit AWS account identifier, e.g. 123456789012.");
 
 const accountIdSchema = z
   .string()
@@ -219,6 +207,12 @@ const paginationShape = {
   NextToken: tokenSchema.optional(),
 };
 
+const instanceScopedShape = { InstanceArn: instanceArnSchema };
+const permissionSetScopedShape = {
+  InstanceArn: instanceArnSchema,
+  PermissionSetArn: permissionSetArnSchema,
+};
+
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
   readonly name: string;
@@ -229,11 +223,10 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: SsoAdminClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
+interface ToolSpec {
   readonly name: OperationId;
   readonly description: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: SsoAdminClient) => Promise<unknown>;
+  readonly inputSchema: z.ZodTypeAny;
 }
 
 let sharedClient: SsoAdminClient | null = null;
@@ -259,7 +252,7 @@ export function assertSafeToolInput(input: unknown): void {
   assertSafePayload(input);
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+function defineTool(spec: ToolSpec): McpTool {
   return {
     name: spec.name,
     description: spec.description,
@@ -268,8 +261,13 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: SsoAdminClient): Promise<unknown> => {
       assertSafeToolInput(input);
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
+      const parsed = spec.inputSchema.parse(input) as JsonObject;
+      const target = client ?? getSharedClient();
+      const method = spec.name.charAt(0).toLowerCase() + spec.name.slice(1) as keyof SsoAdminClient;
+      const call = target[method] as unknown as (
+        payload: JsonObject
+      ) => Promise<unknown>;
+      return call.call(target, parsed);
     },
   };
 }
@@ -280,369 +278,300 @@ export const MCP_TOOLS: McpTool[] = [
     name: "AttachCustomerManagedPolicyReferenceToPermissionSet",
     description: "Attaches the specified customer managed policy to a permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       CustomerManagedPolicyReference: customerManagedPolicyReferenceSchema,
     }),
-    handler: (input, client) => client.attachCustomerManagedPolicyReferenceToPermissionSet(input),
   }),
   defineTool({
     name: "AttachManagedPolicyToPermissionSet",
     description:
       "Attaches an AWS managed policy ARN to a permission set; call ProvisionPermissionSet afterwards to push the change to assigned accounts.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       ManagedPolicyArn: managedPolicyArnSchema,
     }),
-    handler: (input, client) => client.attachManagedPolicyToPermissionSet(input),
   }),
   defineTool({
     name: "CreateAccountAssignment",
     description:
       "Assigns access to a principal for an AWS account using a permission set, then poll DescribeAccountAssignmentCreationStatus.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      TargetId: targetIdSchema,
+      ...permissionSetScopedShape,
+      TargetId: accountIdSchema,
       TargetType: targetTypeSchema,
-      PermissionSetArn: permissionSetArnSchema,
       PrincipalType: principalTypeSchema,
       PrincipalId: principalIdSchema,
     }),
-    handler: (input, client) => client.createAccountAssignment(input),
   }),
   defineTool({
     name: "CreateInstanceAccessControlAttributeConfiguration",
     description:
       "Enables attribute-based access control for the instance and configures its attribute mappings.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       InstanceAccessControlAttributeConfiguration: accessControlAttributeConfigurationSchema,
     }),
-    handler: (input, client) => client.createInstanceAccessControlAttributeConfiguration(input),
   }),
   defineTool({
     name: "CreatePermissionSet",
     description: "Creates a permission set inside the specified IAM Identity Center instance.",
     inputSchema: z.object({
+      ...instanceScopedShape,
       Name: permissionSetNameSchema,
       Description: permissionSetDescriptionSchema.optional(),
-      InstanceArn: instanceArnSchema,
       SessionDuration: durationSchema.optional(),
       RelayState: relayStateSchema.optional(),
       Tags: tagListSchema.optional(),
     }),
-    handler: (input, client) => client.createPermissionSet(input),
   }),
   defineTool({
     name: "DeleteAccountAssignment",
     description:
       "Deletes a principal's access from an AWS account using a permission set, then poll the deletion status.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      TargetId: targetIdSchema,
+      ...permissionSetScopedShape,
+      TargetId: accountIdSchema,
       TargetType: targetTypeSchema,
-      PermissionSetArn: permissionSetArnSchema,
       PrincipalType: principalTypeSchema,
       PrincipalId: principalIdSchema,
     }),
-    handler: (input, client) => client.deleteAccountAssignment(input),
   }),
   defineTool({
     name: "DeleteInlinePolicyFromPermissionSet",
     description: "Deletes the inline policy from a permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.deleteInlinePolicyFromPermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "DeleteInstanceAccessControlAttributeConfiguration",
     description:
       "Disables attribute-based access control for the instance and deletes every configured mapping.",
-    inputSchema: z.object({ InstanceArn: instanceArnSchema }),
-    handler: (input, client) => client.deleteInstanceAccessControlAttributeConfiguration(input),
+    inputSchema: z.object({ ...instanceScopedShape }),
   }),
   defineTool({
     name: "DeletePermissionSet",
     description: "Deletes the specified permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.deletePermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "DeletePermissionsBoundaryFromPermissionSet",
     description: "Deletes the permissions boundary from a permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.deletePermissionsBoundaryFromPermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "DescribeAccountAssignmentCreationStatus",
     description: "Describes the status of an account assignment creation request.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       AccountAssignmentCreationRequestId: requestIdSchema,
     }),
-    handler: (input, client) => client.describeAccountAssignmentCreationStatus(input),
   }),
   defineTool({
     name: "DescribeAccountAssignmentDeletionStatus",
     description: "Describes the status of an account assignment deletion request.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       AccountAssignmentDeletionRequestId: requestIdSchema,
     }),
-    handler: (input, client) => client.describeAccountAssignmentDeletionStatus(input),
   }),
   defineTool({
     name: "DescribeInstanceAccessControlAttributeConfiguration",
     description: "Returns the identity store attributes configured for attribute-based access control.",
-    inputSchema: z.object({ InstanceArn: instanceArnSchema }),
-    handler: (input, client) => client.describeInstanceAccessControlAttributeConfiguration(input),
+    inputSchema: z.object({ ...instanceScopedShape }),
   }),
   defineTool({
     name: "DescribePermissionSet",
     description: "Gets the details of a permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.describePermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "DescribePermissionSetProvisioningStatus",
     description: "Describes the status of a permission set provisioning request.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ProvisionPermissionSetRequestId: requestIdSchema,
     }),
-    handler: (input, client) => client.describePermissionSetProvisioningStatus(input),
   }),
   defineTool({
     name: "DetachCustomerManagedPolicyReferenceFromPermissionSet",
     description: "Detaches the specified customer managed policy from a permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       CustomerManagedPolicyReference: customerManagedPolicyReferenceSchema,
     }),
-    handler: (input, client) => client.detachCustomerManagedPolicyReferenceFromPermissionSet(input),
   }),
   defineTool({
     name: "DetachManagedPolicyFromPermissionSet",
     description: "Detaches the attached AWS managed policy ARN from a permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       ManagedPolicyArn: managedPolicyArnSchema,
     }),
-    handler: (input, client) => client.detachManagedPolicyFromPermissionSet(input),
   }),
   defineTool({
     name: "GetInlinePolicyForPermissionSet",
     description: "Obtains the inline policy assigned to a permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.getInlinePolicyForPermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "GetPermissionsBoundaryForPermissionSet",
     description: "Obtains the permissions boundary for a permission set.",
-    inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-    }),
-    handler: (input, client) => client.getPermissionsBoundaryForPermissionSet(input),
+    inputSchema: z.object({ ...permissionSetScopedShape }),
   }),
   defineTool({
     name: "ListAccountAssignmentCreationStatus",
     description: "Lists the account assignment creation requests for an instance, in pages.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ...paginationShape,
       Filter: operationStatusFilterSchema.optional(),
     }),
-    handler: (input, client) => client.listAccountAssignmentCreationStatus(input),
   }),
   defineTool({
     name: "ListAccountAssignmentDeletionStatus",
     description: "Lists the account assignment deletion requests for an instance, in pages.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ...paginationShape,
       Filter: operationStatusFilterSchema.optional(),
     }),
-    handler: (input, client) => client.listAccountAssignmentDeletionStatus(input),
   }),
   defineTool({
     name: "ListAccountAssignments",
     description: "Lists the assignees of an AWS account with the specified permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...permissionSetScopedShape,
       AccountId: accountIdSchema,
-      PermissionSetArn: permissionSetArnSchema,
       ...paginationShape,
     }),
-    handler: (input, client) => client.listAccountAssignments(input),
   }),
   defineTool({
     name: "ListAccountsForProvisionedPermissionSet",
     description: "Lists every AWS account where the specified permission set is provisioned.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       ProvisioningStatus: provisioningStatusSchema.optional(),
       ...paginationShape,
     }),
-    handler: (input, client) => client.listAccountsForProvisionedPermissionSet(input),
   }),
   defineTool({
     name: "ListCustomerManagedPolicyReferencesInPermissionSet",
     description: "Lists every customer managed policy attached to a permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       ...paginationShape,
     }),
-    handler: (input, client) => client.listCustomerManagedPolicyReferencesInPermissionSet(input),
   }),
   defineTool({
     name: "ListInstances",
     description: "Lists the IAM Identity Center instances the caller has access to.",
     inputSchema: z.object({ ...paginationShape }),
-    handler: (input, client) => client.listInstances(input),
   }),
   defineTool({
     name: "ListManagedPoliciesInPermissionSet",
     description: "Lists the AWS managed policies attached to a permission set.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       ...paginationShape,
     }),
-    handler: (input, client) => client.listManagedPoliciesInPermissionSet(input),
   }),
   defineTool({
     name: "ListPermissionSetProvisioningStatus",
     description: "Lists the permission set provisioning requests for an instance, in pages.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ...paginationShape,
       Filter: operationStatusFilterSchema.optional(),
     }),
-    handler: (input, client) => client.listPermissionSetProvisioningStatus(input),
   }),
   defineTool({
     name: "ListPermissionSets",
     description: "Lists the permission sets in an IAM Identity Center instance.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       NextToken: tokenSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) => client.listPermissionSets(input),
   }),
   defineTool({
     name: "ListPermissionSetsProvisionedToAccount",
     description: "Lists every permission set provisioned to an AWS account.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       AccountId: accountIdSchema,
       ProvisioningStatus: provisioningStatusSchema.optional(),
       ...paginationShape,
     }),
-    handler: (input, client) => client.listPermissionSetsProvisionedToAccount(input),
   }),
   defineTool({
     name: "ListTagsForResource",
     description: "Lists the tags attached to a resource.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ResourceArn: taggableResourceArnSchema,
       NextToken: tokenSchema.optional(),
     }),
-    handler: (input, client) => client.listTagsForResource(input),
   }),
   defineTool({
     name: "ProvisionPermissionSet",
     description: "Provisions a permission set to the specified target accounts.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
-      TargetId: targetIdSchema.optional(),
+      ...permissionSetScopedShape,
+      TargetId: accountIdSchema.optional(),
       TargetType: provisionTargetTypeSchema,
     }),
-    handler: (input, client) => client.provisionPermissionSet(input),
   }),
   defineTool({
     name: "PutInlinePolicyToPermissionSet",
     description:
       "Attaches an inline policy to a permission set; call ProvisionPermissionSet afterwards to apply it to assigned accounts.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       InlinePolicy: inlinePolicySchema,
     }),
-    handler: (input, client) => client.putInlinePolicyToPermissionSet(input),
   }),
   defineTool({
     name: "PutPermissionsBoundaryToPermissionSet",
     description: "Attaches a managed or customer managed policy as the permission set's boundary.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       PermissionsBoundary: permissionsBoundarySchema,
     }),
-    handler: (input, client) => client.putPermissionsBoundaryToPermissionSet(input),
   }),
   defineTool({
     name: "TagResource",
     description: "Associates a set of tags with a resource.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ResourceArn: taggableResourceArnSchema,
       Tags: tagListSchema,
     }),
-    handler: (input, client) => client.tagResource(input),
   }),
   defineTool({
     name: "UntagResource",
     description: "Disassociates a set of tags from a resource.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       ResourceArn: taggableResourceArnSchema,
       TagKeys: tagKeyListSchema,
     }),
-    handler: (input, client) => client.untagResource(input),
   }),
   defineTool({
     name: "UpdateInstanceAccessControlAttributeConfiguration",
     description: "Updates the identity store attributes used for attribute-based access control.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
+      ...instanceScopedShape,
       InstanceAccessControlAttributeConfiguration: accessControlAttributeConfigurationSchema,
     }),
-    handler: (input, client) => client.updateInstanceAccessControlAttributeConfiguration(input),
   }),
   defineTool({
     name: "UpdatePermissionSet",
     description: "Updates an existing permission set's description, session duration or relay state.",
     inputSchema: z.object({
-      InstanceArn: instanceArnSchema,
-      PermissionSetArn: permissionSetArnSchema,
+      ...permissionSetScopedShape,
       Description: permissionSetDescriptionSchema.optional(),
       SessionDuration: durationSchema.optional(),
       RelayState: relayStateSchema.optional(),
     }),
-    handler: (input, client) => client.updatePermissionSet(input),
   }),
 ];
 
