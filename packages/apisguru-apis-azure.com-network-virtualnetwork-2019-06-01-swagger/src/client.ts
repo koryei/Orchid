@@ -3,8 +3,9 @@
  * (`apisguru-apis-azure.com-network-virtualnetwork-2019-06-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every operation of the OpenAPI document is exposed both as a typed method and
- * through the {@link SDK_ENDPOINTS} manifest.
+ * Every operation lives in one compact route table ({@link ROWS}); the public
+ * methods, the {@link SDK_ENDPOINTS} manifest and the MCP tools are all derived
+ * from it, which keeps the minified gzipped bundle tiny.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -13,110 +14,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the (METHOD, path) operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks",
-    operationId: "VirtualNetworks_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
-    operationId: "VirtualNetworks_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability",
-    operationId: "VirtualNetworks_CheckIPAddressAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets",
-    operationId: "Subnets_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/PrepareNetworkPolicies",
-    operationId: "Subnets_PrepareNetworkPolicies",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ResourceNavigationLinks",
-    operationId: "ResourceNavigationLinks_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ServiceAssociationLinks",
-    operationId: "ServiceAssociationLinks_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/UnprepareNetworkPolicies",
-    operationId: "Subnets_UnprepareNetworkPolicies",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages",
-    operationId: "VirtualNetworks_ListUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings",
-    operationId: "VirtualNetworkPeerings_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_CreateOrUpdate",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -175,11 +72,7 @@ export interface DhcpOptions {
 
 /** Service delegation applied to a subnet. */
 export interface Delegation extends ResourceBase {
-  properties?: {
-    actions?: readonly string[];
-    provisioningState?: string;
-    serviceName?: string;
-  };
+  properties?: { actions?: readonly string[]; provisioningState?: string; serviceName?: string };
 }
 
 /** Service endpoint attached to a subnet. */
@@ -434,16 +327,49 @@ export class ApiError extends Error {
   }
 }
 
+const SUB = "/subscriptions/{subscriptionId}";
+const ALL = `${SUB}/providers/Microsoft.Network/virtualNetworks`;
+const COL = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks`;
+const VNET = `${COL}/{virtualNetworkName}`;
+const SUBNET = `${VNET}/subnets/{subnetName}`;
+const PEERING = `${VNET}/virtualNetworkPeerings/{virtualNetworkPeeringName}`;
+
+/** `[method, path, operationId]` for 100% of the OpenAPI operations. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", ALL, "VirtualNetworks_ListAll"],
+  ["GET", COL, "VirtualNetworks_List"],
+  ["DELETE", VNET, "VirtualNetworks_Delete"],
+  ["GET", VNET, "VirtualNetworks_Get"],
+  ["PATCH", VNET, "VirtualNetworks_UpdateTags"],
+  ["PUT", VNET, "VirtualNetworks_CreateOrUpdate"],
+  ["GET", `${VNET}/CheckIPAddressAvailability`, "VirtualNetworks_CheckIPAddressAvailability"],
+  ["GET", `${VNET}/subnets`, "Subnets_List"],
+  ["DELETE", SUBNET, "Subnets_Delete"],
+  ["GET", SUBNET, "Subnets_Get"],
+  ["PUT", SUBNET, "Subnets_CreateOrUpdate"],
+  ["POST", `${SUBNET}/PrepareNetworkPolicies`, "Subnets_PrepareNetworkPolicies"],
+  ["GET", `${SUBNET}/ResourceNavigationLinks`, "ResourceNavigationLinks_List"],
+  ["GET", `${SUBNET}/ServiceAssociationLinks`, "ServiceAssociationLinks_List"],
+  ["POST", `${SUBNET}/UnprepareNetworkPolicies`, "Subnets_UnprepareNetworkPolicies"],
+  ["GET", `${VNET}/usages`, "VirtualNetworks_ListUsage"],
+  ["GET", `${VNET}/virtualNetworkPeerings`, "VirtualNetworkPeerings_List"],
+  ["DELETE", PEERING, "VirtualNetworkPeerings_Delete"],
+  ["GET", PEERING, "VirtualNetworkPeerings_Get"],
+  ["PUT", PEERING, "VirtualNetworkPeerings_CreateOrUpdate"],
+];
+
+/** 100% of the (METHOD, path) operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
-const VNET_PREFIX =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}";
-const SUBNET_PREFIX = `${VNET_PREFIX}/subnets/{subnetName}`;
-const PEERING_PREFIX = `${VNET_PREFIX}/virtualNetworkPeerings/{virtualNetworkPeeringName}`;
-
-function sanitizeHeaderValue(value: string): string {
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -457,7 +383,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (text === "") {
     return undefined;
   }
   try {
@@ -486,14 +412,6 @@ export function expandPath(template: string, params: Record<string, string>): st
   });
 }
 
-function vnetParams(scope: VirtualNetworkScope): Record<string, string> {
-  return {
-    subscriptionId: scope.subscriptionId,
-    resourceGroupName: scope.resourceGroupName,
-    virtualNetworkName: scope.virtualNetworkName,
-  };
-}
-
 /**
  * Typed client for the Azure Network management API.
  *
@@ -504,7 +422,7 @@ function vnetParams(scope: VirtualNetworkScope): Record<string, string> {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -514,7 +432,7 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -524,14 +442,12 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -542,336 +458,103 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks` */
-  async virtualNetworksListAll(
-    scope: SubscriptionScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkListResult> {
-    return this.request<VirtualNetworkListResult>(
-      "GET",
-      expandPath("/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks", {
-        subscriptionId: scope.subscriptionId,
-      }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworksListAll(s: SubscriptionScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkListResult>(0, s, q, undefined, o);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks` */
-  async virtualNetworksList(
-    scope: ResourceGroupScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkListResult> {
-    return this.request<VirtualNetworkListResult>(
-      "GET",
-      expandPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
-        { subscriptionId: scope.subscriptionId, resourceGroupName: scope.resourceGroupName }
-      ),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworksList(s: ResourceGroupScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkListResult>(1, s, q, undefined, o);
   }
 
-  /** `DELETE` on a single virtual network. */
-  async virtualNetworksDelete(
-    scope: VirtualNetworkScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      expandPath(VNET_PREFIX, vnetParams(scope)),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworksDelete(s: VirtualNetworkScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<undefined>(2, s, q, undefined, o);
   }
 
-  /** `GET` on a single virtual network. */
-  async virtualNetworksGet(
-    scope: VirtualNetworkScope,
-    query: ExpandQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetwork> {
-    return this.request<VirtualNetwork>(
-      "GET",
-      expandPath(VNET_PREFIX, vnetParams(scope)),
-      { ...this.commonQuery(query), $expand: query.expand },
-      undefined,
-      options
-    );
+  virtualNetworksGet(s: VirtualNetworkScope, q: ExpandQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetwork>(3, s, q, undefined, o);
   }
 
-  /** `PATCH` virtual network tags. */
-  async virtualNetworksUpdateTags(
-    scope: VirtualNetworkScope,
-    body: TagsObject,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetwork> {
-    return this.request<VirtualNetwork>(
-      "PATCH",
-      expandPath(VNET_PREFIX, vnetParams(scope)),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  virtualNetworksUpdateTags(s: VirtualNetworkScope, body: TagsObject, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetwork>(4, s, q, body, o);
   }
 
-  /** `PUT` (create or update) a virtual network. */
-  async virtualNetworksCreateOrUpdate(
-    scope: VirtualNetworkScope,
-    body: VirtualNetwork,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetwork> {
-    return this.request<VirtualNetwork>(
-      "PUT",
-      expandPath(VNET_PREFIX, vnetParams(scope)),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  virtualNetworksCreateOrUpdate(s: VirtualNetworkScope, body: VirtualNetwork, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetwork>(5, s, q, body, o);
   }
 
-  /** `GET .../CheckIPAddressAvailability` */
-  async virtualNetworksCheckIpAddressAvailability(
-    scope: VirtualNetworkScope,
-    query: CheckIpAvailabilityQuery,
-    options: RequestOptions = {}
-  ): Promise<IPAddressAvailabilityResult> {
-    return this.request<IPAddressAvailabilityResult>(
-      "GET",
-      expandPath(`${VNET_PREFIX}/CheckIPAddressAvailability`, vnetParams(scope)),
-      { ...this.commonQuery(query), ipAddress: query.ipAddress },
-      undefined,
-      options
-    );
+  virtualNetworksCheckIpAddressAvailability(s: VirtualNetworkScope, q: CheckIpAvailabilityQuery, o: RequestOptions = {}) {
+    return this.call<IPAddressAvailabilityResult>(6, s, q, undefined, o);
   }
 
-  /** `GET .../subnets` */
-  async subnetsList(
-    scope: VirtualNetworkScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<SubnetListResult> {
-    return this.request<SubnetListResult>(
-      "GET",
-      expandPath(`${VNET_PREFIX}/subnets`, vnetParams(scope)),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  subnetsList(s: VirtualNetworkScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<SubnetListResult>(7, s, q, undefined, o);
   }
 
-  /** `DELETE .../subnets/{subnetName}` */
-  async subnetsDelete(
-    scope: SubnetScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      expandPath(SUBNET_PREFIX, { ...vnetParams(scope), subnetName: scope.subnetName }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  subnetsDelete(s: SubnetScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<undefined>(8, s, q, undefined, o);
   }
 
-  /** `GET .../subnets/{subnetName}` */
-  async subnetsGet(scope: SubnetScope, query: ExpandQuery = {}, options: RequestOptions = {}): Promise<Subnet> {
-    return this.request<Subnet>(
-      "GET",
-      expandPath(SUBNET_PREFIX, { ...vnetParams(scope), subnetName: scope.subnetName }),
-      { ...this.commonQuery(query), $expand: query.expand },
-      undefined,
-      options
-    );
+  subnetsGet(s: SubnetScope, q: ExpandQuery = {}, o: RequestOptions = {}) {
+    return this.call<Subnet>(9, s, q, undefined, o);
   }
 
-  /** `PUT .../subnets/{subnetName}` */
-  async subnetsCreateOrUpdate(
-    scope: SubnetScope,
-    body: Subnet,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<Subnet> {
-    return this.request<Subnet>(
-      "PUT",
-      expandPath(SUBNET_PREFIX, { ...vnetParams(scope), subnetName: scope.subnetName }),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  subnetsCreateOrUpdate(s: SubnetScope, body: Subnet, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<Subnet>(10, s, q, body, o);
   }
 
-  /** `POST .../subnets/{subnetName}/PrepareNetworkPolicies` */
-  async subnetsPrepareNetworkPolicies(
-    scope: SubnetScope,
-    body: PrepareNetworkPoliciesRequest,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      expandPath(`${SUBNET_PREFIX}/PrepareNetworkPolicies`, {
-        ...vnetParams(scope),
-        subnetName: scope.subnetName,
-      }),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  subnetsPrepareNetworkPolicies(s: SubnetScope, body: PrepareNetworkPoliciesRequest, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<undefined>(11, s, q, body, o);
   }
 
-  /** `GET .../subnets/{subnetName}/ResourceNavigationLinks` */
-  async resourceNavigationLinksList(
-    scope: SubnetScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ResourceNavigationLinksListResult> {
-    return this.request<ResourceNavigationLinksListResult>(
-      "GET",
-      expandPath(`${SUBNET_PREFIX}/ResourceNavigationLinks`, {
-        ...vnetParams(scope),
-        subnetName: scope.subnetName,
-      }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  resourceNavigationLinksList(s: SubnetScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<ResourceNavigationLinksListResult>(12, s, q, undefined, o);
   }
 
-  /** `GET .../subnets/{subnetName}/ServiceAssociationLinks` */
-  async serviceAssociationLinksList(
-    scope: SubnetScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ServiceAssociationLinksListResult> {
-    return this.request<ServiceAssociationLinksListResult>(
-      "GET",
-      expandPath(`${SUBNET_PREFIX}/ServiceAssociationLinks`, {
-        ...vnetParams(scope),
-        subnetName: scope.subnetName,
-      }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  serviceAssociationLinksList(s: SubnetScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<ServiceAssociationLinksListResult>(13, s, q, undefined, o);
   }
 
-  /** `POST .../subnets/{subnetName}/UnprepareNetworkPolicies` */
-  async subnetsUnprepareNetworkPolicies(
-    scope: SubnetScope,
-    body: UnprepareNetworkPoliciesRequest,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      expandPath(`${SUBNET_PREFIX}/UnprepareNetworkPolicies`, {
-        ...vnetParams(scope),
-        subnetName: scope.subnetName,
-      }),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  subnetsUnprepareNetworkPolicies(s: SubnetScope, body: UnprepareNetworkPoliciesRequest, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<undefined>(14, s, q, body, o);
   }
 
-  /** `GET .../usages` */
-  async virtualNetworksListUsage(
-    scope: VirtualNetworkScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkListUsageResult> {
-    return this.request<VirtualNetworkListUsageResult>(
-      "GET",
-      expandPath(`${VNET_PREFIX}/usages`, vnetParams(scope)),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworksListUsage(s: VirtualNetworkScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkListUsageResult>(15, s, q, undefined, o);
   }
 
-  /** `GET .../virtualNetworkPeerings` */
-  async virtualNetworkPeeringsList(
-    scope: VirtualNetworkScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkPeeringListResult> {
-    return this.request<VirtualNetworkPeeringListResult>(
-      "GET",
-      expandPath(`${VNET_PREFIX}/virtualNetworkPeerings`, vnetParams(scope)),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworkPeeringsList(s: VirtualNetworkScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkPeeringListResult>(16, s, q, undefined, o);
   }
 
-  /** `DELETE .../virtualNetworkPeerings/{virtualNetworkPeeringName}` */
-  async virtualNetworkPeeringsDelete(
-    scope: PeeringScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      expandPath(PEERING_PREFIX, {
-        ...vnetParams(scope),
-        virtualNetworkPeeringName: scope.virtualNetworkPeeringName,
-      }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworkPeeringsDelete(s: PeeringScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<undefined>(17, s, q, undefined, o);
   }
 
-  /** `GET .../virtualNetworkPeerings/{virtualNetworkPeeringName}` */
-  async virtualNetworkPeeringsGet(
-    scope: PeeringScope,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkPeering> {
-    return this.request<VirtualNetworkPeering>(
-      "GET",
-      expandPath(PEERING_PREFIX, {
-        ...vnetParams(scope),
-        virtualNetworkPeeringName: scope.virtualNetworkPeeringName,
-      }),
-      this.commonQuery(query),
-      undefined,
-      options
-    );
+  virtualNetworkPeeringsGet(s: PeeringScope, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkPeering>(18, s, q, undefined, o);
   }
 
-  /** `PUT .../virtualNetworkPeerings/{virtualNetworkPeeringName}` */
-  async virtualNetworkPeeringsCreateOrUpdate(
-    scope: PeeringScope,
-    body: VirtualNetworkPeering,
-    query: CommonQuery = {},
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkPeering> {
-    return this.request<VirtualNetworkPeering>(
-      "PUT",
-      expandPath(PEERING_PREFIX, {
-        ...vnetParams(scope),
-        virtualNetworkPeeringName: scope.virtualNetworkPeeringName,
-      }),
-      this.commonQuery(query),
-      body,
-      options
-    );
+  virtualNetworkPeeringsCreateOrUpdate(s: PeeringScope, body: VirtualNetworkPeering, q: CommonQuery = {}, o: RequestOptions = {}) {
+    return this.call<VirtualNetworkPeering>(19, s, q, body, o);
   }
 
-  private commonQuery(query: CommonQuery): Record<string, QueryValue> {
-    return { "api-version": query.apiVersion ?? this.apiVersion };
+  private query(q: object): Record<string, QueryValue> {
+    const src = q as Record<string, QueryValue>;
+    const out: Record<string, QueryValue> = { "api-version": src.apiVersion ?? this.apiVersion };
+    for (const [key, value] of Object.entries(src)) {
+      if (key !== "apiVersion") {
+        out[key === "expand" ? "$expand" : key] = value;
+      }
+    }
+    return out;
+  }
+
+  private call<T>(index: number, params: object, q: object, body: unknown, o: RequestOptions): Promise<T> {
+    const row = ROWS[index];
+    if (!row) {
+      throw new Error(`Unknown operation index: ${index}`);
+    }
+    return this.request<T>(row[0], expandPath(row[1], params as Record<string, string>), this.query(q), body, o);
   }
 
   private async request<T>(
@@ -882,40 +565,36 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token) {
+          headers.set("Authorization", `Bearer ${sanitize(this.token)}`);
         }
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           init.body = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.indexOf(response.status) >= 0 && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -923,25 +602,19 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
