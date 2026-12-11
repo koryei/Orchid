@@ -1,6 +1,7 @@
 export {
   ApiError,
   OrchidClient,
+  ROUTES,
   SDK_ENDPOINTS,
   createClient,
   type ClientOptions,
@@ -10,6 +11,7 @@ export {
   type JsonObject,
   type NetworkWatcherParams,
   type PacketCaptureParams,
+  type PathParams,
   type QueryValue,
   type RequestOptions,
   type ResourceGroupParams,
