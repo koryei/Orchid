@@ -4,8 +4,12 @@ export {
   ROUTES,
   SDK_ENDPOINTS,
   createClient,
+  type ClientOptions,
+  type FetchLike,
   type OrchidMethods,
+  type RequestOptions,
   type Route,
+  type RouteName,
 } from "./client";
 
 export type * from "./types";

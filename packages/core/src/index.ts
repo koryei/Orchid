@@ -340,3 +340,4 @@ export {
 } from "./table-transport";
 
 export * from "./wellarchitected-types";
+export * from "./route-client";
