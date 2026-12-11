@@ -38,6 +38,17 @@ import type {
   VirtualTariffConsumptionData,
   VirtualTariffsOfFolder,
 } from "./types";
+import {
+  assertSafePath,
+  encodePathValue,
+  normalizeBaseUrl,
+  redactSecrets,
+  redactText,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  serializeBody,
+  toQueryEntries,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -177,16 +188,21 @@ export interface PicoDynamicCurrentParams {
   current: number;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/**
+ * Error thrown for non-2xx responses or malformed payloads.
+ *
+ * Both the message and the response body are redacted before they are stored,
+ * so a credential echoed by an upstream API can never leak through an error.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactText(message).slice(0, 512));
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactSecrets(body);
   }
 }
 
@@ -400,13 +416,6 @@ const DEFAULT_BASE_URL = "https://smart-me.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const JSON_ACCEPT = "application/json";
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -436,12 +445,13 @@ function encodeBasicAuth(username: string, password: string): string {
 }
 
 function fillPath(template: string, values: Record<string, string | number> | undefined): string {
+  assertSafePath(template);
   return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = values?.[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    return encodePathValue(name, value);
   });
 }
 
@@ -457,7 +467,7 @@ class OrchidClientBase {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.username = options.username;
     this.password = options.password;
     this.headers = options.headers ?? {};
@@ -467,21 +477,25 @@ class OrchidClientBase {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The resolved origin must equal the configured origin, so a hostile path or
+   * query value can never redirect the request to another host (SSRF).
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    assertSafePath(path);
+    const url = new URL(`${this.baseUrl}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    url.username = "";
+    url.password = "";
+    for (const [key, value] of toQueryEntries(query)) {
+      url.searchParams.set(key, value);
     }
     return url;
   }
@@ -493,18 +507,20 @@ class OrchidClientBase {
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
     }
     headers.set("Accept", JSON_ACCEPT);
     if (this.username !== undefined && this.password !== undefined) {
-      headers.set("Authorization", encodeBasicAuth(this.username, this.password));
+      const auth = encodeBasicAuth(this.username, this.password);
+      headers.set("Authorization", sanitizeHeaderValue(auth));
     }
 
     let payload: string | undefined;
     if (params.body !== undefined) {
-      payload = JSON.stringify(params.body);
+      payload = serializeBody(params.body);
       headers.set("Content-Type", "application/json");
     }
+    const encodedUrl = url.toString();
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -517,7 +533,7 @@ class OrchidClientBase {
         if (payload !== undefined) {
           init.body = payload;
         }
-        const response = await this.fetchFn(url, init);
+        const response = await this.fetchFn(encodedUrl, init);
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
@@ -543,7 +559,7 @@ class OrchidClientBase {
       }
     }
 
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${method} ${redactText(path)}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
