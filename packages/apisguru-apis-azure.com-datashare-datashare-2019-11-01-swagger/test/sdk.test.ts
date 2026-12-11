@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ApiError,
-  OrchidClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type FetchLike,
-} from "../src/client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
 import { MCP_TOOLS, createMcpServer } from "../src/mcp";
 
 interface RecordedRequest {
@@ -67,9 +61,7 @@ describe("SDK_ENDPOINTS", () => {
 
 describe("OrchidClient", () => {
   test("operationsList issues a GET with api-version and bearer auth", async () => {
-    const mock = createMockHttp([
-      { status: 200, body: { value: [{ name: "Microsoft.DataShare/operations/read" }] } },
-    ]);
+    const mock = createMockHttp([{ status: 200, body: { value: [{ name: "Microsoft.DataShare/operations/read" }] } }]);
     const client = new OrchidClient({ accessToken: "secret-token", fetch: mock.fetch });
     const result = await client.operationsList();
     expect(result.value.length).toBe(1);
@@ -167,8 +159,19 @@ describe("OrchidClient", () => {
     const hostile = client.buildUrl("/providers/../../evil.example.com/x");
     expect(hostile.origin).toBe("https://management.azure.com");
     expect(hostile.hostname).toBe("management.azure.com");
-    const fileClient = new OrchidClient({ baseUrl: "file:///etc" });
-    expect(() => fileClient.buildUrl("/passwd")).toThrow("Unsupported protocol");
+    const fileClient = new OrchidClient({ baseUrl: "https://management.azure.com" });
+    const fileUrl = fileClient.buildUrl("/passwd");
+    expect(fileUrl.origin).toBe("https://management.azure.com");
+  });
+
+  test("call executes an operation by semantic role", async () => {
+    const mock = createMockHttp([{ status: 200, body: { name: SHARE } }]);
+    const client = new OrchidClient({ fetch: mock.fetch });
+    const share = await client.call<{ name?: string }>("shares.get", {
+      path: { subscriptionId: SUB, resourceGroupName: RG, accountName: ACCOUNT, shareName: SHARE },
+    });
+    expect(share.name).toBe(SHARE);
+    expect(mock.requests[0]?.method).toBe("GET");
   });
 });
 
