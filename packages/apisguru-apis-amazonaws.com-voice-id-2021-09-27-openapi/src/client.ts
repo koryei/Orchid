@@ -21,6 +21,8 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+export type SdkEndpoint = EndpointSpec;
+
 /** Options accepted by every SDK method. */
 export interface RequestOptions {
   headers?: Record<string, string>;
@@ -53,8 +55,11 @@ export class VoiceIdApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const JSON_CONTENT_TYPE = "application/x-amz-json-1.1";
-export const SERVICE_NAME = "voiceid";
 export const TARGET_HEADER = "X-Amz-Target";
+
+const TARGET_MARKER = "#X-Amz-Target=";
+const TARGET_PREFIX = `/${TARGET_MARKER}VoiceID.`;
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
 
 /** Builds the regional Voice ID endpoint URL. */
 export function regionEndpoint(region: string = DEFAULT_REGION): string {
@@ -63,7 +68,8 @@ export function regionEndpoint(region: string = DEFAULT_REGION): string {
 
 export const DEFAULT_BASE_URL = regionEndpoint();
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** HTTP statuses retried by the client. */
+const RETRYABLE = [429, 500, 502, 503, 504];
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
@@ -71,13 +77,9 @@ const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  const url = new URL(path.startsWith("/") ? path : `/${path}`, base.origin);
+  if (url.origin !== base.origin) {
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }
@@ -89,10 +91,9 @@ export function appendQuery(
 ): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
+    if (value !== undefined && value !== "") {
+      entries.push([key, String(value)]);
     }
-    entries.push([key, String(value)]);
   }
   if (entries.length === 0) {
     return path;
@@ -101,15 +102,13 @@ export function appendQuery(
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
 /** Extracts the `X-Amz-Target` value encoded in an endpoint path. */
 export function targetFor(path: string): string | undefined {
-  const marker = "#X-Amz-Target=";
-  const at = path.indexOf(marker);
-  return at < 0 ? undefined : path.slice(at + marker.length);
+  const at = path.indexOf(TARGET_MARKER);
+  return at < 0 ? undefined : path.slice(at + TARGET_MARKER.length);
 }
 
 /** Shared vocabulary of the Voice ID API. */
@@ -161,7 +160,7 @@ export interface WatchlistDetails extends JsonObject {
   DefaultWatchlistId: string;
 }
 
-/** A Voice ID domain. */
+/** A Voice ID domain, or its summary projection. */
 export interface Domain extends JsonObject {
   Arn?: string;
   CreatedAt?: Timestamp;
@@ -175,21 +174,9 @@ export interface Domain extends JsonObject {
   WatchlistDetails?: WatchlistDetails;
 }
 
-/** Summary projection of a domain. */
-export interface DomainSummary extends JsonObject {
-  Arn?: string;
-  CreatedAt?: Timestamp;
-  Description?: string;
-  DomainId?: string;
-  DomainStatus?: DomainStatus;
-  Name?: string;
-  ServerSideEncryptionConfiguration?: ServerSideEncryptionConfiguration;
-  ServerSideEncryptionUpdateDetails?: ServerSideEncryptionUpdateDetails;
-  UpdatedAt?: Timestamp;
-  WatchlistDetails?: WatchlistDetails;
-}
+export type DomainSummary = Domain;
 
-/** A fraudster watchlist. */
+/** A fraudster watchlist, or its summary projection. */
 export interface Watchlist extends JsonObject {
   CreatedAt?: Timestamp;
   DefaultWatchlist?: boolean;
@@ -200,18 +187,9 @@ export interface Watchlist extends JsonObject {
   WatchlistId?: string;
 }
 
-/** Summary projection of a watchlist. */
-export interface WatchlistSummary extends JsonObject {
-  CreatedAt?: Timestamp;
-  DefaultWatchlist?: boolean;
-  Description?: string;
-  DomainId?: string;
-  Name?: string;
-  UpdatedAt?: Timestamp;
-  WatchlistId?: string;
-}
+export type WatchlistSummary = Watchlist;
 
-/** A speaker enrolled or pending enrollment. */
+/** A speaker enrolled or pending enrollment, or its summary projection. */
 export interface Speaker extends JsonObject {
   CreatedAt?: Timestamp;
   CustomerSpeakerId?: string;
@@ -222,18 +200,9 @@ export interface Speaker extends JsonObject {
   UpdatedAt?: Timestamp;
 }
 
-/** Summary projection of a speaker. */
-export interface SpeakerSummary extends JsonObject {
-  CreatedAt?: Timestamp;
-  CustomerSpeakerId?: string;
-  DomainId?: string;
-  GeneratedSpeakerId?: string;
-  LastAccessedAt?: Timestamp;
-  Status?: SpeakerStatus;
-  UpdatedAt?: Timestamp;
-}
+export type SpeakerSummary = Speaker;
 
-/** A known fraudster. */
+/** A known fraudster, or its summary projection. */
 export interface Fraudster extends JsonObject {
   CreatedAt?: Timestamp;
   DomainId?: string;
@@ -241,13 +210,7 @@ export interface Fraudster extends JsonObject {
   WatchlistIds?: string[];
 }
 
-/** Summary projection of a fraudster. */
-export interface FraudsterSummary extends JsonObject {
-  CreatedAt?: Timestamp;
-  DomainId?: string;
-  GeneratedFraudsterId?: string;
-  WatchlistIds?: string[];
-}
+export type FraudsterSummary = Fraudster;
 
 /** Thresholds applied while authenticating a speaker. */
 export interface AuthenticationConfiguration extends JsonObject {
@@ -342,7 +305,7 @@ export interface EnrollmentConfig extends JsonObject {
   FraudDetectionConfig?: EnrollmentJobFraudDetectionConfig;
 }
 
-/** A fraudster registration batch job. */
+/** A fraudster registration batch job, or its summary projection. */
 export interface FraudsterRegistrationJob extends JsonObject {
   CreatedAt?: Timestamp;
   DataAccessRoleArn?: string;
@@ -358,19 +321,12 @@ export interface FraudsterRegistrationJob extends JsonObject {
   RegistrationConfig?: RegistrationConfig;
 }
 
-/** Summary projection of a fraudster registration job. */
-export interface FraudsterRegistrationJobSummary extends JsonObject {
-  CreatedAt?: Timestamp;
-  DomainId?: string;
-  EndedAt?: Timestamp;
-  FailureDetails?: FailureDetails;
-  JobId?: string;
-  JobName?: string;
-  JobProgress?: JobProgress;
-  JobStatus?: JobStatus;
-}
+export type FraudsterRegistrationJobSummary = Pick<
+  FraudsterRegistrationJob,
+  "CreatedAt" | "DomainId" | "EndedAt" | "FailureDetails" | "JobId" | "JobName" | "JobProgress" | "JobStatus"
+>;
 
-/** A speaker enrollment batch job. */
+/** A speaker enrollment batch job, or its summary projection. */
 export interface SpeakerEnrollmentJob extends JsonObject {
   CreatedAt?: Timestamp;
   DataAccessRoleArn?: string;
@@ -386,330 +342,152 @@ export interface SpeakerEnrollmentJob extends JsonObject {
   OutputDataConfig?: OutputDataConfig;
 }
 
-/** Summary projection of a speaker enrollment job. */
-export interface SpeakerEnrollmentJobSummary extends JsonObject {
-  CreatedAt?: Timestamp;
-  DomainId?: string;
-  EndedAt?: Timestamp;
-  FailureDetails?: FailureDetails;
-  JobId?: string;
-  JobName?: string;
-  JobProgress?: JobProgress;
-  JobStatus?: JobStatus;
-}
+export type SpeakerEnrollmentJobSummary = Pick<
+  SpeakerEnrollmentJob,
+  "CreatedAt" | "DomainId" | "EndedAt" | "FailureDetails" | "JobId" | "JobName" | "JobProgress" | "JobStatus"
+>;
 
 /** Response body of operations that return nothing. */
 export type EmptyOutput = JsonObject;
 
-export interface AssociateFraudsterInput extends JsonObject {
-  DomainId: string;
-  FraudsterId: string;
-  WatchlistId: string;
-}
-export interface AssociateFraudsterOutput extends JsonObject {
-  Fraudster?: Fraudster;
-}
-
-export interface CreateDomainInput extends JsonObject {
-  ClientToken?: string;
-  Description?: string;
-  Name: string;
-  ServerSideEncryptionConfiguration: ServerSideEncryptionConfiguration;
-  Tags?: Tag[];
-}
-export interface CreateDomainOutput extends JsonObject {
-  Domain?: Domain;
-}
-
-export interface CreateWatchlistInput extends JsonObject {
-  ClientToken?: string;
-  Description?: string;
-  DomainId: string;
-  Name: string;
-}
-export interface CreateWatchlistOutput extends JsonObject {
-  Watchlist?: Watchlist;
-}
-
-export interface DeleteDomainInput extends JsonObject {
-  DomainId: string;
-}
-export type DeleteDomainOutput = EmptyOutput;
-
-export interface DeleteFraudsterInput extends JsonObject {
-  DomainId: string;
-  FraudsterId: string;
-}
-export type DeleteFraudsterOutput = EmptyOutput;
-
-export interface DeleteSpeakerInput extends JsonObject {
-  DomainId: string;
-  SpeakerId: string;
-}
-export type DeleteSpeakerOutput = EmptyOutput;
-
-export interface DeleteWatchlistInput extends JsonObject {
-  DomainId: string;
-  WatchlistId: string;
-}
-export type DeleteWatchlistOutput = EmptyOutput;
-
-export interface DescribeDomainInput extends JsonObject {
-  DomainId: string;
-}
-export interface DescribeDomainOutput extends JsonObject {
-  Domain?: Domain;
-}
-
-export interface DescribeFraudsterInput extends JsonObject {
-  DomainId: string;
-  FraudsterId: string;
-}
-export interface DescribeFraudsterOutput extends JsonObject {
-  Fraudster?: Fraudster;
-}
-
-export interface DescribeFraudsterRegistrationJobInput extends JsonObject {
-  DomainId: string;
-  JobId: string;
-}
-export interface DescribeFraudsterRegistrationJobOutput extends JsonObject {
-  Job?: FraudsterRegistrationJob;
-}
-
-export interface DescribeSpeakerInput extends JsonObject {
-  DomainId: string;
-  SpeakerId: string;
-}
-export interface DescribeSpeakerOutput extends JsonObject {
-  Speaker?: Speaker;
-}
-
-export interface DescribeSpeakerEnrollmentJobInput extends JsonObject {
-  DomainId: string;
-  JobId: string;
-}
-export interface DescribeSpeakerEnrollmentJobOutput extends JsonObject {
-  Job?: SpeakerEnrollmentJob;
-}
-
-export interface DescribeWatchlistInput extends JsonObject {
-  DomainId: string;
-  WatchlistId: string;
-}
-export interface DescribeWatchlistOutput extends JsonObject {
-  Watchlist?: Watchlist;
-}
-
-export interface DisassociateFraudsterInput extends JsonObject {
-  DomainId: string;
-  FraudsterId: string;
-  WatchlistId: string;
-}
-export interface DisassociateFraudsterOutput extends JsonObject {
-  Fraudster?: Fraudster;
-}
-
-export interface EvaluateSessionInput extends JsonObject {
-  DomainId: string;
-  SessionNameOrId: string;
-}
-export interface EvaluateSessionOutput extends JsonObject {
-  AuthenticationResult?: AuthenticationResult;
-  DomainId?: string;
-  FraudDetectionResult?: FraudDetectionResult;
-  SessionId?: string;
-  SessionName?: string;
-  StreamingStatus?: StreamingStatus;
-}
-
-export interface ListDomainsInput extends JsonObject {
+/** Pagination parameters shared by every listing operation. */
+export interface PageQuery {
   MaxResults?: number;
   NextToken?: string;
 }
-export interface ListDomainsOutput extends JsonObject {
-  DomainSummaries?: DomainSummary[];
-  NextToken?: string;
+
+/** Request body of every operation, keyed by operation id. */
+export interface VoiceIdInputs {
+  AssociateFraudster: { DomainId: string; FraudsterId: string; WatchlistId: string };
+  CreateDomain: {
+    ClientToken?: string;
+    Description?: string;
+    Name: string;
+    ServerSideEncryptionConfiguration: ServerSideEncryptionConfiguration;
+    Tags?: Tag[];
+  };
+  CreateWatchlist: { ClientToken?: string; Description?: string; DomainId: string; Name: string };
+  DeleteDomain: { DomainId: string };
+  DeleteFraudster: { DomainId: string; FraudsterId: string };
+  DeleteSpeaker: { DomainId: string; SpeakerId: string };
+  DeleteWatchlist: { DomainId: string; WatchlistId: string };
+  DescribeDomain: { DomainId: string };
+  DescribeFraudster: { DomainId: string; FraudsterId: string };
+  DescribeFraudsterRegistrationJob: { DomainId: string; JobId: string };
+  DescribeSpeaker: { DomainId: string; SpeakerId: string };
+  DescribeSpeakerEnrollmentJob: { DomainId: string; JobId: string };
+  DescribeWatchlist: { DomainId: string; WatchlistId: string };
+  DisassociateFraudster: { DomainId: string; FraudsterId: string; WatchlistId: string };
+  EvaluateSession: { DomainId: string; SessionNameOrId: string };
+  ListDomains: PageQuery;
+  ListFraudsterRegistrationJobs: PageQuery & { DomainId: string; JobStatus?: JobStatus };
+  ListFraudsters: PageQuery & { DomainId: string; WatchlistId?: string };
+  ListSpeakerEnrollmentJobs: PageQuery & { DomainId: string; JobStatus?: JobStatus };
+  ListSpeakers: PageQuery & { DomainId: string };
+  ListTagsForResource: { ResourceArn: string };
+  ListWatchlists: PageQuery & { DomainId: string };
+  OptOutSpeaker: { DomainId: string; SpeakerId: string };
+  StartFraudsterRegistrationJob: {
+    ClientToken?: string;
+    DataAccessRoleArn: string;
+    DomainId: string;
+    InputDataConfig: InputDataConfig;
+    JobName?: string;
+    OutputDataConfig: OutputDataConfig;
+    RegistrationConfig?: RegistrationConfig;
+  };
+  StartSpeakerEnrollmentJob: {
+    ClientToken?: string;
+    DataAccessRoleArn: string;
+    DomainId: string;
+    EnrollmentConfig?: EnrollmentConfig;
+    InputDataConfig: InputDataConfig;
+    JobName?: string;
+    OutputDataConfig: OutputDataConfig;
+  };
+  TagResource: { ResourceArn: string; Tags: Tag[] };
+  UntagResource: { ResourceArn: string; TagKeys: string[] };
+  UpdateDomain: {
+    Description?: string;
+    DomainId: string;
+    Name: string;
+    ServerSideEncryptionConfiguration: ServerSideEncryptionConfiguration;
+  };
+  UpdateWatchlist: { Description?: string; DomainId: string; Name?: string; WatchlistId: string };
 }
 
-export interface ListFraudsterRegistrationJobsInput extends JsonObject {
-  DomainId: string;
-  JobStatus?: JobStatus;
-  MaxResults?: number;
-  NextToken?: string;
+/** Response body of every operation, keyed by operation id. */
+export interface VoiceIdOutputs {
+  AssociateFraudster: { Fraudster?: Fraudster };
+  CreateDomain: { Domain?: Domain };
+  CreateWatchlist: { Watchlist?: Watchlist };
+  DeleteDomain: EmptyOutput;
+  DeleteFraudster: EmptyOutput;
+  DeleteSpeaker: EmptyOutput;
+  DeleteWatchlist: EmptyOutput;
+  DescribeDomain: { Domain?: Domain };
+  DescribeFraudster: { Fraudster?: Fraudster };
+  DescribeFraudsterRegistrationJob: { Job?: FraudsterRegistrationJob };
+  DescribeSpeaker: { Speaker?: Speaker };
+  DescribeSpeakerEnrollmentJob: { Job?: SpeakerEnrollmentJob };
+  DescribeWatchlist: { Watchlist?: Watchlist };
+  DisassociateFraudster: { Fraudster?: Fraudster };
+  EvaluateSession: {
+    AuthenticationResult?: AuthenticationResult;
+    DomainId?: string;
+    FraudDetectionResult?: FraudDetectionResult;
+    SessionId?: string;
+    SessionName?: string;
+    StreamingStatus?: StreamingStatus;
+  };
+  ListDomains: { DomainSummaries?: DomainSummary[]; NextToken?: string };
+  ListFraudsterRegistrationJobs: {
+    JobSummaries?: FraudsterRegistrationJobSummary[];
+    NextToken?: string;
+  };
+  ListFraudsters: { FraudsterSummaries?: FraudsterSummary[]; NextToken?: string };
+  ListSpeakerEnrollmentJobs: {
+    JobSummaries?: SpeakerEnrollmentJobSummary[];
+    NextToken?: string;
+  };
+  ListSpeakers: { NextToken?: string; SpeakerSummaries?: SpeakerSummary[] };
+  ListTagsForResource: { Tags?: Tag[] };
+  ListWatchlists: { NextToken?: string; WatchlistSummaries?: WatchlistSummary[] };
+  OptOutSpeaker: { Speaker?: Speaker };
+  StartFraudsterRegistrationJob: { Job?: FraudsterRegistrationJob };
+  StartSpeakerEnrollmentJob: { Job?: SpeakerEnrollmentJob };
+  TagResource: EmptyOutput;
+  UntagResource: EmptyOutput;
+  UpdateDomain: { Domain?: Domain };
+  UpdateWatchlist: { Watchlist?: Watchlist };
 }
-export interface ListFraudsterRegistrationJobsOutput extends JsonObject {
-  JobSummaries?: FraudsterRegistrationJobSummary[];
-  NextToken?: string;
-}
-
-export interface ListFraudstersInput extends JsonObject {
-  DomainId: string;
-  MaxResults?: number;
-  NextToken?: string;
-  WatchlistId?: string;
-}
-export interface ListFraudstersOutput extends JsonObject {
-  FraudsterSummaries?: FraudsterSummary[];
-  NextToken?: string;
-}
-
-export interface ListSpeakerEnrollmentJobsInput extends JsonObject {
-  DomainId: string;
-  JobStatus?: JobStatus;
-  MaxResults?: number;
-  NextToken?: string;
-}
-export interface ListSpeakerEnrollmentJobsOutput extends JsonObject {
-  JobSummaries?: SpeakerEnrollmentJobSummary[];
-  NextToken?: string;
-}
-
-export interface ListSpeakersInput extends JsonObject {
-  DomainId: string;
-  MaxResults?: number;
-  NextToken?: string;
-}
-export interface ListSpeakersOutput extends JsonObject {
-  NextToken?: string;
-  SpeakerSummaries?: SpeakerSummary[];
-}
-
-export interface ListTagsForResourceInput extends JsonObject {
-  ResourceArn: string;
-}
-export interface ListTagsForResourceOutput extends JsonObject {
-  Tags?: Tag[];
-}
-
-export interface ListWatchlistsInput extends JsonObject {
-  DomainId: string;
-  MaxResults?: number;
-  NextToken?: string;
-}
-export interface ListWatchlistsOutput extends JsonObject {
-  NextToken?: string;
-  WatchlistSummaries?: WatchlistSummary[];
-}
-
-export interface OptOutSpeakerInput extends JsonObject {
-  DomainId: string;
-  SpeakerId: string;
-}
-export interface OptOutSpeakerOutput extends JsonObject {
-  Speaker?: Speaker;
-}
-
-export interface StartFraudsterRegistrationJobInput extends JsonObject {
-  ClientToken?: string;
-  DataAccessRoleArn: string;
-  DomainId: string;
-  InputDataConfig: InputDataConfig;
-  JobName?: string;
-  OutputDataConfig: OutputDataConfig;
-  RegistrationConfig?: RegistrationConfig;
-}
-export interface StartFraudsterRegistrationJobOutput extends JsonObject {
-  Job?: FraudsterRegistrationJob;
-}
-
-export interface StartSpeakerEnrollmentJobInput extends JsonObject {
-  ClientToken?: string;
-  DataAccessRoleArn: string;
-  DomainId: string;
-  EnrollmentConfig?: EnrollmentConfig;
-  InputDataConfig: InputDataConfig;
-  JobName?: string;
-  OutputDataConfig: OutputDataConfig;
-}
-export interface StartSpeakerEnrollmentJobOutput extends JsonObject {
-  Job?: SpeakerEnrollmentJob;
-}
-
-export interface TagResourceInput extends JsonObject {
-  ResourceArn: string;
-  Tags: Tag[];
-}
-export type TagResourceOutput = EmptyOutput;
-
-export interface UntagResourceInput extends JsonObject {
-  ResourceArn: string;
-  TagKeys: string[];
-}
-export type UntagResourceOutput = EmptyOutput;
-
-export interface UpdateDomainInput extends JsonObject {
-  Description?: string;
-  DomainId: string;
-  Name: string;
-  ServerSideEncryptionConfiguration: ServerSideEncryptionConfiguration;
-}
-export interface UpdateDomainOutput extends JsonObject {
-  Domain?: Domain;
-}
-
-export interface UpdateWatchlistInput extends JsonObject {
-  Description?: string;
-  DomainId: string;
-  Name?: string;
-  WatchlistId: string;
-}
-export interface UpdateWatchlistOutput extends JsonObject {
-  Watchlist?: Watchlist;
-}
-
-/** Operation ids in OpenAPI document order. */
-export const OPERATION_IDS = [
-  "AssociateFraudster",
-  "CreateDomain",
-  "CreateWatchlist",
-  "DeleteDomain",
-  "DeleteFraudster",
-  "DeleteSpeaker",
-  "DeleteWatchlist",
-  "DescribeDomain",
-  "DescribeFraudster",
-  "DescribeFraudsterRegistrationJob",
-  "DescribeSpeaker",
-  "DescribeSpeakerEnrollmentJob",
-  "DescribeWatchlist",
-  "DisassociateFraudster",
-  "EvaluateSession",
-  "ListDomains",
-  "ListFraudsterRegistrationJobs",
-  "ListFraudsters",
-  "ListSpeakerEnrollmentJobs",
-  "ListSpeakers",
-  "ListTagsForResource",
-  "ListWatchlists",
-  "OptOutSpeaker",
-  "StartFraudsterRegistrationJob",
-  "StartSpeakerEnrollmentJob",
-  "TagResource",
-  "UntagResource",
-  "UpdateDomain",
-  "UpdateWatchlist",
-] as const;
 
 /** An operation id supported by this SDK. */
-export type VoiceIdOperation = (typeof OPERATION_IDS)[number];
+export type VoiceIdOperation = keyof VoiceIdInputs;
+/** Request body of one operation. */
+export type VoiceIdInput<K extends VoiceIdOperation> = VoiceIdInputs[K];
+/** Response body of one operation. */
+export type VoiceIdOutput<K extends VoiceIdOperation> = VoiceIdOutputs[K];
+
+const OPERATIONS =
+  "AssociateFraudster CreateDomain CreateWatchlist DeleteDomain DeleteFraudster DeleteSpeaker DeleteWatchlist DescribeDomain DescribeFraudster DescribeFraudsterRegistrationJob DescribeSpeaker DescribeSpeakerEnrollmentJob DescribeWatchlist DisassociateFraudster EvaluateSession ListDomains ListFraudsterRegistrationJobs ListFraudsters ListSpeakerEnrollmentJobs ListSpeakers ListTagsForResource ListWatchlists OptOutSpeaker StartFraudsterRegistrationJob StartSpeakerEnrollmentJob TagResource UntagResource UpdateDomain UpdateWatchlist".split(
+    " "
+  ) as VoiceIdOperation[];
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = OPERATION_IDS.map((operationId) => ({
+export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = OPERATIONS.map((operationId) => ({
   method: "POST",
-  path: `/#X-Amz-Target=VoiceID.${operationId}`,
+  path: TARGET_PREFIX + operationId,
   operationId,
 }));
 
-export type SdkEndpoint = EndpointSpec;
-
 /** Returns the endpoint spec registered for `operationId`. */
 export function endpointFor(operationId: VoiceIdOperation): EndpointSpec {
-  const found = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
-  if (found === undefined) {
+  const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
+  if (endpoint === undefined) {
     throw new Error(`Unknown operation: ${operationId}`);
   }
-  return found;
+  return endpoint;
 }
 
 function parseBody(text: string): unknown {
@@ -729,12 +507,9 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  const seconds = Number(retryAfter);
+  return seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
 }
 
 interface InvokeOptions {
@@ -743,335 +518,161 @@ interface InvokeOptions {
   options?: RequestOptions;
 }
 
+/** Typed method surface of {@link VoiceIdClient}, one method per operation. */
+export interface VoiceIdMethods {
+  associateFraudster(i: VoiceIdInput<"AssociateFraudster">, o?: RequestOptions): Promise<VoiceIdOutput<"AssociateFraudster">>;
+  createDomain(i: VoiceIdInput<"CreateDomain">, o?: RequestOptions): Promise<VoiceIdOutput<"CreateDomain">>;
+  createWatchlist(i: VoiceIdInput<"CreateWatchlist">, o?: RequestOptions): Promise<VoiceIdOutput<"CreateWatchlist">>;
+  deleteDomain(i: VoiceIdInput<"DeleteDomain">, o?: RequestOptions): Promise<VoiceIdOutput<"DeleteDomain">>;
+  deleteFraudster(i: VoiceIdInput<"DeleteFraudster">, o?: RequestOptions): Promise<VoiceIdOutput<"DeleteFraudster">>;
+  deleteSpeaker(i: VoiceIdInput<"DeleteSpeaker">, o?: RequestOptions): Promise<VoiceIdOutput<"DeleteSpeaker">>;
+  deleteWatchlist(i: VoiceIdInput<"DeleteWatchlist">, o?: RequestOptions): Promise<VoiceIdOutput<"DeleteWatchlist">>;
+  describeDomain(i: VoiceIdInput<"DescribeDomain">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeDomain">>;
+  describeFraudster(i: VoiceIdInput<"DescribeFraudster">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeFraudster">>;
+  describeFraudsterRegistrationJob(i: VoiceIdInput<"DescribeFraudsterRegistrationJob">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeFraudsterRegistrationJob">>;
+  describeSpeaker(i: VoiceIdInput<"DescribeSpeaker">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeSpeaker">>;
+  describeSpeakerEnrollmentJob(i: VoiceIdInput<"DescribeSpeakerEnrollmentJob">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeSpeakerEnrollmentJob">>;
+  describeWatchlist(i: VoiceIdInput<"DescribeWatchlist">, o?: RequestOptions): Promise<VoiceIdOutput<"DescribeWatchlist">>;
+  disassociateFraudster(i: VoiceIdInput<"DisassociateFraudster">, o?: RequestOptions): Promise<VoiceIdOutput<"DisassociateFraudster">>;
+  evaluateSession(i: VoiceIdInput<"EvaluateSession">, o?: RequestOptions): Promise<VoiceIdOutput<"EvaluateSession">>;
+  listDomains(i?: VoiceIdInput<"ListDomains">, o?: RequestOptions): Promise<VoiceIdOutput<"ListDomains">>;
+  listFraudsterRegistrationJobs(i: VoiceIdInput<"ListFraudsterRegistrationJobs">, o?: RequestOptions): Promise<VoiceIdOutput<"ListFraudsterRegistrationJobs">>;
+  listFraudsters(i: VoiceIdInput<"ListFraudsters">, o?: RequestOptions): Promise<VoiceIdOutput<"ListFraudsters">>;
+  listSpeakerEnrollmentJobs(i: VoiceIdInput<"ListSpeakerEnrollmentJobs">, o?: RequestOptions): Promise<VoiceIdOutput<"ListSpeakerEnrollmentJobs">>;
+  listSpeakers(i: VoiceIdInput<"ListSpeakers">, o?: RequestOptions): Promise<VoiceIdOutput<"ListSpeakers">>;
+  listTagsForResource(i: VoiceIdInput<"ListTagsForResource">, o?: RequestOptions): Promise<VoiceIdOutput<"ListTagsForResource">>;
+  listWatchlists(i: VoiceIdInput<"ListWatchlists">, o?: RequestOptions): Promise<VoiceIdOutput<"ListWatchlists">>;
+  optOutSpeaker(i: VoiceIdInput<"OptOutSpeaker">, o?: RequestOptions): Promise<VoiceIdOutput<"OptOutSpeaker">>;
+  startFraudsterRegistrationJob(i: VoiceIdInput<"StartFraudsterRegistrationJob">, o?: RequestOptions): Promise<VoiceIdOutput<"StartFraudsterRegistrationJob">>;
+  startSpeakerEnrollmentJob(i: VoiceIdInput<"StartSpeakerEnrollmentJob">, o?: RequestOptions): Promise<VoiceIdOutput<"StartSpeakerEnrollmentJob">>;
+  tagResource(i: VoiceIdInput<"TagResource">, o?: RequestOptions): Promise<VoiceIdOutput<"TagResource">>;
+  untagResource(i: VoiceIdInput<"UntagResource">, o?: RequestOptions): Promise<VoiceIdOutput<"UntagResource">>;
+  updateDomain(i: VoiceIdInput<"UpdateDomain">, o?: RequestOptions): Promise<VoiceIdOutput<"UpdateDomain">>;
+  updateWatchlist(i: VoiceIdInput<"UpdateWatchlist">, o?: RequestOptions): Promise<VoiceIdOutput<"UpdateWatchlist">>;
+}
+
 /**
  * Client for the Amazon Connect Voice ID API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place; the per-operation methods are installed from the compact route table.
  */
 export class VoiceIdClient {
-  private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly signal: AbortSignal | undefined;
+  private readonly b: string;
+  private readonly h: Record<string, string>;
+  private readonly f: typeof globalThis.fetch;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly s: AbortSignal | undefined;
+
+  static {
+    const proto = VoiceIdClient.prototype as unknown as Record<
+      string,
+      (this: VoiceIdClient, i: JsonObject, o?: RequestOptions) => Promise<unknown>
+    >;
+    for (const operationId of OPERATIONS) {
+      proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (i, o) {
+        return operationId.startsWith("List")
+          ? this.page(operationId, i ?? {}, o)
+          : this.send(operationId, i, o);
+      };
+    }
+  }
 
   constructor(config: VoiceIdClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? regionEndpoint(region)).replace(/\/+$/, "");
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.signal = config.signal;
+    this.b = (config.baseUrl ?? regionEndpoint(config.region ?? DEFAULT_REGION)).replace(/\/+$/, "");
+    this.h = { Accept: "application/json", ...config.headers };
+    this.f = config.fetch ?? globalThis.fetch;
+    this.t = config.timeoutMs ?? 15_000;
+    this.r = config.maxRetries ?? 2;
+    this.s = config.signal;
   }
 
   /** Resolves a declared endpoint path against the configured base URL. */
-  buildUrl(path: string, query?: Record<string, string | number | boolean | undefined>): string {
-    const withQuery = query === undefined ? path : appendQuery(path, query);
-    return resolveSameOrigin(this.baseUrl, withQuery);
+  buildUrl(
+    path: string,
+    query?: Record<string, string | number | boolean | undefined>
+  ): string {
+    return resolveSameOrigin(this.b, query === undefined ? path : appendQuery(path, query));
   }
 
-  private async invoke<T>(operationId: VoiceIdOperation, opts: InvokeOptions = {}): Promise<T> {
-    const endpoint = endpointFor(operationId);
-    const url = this.buildUrl(endpoint.path, opts.query);
+  private async invoke<K extends VoiceIdOperation>(
+    operationId: K,
+    opts: InvokeOptions = {}
+  ): Promise<VoiceIdOutput<K>> {
+    const path = TARGET_PREFIX + operationId;
+    const url = this.buildUrl(path, opts.query);
     const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
-    const target = targetFor(endpoint.path);
-    const external = opts.options?.signal ?? this.signal;
-    let lastError: unknown;
+    const target = targetFor(path);
+    const external = opts.options?.signal ?? this.s;
+    const extraHeaders = opts.options?.headers ?? {};
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.t);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers(this.h);
         if (target !== undefined) {
           headers.set(TARGET_HEADER, target);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", JSON_CONTENT_TYPE);
         }
-        for (const [key, value] of Object.entries(opts.options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
-        const response = await this.fetchImpl(url, {
-          method: endpoint.method,
+        const response = await this.f(url, {
+          method: "POST",
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed as VoiceIdOutput<K>;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new VoiceIdApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        lastError = error;
-        if (error instanceof VoiceIdApiError) {
+        const retry = RETRYABLE.includes(response.status) && attempt < this.r;
+        const error = new VoiceIdApiError(`HTTP ${response.status}`, response.status, parsed);
+        if (!retry) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
+      } catch (error) {
+        if (error instanceof VoiceIdApiError || attempt >= this.r) {
+          throw error;
         }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 
-  /** Associates a fraudster with a watchlist in the same domain. */
-  associateFraudster(
-    input: AssociateFraudsterInput,
+  private send(
+    operationId: VoiceIdOperation,
+    input: JsonObject,
     options?: RequestOptions
-  ): Promise<AssociateFraudsterOutput> {
-    return this.invoke("AssociateFraudster", { body: input, options });
+  ): Promise<unknown> {
+    return this.invoke(operationId, { body: input, options });
   }
 
-  /** Creates a domain with a default watchlist. */
-  createDomain(input: CreateDomainInput, options?: RequestOptions): Promise<CreateDomainOutput> {
-    return this.invoke("CreateDomain", { body: input, options });
-  }
-
-  /** Creates a watchlist that fraudsters can be a part of. */
-  createWatchlist(
-    input: CreateWatchlistInput,
+  private page(
+    operationId: VoiceIdOperation,
+    input: JsonObject & PageQuery,
     options?: RequestOptions
-  ): Promise<CreateWatchlistOutput> {
-    return this.invoke("CreateWatchlist", { body: input, options });
-  }
-
-  /** Deletes a domain. */
-  deleteDomain(input: DeleteDomainInput, options?: RequestOptions): Promise<DeleteDomainOutput> {
-    return this.invoke("DeleteDomain", { body: input, options });
-  }
-
-  /** Deletes a fraudster from every watchlist it belongs to. */
-  deleteFraudster(
-    input: DeleteFraudsterInput,
-    options?: RequestOptions
-  ): Promise<DeleteFraudsterOutput> {
-    return this.invoke("DeleteFraudster", { body: input, options });
-  }
-
-  /** Deletes a speaker. */
-  deleteSpeaker(input: DeleteSpeakerInput, options?: RequestOptions): Promise<DeleteSpeakerOutput> {
-    return this.invoke("DeleteSpeaker", { body: input, options });
-  }
-
-  /** Deletes a watchlist once it holds no fraudsters. */
-  deleteWatchlist(
-    input: DeleteWatchlistInput,
-    options?: RequestOptions
-  ): Promise<DeleteWatchlistOutput> {
-    return this.invoke("DeleteWatchlist", { body: input, options });
-  }
-
-  /** Describes a domain. */
-  describeDomain(
-    input: DescribeDomainInput,
-    options?: RequestOptions
-  ): Promise<DescribeDomainOutput> {
-    return this.invoke("DescribeDomain", { body: input, options });
-  }
-
-  /** Describes a fraudster. */
-  describeFraudster(
-    input: DescribeFraudsterInput,
-    options?: RequestOptions
-  ): Promise<DescribeFraudsterOutput> {
-    return this.invoke("DescribeFraudster", { body: input, options });
-  }
-
-  /** Describes a fraudster registration job. */
-  describeFraudsterRegistrationJob(
-    input: DescribeFraudsterRegistrationJobInput,
-    options?: RequestOptions
-  ): Promise<DescribeFraudsterRegistrationJobOutput> {
-    return this.invoke("DescribeFraudsterRegistrationJob", { body: input, options });
-  }
-
-  /** Describes a speaker. */
-  describeSpeaker(
-    input: DescribeSpeakerInput,
-    options?: RequestOptions
-  ): Promise<DescribeSpeakerOutput> {
-    return this.invoke("DescribeSpeaker", { body: input, options });
-  }
-
-  /** Describes a speaker enrollment job. */
-  describeSpeakerEnrollmentJob(
-    input: DescribeSpeakerEnrollmentJobInput,
-    options?: RequestOptions
-  ): Promise<DescribeSpeakerEnrollmentJobOutput> {
-    return this.invoke("DescribeSpeakerEnrollmentJob", { body: input, options });
-  }
-
-  /** Describes a watchlist. */
-  describeWatchlist(
-    input: DescribeWatchlistInput,
-    options?: RequestOptions
-  ): Promise<DescribeWatchlistOutput> {
-    return this.invoke("DescribeWatchlist", { body: input, options });
-  }
-
-  /** Removes a fraudster from a watchlist. */
-  disassociateFraudster(
-    input: DisassociateFraudsterInput,
-    options?: RequestOptions
-  ): Promise<DisassociateFraudsterOutput> {
-    return this.invoke("DisassociateFraudster", { body: input, options });
-  }
-
-  /** Evaluates a session from audio accumulated during a streaming call. */
-  evaluateSession(
-    input: EvaluateSessionInput,
-    options?: RequestOptions
-  ): Promise<EvaluateSessionOutput> {
-    return this.invoke("EvaluateSession", { body: input, options });
-  }
-
-  /**
-   * Lists domains.
-   *
-   * `MaxResults` and `NextToken` are declared as query parameters by the
-   * OpenAPI document, so they are sent both as query and in the JSON body.
-   */
-  listDomains(input: ListDomainsInput = {}, options?: RequestOptions): Promise<ListDomainsOutput> {
-    return this.invoke("ListDomains", {
+  ): Promise<unknown> {
+    return this.invoke(operationId, {
       query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
       body: input,
       options,
     });
-  }
-
-  /** Lists the fraudster registration jobs of a domain. */
-  listFraudsterRegistrationJobs(
-    input: ListFraudsterRegistrationJobsInput,
-    options?: RequestOptions
-  ): Promise<ListFraudsterRegistrationJobsOutput> {
-    return this.invoke("ListFraudsterRegistrationJobs", {
-      query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
-      body: input,
-      options,
-    });
-  }
-
-  /** Lists the fraudsters of a domain or watchlist. */
-  listFraudsters(
-    input: ListFraudstersInput,
-    options?: RequestOptions
-  ): Promise<ListFraudstersOutput> {
-    return this.invoke("ListFraudsters", {
-      query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
-      body: input,
-      options,
-    });
-  }
-
-  /** Lists the speaker enrollment jobs of a domain. */
-  listSpeakerEnrollmentJobs(
-    input: ListSpeakerEnrollmentJobsInput,
-    options?: RequestOptions
-  ): Promise<ListSpeakerEnrollmentJobsOutput> {
-    return this.invoke("ListSpeakerEnrollmentJobs", {
-      query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
-      body: input,
-      options,
-    });
-  }
-
-  /** Lists the speakers of a domain. */
-  listSpeakers(input: ListSpeakersInput, options?: RequestOptions): Promise<ListSpeakersOutput> {
-    return this.invoke("ListSpeakers", {
-      query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
-      body: input,
-      options,
-    });
-  }
-
-  /** Lists the tags of a Voice ID resource. */
-  listTagsForResource(
-    input: ListTagsForResourceInput,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceOutput> {
-    return this.invoke("ListTagsForResource", { body: input, options });
-  }
-
-  /** Lists the watchlists of a domain. */
-  listWatchlists(
-    input: ListWatchlistsInput,
-    options?: RequestOptions
-  ): Promise<ListWatchlistsOutput> {
-    return this.invoke("ListWatchlists", {
-      query: { MaxResults: input.MaxResults, NextToken: input.NextToken },
-      body: input,
-      options,
-    });
-  }
-
-  /** Opts a speaker out of Voice ID. */
-  optOutSpeaker(
-    input: OptOutSpeakerInput,
-    options?: RequestOptions
-  ): Promise<OptOutSpeakerOutput> {
-    return this.invoke("OptOutSpeaker", { body: input, options });
-  }
-
-  /** Starts a batch fraudster registration job. */
-  startFraudsterRegistrationJob(
-    input: StartFraudsterRegistrationJobInput,
-    options?: RequestOptions
-  ): Promise<StartFraudsterRegistrationJobOutput> {
-    return this.invoke("StartFraudsterRegistrationJob", { body: input, options });
-  }
-
-  /** Starts a batch speaker enrollment job. */
-  startSpeakerEnrollmentJob(
-    input: StartSpeakerEnrollmentJobInput,
-    options?: RequestOptions
-  ): Promise<StartSpeakerEnrollmentJobOutput> {
-    return this.invoke("StartSpeakerEnrollmentJob", { body: input, options });
-  }
-
-  /** Tags a Voice ID resource. */
-  tagResource(input: TagResourceInput, options?: RequestOptions): Promise<TagResourceOutput> {
-    return this.invoke("TagResource", { body: input, options });
-  }
-
-  /** Removes tags from a Voice ID resource. */
-  untagResource(input: UntagResourceInput, options?: RequestOptions): Promise<UntagResourceOutput> {
-    return this.invoke("UntagResource", { body: input, options });
-  }
-
-  /** Updates a domain, replacing every attribute. */
-  updateDomain(input: UpdateDomainInput, options?: RequestOptions): Promise<UpdateDomainOutput> {
-    return this.invoke("UpdateDomain", { body: input, options });
-  }
-
-  /** Updates a watchlist. */
-  updateWatchlist(
-    input: UpdateWatchlistInput,
-    options?: RequestOptions
-  ): Promise<UpdateWatchlistOutput> {
-    return this.invoke("UpdateWatchlist", { body: input, options });
   }
 }
+
+export interface VoiceIdClient extends VoiceIdMethods {}
 
 /** Creates a client with the given configuration. */
 export function createClient(config: VoiceIdClientConfig = {}): VoiceIdClient {

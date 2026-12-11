@@ -6,30 +6,31 @@
  */
 import { z } from "zod";
 import {
-  SDK_ENDPOINTS,
   VoiceIdClient,
-  type CreateDomainInput,
+  endpointFor,
+  type EnrollmentConfig,
   type InputDataConfig,
+  type JobStatus,
   type JsonObject,
   type OutputDataConfig,
+  type PageQuery,
   type RegistrationConfig,
-  type StartFraudsterRegistrationJobInput,
-  type StartSpeakerEnrollmentJobInput,
   type Tag,
-  type UpdateDomainInput,
-  type UpdateWatchlistInput,
+  type VoiceIdInput,
+  type VoiceIdOperation,
 } from "./client";
 
-const DOMAIN_ID = z
+const ALNUM22 = z
   .string()
   .length(22)
-  .regex(/^[a-zA-Z0-9]{22}$/)
-  .describe("Identifier of the Voice ID domain, 22 alphanumeric characters.");
-const WATCHLIST_ID = z
-  .string()
-  .length(22)
-  .regex(/^[a-zA-Z0-9]{22}$/)
-  .describe("Identifier of the watchlist, 22 alphanumeric characters.");
+  .regex(/^[a-zA-Z0-9]{22}$/);
+const DOMAIN_ID = ALNUM22.describe(
+  "Identifier of the Voice ID domain, 22 alphanumeric characters."
+);
+const WATCHLIST_ID = ALNUM22.describe(
+  "Identifier of the watchlist, 22 alphanumeric characters."
+);
+const JOB_ID = ALNUM22.describe("Identifier of a batch job, 22 alphanumeric characters.");
 const FRAUDSTER_ID = z
   .string()
   .length(25)
@@ -41,11 +42,6 @@ const SPEAKER_ID = z
   .max(256)
   .regex(/^(id#[a-zA-Z0-9]{22}|[a-zA-Z0-9][a-zA-Z0-9_-]*)$/)
   .describe("Customer-provided speaker identifier, or a service-generated id# identifier.");
-const JOB_ID = z
-  .string()
-  .length(22)
-  .regex(/^[a-zA-Z0-9]{22}$/)
-  .describe("Identifier of a batch job, 22 alphanumeric characters.");
 const RESOURCE_ARN = z
   .string()
   .min(1)
@@ -192,24 +188,22 @@ export interface McpTool {
 type ToolCall = (client: VoiceIdClient, input: JsonObject) => Promise<unknown>;
 
 interface ToolMeta {
-  readonly operationId: string;
+  readonly operationId: VoiceIdOperation;
   readonly summary: string;
   readonly shape: z.ZodRawShape;
   readonly call: ToolCall;
 }
 
-interface PageQuery extends JsonObject {
-  MaxResults?: number;
-  NextToken?: string;
-}
+const str = (value: unknown): string => String(value);
 
-function pickListQuery(input: JsonObject): PageQuery {
+/** Maps camelCase tool input to the PascalCase pagination fields of the API. */
+function page(input: JsonObject): PageQuery {
   const out: PageQuery = {};
   if (input.maxResults !== undefined) {
     out.MaxResults = Number(input.maxResults);
   }
   if (input.nextToken !== undefined) {
-    out.NextToken = String(input.nextToken);
+    out.NextToken = str(input.nextToken);
   }
   return out;
 }
@@ -218,16 +212,12 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
   {
     operationId: "AssociateFraudster",
     summary: "Associates a known fraudster with a watchlist in the same domain.",
-    shape: {
-      domainId: DOMAIN_ID,
-      fraudsterId: FRAUDSTER_ID,
-      watchlistId: WATCHLIST_ID,
-    },
-    call: (client, input) =>
-      client.associateFraudster({
-        DomainId: String(input.domainId),
-        FraudsterId: String(input.fraudsterId),
-        WatchlistId: String(input.watchlistId),
+    shape: { domainId: DOMAIN_ID, fraudsterId: FRAUDSTER_ID, watchlistId: WATCHLIST_ID },
+    call: (c, i) =>
+      c.associateFraudster({
+        DomainId: str(i.domainId),
+        FraudsterId: str(i.fraudsterId),
+        WatchlistId: str(i.watchlistId),
       }),
   },
   {
@@ -240,162 +230,129 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       kmsKeyId: KMS_KEY_ID,
       tags: TAG_LIST.optional(),
     },
-    call: (client, input) => {
-      const request: CreateDomainInput = {
-        Name: String(input.name),
-        ServerSideEncryptionConfiguration: { KmsKeyId: String(input.kmsKeyId) },
+    call: (c, i) => {
+      const body: VoiceIdInput<"CreateDomain"> = {
+        Name: str(i.name),
+        ServerSideEncryptionConfiguration: { KmsKeyId: str(i.kmsKeyId) },
       };
-      if (input.clientToken !== undefined) {
-        request.ClientToken = String(input.clientToken);
+      if (i.clientToken !== undefined) {
+        body.ClientToken = str(i.clientToken);
       }
-      if (input.description !== undefined) {
-        request.Description = String(input.description);
+      if (i.description !== undefined) {
+        body.Description = str(i.description);
       }
-      if (Array.isArray(input.tags)) {
-        request.Tags = input.tags as Tag[];
+      if (Array.isArray(i.tags)) {
+        body.Tags = i.tags as Tag[];
       }
-      return client.createDomain(request);
+      return c.createDomain(body);
     },
   },
   {
     operationId: "CreateWatchlist",
     summary: "Creates a watchlist that fraudsters can be a part of.",
-    shape: {
-      clientToken: CLIENT_TOKEN,
-      description: DESCRIPTION,
-      domainId: DOMAIN_ID,
-      name: NAME,
+    shape: { clientToken: CLIENT_TOKEN, description: DESCRIPTION, domainId: DOMAIN_ID, name: NAME },
+    call: (c, i) => {
+      const body: VoiceIdInput<"CreateWatchlist"> = {
+        DomainId: str(i.domainId),
+        Name: str(i.name),
+      };
+      if (i.clientToken !== undefined) {
+        body.ClientToken = str(i.clientToken);
+      }
+      if (i.description !== undefined) {
+        body.Description = str(i.description);
+      }
+      return c.createWatchlist(body);
     },
-    call: (client, input) =>
-      client.createWatchlist({
-        DomainId: String(input.domainId),
-        Name: String(input.name),
-        ...(input.clientToken === undefined ? {} : { ClientToken: String(input.clientToken) }),
-        ...(input.description === undefined ? {} : { Description: String(input.description) }),
-      }),
   },
   {
     operationId: "DeleteDomain",
     summary: "Deletes a domain and every resource it contains.",
     shape: { domainId: DOMAIN_ID },
-    call: (client, input) => client.deleteDomain({ DomainId: String(input.domainId) }),
+    call: (c, i) => c.deleteDomain({ DomainId: str(i.domainId) }),
   },
   {
     operationId: "DeleteFraudster",
     summary: "Deletes a fraudster and disassociates it from all of its watchlists.",
     shape: { domainId: DOMAIN_ID, fraudsterId: FRAUDSTER_ID },
-    call: (client, input) =>
-      client.deleteFraudster({
-        DomainId: String(input.domainId),
-        FraudsterId: String(input.fraudsterId),
-      }),
+    call: (c, i) => c.deleteFraudster({ DomainId: str(i.domainId), FraudsterId: str(i.fraudsterId) }),
   },
   {
     operationId: "DeleteSpeaker",
     summary: "Deletes a speaker from a domain.",
     shape: { domainId: DOMAIN_ID, speakerId: SPEAKER_ID },
-    call: (client, input) =>
-      client.deleteSpeaker({
-        DomainId: String(input.domainId),
-        SpeakerId: String(input.speakerId),
-      }),
+    call: (c, i) => c.deleteSpeaker({ DomainId: str(i.domainId), SpeakerId: str(i.speakerId) }),
   },
   {
     operationId: "DeleteWatchlist",
     summary: "Deletes a watchlist that no longer contains fraudsters.",
     shape: { domainId: DOMAIN_ID, watchlistId: WATCHLIST_ID },
-    call: (client, input) =>
-      client.deleteWatchlist({
-        DomainId: String(input.domainId),
-        WatchlistId: String(input.watchlistId),
-      }),
+    call: (c, i) =>
+      c.deleteWatchlist({ DomainId: str(i.domainId), WatchlistId: str(i.watchlistId) }),
   },
   {
     operationId: "DescribeDomain",
     summary: "Returns the configuration and status of a domain.",
     shape: { domainId: DOMAIN_ID },
-    call: (client, input) => client.describeDomain({ DomainId: String(input.domainId) }),
+    call: (c, i) => c.describeDomain({ DomainId: str(i.domainId) }),
   },
   {
     operationId: "DescribeFraudster",
     summary: "Returns the watchlists a fraudster belongs to.",
     shape: { domainId: DOMAIN_ID, fraudsterId: FRAUDSTER_ID },
-    call: (client, input) =>
-      client.describeFraudster({
-        DomainId: String(input.domainId),
-        FraudsterId: String(input.fraudsterId),
-      }),
+    call: (c, i) =>
+      c.describeFraudster({ DomainId: str(i.domainId), FraudsterId: str(i.fraudsterId) }),
   },
   {
     operationId: "DescribeFraudsterRegistrationJob",
     summary: "Returns the status and details of a fraudster registration job.",
     shape: { domainId: DOMAIN_ID, jobId: JOB_ID },
-    call: (client, input) =>
-      client.describeFraudsterRegistrationJob({
-        DomainId: String(input.domainId),
-        JobId: String(input.jobId),
-      }),
+    call: (c, i) =>
+      c.describeFraudsterRegistrationJob({ DomainId: str(i.domainId), JobId: str(i.jobId) }),
   },
   {
     operationId: "DescribeSpeaker",
     summary: "Returns the enrollment status of a speaker.",
     shape: { domainId: DOMAIN_ID, speakerId: SPEAKER_ID },
-    call: (client, input) =>
-      client.describeSpeaker({
-        DomainId: String(input.domainId),
-        SpeakerId: String(input.speakerId),
-      }),
+    call: (c, i) => c.describeSpeaker({ DomainId: str(i.domainId), SpeakerId: str(i.speakerId) }),
   },
   {
     operationId: "DescribeSpeakerEnrollmentJob",
     summary: "Returns the status and details of a speaker enrollment job.",
     shape: { domainId: DOMAIN_ID, jobId: JOB_ID },
-    call: (client, input) =>
-      client.describeSpeakerEnrollmentJob({
-        DomainId: String(input.domainId),
-        JobId: String(input.jobId),
-      }),
+    call: (c, i) =>
+      c.describeSpeakerEnrollmentJob({ DomainId: str(i.domainId), JobId: str(i.jobId) }),
   },
   {
     operationId: "DescribeWatchlist",
     summary: "Returns the configuration of a watchlist.",
     shape: { domainId: DOMAIN_ID, watchlistId: WATCHLIST_ID },
-    call: (client, input) =>
-      client.describeWatchlist({
-        DomainId: String(input.domainId),
-        WatchlistId: String(input.watchlistId),
-      }),
+    call: (c, i) =>
+      c.describeWatchlist({ DomainId: str(i.domainId), WatchlistId: str(i.watchlistId) }),
   },
   {
     operationId: "DisassociateFraudster",
     summary: "Removes a fraudster from a watchlist, keeping at least one association.",
-    shape: {
-      domainId: DOMAIN_ID,
-      fraudsterId: FRAUDSTER_ID,
-      watchlistId: WATCHLIST_ID,
-    },
-    call: (client, input) =>
-      client.disassociateFraudster({
-        DomainId: String(input.domainId),
-        FraudsterId: String(input.fraudsterId),
-        WatchlistId: String(input.watchlistId),
+    shape: { domainId: DOMAIN_ID, fraudsterId: FRAUDSTER_ID, watchlistId: WATCHLIST_ID },
+    call: (c, i) =>
+      c.disassociateFraudster({
+        DomainId: str(i.domainId),
+        FraudsterId: str(i.fraudsterId),
+        WatchlistId: str(i.watchlistId),
       }),
   },
   {
     operationId: "EvaluateSession",
     summary: "Evaluates a session with authentication and fraud detection results.",
     shape: { domainId: DOMAIN_ID, sessionNameOrId: SESSION_NAME_OR_ID },
-    call: (client, input) =>
-      client.evaluateSession({
-        DomainId: String(input.domainId),
-        SessionNameOrId: String(input.sessionNameOrId),
-      }),
+    call: (c, i) =>
+      c.evaluateSession({ DomainId: str(i.domainId), SessionNameOrId: str(i.sessionNameOrId) }),
   },
   {
     operationId: "ListDomains",
     summary: "Lists the domains of the AWS account with pagination.",
     shape: { maxResults: MAX_RESULTS, nextToken: NEXT_TOKEN },
-    call: (client, input) => client.listDomains(pickListQuery(input)),
+    call: (c, i) => c.listDomains(page(i)),
   },
   {
     operationId: "ListFraudsterRegistrationJobs",
@@ -406,17 +363,11 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       maxResults: MAX_RESULTS,
       nextToken: NEXT_TOKEN,
     },
-    call: (client, input) =>
-      client.listFraudsterRegistrationJobs({
-        DomainId: String(input.domainId),
-        JobStatus: input.jobStatus as
-          | "SUBMITTED"
-          | "IN_PROGRESS"
-          | "COMPLETED"
-          | "COMPLETED_WITH_ERRORS"
-          | "FAILED"
-          | undefined,
-        ...pickListQuery(input),
+    call: (c, i) =>
+      c.listFraudsterRegistrationJobs({
+        DomainId: str(i.domainId),
+        JobStatus: i.jobStatus as JobStatus | undefined,
+        ...page(i),
       }),
   },
   {
@@ -428,11 +379,11 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       maxResults: MAX_RESULTS,
       nextToken: NEXT_TOKEN,
     },
-    call: (client, input) =>
-      client.listFraudsters({
-        DomainId: String(input.domainId),
-        WatchlistId: input.watchlistId === undefined ? undefined : String(input.watchlistId),
-        ...pickListQuery(input),
+    call: (c, i) =>
+      c.listFraudsters({
+        DomainId: str(i.domainId),
+        WatchlistId: i.watchlistId === undefined ? undefined : str(i.watchlistId),
+        ...page(i),
       }),
   },
   {
@@ -444,48 +395,36 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       maxResults: MAX_RESULTS,
       nextToken: NEXT_TOKEN,
     },
-    call: (client, input) =>
-      client.listSpeakerEnrollmentJobs({
-        DomainId: String(input.domainId),
-        JobStatus: input.jobStatus as
-          | "SUBMITTED"
-          | "IN_PROGRESS"
-          | "COMPLETED"
-          | "COMPLETED_WITH_ERRORS"
-          | "FAILED"
-          | undefined,
-        ...pickListQuery(input),
+    call: (c, i) =>
+      c.listSpeakerEnrollmentJobs({
+        DomainId: str(i.domainId),
+        JobStatus: i.jobStatus as JobStatus | undefined,
+        ...page(i),
       }),
   },
   {
     operationId: "ListSpeakers",
     summary: "Lists the speakers of a domain with pagination.",
     shape: { domainId: DOMAIN_ID, maxResults: MAX_RESULTS, nextToken: NEXT_TOKEN },
-    call: (client, input) =>
-      client.listSpeakers({ DomainId: String(input.domainId), ...pickListQuery(input) }),
+    call: (c, i) => c.listSpeakers({ DomainId: str(i.domainId), ...page(i) }),
   },
   {
     operationId: "ListTagsForResource",
     summary: "Lists the tags attached to a Voice ID resource.",
     shape: { resourceArn: RESOURCE_ARN },
-    call: (client, input) => client.listTagsForResource({ ResourceArn: String(input.resourceArn) }),
+    call: (c, i) => c.listTagsForResource({ ResourceArn: str(i.resourceArn) }),
   },
   {
     operationId: "ListWatchlists",
     summary: "Lists the watchlists of a domain with pagination.",
     shape: { domainId: DOMAIN_ID, maxResults: MAX_RESULTS, nextToken: NEXT_TOKEN },
-    call: (client, input) =>
-      client.listWatchlists({ DomainId: String(input.domainId), ...pickListQuery(input) }),
+    call: (c, i) => c.listWatchlists({ DomainId: str(i.domainId), ...page(i) }),
   },
   {
     operationId: "OptOutSpeaker",
     summary: "Opts a speaker out so no voice embeddings are stored for it.",
     shape: { domainId: DOMAIN_ID, speakerId: SPEAKER_ID },
-    call: (client, input) =>
-      client.optOutSpeaker({
-        DomainId: String(input.domainId),
-        SpeakerId: String(input.speakerId),
-      }),
+    call: (c, i) => c.optOutSpeaker({ DomainId: str(i.domainId), SpeakerId: str(i.speakerId) }),
   },
   {
     operationId: "StartFraudsterRegistrationJob",
@@ -499,23 +438,23 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       outputDataConfig: OUTPUT_DATA_CONFIG,
       registrationConfig: REGISTRATION_CONFIG.optional(),
     },
-    call: (client, input) => {
-      const request: StartFraudsterRegistrationJobInput = {
-        DataAccessRoleArn: String(input.dataAccessRoleArn),
-        DomainId: String(input.domainId),
-        InputDataConfig: input.inputDataConfig as InputDataConfig,
-        OutputDataConfig: input.outputDataConfig as OutputDataConfig,
+    call: (c, i) => {
+      const body: VoiceIdInput<"StartFraudsterRegistrationJob"> = {
+        DataAccessRoleArn: str(i.dataAccessRoleArn),
+        DomainId: str(i.domainId),
+        InputDataConfig: i.inputDataConfig as InputDataConfig,
+        OutputDataConfig: i.outputDataConfig as OutputDataConfig,
       };
-      if (input.clientToken !== undefined) {
-        request.ClientToken = String(input.clientToken);
+      if (i.clientToken !== undefined) {
+        body.ClientToken = str(i.clientToken);
       }
-      if (input.jobName !== undefined) {
-        request.JobName = String(input.jobName);
+      if (i.jobName !== undefined) {
+        body.JobName = str(i.jobName);
       }
-      if (input.registrationConfig !== undefined) {
-        request.RegistrationConfig = input.registrationConfig as RegistrationConfig;
+      if (i.registrationConfig !== undefined) {
+        body.RegistrationConfig = i.registrationConfig as RegistrationConfig;
       }
-      return client.startFraudsterRegistrationJob(request);
+      return c.startFraudsterRegistrationJob(body);
     },
   },
   {
@@ -530,65 +469,59 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       jobName: JOB_NAME,
       outputDataConfig: OUTPUT_DATA_CONFIG,
     },
-    call: (client, input) => {
-      const request: StartSpeakerEnrollmentJobInput = {
-        DataAccessRoleArn: String(input.dataAccessRoleArn),
-        DomainId: String(input.domainId),
-        InputDataConfig: input.inputDataConfig as InputDataConfig,
-        OutputDataConfig: input.outputDataConfig as OutputDataConfig,
+    call: (c, i) => {
+      const body: VoiceIdInput<"StartSpeakerEnrollmentJob"> = {
+        DataAccessRoleArn: str(i.dataAccessRoleArn),
+        DomainId: str(i.domainId),
+        InputDataConfig: i.inputDataConfig as InputDataConfig,
+        OutputDataConfig: i.outputDataConfig as OutputDataConfig,
       };
-      if (input.clientToken !== undefined) {
-        request.ClientToken = String(input.clientToken);
+      if (i.clientToken !== undefined) {
+        body.ClientToken = str(i.clientToken);
       }
-      if (input.enrollmentConfig !== undefined) {
-        request.EnrollmentConfig =
-          input.enrollmentConfig as StartSpeakerEnrollmentJobInput["EnrollmentConfig"];
+      if (i.enrollmentConfig !== undefined) {
+        body.EnrollmentConfig = i.enrollmentConfig as EnrollmentConfig;
       }
-      if (input.jobName !== undefined) {
-        request.JobName = String(input.jobName);
+      if (i.jobName !== undefined) {
+        body.JobName = str(i.jobName);
       }
-      return client.startSpeakerEnrollmentJob(request);
+      return c.startSpeakerEnrollmentJob(body);
     },
   },
   {
     operationId: "TagResource",
     summary: "Tags a Voice ID resource with the provided key/value pairs.",
     shape: { resourceArn: RESOURCE_ARN, tags: TAG_LIST },
-    call: (client, input) =>
-      client.tagResource({
-        ResourceArn: String(input.resourceArn),
-        Tags: Array.isArray(input.tags) ? (input.tags as Tag[]) : [],
+    call: (c, i) =>
+      c.tagResource({
+        ResourceArn: str(i.resourceArn),
+        Tags: Array.isArray(i.tags) ? (i.tags as Tag[]) : [],
       }),
   },
   {
     operationId: "UntagResource",
     summary: "Removes the given tag keys from a Voice ID resource.",
     shape: { resourceArn: RESOURCE_ARN, tagKeys: TAG_KEY_LIST },
-    call: (client, input) =>
-      client.untagResource({
-        ResourceArn: String(input.resourceArn),
-        TagKeys: Array.isArray(input.tagKeys) ? input.tagKeys.map((key) => String(key)) : [],
+    call: (c, i) =>
+      c.untagResource({
+        ResourceArn: str(i.resourceArn),
+        TagKeys: Array.isArray(i.tagKeys) ? i.tagKeys.map(str) : [],
       }),
   },
   {
     operationId: "UpdateDomain",
     summary: "Updates a domain, replacing all of its attributes.",
-    shape: {
-      description: DESCRIPTION,
-      domainId: DOMAIN_ID,
-      name: NAME,
-      kmsKeyId: KMS_KEY_ID,
-    },
-    call: (client, input) => {
-      const request: UpdateDomainInput = {
-        DomainId: String(input.domainId),
-        Name: String(input.name),
-        ServerSideEncryptionConfiguration: { KmsKeyId: String(input.kmsKeyId) },
+    shape: { description: DESCRIPTION, domainId: DOMAIN_ID, name: NAME, kmsKeyId: KMS_KEY_ID },
+    call: (c, i) => {
+      const body: VoiceIdInput<"UpdateDomain"> = {
+        DomainId: str(i.domainId),
+        Name: str(i.name),
+        ServerSideEncryptionConfiguration: { KmsKeyId: str(i.kmsKeyId) },
       };
-      if (input.description !== undefined) {
-        request.Description = String(input.description);
+      if (i.description !== undefined) {
+        body.Description = str(i.description);
       }
-      return client.updateDomain(request);
+      return c.updateDomain(body);
     },
   },
   {
@@ -600,27 +533,24 @@ const TOOL_META: ReadonlyArray<ToolMeta> = [
       name: NAME.optional(),
       watchlistId: WATCHLIST_ID,
     },
-    call: (client, input) => {
-      const request: UpdateWatchlistInput = {
-        DomainId: String(input.domainId),
-        WatchlistId: String(input.watchlistId),
+    call: (c, i) => {
+      const body: VoiceIdInput<"UpdateWatchlist"> = {
+        DomainId: str(i.domainId),
+        WatchlistId: str(i.watchlistId),
       };
-      if (input.description !== undefined) {
-        request.Description = String(input.description);
+      if (i.description !== undefined) {
+        body.Description = str(i.description);
       }
-      if (input.name !== undefined) {
-        request.Name = String(input.name);
+      if (i.name !== undefined) {
+        body.Name = str(i.name);
       }
-      return client.updateWatchlist(request);
+      return c.updateWatchlist(body);
     },
   },
 ];
 
 function buildTool(meta: ToolMeta): McpTool {
-  const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === meta.operationId);
-  if (endpoint === undefined) {
-    throw new Error(`No SDK endpoint registered for ${meta.operationId}`);
-  }
+  const endpoint = endpointFor(meta.operationId);
   const schema = z.object(meta.shape).strict();
   return {
     name: meta.operationId,
