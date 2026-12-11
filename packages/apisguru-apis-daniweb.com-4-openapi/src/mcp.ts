@@ -3,10 +3,13 @@
  *
  * Every OpenAPI operation is exposed as an MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are strict objects with bounded scalars, so oversized, deeply nested
+ * or prototype-polluting arguments are rejected before a handler ever runs.
  */
 import { z } from "zod";
 import type { DaniWebClient, FormFields, HttpMethod, QueryParams } from "./client";
 import { DaniWebClient as DaniWebClientImpl } from "./client";
+import { LIMITS, assertSafeInput, assertSafeKey } from "./security";
 
 /** A single MCP tool definition. */
 export interface McpTool {
@@ -40,15 +43,19 @@ function defineTool<S extends z.ZodType<unknown, z.ZodTypeDef, unknown>>(config:
     path: config.path,
     operationId: config.operationId,
     inputSchema: config.inputSchema,
-    handler: async (client, args) => config.run(client, config.inputSchema.parse(args)),
+    handler: async (client, args) => {
+      assertSafeInput(args);
+      return config.run(client, config.inputSchema.parse(args));
+    },
   };
 }
 
 /** Collect defined scalar arguments into query string parameters. */
 function asQuery(input: object): QueryParams {
   const out: QueryParams = {};
-  for (const [key, value] of Object.entries(input)) {
+  for (const [rawKey, value] of Object.entries(input)) {
     if (value === undefined) continue;
+    const key = assertSafeKey(rawKey);
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out[key] = value;
     } else if (Array.isArray(value)) {
@@ -64,8 +71,9 @@ function asQuery(input: object): QueryParams {
 /** Collect defined scalar arguments into multipart form fields. */
 function asForm(input: object): FormFields {
   const out: FormFields = {};
-  for (const [key, value] of Object.entries(input)) {
+  for (const [rawKey, value] of Object.entries(input)) {
     if (value === undefined) continue;
+    const key = assertSafeKey(rawKey);
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out[key] = value;
     } else if (Array.isArray(value)) {
@@ -82,6 +90,12 @@ function splitId<T extends { ID: unknown }>(input: T): { id: T["ID"]; rest: Omit
   const { ID, ...rest } = input;
   return { id: ID, rest };
 }
+
+/** A bounded free-text scalar: caps ReDoS and oversized-payload abuse. */
+const text = z.string().max(LIMITS.stringValue);
+
+/** A bounded list of scalars. */
+const textList = z.array(text).max(100);
 
 const privacyEnum = z.enum(["Public", "Private", "Bubbled", "User"]);
 
@@ -100,7 +114,7 @@ const limit = z.number().int().min(1).max(100).optional();
 const paginationFields = { offset, limit };
 
 const scheduleFields = {
-  date: z.string().optional(),
+  date: text.optional(),
   limit,
   offset,
   roll_up: z.boolean().optional(),
@@ -108,46 +122,46 @@ const scheduleFields = {
 };
 
 const searchFields = {
-  query: z.string(),
-  date: z.string().optional(),
+  query: text,
+  date: text.optional(),
   gt_message_id: z.number().int().optional(),
   limit,
   offset,
 };
 
 const metadataFields = {
-  metadata_0_key: z.string().optional(),
+  metadata_0_key: text.optional(),
   metadata_0_privacy: privacyEnum.optional(),
-  "metadata_0_values[]": z.array(z.string()).optional(),
-  metadata_1_key: z.string().optional(),
+  "metadata_0_values[]": textList.optional(),
+  metadata_1_key: text.optional(),
   metadata_1_privacy: privacyEnum.optional(),
-  "metadata_1_values[]": z.array(z.string()).optional(),
-  metadata_2_key: z.string().optional(),
+  "metadata_1_values[]": textList.optional(),
+  metadata_2_key: text.optional(),
   metadata_2_privacy: privacyEnum.optional(),
-  "metadata_2_values[]": z.array(z.string()).optional(),
+  "metadata_2_values[]": textList.optional(),
 };
 
 const metadataFilterFields = {
   limit,
   offset,
-  metadata_0_key: z.string().optional(),
-  "metadata_0_values[]": z.array(z.string()).optional(),
-  metadata_1_key: z.string().optional(),
-  "metadata_1_values[]": z.array(z.string()).optional(),
-  metadata_2_key: z.string().optional(),
-  "metadata_2_values[]": z.array(z.string()).optional(),
+  metadata_0_key: text.optional(),
+  "metadata_0_values[]": textList.optional(),
+  metadata_1_key: text.optional(),
+  "metadata_1_values[]": textList.optional(),
+  metadata_2_key: text.optional(),
+  "metadata_2_values[]": textList.optional(),
 };
 
 const positionFields = {
   category: z.enum(["Experience", "Education", "Awards", "Affiliations", "Portfolio"]),
-  role: z.string(),
-  organization: z.string(),
-  start_date: z.string(),
-  end_date: z.string().optional(),
-  organization_size: z.string().optional(),
-  position: z.string().optional(),
-  summary: z.string().optional(),
-  url: z.string().optional(),
+  role: text,
+  organization: text,
+  start_date: text,
+  end_date: text.optional(),
+  organization_size: text.optional(),
+  position: text.optional(),
+  summary: text.optional(),
+  url: text.optional(),
 };
 
 const emptyInput = z.object({}).strict();
@@ -206,7 +220,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/autocompletes",
     operationId: "getAutocompletes",
-    inputSchema: z.object({ query: z.string().optional() }).strict(),
+    inputSchema: z.object({ query: text.optional() }).strict(),
     run: (client, input) => client.getAutocompletes(asQuery(input)),
   }),
   defineTool({
@@ -264,7 +278,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
         ID: z.number().int().positive(),
         gt_message_id: z.number().int().optional(),
         exclude_self: z.boolean().optional(),
-        date: z.string().optional(),
+        date: text.optional(),
         bubbled: z.boolean().optional(),
         record_seen: z.boolean().optional(),
         timeout: z.number().int().optional(),
@@ -286,7 +300,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         ID: z.number().int().positive(),
-        text_raw: z.string(),
+        text_raw: text,
         text_emoticons: z.boolean().optional(),
         bubbled: z.boolean().optional(),
         ...metadataFields,
@@ -359,11 +373,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "postGroups",
     inputSchema: z
       .object({
-        name: z.string(),
-        slug: z.string(),
-        description: z.string(),
+        name: text,
+        slug: text,
+        description: text,
         privacy: z.enum(["Public", "Unlisted", "Private"]),
-        passphrase: z.string().optional(),
+        passphrase: text.optional(),
       })
       .strict(),
     run: (client, input) => client.postGroups(asForm(input)),
@@ -464,11 +478,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         ID: z.number().int().positive(),
-        name: z.string().optional(),
-        slug: z.string().optional(),
-        description: z.string().optional(),
+        name: text.optional(),
+        slug: text.optional(),
+        description: text.optional(),
         privacy: z.enum(["Public", "Unlisted", "Private"]).optional(),
-        passphrase: z.string().optional(),
+        passphrase: text.optional(),
       })
       .strict(),
     run: (client, input) => {
@@ -491,9 +505,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/groups/{ID}/memberships",
     operationId: "getGroupsMemberships",
-    inputSchema: z
-      .object({ ID: idValue, moderators_only: z.boolean().optional(), offset })
-      .strict(),
+    inputSchema: z.object({ ID: idValue, moderators_only: z.boolean().optional(), offset }).strict(),
     run: (client, input) => {
       const { id, rest } = splitId(input);
       return client.getGroupsMemberships(id, asQuery(rest));
@@ -520,7 +532,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/groups/{ID}/memberships",
     operationId: "postGroupsMemberships",
     inputSchema: z
-      .object({ ID: z.number().int().positive(), passphrase: z.string().optional(), user_id: z.number().int().optional() })
+      .object({ ID: z.number().int().positive(), passphrase: text.optional(), user_id: z.number().int().optional() })
       .strict(),
     run: (client, input) => {
       const { id, rest } = splitId(input);
@@ -539,7 +551,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
         gt_message_id: z.number().int().optional(),
         exclude_self: z.boolean().optional(),
         include_deleted: z.boolean().optional(),
-        date: z.string().optional(),
+        date: text.optional(),
         bubbled: z.boolean().optional(),
         record_seen: z.boolean().optional(),
         timeout: z.number().int().optional(),
@@ -561,7 +573,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         ID: z.number().int().positive(),
-        text_raw: z.string(),
+        text_raw: text,
         text_emoticons: z.boolean().optional(),
         ...metadataFields,
       })
@@ -607,7 +619,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/markdown",
     operationId: "postMarkdown",
-    inputSchema: z.object({ text_raw: z.string(), text_emoticons: z.boolean().optional() }).strict(),
+    inputSchema: z.object({ text_raw: text, text_emoticons: z.boolean().optional() }).strict(),
     run: (client, input) => client.postMarkdown(asForm(input)),
   }),
   defineTool({
@@ -723,7 +735,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/users/invites",
     operationId: "postUsersInvites",
-    inputSchema: z.object({ "emails[]": z.array(z.string()).optional(), csv: z.string().optional() }).strict(),
+    inputSchema: z.object({ "emails[]": textList.optional(), csv: text.optional() }).strict(),
     run: (client, input) => client.postUsersInvites(asForm(input)),
   }),
   defineTool({
@@ -755,7 +767,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         active_within_x_days: z.number().int().optional(),
-        "audience_ids[]": z.array(z.number().int()).optional(),
+        "audience_ids[]": z.array(z.number().int()).max(100).optional(),
         bubbled: z.boolean().optional(),
         exclude_connections: z.boolean().optional(),
         exclude_matches: z.boolean().optional(),
@@ -767,38 +779,38 @@ export const MCP_TOOLS: readonly McpTool[] = [
         group_id: z.number().int().optional(),
         limit,
         offset,
-        location_city_query: z.string().optional(),
+        location_city_query: text.optional(),
         location_city_weight: z.number().int().optional(),
-        location_country_query: z.string().optional(),
+        location_country_query: text.optional(),
         location_country_weight: z.number().int().optional(),
-        location_region_query: z.string().optional(),
+        location_region_query: text.optional(),
         location_region_weight: z.number().int().optional(),
-        metadata_0_key: z.string().optional(),
-        metadata_0_query: z.string().optional(),
+        metadata_0_key: text.optional(),
+        metadata_0_query: text.optional(),
         metadata_0_weight: z.number().int().optional(),
-        metadata_1_key: z.string().optional(),
-        metadata_1_query: z.string().optional(),
+        metadata_1_key: text.optional(),
+        metadata_1_query: text.optional(),
         metadata_1_weight: z.number().int().optional(),
-        metadata_2_key: z.string().optional(),
-        metadata_2_query: z.string().optional(),
+        metadata_2_key: text.optional(),
+        metadata_2_query: text.optional(),
         metadata_2_weight: z.number().int().optional(),
-        position_organization_query: z.string().optional(),
+        position_organization_query: text.optional(),
         position_organization_weight: z.number().int().optional(),
-        position_role_query: z.string().optional(),
+        position_role_query: text.optional(),
         position_role_weight: z.number().int().optional(),
-        position_summary_query: z.string().optional(),
+        position_summary_query: text.optional(),
         position_summary_weight: z.number().int().optional(),
-        profile_first_name_query: z.string().optional(),
+        profile_first_name_query: text.optional(),
         profile_first_name_weight: z.number().int().optional(),
-        profile_goals_query: z.string().optional(),
-        profile_goals_weight: z.string().optional(),
-        profile_headline_query: z.string().optional(),
+        profile_goals_query: text.optional(),
+        profile_goals_weight: text.optional(),
+        profile_headline_query: text.optional(),
         profile_headline_weight: z.number().int().optional(),
-        profile_industry_query: z.string().optional(),
+        profile_industry_query: text.optional(),
         profile_industry_weight: z.number().int().optional(),
-        profile_last_name_query: z.string().optional(),
+        profile_last_name_query: text.optional(),
         profile_last_name_weight: z.number().int().optional(),
-        profile_pitch_query: z.string().optional(),
+        profile_pitch_query: text.optional(),
         profile_pitch_weight: z.number().int().optional(),
       })
       .strict(),
@@ -843,7 +855,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         ID: z.number().int().positive(),
-        text_raw: z.string().optional(),
+        text_raw: text.optional(),
         text_emoticons: z.boolean().optional(),
         bubbled: z.boolean().optional(),
         ...metadataFields,
@@ -943,21 +955,21 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "patchUsersMe",
     inputSchema: z
       .object({
-        company: z.string().optional(),
-        company_size: z.string().optional(),
-        first_name: z.string().optional(),
-        "goals[]": z.array(z.string()).optional(),
-        headline: z.string().optional(),
-        industry: z.string().optional(),
-        introduction: z.string().optional(),
-        job_position: z.string().optional(),
-        last_name: z.string().optional(),
+        company: text.optional(),
+        company_size: text.optional(),
+        first_name: text.optional(),
+        "goals[]": textList.optional(),
+        headline: text.optional(),
+        industry: text.optional(),
+        introduction: text.optional(),
+        job_position: text.optional(),
+        last_name: text.optional(),
         location_importance: z.enum(["Yes", "Somewhat", "No"]).optional(),
-        "match_tags[]": z.array(z.string()).optional(),
-        pitch: z.string().optional(),
-        "tags[]": z.array(z.string()).optional(),
-        targeted_industry: z.string().optional(),
-        url: z.string().optional(),
+        "match_tags[]": textList.optional(),
+        pitch: text.optional(),
+        "tags[]": textList.optional(),
+        targeted_industry: text.optional(),
+        url: text.optional(),
       })
       .strict(),
     run: (client, input) => client.patchUsersMe(asForm(input)),
@@ -979,7 +991,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "postWebhooks",
     inputSchema: z
       .object({
-        name: z.string(),
+        name: text,
         event: z.enum([
           "conversation_message",
           "conversation_seen",
@@ -989,7 +1001,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
           "user_online",
           "user_update",
         ]),
-        uri: z.string(),
+        uri: text,
         object_id: z.number().int().optional(),
         bubbled: z.boolean().optional(),
       })

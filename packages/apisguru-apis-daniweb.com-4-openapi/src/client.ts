@@ -24,6 +24,15 @@ import type {
   User,
   Webhook,
 } from "./types";
+import {
+  LIMITS,
+  assertSafeInput,
+  assertSafeKey,
+  assertSafePathValue,
+  redactSecret,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** Default API origin. */
 export const DEFAULT_BASE_URL = "https://www.daniweb.com/connect/api/v4";
@@ -189,59 +198,55 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(ENDPOINTS);
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function unsafe(value: string): boolean {
-  return value.includes("/") || value.includes("\\") || value.includes("..");
-}
-
 function encodePathValue(value: PathValue): string {
-  if (typeof value === "string" || typeof value === "number") {
-    const raw = String(value);
-    if (unsafe(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
-    return encodeURIComponent(raw);
-  }
-  return value
-    .map((item) => {
-      const raw = String(item);
-      if (unsafe(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
-      return encodeURIComponent(raw);
-    })
+  const items = Array.isArray(value) ? value : [value];
+  if (items.length === 0) throw new Error("Empty path parameter list");
+  return items
+    .map((item) => encodeURIComponent(assertSafePathValue(String(item))))
     .join(",");
 }
 
 function buildQuery(query: QueryParams | undefined): string {
   if (!query) return "";
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
+  let budget = 0;
+  for (const [rawKey, value] of Object.entries(query)) {
     if (value === undefined) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) params.append(key, String(item));
-    } else {
-      params.append(key, String(value));
+    const key = assertSafeKey(rawKey);
+    const values = Array.isArray(value) ? value : [value];
+    budget += values.length;
+    if (budget > LIMITS.fields) throw new Error("Too many query values");
+    for (const item of values) {
+      const text = String(item);
+      if (text.length > LIMITS.stringValue) throw new Error("Query value exceeds maximum length");
+      params.append(key, text);
     }
   }
   const serialized = params.toString();
+  if (serialized.length > LIMITS.queryLength) throw new Error("Query string too long");
   return serialized.length > 0 ? `?${serialized}` : "";
 }
 
 function buildFormBody(form: FormFields | undefined, headers: Headers): BodyInit | undefined {
   if (!form) return undefined;
-  const entries = Object.entries(form).filter((entry) => entry[1] !== undefined);
+  const entries: Array<[string, FormField | FormField[]]> = [];
+  let budget = 0;
+  for (const [rawKey, value] of Object.entries(form)) {
+    if (value === undefined) continue;
+    const key = assertSafeKey(rawKey);
+    const values = Array.isArray(value) ? value : [value];
+    budget += values.length;
+    if (budget > LIMITS.fields) throw new Error("Too many form values");
+    entries.push([key, value]);
+  }
   if (entries.length === 0) return undefined;
   if (typeof FormData === "function") {
     const body = new FormData();
     for (const [key, value] of entries) {
-      if (value === undefined) continue;
       const values = Array.isArray(value) ? value : [value];
       for (const item of values) {
         body.append(key, item instanceof Blob ? item : String(item));
@@ -251,12 +256,17 @@ function buildFormBody(form: FormFields | undefined, headers: Headers): BodyInit
   }
   const params = new URLSearchParams();
   for (const [key, value] of entries) {
-    if (value === undefined) continue;
     const values = Array.isArray(value) ? value : [value];
     for (const item of values) params.append(key, String(item));
   }
   headers.set("Content-Type", "application/x-www-form-urlencoded");
   return params;
+}
+
+function applyHeaders(target: Headers, source: Record<string, string> | undefined): void {
+  for (const [name, value] of Object.entries(source ?? {})) {
+    target.set(sanitizeHeaderName(name), sanitizeHeaderValue(value));
+  }
 }
 
 function extractErrorMessage(body: unknown): string | undefined {
@@ -273,10 +283,13 @@ function extractErrorMessage(body: unknown): string | undefined {
 export class DaniWebClient {
   readonly baseUrl: string;
   private readonly config: DaniWebClientConfig;
+  private readonly origin: string;
+  private inflightAuth: Promise<string | undefined> | null = null;
 
   constructor(config: DaniWebClientConfig = {}) {
     this.config = config;
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.origin = new URL(this.baseUrl).origin;
     const methods = this as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     for (const [, method, path, operationId, name, kind] of ROUTES) {
       const endpoint: EndpointSpec = { method, path, operationId };
@@ -294,17 +307,28 @@ export class DaniWebClient {
     }
   }
 
+  /** Resolve the bearer token, sharing one in-flight refresh across concurrent calls. */
   private async authHeader(): Promise<string | undefined> {
     const token = this.config.token;
     if (!token) return undefined;
-    const value = typeof token === "function" ? await token() : token;
-    return value.length > 0 ? `Bearer ${value}` : undefined;
+    if (typeof token !== "function") return token.length > 0 ? `Bearer ${token}` : undefined;
+    if (this.inflightAuth === null) {
+      this.inflightAuth = (async (): Promise<string | undefined> => {
+        try {
+          const value = await token();
+          return value.length > 0 ? `Bearer ${value}` : undefined;
+        } finally {
+          this.inflightAuth = null;
+        }
+      })();
+    }
+    return this.inflightAuth;
   }
 
   private buildUrl(endpoint: EndpointSpec, options: RequestOptions): string {
-    const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
+    const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
     const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
       const value = options.pathParams?.[key];
@@ -314,8 +338,11 @@ export class DaniWebClient {
       return encodePathValue(value);
     });
     const url = new URL(`${this.baseUrl}${resolved}${buildQuery(options.query)}`);
-    if (url.origin !== origin.origin) {
+    if (url.origin !== this.origin || url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
     }
     return url.toString();
   }
@@ -326,17 +353,15 @@ export class DaniWebClient {
     const maxRetries = this.config.maxRetries ?? 2;
     const baseDelayMs = this.config.baseDelayMs ?? 50;
     const timeoutMs = options.timeoutMs ?? this.config.timeoutMs ?? 15_000;
+    if (options.body !== undefined) assertSafeInput(options.body);
+    if (options.form !== undefined) assertSafeInput(options.form);
     const url = this.buildUrl(endpoint, options);
 
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers();
       headers.set("Accept", "application/json");
-      for (const [key, value] of Object.entries(this.config.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
-      }
-      for (const [key, value] of Object.entries(options.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
-      }
+      applyHeaders(headers, this.config.headers);
+      applyHeaders(headers, options.headers);
       const auth = await this.authHeader();
       if (auth) headers.set("Authorization", sanitizeHeaderValue(auth));
 
@@ -382,7 +407,8 @@ export class DaniWebClient {
           await sleep(delay);
           continue;
         }
-        const message = extractErrorMessage(parsed) ?? `HTTP ${response.status}`;
+        const rawMessage = extractErrorMessage(parsed) ?? `HTTP ${response.status}`;
+        const message = redactSecret(rawMessage, auth?.slice(7));
         throw new ApiError(message, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
