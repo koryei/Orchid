@@ -1,3 +1,11 @@
+import {
+  maskSecret,
+  sanitizeHeader,
+  sanitizePathValue,
+  sanitizePayload,
+  sanitizeQueryValue,
+} from "./guard";
+
 /**
  * Zero-dependency TypeScript SDK for the GoToMeeting API
  * (`apisguru-apis-citrixonline.com-gotomeeting-1.0.0-swagger`).
@@ -448,13 +456,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.citrixonline.com/G2M/rest";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_DELAY_MS = 60_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -482,12 +484,25 @@ function fillPath(template: string, params: Record<string, string | number>): st
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    return sanitizePathValue(key, String(value));
   });
+}
+
+function retryAfterDelay(response: Response, attempt: number, baseDelayMs: number): number {
+  const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
+  }
+  return baseDelayMs * (attempt + 1);
 }
 
 /**
  * Typed client for the GoToMeeting API.
+ *
+ * Hardened against hostile input: URLs are origin-pinned (SSRF), path
+ * parameters refuse traversal sequences, payloads drop prototype-polluting
+ * keys, header values refuse CRLF injection, OAuth refreshes are single-flight,
+ * and error messages never echo the access token.
  *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.GOTOMEETING_TOKEN });
@@ -501,6 +516,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -525,10 +541,29 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQueryValue(key, String(value)));
       }
     }
     return url;
+  }
+
+  /**
+   * Refresh the OAuth access token. Concurrent callers share a single
+   * in-flight refresh, so a token race can never trigger duplicate refreshes
+   * or hand out a half-written token.
+   */
+  async refreshAccessToken(exchange: () => Promise<string>): Promise<string> {
+    if (this.refreshPromise === null) {
+      this.refreshPromise = exchange().finally((): void => {
+        this.refreshPromise = null;
+      });
+    }
+    return this.refreshPromise;
+  }
+
+  /** Number of in-flight token refreshes (always 0 or 1, even under a race). */
+  get pendingRefreshes(): number {
+    return this.refreshPromise === null ? 0 : 1;
   }
 
   /** `GET /groups` — list all groups of the account. */
@@ -816,12 +851,36 @@ export class OrchidClient {
     return this.request<UpcomingMeeting[]>("GET", "/upcomingMeetings", { signal: options.signal });
   }
 
+  private buildHeaders(body: unknown): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      const [name, safeValue] = sanitizeHeader(key, value);
+      headers.set(name, safeValue);
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      const [, token] = sanitizeHeader("Authorization", this.accessToken);
+      headers.set("Authorization", token);
+    }
+    if (body !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
+  private maskedMessage(message: string): string {
+    return maskSecret(message, this.accessToken);
+  }
+
   private async request<T>(
     method: string,
     path: string,
     init: { query?: Record<string, QueryValue>; body?: unknown; signal?: AbortSignal } = {}
   ): Promise<T> {
     const url = this.buildUrl(path, init.query);
+    const payload = init.body === undefined ? undefined : sanitizePayload(init.body);
+    const serialized = payload === undefined ? undefined : JSON.stringify(payload);
+    const headers = this.buildHeaders(payload);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -830,23 +889,11 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(this.accessToken));
-        }
-        if (init.body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
           signal: controller.signal,
-          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          body: serialized,
         });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
@@ -855,10 +902,14 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryAfterDelay(response, attempt, this.baseDelayMs));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.maskedMessage(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -867,6 +918,9 @@ export class OrchidClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (this.accessToken !== undefined && error instanceof Error) {
+          throw new Error(this.maskedMessage(error.message));
         }
         throw error;
       } finally {
@@ -879,14 +933,6 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
