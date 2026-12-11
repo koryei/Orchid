@@ -246,9 +246,57 @@ function fillPath(template: string, values: Record<string, string | number>): st
   });
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Build the canonical abort error used for timeouts and caller cancellations. */
+function abortError(): Error {
+  const error = new Error("Request aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** The reason carried by an aborted signal, normalised to an Error. */
+function reasonOf(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error ? reason : abortError();
+}
+
+/** Reject as soon as `signal` aborts, even if `promise` never settles. */
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(reasonOf(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(reasonOf(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  });
+}
+
+/** Wait `ms` milliseconds, rejecting early when the caller aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(abortError());
+  }
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -658,6 +706,12 @@ export class OrchidClient {
     return redactSecrets(text, this.secrets);
   }
 
+  /**
+   * Perform one request with retries.
+   *
+   * A retry only happens for 429/502/503/504 and transport failures; the
+   * caller's `signal` cancels both the in-flight attempt and the backoff sleep.
+   */
   private async request<T>(
     method: string,
     path: string,
@@ -667,13 +721,19 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, query);
     const serialized = body === undefined ? undefined : this.serializeBody(body);
+    const callerSignal = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+      if (callerSignal?.aborted) {
+        clearTimeout(timer);
+        callerSignal.removeEventListener("abort", forwardAbort);
+        throw abortError();
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -686,15 +746,18 @@ export class OrchidClient {
           init.body = serialized;
         }
 
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
+        const pending = this.fetchFn(url, init).then(async (response) => {
+          const text = await response.text();
+          return { response, text };
+        });
+        const { response, text } = await raceAbort(pending, controller.signal);
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), callerSignal);
           continue;
         }
         throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
@@ -702,9 +765,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (callerSignal?.aborted) {
+          throw abortError();
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), callerSignal);
           continue;
         }
         if (error instanceof Error) {
@@ -713,7 +779,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
