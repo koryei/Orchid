@@ -175,6 +175,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth bearer token sent as `Authorization` when provided. */
   token?: string;
+  /** OAuth token source; concurrent callers share a single in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -226,26 +228,18 @@ export class ApiError extends Error {
   }
 }
 
-type ParamsOf<S extends string> = S extends `${string}{${infer P}}${infer R}` ? [P, ...ParamsOf<R>] : [];
-type StringTuple<L extends readonly unknown[]> = { -readonly [K in keyof L]: string };
-type ArgsOf<E extends Endpoint> = [...StringTuple<ParamsOf<E["path"]>>, RequestOptions?];
-type DataOf<E extends Endpoint> = E["method"] extends "HEAD"
-  ? undefined
-  : E["path"] extends `${string}/files/{fileName}` | `${string}/rdp`
-    ? Blob | undefined
-    : JsonValue | undefined;
-type MethodOf<E extends Endpoint> = (...args: ArgsOf<E>) => Promise<BatchResult<DataOf<E>>>;
-type Rest<S extends string> = S extends `${infer A}_${infer B}` ? `${A}${Rest<B>}` : S;
-type OperationName<S extends string> = S extends `${infer A}_${infer B}` ? `${Uncapitalize<A>}${Rest<B>}` : Uncapitalize<S>;
-type RouteMethods = { [E in Endpoint as OperationName<E["operationId"]>]: MethodOf<E> };
-
-/** Generated operation methods, one per OpenAPI operation. */
-export interface BatchClient extends RouteMethods {}
-
 const DEFAULT_BASE_URL = "https://batch.core.windows.net";
 const DEFAULT_API_VERSION = "2016-02-01.3.0";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const PATH_PARAM = /\{(\w+)\}/g;
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const FORBIDDEN_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "upgrade"]);
+const QUERY_KEY = /^[A-Za-z0-9_.$@-]+$/;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const UNSAFE_PATH = /(^|[/\\])\.{1,2}([/\\]|$)|%2e|%2f|%5c|[\u0000-\u001f\u007f\\]/i;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const MAX_BODY_DEPTH = 64;
+const MAX_QUERY_VALUE = 8192;
 
 function paramNames(pathTemplate: string): string[] {
   return [...pathTemplate.matchAll(PATH_PARAM)].map((match) => match[1] ?? "");
@@ -264,7 +258,78 @@ function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Forbidden header: ${name}`);
+  }
+  return name;
+}
+
+function assertSafePathValue(name: string, value: string): void {
+  if (UNSAFE_PATH.test(value)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+}
+
+function assertSafeQuery(key: string, value: QueryValue): void {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe query parameter: ${key}`);
+  }
+  if (!QUERY_KEY.test(key)) {
+    throw new Error(`Invalid query parameter name: ${key}`);
+  }
+  const text = String(value);
+  if (text.length > MAX_QUERY_VALUE) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (CONTROL_CHARS.test(text)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+}
+
+function assertSafeJson(value: JsonValue, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body is nested too deeply");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeJson(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe request body key: ${key}`);
+      }
+      const child = (value as Record<string, JsonValue>)[key];
+      assertSafeJson(child === undefined ? null : child, depth + 1);
+    }
+  }
+}
+
+function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out;
+}
+
+function sanitizeError(error: unknown, secrets: readonly (string | undefined)[]): Error {
+  const message = error instanceof Error ? error.message : "Request failed";
+  return new Error(redactSecrets(message, secrets));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -295,16 +360,19 @@ export class BatchClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -318,11 +386,18 @@ export class BatchClient {
     pathParams: Record<string, string> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
+    const names = paramNames(pathTemplate);
+    for (const name of Object.keys(pathParams)) {
+      if (!names.includes(name)) {
+        throw new Error(`Unknown path parameter: ${name}`);
+      }
+    }
     const rendered = pathTemplate.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
+      assertSafePathValue(key, value);
       return encodeURIComponent(value);
     });
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
@@ -336,7 +411,11 @@ export class BatchClient {
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query)) {
+      if (key === "api-version") {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
+        assertSafeQuery(key, value);
         url.searchParams.set(key, String(value));
       }
     }
@@ -346,6 +425,26 @@ export class BatchClient {
   /** Look up the OpenAPI descriptor for an operation id. */
   endpoint(operationId: string): Endpoint | undefined {
     return SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
+  }
+
+  /**
+   * Resolve the bearer token, coalescing concurrent refreshes so parallel
+   * callers never trigger more than one provider invocation.
+   */
+  async resolveToken(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.tokenProvider) {
+      return undefined;
+    }
+    if (this.pendingToken === null) {
+      const provider = this.tokenProvider;
+      this.pendingToken = provider().finally(() => {
+        this.pendingToken = null;
+      });
+    }
+    return this.pendingToken;
   }
 
   /** Execute one OpenAPI operation against the service. */
@@ -371,6 +470,11 @@ export class BatchClient {
     read: (response: Response) => Promise<T>
   ): Promise<BatchResult<T>> {
     const url = this.buildUrl(pathTemplate, pathParams, options.query ?? {});
+    if (options.body !== undefined) {
+      assertSafeJson(options.body);
+    }
+    const token = await this.resolveToken();
+    const secrets: (string | undefined)[] = [token, this.token];
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -382,13 +486,13 @@ export class BatchClient {
         const headers = new Headers();
         headers.set("Accept", "application/json");
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
-        if (this.token !== undefined && !headers.has("Authorization")) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined && !headers.has("Authorization")) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         let payload: string | undefined;
         if (options.body !== undefined && method !== "GET" && method !== "HEAD") {
@@ -425,11 +529,12 @@ export class BatchClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
+        const retryable = error instanceof Error && error.name !== "AbortError";
+        if (retryable && attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw sanitizeError(error, secrets);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -437,7 +542,7 @@ export class BatchClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw sanitizeError(lastError, secrets);
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
@@ -470,3 +575,19 @@ for (const endpoint of SDK_ENDPOINTS) {
 export function createClient(options: ClientOptions = {}): BatchClient {
   return new BatchClient(options);
 }
+
+type ParamsOf<S extends string> = S extends `${string}{${infer P}}${infer R}` ? [P, ...ParamsOf<R>] : [];
+type StringTuple<L extends readonly unknown[]> = { -readonly [K in keyof L]: string };
+type ArgsOf<E extends Endpoint> = [...StringTuple<ParamsOf<E["path"]>>, RequestOptions?];
+type DataOf<E extends Endpoint> = E["method"] extends "HEAD"
+  ? undefined
+  : E["path"] extends `${string}/files/{fileName}` | `${string}/rdp`
+    ? Blob | undefined
+    : JsonValue | undefined;
+type MethodOf<E extends Endpoint> = (...args: ArgsOf<E>) => Promise<BatchResult<DataOf<E>>>;
+type Rest<S extends string> = S extends `${infer A}_${infer B}` ? `${A}${Rest<B>}` : S;
+type OperationName<S extends string> = S extends `${infer A}_${infer B}` ? `${Uncapitalize<A>}${Rest<B>}` : Uncapitalize<S>;
+type RouteMethods = { [E in Endpoint as OperationName<E["operationId"]>]: MethodOf<E> };
+
+/** Generated operation methods, one per OpenAPI operation. */
+export interface BatchClient extends RouteMethods {}

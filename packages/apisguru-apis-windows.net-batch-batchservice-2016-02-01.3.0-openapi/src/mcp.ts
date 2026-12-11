@@ -47,19 +47,58 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-windows.net-batch-batchservice-2016-02-01.3.0-openapi";
 const SERVER_VERSION = "2016-02-01.3.0";
 
-/** Recursive JSON value schema used for request bodies. */
-const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
+const MAX_JSON_DEPTH = 16;
+const MAX_STRING_LENGTH = 65536;
+const MAX_QUERY_ENTRIES = 64;
+const MAX_QUERY_VALUE_LENGTH = 8192;
+const MAX_ERROR_TEXT = 2000;
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const UNSAFE_PATH = /(^|[/\\])\.{1,2}([/\\]|$)|%2e|%2f|%5c|[\u0000-\u001f\u007f\\]/i;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+const QUERY_KEY = /^[A-Za-z0-9_.$@-]+$/;
+
+function isSafeKey(key: string): boolean {
+  return !FORBIDDEN_KEYS.has(key);
+}
+
+/** Recursive JSON value schema with bounded depth and string size. */
+function jsonAtDepth(depth: number): z.ZodType<JsonValue> {
+  const scalar = z.union([
+    z.string().max(MAX_STRING_LENGTH),
     z.number(),
     z.boolean(),
     z.null(),
-    z.array(jsonValueSchema),
-    z.record(jsonValueSchema),
-  ])
-);
+  ]);
+  if (depth <= 0) {
+    return scalar;
+  }
+  return z.lazy(() =>
+    z.union([
+      z.string().max(MAX_STRING_LENGTH),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(jsonAtDepth(depth - 1)).max(1024),
+      z.record(z.string().refine(isSafeKey, "Unsafe object key"), jsonAtDepth(depth - 1)),
+    ])
+  );
+}
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const jsonValueSchema: z.ZodType<JsonValue> = jsonAtDepth(MAX_JSON_DEPTH);
+
+const queryValueSchema = z.union([
+  z.string().max(MAX_QUERY_VALUE_LENGTH),
+  z.number(),
+  z.boolean(),
+]);
+
+const querySchema = z
+  .record(z.string().regex(QUERY_KEY, "Invalid query parameter name"), queryValueSchema)
+  .superRefine((value, ctx) => {
+    if (Object.keys(value).length > MAX_QUERY_ENTRIES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many query parameters" });
+    }
+  });
 
 function pathParamNames(pathTemplate: string): readonly string[] {
   return [...pathTemplate.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((match) => match[1] ?? "").filter(Boolean);
@@ -68,10 +107,14 @@ function pathParamNames(pathTemplate: string): readonly string[] {
 function buildInputSchema(pathParams: readonly string[]): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(1024)
+      .refine((value) => !UNSAFE_PATH.test(value), `Unsafe path parameter ${name}`)
+      .describe(`Path parameter ${name}`);
   }
-  shape.query = z
-    .record(queryValueSchema)
+  shape.query = querySchema
     .optional()
     .describe("Query string parameters (api-version is always supplied by the client)");
   shape.body = jsonValueSchema.optional().describe("JSON request body for write operations");
@@ -180,6 +223,13 @@ const CALLS: Record<string, EndpointCall> = {
   Pool_ListPoolUsageMetrics: (c, _p, o) => c.poolListPoolUsageMetrics(o),
 };
 
+function scrub(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(CONTROL_CHARS, " ")
+    .slice(0, MAX_ERROR_TEXT);
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
@@ -188,8 +238,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = scrub(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
