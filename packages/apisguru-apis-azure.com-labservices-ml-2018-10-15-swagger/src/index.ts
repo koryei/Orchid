@@ -56,6 +56,13 @@ export {
 } from "./client";
 
 export {
+  SingleFlightTokenRefresher,
+  createRefreshingFetch,
+  type TokenRefresher,
+  type TokenRefresherOptions,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
