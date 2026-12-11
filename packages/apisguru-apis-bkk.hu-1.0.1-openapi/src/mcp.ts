@@ -47,6 +47,26 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-bkk.hu-1.0.1-openapi";
 const SERVER_VERSION = "1.0.1";
 
+const MAX_TEXT_LENGTH = 256;
+const MAX_ARRAY_LENGTH = 100;
+const MAX_INPUT_DEPTH = 12;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Bounded, control-character-free text: the only string shape tools accept. */
+const safeText = z
+  .string()
+  .min(1)
+  .max(MAX_TEXT_LENGTH)
+  .refine((value) => !CONTROL_CHARS.test(value), {
+    message: "Control characters are not allowed",
+  });
+
+const safeTextList = z.array(safeText).max(MAX_ARRAY_LENGTH);
+
+const finiteNumber = z.number().finite();
+const boundedInt = z.number().int().finite();
+
 const dialectSchema = z.enum(["otp", "mobile"]).describe("Reference dialect path segment");
 const apiVersionSchema = z.enum(["2", "3", "4"]).describe("API version");
 const referencesSchema = z
@@ -76,41 +96,43 @@ const optimizeSchema = z.enum(["BEST", "WALK", "TRANSFERS"]);
 
 const commonShape = {
   dialect: dialectSchema,
-  appVersion: z.string().min(1).optional().describe("Client application version"),
+  appVersion: safeText.optional().describe("Client application version"),
   version: apiVersionSchema.optional(),
-  includeReferences: z.array(referencesSchema).optional(),
-  apiKey: z.string().min(1).optional().describe("Per-call API key overriding the client key"),
+  includeReferences: z.array(referencesSchema).max(MAX_ARRAY_LENGTH).optional(),
+  apiKey: safeText.optional().describe("Per-call API key overriding the client key"),
 };
 
+const latitude = finiteNumber.min(-90).max(90);
+const longitude = finiteNumber.min(-180).max(180);
+const span = finiteNumber.min(0).max(360);
+
 const locationShape = {
-  lat: z.number().optional().describe("Latitude of the search centre"),
-  lon: z.number().optional().describe("Longitude of the search centre"),
-  latSpan: z.number().optional().describe("Latitude span of the search area"),
-  lonSpan: z.number().optional().describe("Longitude span of the search area"),
-  radius: z.number().int().optional().describe("Radius in metres when spans are omitted"),
-  query: z.string().optional().describe("Free-text filter"),
-  minResult: z.number().int().optional().describe("Minimum number of returned items"),
+  lat: latitude.optional().describe("Latitude of the search centre"),
+  lon: longitude.optional().describe("Longitude of the search centre"),
+  latSpan: span.optional().describe("Latitude span of the search area"),
+  lonSpan: span.optional().describe("Longitude span of the search area"),
+  radius: boundedInt.min(0).max(1_000_000).optional().describe("Radius in metres when spans are omitted"),
+  query: safeText.optional().describe("Free-text filter"),
+  minResult: boundedInt.min(0).max(10_000).optional().describe("Minimum number of returned items"),
 };
 
 const conditionalShape = {
-  ifModifiedSince: z.number().int().optional().describe("Unix timestamp in seconds"),
-  ifModifiedSinceHeader: z
-    .string()
-    .min(1)
+  ifModifiedSince: boundedInt.optional().describe("Unix timestamp in seconds"),
+  ifModifiedSinceHeader: safeText
     .optional()
     .describe("If-Modified-Since header value, e.g. Fri, 21 Jan 2022 09:48:43 GMT+01:00"),
 };
 
-const stopIdListSchema = z.array(z.string().min(1)).optional();
-const routeIdListSchema = z.array(z.string().min(1)).optional();
+const stopIdListSchema = safeTextList.optional();
+const routeIdListSchema = safeTextList.optional();
 
 const alertSearchSchema = z
   .object({
     ...commonShape,
-    query: z.string().optional().describe("Alert header, description or id to match"),
-    start: z.number().int().optional().describe("Interval start in epoch seconds"),
-    end: z.number().int().optional().describe("Interval end in epoch seconds"),
-    minResult: z.number().int().optional(),
+    query: safeText.optional().describe("Alert header, description or id to match"),
+    start: boundedInt.optional().describe("Interval start in epoch seconds"),
+    end: boundedInt.optional().describe("Interval end in epoch seconds"),
+    minResult: boundedInt.min(0).max(10_000).optional(),
   })
   .strict();
 
@@ -118,16 +140,16 @@ const arrivalsForLocationSchema = z
   .object({
     ...commonShape,
     ...locationShape,
-    groupLimit: z.number().int().optional(),
-    clientLon: z.number().optional(),
-    clientLat: z.number().optional(),
-    minutesBefore: z.number().int().optional(),
-    minutesAfter: z.number().int().optional(),
+    groupLimit: boundedInt.min(0).max(1_000).optional(),
+    clientLon: longitude.optional(),
+    clientLat: latitude.optional(),
+    minutesBefore: boundedInt.min(0).max(1440).optional(),
+    minutesAfter: boundedInt.min(0).max(1440).optional(),
     stopId: stopIdListSchema,
     includeRouteId: routeIdListSchema,
-    time: z.number().int().optional(),
+    time: boundedInt.optional(),
     onlyDepartures: z.boolean().optional(),
-    limit: z.number().int().optional(),
+    limit: boundedInt.min(0).max(10_000).optional(),
   })
   .strict();
 
@@ -135,13 +157,13 @@ const arrivalsForStopSchema = z
   .object({
     ...commonShape,
     ...locationShape,
-    minutesBefore: z.number().int().optional(),
-    minutesAfter: z.number().int().optional(),
+    minutesBefore: boundedInt.min(0).max(1440).optional(),
+    minutesAfter: boundedInt.min(0).max(1440).optional(),
     stopId: stopIdListSchema,
     includeRouteId: routeIdListSchema,
-    time: z.number().int().optional(),
+    time: boundedInt.optional(),
     onlyDepartures: z.boolean().optional(),
-    limit: z.number().int().optional(),
+    limit: boundedInt.min(0).max(10_000).optional(),
   })
   .strict();
 
@@ -150,68 +172,68 @@ const bicycleRentalSchema = z.object({ ...commonShape }).strict();
 const bookingRedirectSchema = z
   .object({
     dialect: dialectSchema,
-    routeId: z.string().min(1).optional(),
-    directionId: z.string().min(1).optional(),
-    tripId: z.string().min(1).optional(),
-    serviceDate: z.string().min(1).optional(),
-    boardStopId: z.string().min(1).optional(),
-    alightStopId: z.string().min(1).optional(),
+    routeId: safeText.optional(),
+    directionId: safeText.optional(),
+    tripId: safeText.optional(),
+    serviceDate: safeText.optional(),
+    boardStopId: safeText.optional(),
+    alightStopId: safeText.optional(),
     version: apiVersionSchema.optional(),
-    appVersion: z.string().min(1).optional(),
-    apiKey: z.string().min(1).optional(),
+    appVersion: safeText.optional(),
+    apiKey: safeText.optional(),
   })
   .strict();
 
 const metadataSchema = z
   .object({
     ...commonShape,
-    time: z.number().int().optional().describe("Evaluation time in epoch seconds"),
+    time: boundedInt.optional().describe("Evaluation time in epoch seconds"),
   })
   .strict();
 
 const multiRouteDetailsSchema = z
   .object({
     ...commonShape,
-    routeId: z.array(z.string().min(1)).min(1).describe("Route ids to fetch"),
-    date: z.string().min(1).optional(),
+    routeId: z.array(safeText).min(1).max(MAX_ARRAY_LENGTH).describe("Route ids to fetch"),
+    date: safeText.optional(),
     related: z.boolean().optional(),
   })
   .strict();
 
 const onboardPositionSchema = z
   .object({
-    lat: z.number(),
-    lon: z.number(),
-    timestamp: z.number().int(),
-    accuracy: z.number().nullable().optional(),
-    speed: z.number().nullable().optional(),
+    lat: latitude,
+    lon: longitude,
+    timestamp: boundedInt,
+    accuracy: finiteNumber.min(0).nullable().optional(),
+    speed: finiteNumber.nullable().optional(),
   })
   .strict();
 
 const onboardDepartSearchSchema = z
   .object({
     ...commonShape,
-    positions: z.array(onboardPositionSchema).optional(),
+    positions: z.array(onboardPositionSchema).max(MAX_ARRAY_LENGTH).optional(),
   })
   .strict();
 
 const planShape = {
   ...commonShape,
-  date: z.string().min(1).optional().describe("Planning date, e.g. 2021-07-09"),
-  time: z.string().min(1).optional().describe("Planning time, e.g. 11:35"),
-  fromPlace: z.string().min(1).describe("Origin as name::place"),
-  toPlace: z.string().min(1).describe("Destination as name::place"),
-  mode: z.array(traverseModeSchema).min(1).describe("Traverse modes"),
+  date: safeText.optional().describe("Planning date, e.g. 2021-07-09"),
+  time: safeText.optional().describe("Planning time, e.g. 11:35"),
+  fromPlace: safeText.describe("Origin as name::place"),
+  toPlace: safeText.describe("Destination as name::place"),
+  mode: z.array(traverseModeSchema).min(1).max(MAX_ARRAY_LENGTH).describe("Traverse modes"),
   shouldBuyTickets: z.boolean().optional(),
   showIntermediateStops: z.boolean().optional(),
   arriveBy: z.boolean().optional(),
   wheelchair: z.boolean().optional(),
-  triangleSafetyFactor: z.number().optional(),
-  triangleSlopeFactor: z.number().optional(),
-  triangleTimeFactor: z.number().optional(),
+  triangleSafetyFactor: finiteNumber.min(0).max(1).optional(),
+  triangleSlopeFactor: finiteNumber.min(0).max(1).optional(),
+  triangleTimeFactor: finiteNumber.min(0).max(1).optional(),
   optimize: optimizeSchema.optional(),
   walkProfile: walkProfileSchema.optional(),
-  numItineraries: z.number().int().optional(),
+  numItineraries: boundedInt.min(0).max(100).optional(),
 };
 
 const planAccessSchema = z.object({ ...planShape }).strict();
@@ -220,31 +242,29 @@ const planTripSchema = z.object({ ...planShape }).strict();
 const referencesSchemaTool = z
   .object({
     ...commonShape,
-    agencyId: z.array(z.string().min(1)).optional(),
-    alertId: z.array(z.string().min(1)).optional(),
-    routeId: z.array(z.string().min(1)).optional(),
-    stopId: z.array(z.string().min(1)).optional(),
+    agencyId: safeTextList.optional(),
+    alertId: safeTextList.optional(),
+    routeId: safeTextList.optional(),
+    stopId: safeTextList.optional(),
   })
   .strict();
 
 const routeDetailsSchema = z
   .object({
     ...commonShape,
-    routeId: z.string().min(1).describe("Route id, e.g. BKK_3040"),
-    date: z.string().min(1).optional(),
+    routeId: safeText.describe("Route id, e.g. BKK_3040"),
+    date: safeText.optional(),
     related: z.boolean().optional(),
   })
   .strict();
 
-const routeDetailsForStopSchema = z
-  .object({ ...commonShape, stopId: z.string().min(1).optional() })
-  .strict();
+const routeDetailsForStopSchema = z.object({ ...commonShape, stopId: safeText.optional() }).strict();
 
 const scheduleForStopSchema = z
   .object({
     ...commonShape,
     stopId: stopIdListSchema,
-    date: z.string().min(1).optional(),
+    date: safeText.optional(),
     onlyDepartures: z.boolean().optional(),
   })
   .strict();
@@ -252,10 +272,10 @@ const scheduleForStopSchema = z
 const searchSchema = z
   .object({
     ...commonShape,
-    query: z.string().optional(),
-    lat: z.number().optional(),
-    lon: z.number().optional(),
-    minResult: z.number().int().optional(),
+    query: safeText.optional(),
+    lat: latitude.optional(),
+    lon: longitude.optional(),
+    minResult: boundedInt.min(0).max(10_000).optional(),
   })
   .strict();
 
@@ -271,9 +291,9 @@ const tripDetailsSchema = z
   .object({
     ...commonShape,
     ...conditionalShape,
-    vehicleId: z.string().min(1).optional(),
-    tripId: z.string().min(1).optional(),
-    date: z.string().min(1).optional(),
+    vehicleId: safeText.optional(),
+    tripId: safeText.optional(),
+    date: safeText.optional(),
   })
   .strict();
 
@@ -281,8 +301,8 @@ const vehicleForTripSchema = z
   .object({
     ...commonShape,
     ...conditionalShape,
-    tripId: z.array(z.string().min(1)).min(1),
-    date: z.array(z.string().min(1)).optional(),
+    tripId: z.array(safeText).min(1).max(MAX_ARRAY_LENGTH),
+    date: safeTextList.optional(),
   })
   .strict();
 
@@ -294,7 +314,7 @@ const vehiclesForRouteSchema = z
   .object({
     ...commonShape,
     ...conditionalShape,
-    routeId: z.array(z.string().min(1)).min(1),
+    routeId: z.array(safeText).min(1).max(MAX_ARRAY_LENGTH),
     related: z.boolean().optional(),
   })
   .strict();
@@ -303,9 +323,45 @@ const vehiclesForStopSchema = z
   .object({
     ...commonShape,
     ...conditionalShape,
-    stopId: z.string().min(1),
+    stopId: safeText,
   })
   .strict();
+
+/**
+ * Walk tool input rejecting prototype-polluting keys and hostile nesting
+ * depth before Zod ever touches it (bounded work, no recursion overflow).
+ */
+function inspectInput(value: unknown): { ok: true } | { ok: false; reason: string } {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    const { node, depth } = entry;
+    if (depth > MAX_INPUT_DEPTH) {
+      return { ok: false, reason: "Input nesting exceeds the allowed depth" };
+    }
+    if (Array.isArray(node)) {
+      if (node.length > MAX_ARRAY_LENGTH) {
+        return { ok: false, reason: "Input array exceeds the allowed length" };
+      }
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const key of Object.keys(node)) {
+        if (FORBIDDEN_KEYS.has(key.toLowerCase())) {
+          return { ok: false, reason: `Forbidden key in input: ${key}` };
+        }
+        stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+      }
+    }
+  }
+  return { ok: true };
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -330,6 +386,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const inspection = inspectInput(input);
+  if (!inspection.ok) {
+    return errorResult(new Error(inspection.reason));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
