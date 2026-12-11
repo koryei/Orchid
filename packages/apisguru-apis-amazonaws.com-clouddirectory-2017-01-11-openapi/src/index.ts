@@ -9,21 +9,23 @@ export {
   CloudDirectoryClient,
   CONSISTENCY_HEADER,
   DATA_PARTITION_HEADER,
-  DEFAULT_BASE_URL,
   DEFAULT_REGION,
   DEFAULT_RETRY_BASE_DELAY_MS,
   SDK_ENDPOINTS,
   createClient,
+  methodName,
 } from "./client";
+export type { OperationMethod, OperationMethods } from "./client";
+export { OPERATIONS, ROUTES } from "./routes";
+export type { OperationId } from "./routes";
 export type {
   Arn,
   AttributeKey,
   AttributeKeyAndValue,
   AttributeName,
   AttributeNameAndValue,
+  CallOptions,
   CloudDirectoryClientConfig,
-  CloudDirectoryRequests,
-  CloudDirectoryResponses,
   ConsistencyLevel,
   ConsistencyRequestOptions,
   DirectoryConsistencyRequestOptions,
@@ -34,8 +36,6 @@ export type {
   NextToken,
   ObjectIdentifier,
   ObjectReference,
-  OperationId,
-  OperationResponse,
   RequestOptions,
   SchemaFacet,
   Tag,
@@ -44,7 +44,13 @@ export type {
   TypedLinkName,
   TypedLinkSchemaAndFacetName,
   TypedLinkSpecifier,
-} from "./client";
+} from "./types";
+export type {
+  CloudDirectoryRequests,
+  CloudDirectoryResponses,
+  OperationRequest,
+  OperationResponse,
+} from "./shapes";
 export { OAuthTokenProvider } from "./auth";
 export type { OAuthTokenProviderConfig, TokenProvider, TokenSet } from "./auth";
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";

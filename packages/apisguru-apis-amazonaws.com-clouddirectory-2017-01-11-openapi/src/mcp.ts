@@ -5,13 +5,13 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  */
 import { z } from "zod";
-import {
-  API_PREFIX,
-  CloudDirectoryClient,
-  type ConsistencyLevel,
-  type DirectoryConsistencyRequestOptions,
-  type JsonObject,
-} from "./client";
+import { CloudDirectoryClient } from "./client";
+import { API_PREFIX } from "./routes";
+import type {
+  ConsistencyLevel,
+  DirectoryConsistencyRequestOptions,
+  JsonObject,
+} from "./types";
 
 const arnSchema = z
   .string()
