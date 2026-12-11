@@ -14,45 +14,89 @@ export interface EndpointSpec {
 
 /** Base path shared by every operation of this document. */
 const BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network";
-const CONN = `${BASE}/connections/{virtualNetworkGatewayConnectionName}`;
-const SHARED_KEY = `${CONN}/sharedkey`;
-const LGW = `${BASE}/localNetworkGateways/{localNetworkGatewayName}`;
-const GW = `${BASE}/virtualNetworkGateways/{virtualNetworkGatewayName}`;
+/** Connection collection, and one connection. */
+const C0 = `${BASE}/connections`;
+const C = `${C0}/{virtualNetworkGatewayConnectionName}`;
+/** Gateway collection, and one gateway. */
+const G0 = `${BASE}/virtualNetworkGateways`;
+const G = `${G0}/{virtualNetworkGatewayName}`;
+
+/** Distinct path templates, referenced by index from the operation table. */
+const PATHS = [
+  C0,
+  C,
+  `${C}/sharedkey`,
+  `${C}/sharedkey/reset`,
+  `${C}/vpndeviceconfigurationscript`,
+  `${BASE}/localNetworkGateways`,
+  `${BASE}/localNetworkGateways/{localNetworkGatewayName}`,
+  G0,
+  G,
+  `${G}/connections`,
+  `${G}/generatevpnclientpackage`,
+  `${G}/generatevpnprofile`,
+  `${G}/getAdvertisedRoutes`,
+  `${G}/getBgpPeerStatus`,
+  `${G}/getLearnedRoutes`,
+  `${G}/getvpnclientipsecparameters`,
+  `${G}/getvpnprofilepackageurl`,
+  `${G}/reset`,
+  `${G}/resetvpnclientsharedkey`,
+  `${G}/setvpnclientipsecparameters`,
+  `${G}/supportedvpndevices`,
+];
+
+/** Operation-id namespaces, keyed by the leading character of a table entry. */
+const NS: Record<string, string> = {
+  C: "VirtualNetworkGatewayConnections_",
+  G: "VirtualNetworkGateways_",
+  L: "LocalNetworkGateways_",
+};
+
+/**
+ * Single source of truth for every operation:
+ * `methodName,METHOD,pathIndex,argumentKind,operationId`.
+ *
+ * Argument kinds: `0` scope + options, `1` scope + body + options,
+ * `3` scope + peer, `4` scope + optional peer, `5` scope + optional gateway VIP.
+ */
+const OPS = `listConnections,GET,0,0,CList
+getConnection,GET,1,0,CGet
+createOrUpdateConnection,PUT,1,1,CCreateOrUpdate
+updateConnectionTags,PATCH,1,1,CUpdateTags
+deleteConnection,DELETE,1,0,CDelete
+getConnectionSharedKey,GET,2,0,CGetSharedKey
+setConnectionSharedKey,PUT,2,1,CSetSharedKey
+resetConnectionSharedKey,POST,3,1,CResetSharedKey
+vpnDeviceConfigurationScript,POST,4,1,GVpnDeviceConfigurationScript
+listLocalNetworkGateways,GET,5,0,LList
+getLocalNetworkGateway,GET,6,0,LGet
+createOrUpdateLocalNetworkGateway,PUT,6,1,LCreateOrUpdate
+updateLocalNetworkGatewayTags,PATCH,6,1,LUpdateTags
+deleteLocalNetworkGateway,DELETE,6,0,LDelete
+listVirtualNetworkGateways,GET,7,0,GList
+getVirtualNetworkGateway,GET,8,0,GGet
+createOrUpdateVirtualNetworkGateway,PUT,8,1,GCreateOrUpdate
+updateVirtualNetworkGatewayTags,PATCH,8,1,GUpdateTags
+deleteVirtualNetworkGateway,DELETE,8,0,GDelete
+listGatewayConnections,GET,9,0,GListConnections
+generateVpnClientPackage,POST,10,1,GGeneratevpnclientpackage
+generateVpnProfile,POST,11,1,GGenerateVpnProfile
+getAdvertisedRoutes,POST,12,3,GGetAdvertisedRoutes
+getBgpPeerStatus,POST,13,4,GGetBgpPeerStatus
+getLearnedRoutes,POST,14,0,GGetLearnedRoutes
+getVpnClientIpsecParameters,POST,15,0,GGetVpnclientIpsecParameters
+getVpnProfilePackageUrl,POST,16,0,GGetVpnProfilePackageUrl
+resetVirtualNetworkGateway,POST,17,5,GReset
+resetVpnClientSharedKey,POST,18,0,GResetVpnClientSharedKey
+setVpnClientIpsecParameters,POST,19,1,GSetVpnclientIpsecParameters
+supportedVpnDevices,POST,20,0,GSupportedVpnDevices`.split("\n");
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: `${BASE}/connections`, operationId: "VirtualNetworkGatewayConnections_List" },
-  { method: "DELETE", path: CONN, operationId: "VirtualNetworkGatewayConnections_Delete" },
-  { method: "GET", path: CONN, operationId: "VirtualNetworkGatewayConnections_Get" },
-  { method: "PATCH", path: CONN, operationId: "VirtualNetworkGatewayConnections_UpdateTags" },
-  { method: "PUT", path: CONN, operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate" },
-  { method: "GET", path: SHARED_KEY, operationId: "VirtualNetworkGatewayConnections_GetSharedKey" },
-  { method: "PUT", path: SHARED_KEY, operationId: "VirtualNetworkGatewayConnections_SetSharedKey" },
-  { method: "POST", path: `${SHARED_KEY}/reset`, operationId: "VirtualNetworkGatewayConnections_ResetSharedKey" },
-  { method: "POST", path: `${CONN}/vpndeviceconfigurationscript`, operationId: "VirtualNetworkGateways_VpnDeviceConfigurationScript" },
-  { method: "GET", path: `${BASE}/localNetworkGateways`, operationId: "LocalNetworkGateways_List" },
-  { method: "DELETE", path: LGW, operationId: "LocalNetworkGateways_Delete" },
-  { method: "GET", path: LGW, operationId: "LocalNetworkGateways_Get" },
-  { method: "PATCH", path: LGW, operationId: "LocalNetworkGateways_UpdateTags" },
-  { method: "PUT", path: LGW, operationId: "LocalNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: `${BASE}/virtualNetworkGateways`, operationId: "VirtualNetworkGateways_List" },
-  { method: "DELETE", path: GW, operationId: "VirtualNetworkGateways_Delete" },
-  { method: "GET", path: GW, operationId: "VirtualNetworkGateways_Get" },
-  { method: "PATCH", path: GW, operationId: "VirtualNetworkGateways_UpdateTags" },
-  { method: "PUT", path: GW, operationId: "VirtualNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: `${GW}/connections`, operationId: "VirtualNetworkGateways_ListConnections" },
-  { method: "POST", path: `${GW}/generatevpnclientpackage`, operationId: "VirtualNetworkGateways_Generatevpnclientpackage" },
-  { method: "POST", path: `${GW}/generatevpnprofile`, operationId: "VirtualNetworkGateways_GenerateVpnProfile" },
-  { method: "POST", path: `${GW}/getAdvertisedRoutes`, operationId: "VirtualNetworkGateways_GetAdvertisedRoutes" },
-  { method: "POST", path: `${GW}/getBgpPeerStatus`, operationId: "VirtualNetworkGateways_GetBgpPeerStatus" },
-  { method: "POST", path: `${GW}/getLearnedRoutes`, operationId: "VirtualNetworkGateways_GetLearnedRoutes" },
-  { method: "POST", path: `${GW}/getvpnclientipsecparameters`, operationId: "VirtualNetworkGateways_GetVpnclientIpsecParameters" },
-  { method: "POST", path: `${GW}/getvpnprofilepackageurl`, operationId: "VirtualNetworkGateways_GetVpnProfilePackageUrl" },
-  { method: "POST", path: `${GW}/reset`, operationId: "VirtualNetworkGateways_Reset" },
-  { method: "POST", path: `${GW}/resetvpnclientsharedkey`, operationId: "VirtualNetworkGateways_ResetVpnClientSharedKey" },
-  { method: "POST", path: `${GW}/setvpnclientipsecparameters`, operationId: "VirtualNetworkGateways_SetVpnclientIpsecParameters" },
-  { method: "POST", path: `${GW}/supportedvpndevices`, operationId: "VirtualNetworkGateways_SupportedVpnDevices" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map((line) => {
+  const [, method, index, , id] = line.split(",");
+  return { method: method!, path: PATHS[+index!]!, operationId: NS[id!.charAt(0)]! + id!.slice(1) };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -396,30 +440,26 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-10-01";
-const RETRYABLE = [429, 502, 503, 504];
+/** Default API root and `api-version`. */
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2018-10-01";
+/** Status codes worth retrying. */
+const RETRY = [429, 502, 503, 504];
 
-/** Hard cap for a single response body, defends against memory exhaustion. */
-const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-/** Hard cap for a serialized request body. */
-const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
-/** Maximum nesting depth accepted when serializing a request body. */
-const MAX_BODY_DEPTH = 32;
-/** Maximum number of properties accepted in one request body object. */
-const MAX_BODY_NODES = 20_000;
-/** Maximum length of one header value. */
-const MAX_HEADER_LENGTH = 8 * 1024;
-/** Maximum length of one path parameter. */
-const MAX_PATH_PARAM_LENGTH = 512;
-/** Maximum length of one query parameter. */
-const MAX_QUERY_LENGTH = 2_048;
+/** Response, request body, depth, node, header, path and query caps. */
+const MAX_RESP = 16 * 1024 * 1024;
+const MAX_REQ = 4 * 1024 * 1024;
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_HEADER = 8 * 1024;
+const MAX_PATH = 512;
+const MAX_QUERY = 2_048;
 
 /** Keys that could rewrite an object prototype when merged. */
-const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const BAD_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
 
 /** Control characters (including CR/LF/NUL) are never valid in a header or path. */
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CTRL = /[\u0000-\u001f\u007f]/;
 
 /** Error raised when caller supplied data fails a safety check. */
 export class UnsafeInputError extends Error {
@@ -429,9 +469,7 @@ export class UnsafeInputError extends Error {
   }
 }
 
-function unsafe(message: string): UnsafeInputError {
-  return new UnsafeInputError(message);
-}
+const unsafe = (message: string): UnsafeInputError => new UnsafeInputError(message);
 
 /**
  * Redact credentials from a message before it can reach a log or an error.
@@ -448,10 +486,10 @@ export function redactSecrets(message: string, secrets: readonly string[] = []):
 }
 
 function sanitizeHeaderValue(value: string, headerName = "header"): string {
-  if (CONTROL_CHARS.test(value)) {
+  if (CTRL.test(value)) {
     throw unsafe(`Bad ${headerName} value`);
   }
-  if (value.length > MAX_HEADER_LENGTH) {
+  if (value.length > MAX_HEADER) {
     throw unsafe(`${headerName} too long`);
   }
   return value;
@@ -459,16 +497,10 @@ function sanitizeHeaderValue(value: string, headerName = "header"): string {
 
 function sanitizePathParam(value: PathValue, key = "parameter"): string {
   const raw = String(value);
-  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+  if (raw.length > MAX_PATH) {
     throw unsafe(`${key} too long`);
   }
-  if (
-    CONTROL_CHARS.test(raw) ||
-    raw.includes("..") ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    raw.includes("%")
-  ) {
+  if (CTRL.test(raw) || raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
     throw unsafe(`Unsafe path parameter: ${redactSecrets(raw)}`);
   }
   return encodeURIComponent(raw);
@@ -479,10 +511,10 @@ function sanitizeQueryValue(value: QueryValue, key: string): string | null {
     return null;
   }
   const raw = String(value);
-  if (raw.length > MAX_QUERY_LENGTH) {
+  if (raw.length > MAX_QUERY) {
     throw unsafe(`Query ${key} too long`);
   }
-  if (CONTROL_CHARS.test(raw)) {
+  if (CTRL.test(raw)) {
     throw unsafe(`Bad query ${key}`);
   }
   return raw;
@@ -493,7 +525,7 @@ function sanitizeQueryValue(value: QueryValue, key: string): string | null {
  * excessive depth so a hostile payload cannot exhaust the stack.
  */
 export function sanitizePayload(value: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): unknown {
-  if (depth > MAX_BODY_DEPTH) {
+  if (depth > MAX_DEPTH) {
     throw unsafe("Body too deep");
   }
   if (value === null || typeof value !== "object") {
@@ -507,7 +539,7 @@ export function sanitizePayload(value: unknown, depth = 0, seen: WeakSet<object>
   }
   seen.add(value);
   if (Array.isArray(value)) {
-    if (value.length > MAX_BODY_NODES) {
+    if (value.length > MAX_NODES) {
       throw unsafe("Body array too large");
     }
     return value.map((entry) => sanitizePayload(entry, depth + 1, seen));
@@ -515,14 +547,14 @@ export function sanitizePayload(value: unknown, depth = 0, seen: WeakSet<object>
   const source = value as Record<string, unknown>;
   const out: Record<string, unknown> = Object.create(null);
   const keys = Object.keys(source);
-  if (keys.length > MAX_BODY_NODES) {
+  if (keys.length > MAX_NODES) {
     throw unsafe("Body object too large");
   }
   for (const key of keys) {
-    if (POLLUTION_KEYS.has(key)) {
+    if (BAD_KEYS.includes(key)) {
       throw unsafe(`Bad key: ${key}`);
     }
-    if (CONTROL_CHARS.test(key)) {
+    if (CTRL.test(key)) {
       throw unsafe("Bad body key");
     }
     out[key] = sanitizePayload(source[key], depth + 1, seen);
@@ -530,14 +562,15 @@ export function sanitizePayload(value: unknown, depth = 0, seen: WeakSet<object>
   return out;
 }
 
+/** Reject non-HTTP(S) roots, embedded credentials and metadata endpoints. */
 function assertSafeBaseUrl(base: URL): void {
+  const host = base.hostname.toLowerCase();
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw unsafe(`Unsupported protocol: ${base.protocol}`);
   }
   if (base.username || base.password) {
     throw unsafe("Base URL credentials");
   }
-  const host = base.hostname.toLowerCase();
   if (
     host === "169.254.169.254" ||
     host === "metadata.google.internal" ||
@@ -548,11 +581,7 @@ function assertSafeBaseUrl(base: URL): void {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
@@ -568,14 +597,15 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
+/** Read a response body, refusing anything above the response cap. */
 async function readCapped(response: Response): Promise<string> {
-  const declared = Number(response.headers.get("Content-Length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
-    throw new ApiError(`Response body exceeds ${MAX_RESPONSE_BYTES} bytes`, response.status, null);
+  const over = (): ApiError => new ApiError(`Response body exceeds ${MAX_RESP} bytes`, response.status, null);
+  if (Number(response.headers.get("Content-Length") ?? "0") > MAX_RESP) {
+    throw over();
   }
   const text = await response.text();
-  if (text.length > MAX_RESPONSE_BYTES) {
-    throw new ApiError(`Response body exceeds ${MAX_RESPONSE_BYTES} bytes`, response.status, null);
+  if (text.length > MAX_RESP) {
+    throw over();
   }
   return text;
 }
@@ -596,28 +626,17 @@ type PathParams = Record<string, PathValue | undefined>;
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  /** Constructor options, read with defaults at each use site. */
+  private readonly c: ClientOptions;
   /** In-flight token refresh, shared so concurrent calls never race. */
-  private pendingToken: Promise<string | undefined> | null = null;
+  private p: Promise<string | undefined> | null = null;
   /** Last resolved token, reused until the provider is asked to refresh. */
-  private cachedToken: string | undefined = undefined;
+  private t: string | undefined = undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.c = options;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -626,7 +645,7 @@ export class OrchidClient {
     pathParams: PathParams = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    if (CONTROL_CHARS.test(pathTemplate)) {
+    if (CTRL.test(pathTemplate)) {
       throw unsafe("Bad path template");
     }
     const base = new URL(this.baseUrl);
@@ -639,12 +658,14 @@ export class OrchidClient {
       }
       return sanitizePathParam(value, key);
     });
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
+    const url = new URL(
+      `${base.origin}${base.pathname.replace(/\/+$/, "")}${resolved.startsWith("/") ? resolved : `/${resolved}`}`
+    );
     if (url.origin !== base.origin) {
       throw unsafe("Origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (POLLUTION_KEYS.has(key)) {
+      if (BAD_KEYS.includes(key)) {
         throw unsafe(`Bad key: ${key}`);
       }
       const safe = sanitizeQueryValue(value, key);
@@ -655,301 +676,50 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET .../connections` — list all virtual network gateway connections in a resource group. */
-  async listConnections(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayConnectionListResult> {
-    return this.request("GET", `${BASE}/connections`, params, undefined, options);
-  }
-
-  /** `GET .../connections/{name}` — get one connection. */
-  async getConnection(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayConnection> {
-    return this.request("GET", CONN, params, undefined, options);
-  }
-
-  /** `PUT .../connections/{name}` — create or update a connection (long running). */
-  async createOrUpdateConnection(
-    params: ConnectionParams,
-    body: VirtualNetworkGatewayConnection,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayConnection> {
-    return this.request("PUT", CONN, params, body, options);
-  }
-
-  /** `PATCH .../connections/{name}` — update connection tags (long running). */
-  async updateConnectionTags(
-    params: ConnectionParams,
-    body: TagsObject,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayConnection> {
-    return this.request("PATCH", CONN, params, body, options);
-  }
-
-  /** `DELETE .../connections/{name}` — delete a connection (long running). */
-  async deleteConnection(params: ConnectionParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", CONN, params, undefined, options);
-  }
-
-  /** `GET .../connections/{name}/sharedkey` — read the connection shared key. */
-  async getConnectionSharedKey(params: ConnectionParams, options: RequestOptions = {}): Promise<ConnectionSharedKey> {
-    return this.request("GET", SHARED_KEY, params, undefined, options);
-  }
-
-  /** `PUT .../connections/{name}/sharedkey` — set the connection shared key (long running). */
-  async setConnectionSharedKey(
-    params: ConnectionParams,
-    body: ConnectionSharedKey,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSharedKey> {
-    return this.request("PUT", SHARED_KEY, params, body, options);
-  }
-
-  /** `POST .../connections/{name}/sharedkey/reset` — reset the connection shared key (long running). */
-  async resetConnectionSharedKey(
-    params: ConnectionParams,
-    body: ConnectionResetSharedKey,
-    options: RequestOptions = {}
-  ): Promise<ConnectionResetSharedKey> {
-    return this.request("POST", `${SHARED_KEY}/reset`, params, body, options);
-  }
-
-  /** `POST .../connections/{name}/vpndeviceconfigurationscript` — generate a VPN device script. */
-  async vpnDeviceConfigurationScript(
-    params: ConnectionParams,
-    body: VpnDeviceScriptParameters,
-    options: RequestOptions = {}
-  ): Promise<string> {
-    return this.request("POST", `${CONN}/vpndeviceconfigurationscript`, params, body, options);
-  }
-
-  /** `GET .../localNetworkGateways` — list the local network gateways of a resource group. */
-  async listLocalNetworkGateways(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<LocalNetworkGatewayListResult> {
-    return this.request("GET", `${BASE}/localNetworkGateways`, params, undefined, options);
-  }
-
-  /** `GET .../localNetworkGateways/{name}` — get one local network gateway. */
-  async getLocalNetworkGateway(
-    params: LocalGatewayParams,
-    options: RequestOptions = {}
-  ): Promise<LocalNetworkGateway> {
-    return this.request("GET", LGW, params, undefined, options);
-  }
-
-  /** `PUT .../localNetworkGateways/{name}` — create or update a local network gateway (long running). */
-  async createOrUpdateLocalNetworkGateway(
-    params: LocalGatewayParams,
-    body: LocalNetworkGateway,
-    options: RequestOptions = {}
-  ): Promise<LocalNetworkGateway> {
-    return this.request("PUT", LGW, params, body, options);
-  }
-
-  /** `PATCH .../localNetworkGateways/{name}` — update local network gateway tags (long running). */
-  async updateLocalNetworkGatewayTags(
-    params: LocalGatewayParams,
-    body: TagsObject,
-    options: RequestOptions = {}
-  ): Promise<LocalNetworkGateway> {
-    return this.request("PATCH", LGW, params, body, options);
-  }
-
-  /** `DELETE .../localNetworkGateways/{name}` — delete a local network gateway (long running). */
-  async deleteLocalNetworkGateway(params: LocalGatewayParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", LGW, params, undefined, options);
-  }
-
-  /** `GET .../virtualNetworkGateways` — list the virtual network gateways of a resource group. */
-  async listVirtualNetworkGateways(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayListResult> {
-    return this.request("GET", `${BASE}/virtualNetworkGateways`, params, undefined, options);
-  }
-
-  /** `GET .../virtualNetworkGateways/{name}` — get one virtual network gateway. */
-  async getVirtualNetworkGateway(
-    params: GatewayParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGateway> {
-    return this.request("GET", GW, params, undefined, options);
-  }
-
-  /** `PUT .../virtualNetworkGateways/{name}` — create or update a gateway (long running). */
-  async createOrUpdateVirtualNetworkGateway(
-    params: GatewayParams,
-    body: VirtualNetworkGateway,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGateway> {
-    return this.request("PUT", GW, params, body, options);
-  }
-
-  /** `PATCH .../virtualNetworkGateways/{name}` — update virtual network gateway tags (long running). */
-  async updateVirtualNetworkGatewayTags(
-    params: GatewayParams,
-    body: TagsObject,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGateway> {
-    return this.request("PATCH", GW, params, body, options);
-  }
-
-  /** `DELETE .../virtualNetworkGateways/{name}` — delete a gateway (long running). */
-  async deleteVirtualNetworkGateway(params: GatewayParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("DELETE", GW, params, undefined, options);
-  }
-
-  /** `GET .../virtualNetworkGateways/{name}/connections` — list the connections of a gateway. */
-  async listGatewayConnections(
-    params: GatewayParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGatewayListConnectionsResult> {
-    return this.request("GET", `${GW}/connections`, params, undefined, options);
-  }
-
-  /** `POST .../generatevpnclientpackage` — generate a VPN client package (long running). */
-  async generateVpnClientPackage(
-    params: GatewayParams,
-    body: VpnClientParameters,
-    options: RequestOptions = {}
-  ): Promise<string> {
-    return this.request("POST", `${GW}/generatevpnclientpackage`, params, body, options);
-  }
-
-  /** `POST .../generatevpnprofile` — generate a VPN profile (long running). */
-  async generateVpnProfile(
-    params: GatewayParams,
-    body: VpnClientParameters,
-    options: RequestOptions = {}
-  ): Promise<string> {
-    return this.request("POST", `${GW}/generatevpnprofile`, params, body, options);
-  }
-
-  /** `POST .../getAdvertisedRoutes` — routes advertised to a peer (long running). */
-  async getAdvertisedRoutes(
-    params: GatewayParams,
-    peer: string,
-    options: RequestOptions = {}
-  ): Promise<GatewayRouteListResult> {
-    return this.request("POST", `${GW}/getAdvertisedRoutes`, params, undefined, { ...options, peer });
-  }
-
-  /** `POST .../getBgpPeerStatus` — status of all BGP peers (long running). */
-  async getBgpPeerStatus(
-    params: GatewayParams,
-    peer?: string,
-    options: RequestOptions = {}
-  ): Promise<BgpPeerStatusListResult> {
-    return this.request("POST", `${GW}/getBgpPeerStatus`, params, undefined, { ...options, peer });
-  }
-
-  /** `POST .../getLearnedRoutes` — routes learned by the gateway (long running). */
-  async getLearnedRoutes(params: GatewayParams, options: RequestOptions = {}): Promise<GatewayRouteListResult> {
-    return this.request("POST", `${GW}/getLearnedRoutes`, params, undefined, options);
-  }
-
-  /** `POST .../getvpnclientipsecparameters` — read the P2S IPSec parameters (long running). */
-  async getVpnClientIpsecParameters(
-    params: GatewayParams,
-    options: RequestOptions = {}
-  ): Promise<VpnClientIPsecParameters> {
-    return this.request("POST", `${GW}/getvpnclientipsecparameters`, params, undefined, options);
-  }
-
-  /** `POST .../getvpnprofilepackageurl` — read a pre-generated VPN profile URL (long running). */
-  async getVpnProfilePackageUrl(params: GatewayParams, options: RequestOptions = {}): Promise<string> {
-    return this.request("POST", `${GW}/getvpnprofilepackageurl`, params, undefined, options);
-  }
-
-  /** `POST .../reset` — reset the primary of a gateway (long running). */
-  async resetVirtualNetworkGateway(
-    params: GatewayParams,
-    gatewayVip?: string,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkGateway> {
-    return this.request("POST", `${GW}/reset`, params, undefined, { ...options, gatewayVip });
-  }
-
-  /** `POST .../resetvpnclientsharedkey` — reset the VPN client shared key (long running). */
-  async resetVpnClientSharedKey(params: GatewayParams, options: RequestOptions = {}): Promise<void> {
-    await this.request("POST", `${GW}/resetvpnclientsharedkey`, params, undefined, options);
-  }
-
-  /** `POST .../setvpnclientipsecparameters` — set the P2S IPSec parameters (long running). */
-  async setVpnClientIpsecParameters(
-    params: GatewayParams,
-    body: VpnClientIPsecParameters,
-    options: RequestOptions = {}
-  ): Promise<VpnClientIPsecParameters> {
-    return this.request("POST", `${GW}/setvpnclientipsecparameters`, params, body, options);
-  }
-
-  /** `POST .../supportedvpndevices` — supported VPN devices as XML. */
-  async supportedVpnDevices(params: GatewayParams, options: RequestOptions = {}): Promise<string> {
-    return this.request("POST", `${GW}/supportedvpndevices`, params, undefined, options);
-  }
-
   /**
    * Resolve the bearer token exactly once across concurrent callers.
    * A shared in-flight promise prevents a refresh stampede / token race.
    */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "string") {
-      return this.accessToken;
+    const source = this.c.accessToken;
+    if (typeof source !== "function") {
+      return typeof source === "string" ? source : undefined;
     }
-    if (typeof this.accessToken !== "function") {
-      return undefined;
+    if (this.t !== undefined) {
+      return this.t;
     }
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
-    }
-    if (this.pendingToken === null) {
-      this.pendingToken = (async () => {
-        const token = await this.accessTokenProvider();
-        this.cachedToken = token;
-        return token;
+    if (this.p === null) {
+      this.p = (async () => {
+        const token = await source();
+        if (typeof token !== "string" || token.length === 0) {
+          return undefined;
+        }
+        if (CTRL.test(token)) {
+          throw unsafe("Bad token");
+        }
+        return (this.t = token);
       })();
     }
     try {
-      return await this.pendingToken;
+      return await this.p;
     } finally {
-      this.pendingToken = null;
+      this.p = null;
     }
-  }
-
-  /** Invoke the configured token provider. */
-  private async accessTokenProvider(): Promise<string | undefined> {
-    if (typeof this.accessToken !== "function") {
-      return undefined;
-    }
-    const token = await this.accessToken();
-    if (typeof token !== "string" || token.length === 0) {
-      return undefined;
-    }
-    if (CONTROL_CHARS.test(token)) {
-      throw unsafe("Bad token");
-    }
-    return token;
   }
 
   /** Drop the cached token so the next request refreshes it. */
   invalidateToken(): void {
-    this.cachedToken = undefined;
+    this.t = undefined;
   }
 
   /** Build the request headers once per request. */
   private buildHeaders(payload: string | undefined, token: string | undefined): Headers {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      if (POLLUTION_KEYS.has(key)) {
+    for (const [key, value] of Object.entries(this.c.headers ?? {})) {
+      if (BAD_KEYS.includes(key)) {
         throw unsafe(`Bad header ${key}`);
       }
-      if (CONTROL_CHARS.test(key)) {
+      if (CTRL.test(key)) {
         throw unsafe("Bad header name");
       }
       headers.set(key, sanitizeHeaderValue(value, key));
@@ -964,41 +734,42 @@ export class OrchidClient {
     return headers;
   }
 
-  private async request<T>(
+  /** Execute one operation with retries, timeouts and response caps. */
+  async request<T>(
     method: string,
     pathTemplate: string,
     pathParams: object,
-    body: unknown,
-    options: RequestOptions & ExtraQuery
+    options: RequestOptions & ExtraQuery,
+    body?: unknown
   ): Promise<T> {
+    const { maxRetries = 2, baseDelayMs = 50 } = this.c;
     const url = this.buildUrl(pathTemplate, pathParams as PathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
+      "api-version": options.apiVersion ?? this.c.apiVersion ?? API_VERSION,
       peer: options.peer,
       gatewayVip: options.gatewayVip,
     });
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
-    if (payload !== undefined && payload.length > MAX_REQUEST_BYTES) {
+    if (payload !== undefined && payload.length > MAX_REQ) {
       throw unsafe("Request body too large");
     }
     const token = await this.resolveToken();
     const headers = this.buildHeaders(payload, token);
-    let lastError: unknown = null;
+    const fetchFn = this.c.fetch ?? globalThis.fetch;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.c.timeoutMs ?? 15_000);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await readCapped(response);
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const response = await fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await readCapped(response), response.ok, response.status);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (attempt < maxRetries && RETRY.includes(response.status)) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1e3, 2e3) : baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(
@@ -1007,31 +778,136 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError || error instanceof UnsafeInputError) {
+        if (error instanceof ApiError || error instanceof UnsafeInputError || attempt >= maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    throw lastError;
   }
+}
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
+/** Typed surface of every OpenAPI operation, bound to the prototype above. */
+export interface OrchidClient {
+  /** `GET .../connections` — list all virtual network gateway connections in a resource group. */
+  listConnections(p: ResourceGroupParams, o?: RequestOptions): Promise<VirtualNetworkGatewayConnectionListResult>;
+  /** `GET .../connections/{name}` — get one connection. */
+  getConnection(p: ConnectionParams, o?: RequestOptions): Promise<VirtualNetworkGatewayConnection>;
+  /** `PUT .../connections/{name}` — create or update a connection (long running). */
+  createOrUpdateConnection(
+    p: ConnectionParams,
+    b: VirtualNetworkGatewayConnection,
+    o?: RequestOptions
+  ): Promise<VirtualNetworkGatewayConnection>;
+  /** `PATCH .../connections/{name}` — update connection tags (long running). */
+  updateConnectionTags(
+    p: ConnectionParams,
+    b: TagsObject,
+    o?: RequestOptions
+  ): Promise<VirtualNetworkGatewayConnection>;
+  /** `DELETE .../connections/{name}` — delete a connection (long running). */
+  deleteConnection(p: ConnectionParams, o?: RequestOptions): Promise<void>;
+  /** `GET .../connections/{name}/sharedkey` — read the connection shared key. */
+  getConnectionSharedKey(p: ConnectionParams, o?: RequestOptions): Promise<ConnectionSharedKey>;
+  /** `PUT .../connections/{name}/sharedkey` — set the connection shared key (long running). */
+  setConnectionSharedKey(p: ConnectionParams, b: ConnectionSharedKey, o?: RequestOptions): Promise<ConnectionSharedKey>;
+  /** `POST .../connections/{name}/sharedkey/reset` — reset the connection shared key (long running). */
+  resetConnectionSharedKey(
+    p: ConnectionParams,
+    b: ConnectionResetSharedKey,
+    o?: RequestOptions
+  ): Promise<ConnectionResetSharedKey>;
+  /** `POST .../connections/{name}/vpndeviceconfigurationscript` — generate a VPN device script. */
+  vpnDeviceConfigurationScript(
+    p: ConnectionParams,
+    b: VpnDeviceScriptParameters,
+    o?: RequestOptions
+  ): Promise<string>;
+  /** `GET .../localNetworkGateways` — list the local network gateways of a resource group. */
+  listLocalNetworkGateways(p: ResourceGroupParams, o?: RequestOptions): Promise<LocalNetworkGatewayListResult>;
+  /** `GET .../localNetworkGateways/{name}` — get one local network gateway. */
+  getLocalNetworkGateway(p: LocalGatewayParams, o?: RequestOptions): Promise<LocalNetworkGateway>;
+  /** `PUT .../localNetworkGateways/{name}` — create or update a local network gateway (long running). */
+  createOrUpdateLocalNetworkGateway(
+    p: LocalGatewayParams,
+    b: LocalNetworkGateway,
+    o?: RequestOptions
+  ): Promise<LocalNetworkGateway>;
+  /** `PATCH .../localNetworkGateways/{name}` — update local network gateway tags (long running). */
+  updateLocalNetworkGatewayTags(
+    p: LocalGatewayParams,
+    b: TagsObject,
+    o?: RequestOptions
+  ): Promise<LocalNetworkGateway>;
+  /** `DELETE .../localNetworkGateways/{name}` — delete a local network gateway (long running). */
+  deleteLocalNetworkGateway(p: LocalGatewayParams, o?: RequestOptions): Promise<void>;
+  /** `GET .../virtualNetworkGateways` — list the virtual network gateways of a resource group. */
+  listVirtualNetworkGateways(p: ResourceGroupParams, o?: RequestOptions): Promise<VirtualNetworkGatewayListResult>;
+  /** `GET .../virtualNetworkGateways/{name}` — get one virtual network gateway. */
+  getVirtualNetworkGateway(p: GatewayParams, o?: RequestOptions): Promise<VirtualNetworkGateway>;
+  /** `PUT .../virtualNetworkGateways/{name}` — create or update a gateway (long running). */
+  createOrUpdateVirtualNetworkGateway(
+    p: GatewayParams,
+    b: VirtualNetworkGateway,
+    o?: RequestOptions
+  ): Promise<VirtualNetworkGateway>;
+  /** `PATCH .../virtualNetworkGateways/{name}` — update virtual network gateway tags (long running). */
+  updateVirtualNetworkGatewayTags(
+    p: GatewayParams,
+    b: TagsObject,
+    o?: RequestOptions
+  ): Promise<VirtualNetworkGateway>;
+  /** `DELETE .../virtualNetworkGateways/{name}` — delete a gateway (long running). */
+  deleteVirtualNetworkGateway(p: GatewayParams, o?: RequestOptions): Promise<void>;
+  /** `GET .../virtualNetworkGateways/{name}/connections` — list the connections of a gateway. */
+  listGatewayConnections(p: GatewayParams, o?: RequestOptions): Promise<VirtualNetworkGatewayListConnectionsResult>;
+  /** `POST .../generatevpnclientpackage` — generate a VPN client package (long running). */
+  generateVpnClientPackage(p: GatewayParams, b: VpnClientParameters, o?: RequestOptions): Promise<string>;
+  /** `POST .../generatevpnprofile` — generate a VPN profile (long running). */
+  generateVpnProfile(p: GatewayParams, b: VpnClientParameters, o?: RequestOptions): Promise<string>;
+  /** `POST .../getAdvertisedRoutes` — routes advertised to a peer (long running). */
+  getAdvertisedRoutes(p: GatewayParams, peer: string, o?: RequestOptions): Promise<GatewayRouteListResult>;
+  /** `POST .../getBgpPeerStatus` — status of all BGP peers (long running). */
+  getBgpPeerStatus(p: GatewayParams, peer?: string, o?: RequestOptions): Promise<BgpPeerStatusListResult>;
+  /** `POST .../getLearnedRoutes` — routes learned by the gateway (long running). */
+  getLearnedRoutes(p: GatewayParams, o?: RequestOptions): Promise<GatewayRouteListResult>;
+  /** `POST .../getvpnclientipsecparameters` — read the P2S IPSec parameters (long running). */
+  getVpnClientIpsecParameters(p: GatewayParams, o?: RequestOptions): Promise<VpnClientIPsecParameters>;
+  /** `POST .../getvpnprofilepackageurl` — read a pre-generated VPN profile URL (long running). */
+  getVpnProfilePackageUrl(p: GatewayParams, o?: RequestOptions): Promise<string>;
+  /** `POST .../reset` — reset the primary of a gateway (long running). */
+  resetVirtualNetworkGateway(p: GatewayParams, vip?: string, o?: RequestOptions): Promise<VirtualNetworkGateway>;
+  /** `POST .../resetvpnclientsharedkey` — reset the VPN client shared key (long running). */
+  resetVpnClientSharedKey(p: GatewayParams, o?: RequestOptions): Promise<void>;
+  /** `POST .../setvpnclientipsecparameters` — set the P2S IPSec parameters (long running). */
+  setVpnClientIpsecParameters(
+    p: GatewayParams,
+    b: VpnClientIPsecParameters,
+    o?: RequestOptions
+  ): Promise<VpnClientIPsecParameters>;
+  /** `POST .../supportedvpndevices` — supported VPN devices as XML. */
+  supportedVpnDevices(p: GatewayParams, o?: RequestOptions): Promise<string>;
+}
+
+/** One operation implementation, shared by every generated method. */
+type OpFn = (this: OrchidClient, params: object, extra?: unknown, options?: unknown) => Promise<unknown>;
+
+/** Build the dispatcher for one route-table entry. */
+function makeOp(method: string, path: string, kind: number): OpFn {
+  return function (params, extra, options) {
+    const opts = ((kind === 1 ? options : extra) ?? {}) as RequestOptions;
+    const query: RequestOptions & ExtraQuery =
+      kind > 2 ? { ...opts, [kind === 5 ? "gatewayVip" : "peer"]: extra as string } : opts;
+    return this.request(method, path, params, query, kind === 1 ? extra : undefined);
+  };
+}
+
+for (const line of OPS) {
+  const [name, method, index, kind] = line.split(",");
+  (OrchidClient.prototype as unknown as Record<string, OpFn>)[name!] = makeOp(method!, PATHS[+index!]!, +kind!);
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
