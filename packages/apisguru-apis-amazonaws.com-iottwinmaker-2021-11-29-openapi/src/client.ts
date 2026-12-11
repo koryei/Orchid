@@ -27,6 +27,20 @@ export interface RequestOptions {
 /** A query string value; arrays expand to repeated parameters. */
 export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
 
+/**
+ * Credential source used by the client.
+ *
+ * `refreshToken` may be called concurrently by many in-flight requests; the
+ * client guarantees at most one refresh call is running at any time
+ * (single-flight) and hands the fresh token to every waiter.
+ */
+export interface TokenProvider {
+  /** Returns the cached token, or `null` when none is available yet. */
+  getToken(): string | null | Promise<string | null>;
+  /** Performs the actual token refresh and resolves with the new token. */
+  refreshToken(): Promise<string>;
+}
+
 /** Configuration for {@link TwinMakerClient}. */
 export interface TwinMakerClientConfig {
   baseUrl?: string;
@@ -35,6 +49,8 @@ export interface TwinMakerClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  maxRetryDelayMs?: number;
+  auth?: TokenProvider;
   signal?: AbortSignal;
 }
 
@@ -55,6 +71,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://iottwinmaker.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const DEFAULT_MAX_RETRY_DELAY_MS = 2000;
 
 /** Identifier of a workspace, component type, entity or scene. */
 export type Id = string;
@@ -522,6 +539,29 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
   return `${head}${sep}${qs}${tail}`;
 }
 
+/**
+ * Parses an HTTP `Retry-After` header (delta-seconds or an HTTP date) into a
+ * delay in milliseconds. Returns `null` when the header is absent or invalid.
+ */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds >= 0 ? seconds * 1000 : null;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return null;
+  }
+  return Math.max(0, at - Date.now());
+}
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -534,24 +574,32 @@ function parseBody(text: string): unknown {
 }
 
 function sleep(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+function backoffMs(
+  attempt: number,
+  baseDelayMs: number,
+  retryAfterMs: number | null,
+  capMs: number
+): number {
+  if (retryAfterMs !== null) {
+    return Math.min(retryAfterMs, capMs);
   }
-  return baseDelayMs * (attempt + 1);
+  return Math.min(baseDelayMs * 2 ** attempt, capMs);
 }
 
 /**
  * Client for AWS IoT TwinMaker.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, OAuth token
+ * refresh) live in one place so each endpoint method stays a thin, typed
+ * wrapper.
  */
 export class TwinMakerClient {
   private readonly baseUrl: string;
@@ -559,7 +607,10 @@ export class TwinMakerClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly auth: TokenProvider | undefined;
   private readonly signal: AbortSignal | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(config: TwinMakerClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -575,12 +626,41 @@ export class TwinMakerClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+    this.auth = config.auth;
     this.signal = config.signal;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
+  }
+
+  private async currentToken(): Promise<string | null> {
+    if (this.auth === undefined) {
+      return null;
+    }
+    return this.auth.getToken();
+  }
+
+  /**
+   * Single-flight refresh: concurrent 401s share one refresh call instead of
+   * stampeding the identity provider.
+   */
+  private refreshTokenOnce(): Promise<string> {
+    const auth = this.auth;
+    if (auth === undefined) {
+      return Promise.reject(new Error("no token provider configured"));
+    }
+    if (this.refreshInFlight === null) {
+      const pending = auth.refreshToken().finally(() => {
+        if (this.refreshInFlight === pending) {
+          this.refreshInFlight = null;
+        }
+      });
+      this.refreshInFlight = pending;
+    }
+    return this.refreshInFlight;
   }
 
   private async request<T>(
@@ -594,9 +674,10 @@ export class TwinMakerClient {
     const url = this.buildUrl(query === undefined ? path : appendQuery(path, query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -605,6 +686,10 @@ export class TwinMakerClient {
         const headers = new Headers(this.defaultHeaders);
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
           headers.set(key, value);
+        }
+        const token = await this.currentToken();
+        if (token !== null && !headers.has("Authorization")) {
+          headers.set("Authorization", `Bearer ${token}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -616,8 +701,21 @@ export class TwinMakerClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (response.status === 401 && this.auth !== undefined && !refreshed) {
+          refreshed = true;
+          await this.refreshTokenOnce();
+          continue;
+        }
+        const aborted = external?.aborted === true;
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries && !aborted) {
+          const delay = backoffMs(
+            attempt,
+            50,
+            parseRetryAfter(response.headers.get("Retry-After")),
+            this.maxRetryDelayMs
+          );
+          attempt += 1;
+          await sleep(delay);
           continue;
         }
         throw new TwinMakerApiError(
@@ -626,12 +724,16 @@ export class TwinMakerClient {
           parsed
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof TwinMakerApiError) {
           throw error;
         }
+        if (external?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          const delay = backoffMs(attempt, 50, null, this.maxRetryDelayMs);
+          attempt += 1;
+          await sleep(delay);
           continue;
         }
         throw error;
@@ -640,7 +742,6 @@ export class TwinMakerClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 
   /** Sets values for multiple time series properties. */

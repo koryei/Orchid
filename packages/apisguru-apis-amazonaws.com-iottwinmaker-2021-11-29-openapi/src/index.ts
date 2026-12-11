@@ -6,6 +6,7 @@ export {
   TwinMakerClient,
   appendQuery,
   createClient,
+  parseRetryAfter,
   resolveSameOrigin,
   segment,
 } from "./client";
@@ -75,6 +76,7 @@ export type {
   TagResourceResponse,
   TagValue,
   Timestamp,
+  TokenProvider,
   TwinMakerArn,
   TwinMakerClientConfig,
   UntagResourceQuery,
