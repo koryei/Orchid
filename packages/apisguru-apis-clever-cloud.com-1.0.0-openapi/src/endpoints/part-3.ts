@@ -1,0 +1,30 @@
+import type { EndpointRow } from "./types";
+
+/** Organisation-scoped application operations. */
+export const rowsPart3: readonly EndpointRow[] = [
+  ["/organisations/{id}/applications", "GET POST"],
+  ["/organisations/{id}/applications/{appId}", "DELETE GET PUT"],
+  ["/organisations/{id}/applications/{appId}/addons", "GET POST"],
+  ["/organisations/{id}/applications/{appId}/addons/env", "GET"],
+  ["/organisations/{id}/applications/{appId}/addons/{addonId}", "DELETE"],
+  ["/organisations/{id}/applications/{appId}/branch", "PUT"],
+  ["/organisations/{id}/applications/{appId}/branches", "GET"],
+  ["/organisations/{id}/applications/{appId}/buildflavor", "PUT"],
+  ["/organisations/{id}/applications/{appId}/dependencies", "GET"],
+  ["/organisations/{id}/applications/{appId}/dependencies/env", "GET"],
+  ["/organisations/{id}/applications/{appId}/dependencies/{dependencyId}", "DELETE PUT"],
+  ["/organisations/{id}/applications/{appId}/dependents", "GET"],
+  ["/organisations/{id}/applications/{appId}/deployments", "GET"],
+  ["/organisations/{id}/applications/{appId}/deployments/{deploymentId}", "GET"],
+  ["/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances", "DELETE"],
+  ["/organisations/{id}/applications/{appId}/env", "GET PUT"],
+  ["/organisations/{id}/applications/{appId}/env/{envName}", "DELETE PUT"],
+  ["/organisations/{id}/applications/{appId}/exposed_env", "GET PUT"],
+  ["/organisations/{id}/applications/{appId}/instances", "DELETE GET POST"],
+  ["/organisations/{id}/applications/{appId}/instances/{instanceId}", "GET"],
+  ["/organisations/{id}/applications/{appId}/tags", "GET"],
+  ["/organisations/{id}/applications/{appId}/tags/{tag}", "DELETE PUT"],
+  ["/organisations/{id}/applications/{appId}/vhosts", "GET"],
+  ["/organisations/{id}/applications/{appId}/vhosts/favourite", "DELETE GET PUT"],
+  ["/organisations/{id}/applications/{appId}/vhosts/{domain}", "DELETE PUT"],
+];
