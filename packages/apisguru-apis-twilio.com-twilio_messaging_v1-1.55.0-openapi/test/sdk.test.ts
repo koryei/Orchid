@@ -5,6 +5,7 @@ import {
   TwilioMessagingClient,
   buildUrl,
   createClient,
+  pathParamNames,
   type FetchLike,
 } from "../src/client.js";
 import { MCP_TOOLS, callTool, createToolContext } from "../src/mcp.js";
@@ -59,6 +60,15 @@ describe("SDK endpoint manifest", () => {
       SDK_ENDPOINTS.some((endpoint) => endpoint.method === "DELETE" && endpoint.path === "/v1/Services/{Sid}")
     ).toBe(true);
   });
+
+  test("extracts ordered path parameter names", () => {
+    expect(pathParamNames("/v1/Services/{Sid}")).toEqual(["Sid"]);
+    expect(pathParamNames("/v1/a2p/BrandRegistrations/{BrandSid}/Vettings/{BrandVettingSid}")).toEqual([
+      "BrandSid",
+      "BrandVettingSid",
+    ]);
+    expect(pathParamNames("/v1/Services")).toEqual([]);
+  });
 });
 
 describe("TwilioMessagingClient", () => {
@@ -103,6 +113,12 @@ describe("TwilioMessagingClient", () => {
     expect(() => buildUrl("https://messaging.test", "/v1/Services/{Sid}", {})).toThrow();
   });
 
+  test("rejects unknown operation ids and unsafe base urls", async () => {
+    const client = createClient({ baseUrl: "https://messaging.test", fetch: mockFetch([{}]).fetch });
+    await expect(client.request("NoSuchOperation")).rejects.toThrow("Unknown operation");
+    expect(() => buildUrl("ftp://messaging.test", "/v1/Services")).toThrow();
+  });
+
   test("retries 429 responses honouring Retry-After and then succeeds", async () => {
     const { fetch, calls } = mockFetch([
       { status: 429, body: "slow down", headers: { "retry-after": "0" } },
@@ -140,6 +156,7 @@ describe("TwilioMessagingClient", () => {
 
   test("rejects CRLF header injection", () => {
     expect(() => createClient({ headers: { "X-Test": "a\r\nX-Evil: 1" } })).toThrow();
+    expect(() => createClient({ headers: { "X-Test": "a\0b" } })).toThrow();
   });
 
   test("handles 204 delete responses with an empty body", async () => {

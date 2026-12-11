@@ -7,21 +7,12 @@ export {
   TwilioMessagingClient,
   buildUrl,
   createClient,
+  pathParamNames,
 } from "./client.js";
 
 export type {
-  AlphaSenderListResponse,
-  BrandRegistrationsListResponse,
-  BrandVettingListResponse,
-  ChannelSenderListResponse,
+  CallInput,
   ClientConfig,
-  CreateAlphaSenderParams,
-  CreateBrandRegistrationsParams,
-  CreateBrandVettingParams,
-  CreateExternalCampaignParams,
-  CreatePhoneNumberParams,
-  CreateServiceParams,
-  CreateShortCodeParams,
   EndpointSpec,
   FetchLike,
   FormBody,
@@ -32,15 +23,10 @@ export type {
   PageMeta,
   PageParams,
   PathParams,
-  PhoneNumberListResponse,
   QueryParams,
   QueryValue,
-  RequestOptions,
   Resource,
   ServiceListResponse,
-  ShortCodeListResponse,
-  TollfreeVerificationListResponse,
-  UsAppToPersonListResponse,
 } from "./client.js";
 
 export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
