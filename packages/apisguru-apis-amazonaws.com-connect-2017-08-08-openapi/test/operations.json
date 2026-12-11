@@ -1,0 +1,987 @@
+[
+  {
+    "method": "POST",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}/activate",
+    "operationId": "ActivateEvaluationForm"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/approved-origin",
+    "operationId": "AssociateApprovedOrigin"
+  },
+  {
+    "method": "POST",
+    "path": "/instance/{InstanceId}/bot",
+    "operationId": "DisassociateBot"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/bot",
+    "operationId": "AssociateBot"
+  },
+  {
+    "method": "PUT",
+    "path": "/default-vocabulary/{InstanceId}/{LanguageCode}",
+    "operationId": "AssociateDefaultVocabulary"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/storage-config",
+    "operationId": "AssociateInstanceStorageConfig"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/lambda-function",
+    "operationId": "AssociateLambdaFunction"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/lex-bot",
+    "operationId": "AssociateLexBot"
+  },
+  {
+    "method": "PUT",
+    "path": "/phone-number/{PhoneNumberId}/contact-flow",
+    "operationId": "AssociatePhoneNumberContactFlow"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/associate-quick-connects",
+    "operationId": "AssociateQueueQuickConnects"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/associate-queues",
+    "operationId": "AssociateRoutingProfileQueues"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/security-key",
+    "operationId": "AssociateSecurityKey"
+  },
+  {
+    "method": "POST",
+    "path": "/phone-number/claim",
+    "operationId": "ClaimPhoneNumber"
+  },
+  {
+    "method": "GET",
+    "path": "/agent-status/{InstanceId}",
+    "operationId": "ListAgentStatuses"
+  },
+  {
+    "method": "PUT",
+    "path": "/agent-status/{InstanceId}",
+    "operationId": "CreateAgentStatus"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact-flows/{InstanceId}",
+    "operationId": "CreateContactFlow"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact-flow-modules/{InstanceId}",
+    "operationId": "CreateContactFlowModule"
+  },
+  {
+    "method": "GET",
+    "path": "/evaluation-forms/{InstanceId}",
+    "operationId": "ListEvaluationForms"
+  },
+  {
+    "method": "PUT",
+    "path": "/evaluation-forms/{InstanceId}",
+    "operationId": "CreateEvaluationForm"
+  },
+  {
+    "method": "PUT",
+    "path": "/hours-of-operations/{InstanceId}",
+    "operationId": "CreateHoursOfOperation"
+  },
+  {
+    "method": "GET",
+    "path": "/instance",
+    "operationId": "ListInstances"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance",
+    "operationId": "CreateInstance"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/integration-associations",
+    "operationId": "ListIntegrationAssociations"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/integration-associations",
+    "operationId": "CreateIntegrationAssociation"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/create-participant",
+    "operationId": "CreateParticipant"
+  },
+  {
+    "method": "PUT",
+    "path": "/prompts/{InstanceId}",
+    "operationId": "CreatePrompt"
+  },
+  {
+    "method": "PUT",
+    "path": "/queues/{InstanceId}",
+    "operationId": "CreateQueue"
+  },
+  {
+    "method": "GET",
+    "path": "/quick-connects/{InstanceId}",
+    "operationId": "ListQuickConnects"
+  },
+  {
+    "method": "PUT",
+    "path": "/quick-connects/{InstanceId}",
+    "operationId": "CreateQuickConnect"
+  },
+  {
+    "method": "PUT",
+    "path": "/routing-profiles/{InstanceId}",
+    "operationId": "CreateRoutingProfile"
+  },
+  {
+    "method": "GET",
+    "path": "/rules/{InstanceId}",
+    "operationId": "ListRules"
+  },
+  {
+    "method": "POST",
+    "path": "/rules/{InstanceId}",
+    "operationId": "CreateRule"
+  },
+  {
+    "method": "PUT",
+    "path": "/security-profiles/{InstanceId}",
+    "operationId": "CreateSecurityProfile"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/task/template",
+    "operationId": "ListTaskTemplates"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/task/template",
+    "operationId": "CreateTaskTemplate"
+  },
+  {
+    "method": "PUT",
+    "path": "/traffic-distribution-group",
+    "operationId": "CreateTrafficDistributionGroup"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/integration-associations/{IntegrationAssociationId}/use-cases",
+    "operationId": "ListUseCases"
+  },
+  {
+    "method": "PUT",
+    "path": "/instance/{InstanceId}/integration-associations/{IntegrationAssociationId}/use-cases",
+    "operationId": "CreateUseCase"
+  },
+  {
+    "method": "PUT",
+    "path": "/users/{InstanceId}",
+    "operationId": "CreateUser"
+  },
+  {
+    "method": "PUT",
+    "path": "/user-hierarchy-groups/{InstanceId}",
+    "operationId": "CreateUserHierarchyGroup"
+  },
+  {
+    "method": "POST",
+    "path": "/vocabulary/{InstanceId}",
+    "operationId": "CreateVocabulary"
+  },
+  {
+    "method": "POST",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}/deactivate",
+    "operationId": "DeactivateEvaluationForm"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-evaluations/{InstanceId}/{EvaluationId}",
+    "operationId": "DescribeContactEvaluation"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-evaluations/{InstanceId}/{EvaluationId}",
+    "operationId": "UpdateContactEvaluation"
+  },
+  {
+    "method": "DELETE",
+    "path": "/contact-evaluations/{InstanceId}/{EvaluationId}",
+    "operationId": "DeleteContactEvaluation"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-flows/{InstanceId}/{ContactFlowId}",
+    "operationId": "DescribeContactFlow"
+  },
+  {
+    "method": "DELETE",
+    "path": "/contact-flows/{InstanceId}/{ContactFlowId}",
+    "operationId": "DeleteContactFlow"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-flow-modules/{InstanceId}/{ContactFlowModuleId}",
+    "operationId": "DescribeContactFlowModule"
+  },
+  {
+    "method": "DELETE",
+    "path": "/contact-flow-modules/{InstanceId}/{ContactFlowModuleId}",
+    "operationId": "DeleteContactFlowModule"
+  },
+  {
+    "method": "GET",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}",
+    "operationId": "DescribeEvaluationForm"
+  },
+  {
+    "method": "PUT",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}",
+    "operationId": "UpdateEvaluationForm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}",
+    "operationId": "DeleteEvaluationForm"
+  },
+  {
+    "method": "GET",
+    "path": "/hours-of-operations/{InstanceId}/{HoursOfOperationId}",
+    "operationId": "DescribeHoursOfOperation"
+  },
+  {
+    "method": "POST",
+    "path": "/hours-of-operations/{InstanceId}/{HoursOfOperationId}",
+    "operationId": "UpdateHoursOfOperation"
+  },
+  {
+    "method": "DELETE",
+    "path": "/hours-of-operations/{InstanceId}/{HoursOfOperationId}",
+    "operationId": "DeleteHoursOfOperation"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}",
+    "operationId": "DescribeInstance"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}",
+    "operationId": "DeleteInstance"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/integration-associations/{IntegrationAssociationId}",
+    "operationId": "DeleteIntegrationAssociation"
+  },
+  {
+    "method": "GET",
+    "path": "/prompts/{InstanceId}/{PromptId}",
+    "operationId": "DescribePrompt"
+  },
+  {
+    "method": "POST",
+    "path": "/prompts/{InstanceId}/{PromptId}",
+    "operationId": "UpdatePrompt"
+  },
+  {
+    "method": "DELETE",
+    "path": "/prompts/{InstanceId}/{PromptId}",
+    "operationId": "DeletePrompt"
+  },
+  {
+    "method": "GET",
+    "path": "/queues/{InstanceId}/{QueueId}",
+    "operationId": "DescribeQueue"
+  },
+  {
+    "method": "DELETE",
+    "path": "/queues/{InstanceId}/{QueueId}",
+    "operationId": "DeleteQueue"
+  },
+  {
+    "method": "GET",
+    "path": "/quick-connects/{InstanceId}/{QuickConnectId}",
+    "operationId": "DescribeQuickConnect"
+  },
+  {
+    "method": "DELETE",
+    "path": "/quick-connects/{InstanceId}/{QuickConnectId}",
+    "operationId": "DeleteQuickConnect"
+  },
+  {
+    "method": "GET",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}",
+    "operationId": "DescribeRoutingProfile"
+  },
+  {
+    "method": "DELETE",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}",
+    "operationId": "DeleteRoutingProfile"
+  },
+  {
+    "method": "GET",
+    "path": "/rules/{InstanceId}/{RuleId}",
+    "operationId": "DescribeRule"
+  },
+  {
+    "method": "PUT",
+    "path": "/rules/{InstanceId}/{RuleId}",
+    "operationId": "UpdateRule"
+  },
+  {
+    "method": "DELETE",
+    "path": "/rules/{InstanceId}/{RuleId}",
+    "operationId": "DeleteRule"
+  },
+  {
+    "method": "GET",
+    "path": "/security-profiles/{InstanceId}/{SecurityProfileId}",
+    "operationId": "DescribeSecurityProfile"
+  },
+  {
+    "method": "POST",
+    "path": "/security-profiles/{InstanceId}/{SecurityProfileId}",
+    "operationId": "UpdateSecurityProfile"
+  },
+  {
+    "method": "DELETE",
+    "path": "/security-profiles/{InstanceId}/{SecurityProfileId}",
+    "operationId": "DeleteSecurityProfile"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/task/template/{TaskTemplateId}",
+    "operationId": "GetTaskTemplate"
+  },
+  {
+    "method": "POST",
+    "path": "/instance/{InstanceId}/task/template/{TaskTemplateId}",
+    "operationId": "UpdateTaskTemplate"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/task/template/{TaskTemplateId}",
+    "operationId": "DeleteTaskTemplate"
+  },
+  {
+    "method": "GET",
+    "path": "/traffic-distribution-group/{TrafficDistributionGroupId}",
+    "operationId": "DescribeTrafficDistributionGroup"
+  },
+  {
+    "method": "DELETE",
+    "path": "/traffic-distribution-group/{TrafficDistributionGroupId}",
+    "operationId": "DeleteTrafficDistributionGroup"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/integration-associations/{IntegrationAssociationId}/use-cases/{UseCaseId}",
+    "operationId": "DeleteUseCase"
+  },
+  {
+    "method": "GET",
+    "path": "/users/{InstanceId}/{UserId}",
+    "operationId": "DescribeUser"
+  },
+  {
+    "method": "DELETE",
+    "path": "/users/{InstanceId}/{UserId}",
+    "operationId": "DeleteUser"
+  },
+  {
+    "method": "GET",
+    "path": "/user-hierarchy-groups/{InstanceId}/{HierarchyGroupId}",
+    "operationId": "DescribeUserHierarchyGroup"
+  },
+  {
+    "method": "DELETE",
+    "path": "/user-hierarchy-groups/{InstanceId}/{HierarchyGroupId}",
+    "operationId": "DeleteUserHierarchyGroup"
+  },
+  {
+    "method": "POST",
+    "path": "/vocabulary-remove/{InstanceId}/{VocabularyId}",
+    "operationId": "DeleteVocabulary"
+  },
+  {
+    "method": "GET",
+    "path": "/agent-status/{InstanceId}/{AgentStatusId}",
+    "operationId": "DescribeAgentStatus"
+  },
+  {
+    "method": "POST",
+    "path": "/agent-status/{InstanceId}/{AgentStatusId}",
+    "operationId": "UpdateAgentStatus"
+  },
+  {
+    "method": "GET",
+    "path": "/contacts/{InstanceId}/{ContactId}",
+    "operationId": "DescribeContact"
+  },
+  {
+    "method": "POST",
+    "path": "/contacts/{InstanceId}/{ContactId}",
+    "operationId": "UpdateContact"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/attribute/{AttributeType}",
+    "operationId": "DescribeInstanceAttribute"
+  },
+  {
+    "method": "POST",
+    "path": "/instance/{InstanceId}/attribute/{AttributeType}",
+    "operationId": "UpdateInstanceAttribute"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/storage-config/{AssociationId}#resourceType",
+    "operationId": "DescribeInstanceStorageConfig"
+  },
+  {
+    "method": "POST",
+    "path": "/instance/{InstanceId}/storage-config/{AssociationId}#resourceType",
+    "operationId": "UpdateInstanceStorageConfig"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/storage-config/{AssociationId}#resourceType",
+    "operationId": "DisassociateInstanceStorageConfig"
+  },
+  {
+    "method": "GET",
+    "path": "/phone-number/{PhoneNumberId}",
+    "operationId": "DescribePhoneNumber"
+  },
+  {
+    "method": "PUT",
+    "path": "/phone-number/{PhoneNumberId}",
+    "operationId": "UpdatePhoneNumber"
+  },
+  {
+    "method": "DELETE",
+    "path": "/phone-number/{PhoneNumberId}",
+    "operationId": "ReleasePhoneNumber"
+  },
+  {
+    "method": "GET",
+    "path": "/user-hierarchy-structure/{InstanceId}",
+    "operationId": "DescribeUserHierarchyStructure"
+  },
+  {
+    "method": "POST",
+    "path": "/user-hierarchy-structure/{InstanceId}",
+    "operationId": "UpdateUserHierarchyStructure"
+  },
+  {
+    "method": "GET",
+    "path": "/vocabulary/{InstanceId}/{VocabularyId}",
+    "operationId": "DescribeVocabulary"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/approved-origin#origin",
+    "operationId": "DisassociateApprovedOrigin"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/lambda-function#functionArn",
+    "operationId": "DisassociateLambdaFunction"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/lex-bot#botName&lexRegion",
+    "operationId": "DisassociateLexBot"
+  },
+  {
+    "method": "DELETE",
+    "path": "/phone-number/{PhoneNumberId}/contact-flow#instanceId",
+    "operationId": "DisassociatePhoneNumberContactFlow"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/disassociate-quick-connects",
+    "operationId": "DisassociateQueueQuickConnects"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/disassociate-queues",
+    "operationId": "DisassociateRoutingProfileQueues"
+  },
+  {
+    "method": "DELETE",
+    "path": "/instance/{InstanceId}/security-key/{AssociationId}",
+    "operationId": "DisassociateSecurityKey"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/contact",
+    "operationId": "DismissUserContact"
+  },
+  {
+    "method": "GET",
+    "path": "/contact/attributes/{InstanceId}/{InitialContactId}",
+    "operationId": "GetContactAttributes"
+  },
+  {
+    "method": "POST",
+    "path": "/metrics/current/{InstanceId}",
+    "operationId": "GetCurrentMetricData"
+  },
+  {
+    "method": "POST",
+    "path": "/metrics/userdata/{InstanceId}",
+    "operationId": "GetCurrentUserData"
+  },
+  {
+    "method": "GET",
+    "path": "/user/federate/{InstanceId}",
+    "operationId": "GetFederationToken"
+  },
+  {
+    "method": "POST",
+    "path": "/metrics/historical/{InstanceId}",
+    "operationId": "GetMetricData"
+  },
+  {
+    "method": "POST",
+    "path": "/metrics/data",
+    "operationId": "GetMetricDataV2"
+  },
+  {
+    "method": "GET",
+    "path": "/prompts/{InstanceId}/{PromptId}/file",
+    "operationId": "GetPromptFile"
+  },
+  {
+    "method": "GET",
+    "path": "/traffic-distribution/{Id}",
+    "operationId": "GetTrafficDistribution"
+  },
+  {
+    "method": "PUT",
+    "path": "/traffic-distribution/{Id}",
+    "operationId": "UpdateTrafficDistribution"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/approved-origins",
+    "operationId": "ListApprovedOrigins"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/bots#lexVersion",
+    "operationId": "ListBots"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-evaluations/{InstanceId}#contactId",
+    "operationId": "ListContactEvaluations"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-flow-modules-summary/{InstanceId}",
+    "operationId": "ListContactFlowModules"
+  },
+  {
+    "method": "GET",
+    "path": "/contact-flows-summary/{InstanceId}",
+    "operationId": "ListContactFlows"
+  },
+  {
+    "method": "GET",
+    "path": "/contact/references/{InstanceId}/{ContactId}#referenceTypes",
+    "operationId": "ListContactReferences"
+  },
+  {
+    "method": "POST",
+    "path": "/default-vocabulary-summary/{InstanceId}",
+    "operationId": "ListDefaultVocabularies"
+  },
+  {
+    "method": "GET",
+    "path": "/evaluation-forms/{InstanceId}/{EvaluationFormId}/versions",
+    "operationId": "ListEvaluationFormVersions"
+  },
+  {
+    "method": "GET",
+    "path": "/hours-of-operations-summary/{InstanceId}",
+    "operationId": "ListHoursOfOperations"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/attributes",
+    "operationId": "ListInstanceAttributes"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/storage-configs#resourceType",
+    "operationId": "ListInstanceStorageConfigs"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/lambda-functions",
+    "operationId": "ListLambdaFunctions"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/lex-bots",
+    "operationId": "ListLexBots"
+  },
+  {
+    "method": "GET",
+    "path": "/phone-numbers-summary/{InstanceId}",
+    "operationId": "ListPhoneNumbers"
+  },
+  {
+    "method": "POST",
+    "path": "/phone-number/list",
+    "operationId": "ListPhoneNumbersV2"
+  },
+  {
+    "method": "GET",
+    "path": "/prompts-summary/{InstanceId}",
+    "operationId": "ListPrompts"
+  },
+  {
+    "method": "GET",
+    "path": "/queues/{InstanceId}/{QueueId}/quick-connects",
+    "operationId": "ListQueueQuickConnects"
+  },
+  {
+    "method": "GET",
+    "path": "/queues-summary/{InstanceId}",
+    "operationId": "ListQueues"
+  },
+  {
+    "method": "GET",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/queues",
+    "operationId": "ListRoutingProfileQueues"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/queues",
+    "operationId": "UpdateRoutingProfileQueues"
+  },
+  {
+    "method": "GET",
+    "path": "/routing-profiles-summary/{InstanceId}",
+    "operationId": "ListRoutingProfiles"
+  },
+  {
+    "method": "GET",
+    "path": "/instance/{InstanceId}/security-keys",
+    "operationId": "ListSecurityKeys"
+  },
+  {
+    "method": "GET",
+    "path": "/security-profiles-permissions/{InstanceId}/{SecurityProfileId}",
+    "operationId": "ListSecurityProfilePermissions"
+  },
+  {
+    "method": "GET",
+    "path": "/security-profiles-summary/{InstanceId}",
+    "operationId": "ListSecurityProfiles"
+  },
+  {
+    "method": "GET",
+    "path": "/tags/{resourceArn}",
+    "operationId": "ListTagsForResource"
+  },
+  {
+    "method": "POST",
+    "path": "/tags/{resourceArn}",
+    "operationId": "TagResource"
+  },
+  {
+    "method": "GET",
+    "path": "/traffic-distribution-groups",
+    "operationId": "ListTrafficDistributionGroups"
+  },
+  {
+    "method": "GET",
+    "path": "/user-hierarchy-groups-summary/{InstanceId}",
+    "operationId": "ListUserHierarchyGroups"
+  },
+  {
+    "method": "GET",
+    "path": "/users-summary/{InstanceId}",
+    "operationId": "ListUsers"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/monitor",
+    "operationId": "MonitorContact"
+  },
+  {
+    "method": "PUT",
+    "path": "/users/{InstanceId}/{UserId}/status",
+    "operationId": "PutUserStatus"
+  },
+  {
+    "method": "POST",
+    "path": "/instance/{InstanceId}/replicate",
+    "operationId": "ReplicateInstance"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/resume-recording",
+    "operationId": "ResumeContactRecording"
+  },
+  {
+    "method": "POST",
+    "path": "/phone-number/search-available",
+    "operationId": "SearchAvailablePhoneNumbers"
+  },
+  {
+    "method": "POST",
+    "path": "/search-hours-of-operations",
+    "operationId": "SearchHoursOfOperations"
+  },
+  {
+    "method": "POST",
+    "path": "/search-prompts",
+    "operationId": "SearchPrompts"
+  },
+  {
+    "method": "POST",
+    "path": "/search-queues",
+    "operationId": "SearchQueues"
+  },
+  {
+    "method": "POST",
+    "path": "/search-quick-connects",
+    "operationId": "SearchQuickConnects"
+  },
+  {
+    "method": "POST",
+    "path": "/search-resource-tags",
+    "operationId": "SearchResourceTags"
+  },
+  {
+    "method": "POST",
+    "path": "/search-routing-profiles",
+    "operationId": "SearchRoutingProfiles"
+  },
+  {
+    "method": "POST",
+    "path": "/search-security-profiles",
+    "operationId": "SearchSecurityProfiles"
+  },
+  {
+    "method": "POST",
+    "path": "/search-users",
+    "operationId": "SearchUsers"
+  },
+  {
+    "method": "POST",
+    "path": "/vocabulary-summary/{InstanceId}",
+    "operationId": "SearchVocabularies"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact/chat",
+    "operationId": "StartChatContact"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact-evaluations/{InstanceId}",
+    "operationId": "StartContactEvaluation"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/start-recording",
+    "operationId": "StartContactRecording"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/start-streaming",
+    "operationId": "StartContactStreaming"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact/outbound-voice",
+    "operationId": "StartOutboundVoiceContact"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact/task",
+    "operationId": "StartTaskContact"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/stop",
+    "operationId": "StopContact"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/stop-recording",
+    "operationId": "StopContactRecording"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/stop-streaming",
+    "operationId": "StopContactStreaming"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-evaluations/{InstanceId}/{EvaluationId}/submit",
+    "operationId": "SubmitContactEvaluation"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/suspend-recording",
+    "operationId": "SuspendContactRecording"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/transfer",
+    "operationId": "TransferContact"
+  },
+  {
+    "method": "DELETE",
+    "path": "/tags/{resourceArn}#tagKeys",
+    "operationId": "UntagResource"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/attributes",
+    "operationId": "UpdateContactAttributes"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-flows/{InstanceId}/{ContactFlowId}/content",
+    "operationId": "UpdateContactFlowContent"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-flows/{InstanceId}/{ContactFlowId}/metadata",
+    "operationId": "UpdateContactFlowMetadata"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-flow-modules/{InstanceId}/{ContactFlowModuleId}/content",
+    "operationId": "UpdateContactFlowModuleContent"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-flow-modules/{InstanceId}/{ContactFlowModuleId}/metadata",
+    "operationId": "UpdateContactFlowModuleMetadata"
+  },
+  {
+    "method": "POST",
+    "path": "/contact-flows/{InstanceId}/{ContactFlowId}/name",
+    "operationId": "UpdateContactFlowName"
+  },
+  {
+    "method": "POST",
+    "path": "/contact/schedule",
+    "operationId": "UpdateContactSchedule"
+  },
+  {
+    "method": "PUT",
+    "path": "/contact/participant-role-config/{InstanceId}/{ContactId}",
+    "operationId": "UpdateParticipantRoleConfig"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/hours-of-operation",
+    "operationId": "UpdateQueueHoursOfOperation"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/max-contacts",
+    "operationId": "UpdateQueueMaxContacts"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/name",
+    "operationId": "UpdateQueueName"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/outbound-caller-config",
+    "operationId": "UpdateQueueOutboundCallerConfig"
+  },
+  {
+    "method": "POST",
+    "path": "/queues/{InstanceId}/{QueueId}/status",
+    "operationId": "UpdateQueueStatus"
+  },
+  {
+    "method": "POST",
+    "path": "/quick-connects/{InstanceId}/{QuickConnectId}/config",
+    "operationId": "UpdateQuickConnectConfig"
+  },
+  {
+    "method": "POST",
+    "path": "/quick-connects/{InstanceId}/{QuickConnectId}/name",
+    "operationId": "UpdateQuickConnectName"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/agent-availability-timer",
+    "operationId": "UpdateRoutingProfileAgentAvailabilityTimer"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/concurrency",
+    "operationId": "UpdateRoutingProfileConcurrency"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/default-outbound-queue",
+    "operationId": "UpdateRoutingProfileDefaultOutboundQueue"
+  },
+  {
+    "method": "POST",
+    "path": "/routing-profiles/{InstanceId}/{RoutingProfileId}/name",
+    "operationId": "UpdateRoutingProfileName"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/hierarchy",
+    "operationId": "UpdateUserHierarchy"
+  },
+  {
+    "method": "POST",
+    "path": "/user-hierarchy-groups/{InstanceId}/{HierarchyGroupId}/name",
+    "operationId": "UpdateUserHierarchyGroupName"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/identity-info",
+    "operationId": "UpdateUserIdentityInfo"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/phone-config",
+    "operationId": "UpdateUserPhoneConfig"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/routing-profile",
+    "operationId": "UpdateUserRoutingProfile"
+  },
+  {
+    "method": "POST",
+    "path": "/users/{InstanceId}/{UserId}/security-profiles",
+    "operationId": "UpdateUserSecurityProfiles"
+  }
+]
