@@ -1,11 +1,8 @@
 /*
- * Hardened SDK entry point: every untrusted value (path parameters, headers,
- * request bodies, tokens) passes through the guards in ./guards before it can
- * reach the network, and every error message is redacted before it escapes.
- *
- * Dispatch is table driven: one short row per OpenAPI operation feeds both the
- * exported endpoint manifest and the generated prototype methods, so the
- * bundle carries a single shared request path instead of one method per route.
+ * Hardened, table-driven SDK for the Azure Managed Applications resource
+ * provider. One compact string per OpenAPI operation drives both the exported
+ * endpoint manifest and the lazily built prototype methods, so the bundle
+ * carries a single shared request path instead of one method per route.
  */
 import {
   assertSafeBaseUrl,
@@ -21,25 +18,16 @@ import type {
   Application,
   ApplicationDefinition,
   ApplicationDefinitionListResult,
-  ApplicationDefinitionParams,
-  ApplicationIdParams,
   ApplicationListResult,
-  ApplicationParams,
-  ApplicationPatchable,
   CallArgs,
   ClientOptions,
   EndpointSpec,
   FetchLike,
   JitRequestDefinition,
   JitRequestDefinitionListResult,
-  JitRequestParams,
-  JitRequestPatchable,
-  ListOperationsParams,
   OperationListResult,
   QueryValue,
   RequestOptions,
-  ResourceGroupParams,
-  SubscriptionParams,
 } from "./types";
 
 export * from "./types";
@@ -47,52 +35,74 @@ export * from "./types";
 const P = "/providers/Microsoft.Solutions";
 const S = "/subscriptions/{subscriptionId}";
 const G = `${S}/resourceGroups/{resourceGroupName}`;
-const A = `${G}${P}/applications`;
-const D = `${G}${P}/applicationDefinitions`;
-const J = `${G}${P}/jitRequests`;
-const O = `${P}/operations`;
+const A = `${G}${P}/applications/{applicationName}`;
+const D = `${G}${P}/applicationDefinitions/{applicationDefinitionName}`;
+const J = `${G}${P}/jitRequests/{jitRequestName}`;
 const I = "/{applicationId}";
 
-/** `[HTTP method, path template, operationId]` for every OpenAPI operation. */
-type Route = readonly [method: string, path: string, operationId: string];
+/** `"METHOD path"` for each operation; pair with `IDS` for the operation id. */
+const ROUTES: readonly string[] = [
+  `GET ${P}/operations`,
+  `GET ${S}${P}/applications`,
+  `GET ${S}${P}/jitRequests`,
+  `GET ${G}${P}/applicationDefinitions`,
+  `DELETE ${D}`,
+  `GET ${D}`,
+  `PUT ${D}`,
+  `GET ${G}${P}/applications`,
+  `DELETE ${A}`,
+  `GET ${A}`,
+  `PATCH ${A}`,
+  `PUT ${A}`,
+  `POST ${A}/refreshPermissions`,
+  `GET ${G}${P}/jitRequests`,
+  `DELETE ${J}`,
+  `GET ${J}`,
+  `PATCH ${J}`,
+  `PUT ${J}`,
+  `DELETE ${I}`,
+  `GET ${I}`,
+  `PATCH ${I}`,
+  `PUT ${I}`,
+];
 
-const ROUTES: readonly Route[] = [
-  ["GET", O, "ListOperations"],
-  ["GET", `${S}${P}/applications`, "Applications_ListBySubscription"],
-  ["GET", `${S}${P}/jitRequests`, "jitRequests_ListBySubscription"],
-  ["GET", D, "ApplicationDefinitions_ListByResourceGroup"],
-  ["DELETE", `${D}/{applicationDefinitionName}`, "ApplicationDefinitions_Delete"],
-  ["GET", `${D}/{applicationDefinitionName}`, "ApplicationDefinitions_Get"],
-  ["PUT", `${D}/{applicationDefinitionName}`, "ApplicationDefinitions_CreateOrUpdate"],
-  ["GET", A, "Applications_ListByResourceGroup"],
-  ["DELETE", `${A}/{applicationName}`, "Applications_Delete"],
-  ["GET", `${A}/{applicationName}`, "Applications_Get"],
-  ["PATCH", `${A}/{applicationName}`, "Applications_Update"],
-  ["PUT", `${A}/{applicationName}`, "Applications_CreateOrUpdate"],
-  ["POST", `${A}/{applicationName}/refreshPermissions`, "Applications_RefreshPermissions"],
-  ["GET", J, "jitRequests_ListByResourceGroup"],
-  ["DELETE", `${J}/{jitRequestName}`, "jitRequests_Delete"],
-  ["GET", `${J}/{jitRequestName}`, "JitRequests_Get"],
-  ["PATCH", `${J}/{jitRequestName}`, "JitRequests_Update"],
-  ["PUT", `${J}/{jitRequestName}`, "jitRequests_CreateOrUpdate"],
-  ["DELETE", I, "Applications_DeleteById"],
-  ["GET", I, "Applications_GetById"],
-  ["PATCH", I, "Applications_UpdateById"],
-  ["PUT", I, "Applications_CreateOrUpdateById"],
+/** OpenAPI `operationId` of each route, in `ROUTES` order. */
+const IDS: readonly string[] = [
+  "ListOperations",
+  "Applications_ListBySubscription",
+  "jitRequests_ListBySubscription",
+  "ApplicationDefinitions_ListByResourceGroup",
+  "ApplicationDefinitions_Delete",
+  "ApplicationDefinitions_Get",
+  "ApplicationDefinitions_CreateOrUpdate",
+  "Applications_ListByResourceGroup",
+  "Applications_Delete",
+  "Applications_Get",
+  "Applications_Update",
+  "Applications_CreateOrUpdate",
+  "Applications_RefreshPermissions",
+  "jitRequests_ListByResourceGroup",
+  "jitRequests_Delete",
+  "JitRequests_Get",
+  "JitRequests_Update",
+  "jitRequests_CreateOrUpdate",
+  "Applications_DeleteById",
+  "Applications_GetById",
+  "Applications_UpdateById",
+  "Applications_CreateOrUpdateById",
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route, index) => {
+  const [method = "", path = ""] = route.split(" ");
+  return { method, path, operationId: IDS[index] ?? "" };
+});
 
 /** Java-style operation id to the camelCase SDK method name. */
 function methodName(operationId: string): string {
-  return (operationId.charAt(0).toLowerCase() + operationId.slice(1)).replace(/_([A-Za-z])/g, (_all, letter: string) =>
-    letter.toUpperCase()
-  );
+  return operationId
+    .replace(/^[A-Z]/, (letter) => letter.toLowerCase())
+    .replace(/_([A-Za-z])/g, (_all, letter: string) => letter.toUpperCase());
 }
 
 /** Fill one path template from the call arguments, encoding every segment. */
@@ -100,50 +110,34 @@ function fillPath(template: string, args: CallArgs): string {
   if (template === I) {
     return normalizeResourceId(args.applicationId ?? "");
   }
-  return template.replace(/\{(\w+)\}/g, (_all, key: string) =>
-    encodePathSegment(String((args as Record<string, unknown>)[key] ?? ""), key)
-  );
+  const bag = args as Record<string, unknown>;
+  return template.replace(/\{(\w+)\}/g, (_all, key: string) => encodePathSegment(String(bag[key] ?? ""), key));
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 /** Error thrown when a single attempt exceeds the configured timeout. */
 export class TimeoutError extends Error {
-  readonly method: string;
-  readonly path: string;
-  readonly timeoutMs: number;
-
-  constructor(method: string, path: string, timeoutMs: number) {
-    super(`Request timed out after ${timeoutMs}ms for ${method} ${path}`);
-    this.name = "TimeoutError";
-    this.method = method;
-    this.path = path;
-    this.timeoutMs = timeoutMs;
+  constructor(readonly timeoutMs: number) {
+    super(`timed out after ${timeoutMs}ms`);
   }
 }
 
 /** Error thrown when the caller's AbortSignal cancels a request. */
 export class AbortedError extends Error {
-  constructor(method: string, path: string) {
-    super(`Request aborted for ${method} ${path}`);
-    this.name = "AbortError";
+  constructor() {
+    super("aborted");
   }
 }
-
-const BASE_URL = "https://management.azure.com";
-const API_VERSION = "2019-07-01";
-const MAX_RETRY_DELAY_MS = 2_000;
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
@@ -152,12 +146,12 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (isAborted(signal)) {
-      reject(new AbortedError("sleep", "backoff"));
+      reject(new AbortedError());
       return;
     }
     const onAbort = (): void => {
       clearTimeout(timer);
-      reject(new AbortedError("sleep", "backoff"));
+      reject(new AbortedError());
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -199,9 +193,9 @@ function parseRetryAfter(value: string | null, now: number = Date.now()): number
     return null;
   }
   const trimmed = value.trim();
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    const seconds = Number(trimmed);
-    return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+  const seconds = Number(trimmed);
+  if (trimmed.length > 0 && Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
   }
   const date = Date.parse(trimmed);
   return Number.isNaN(date) ? null : Math.max(0, date - now);
@@ -215,23 +209,22 @@ function parseRetryAfter(value: string | null, now: number = Date.now()): number
  * const operations = await client.listOperations();
  */
 export class OrchidClient {
-  readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly refreshToken: (() => Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private readonly origin: string;
+  declare readonly baseUrl: string;
+  private declare readonly apiVersion: string;
+  private declare readonly accessToken: string | undefined;
+  private declare readonly refreshToken: (() => Promise<string>) | undefined;
+  private declare readonly headers: Readonly<Record<string, string>>;
+  private declare readonly timeoutMs: number;
+  private declare readonly maxRetries: number;
+  private declare readonly baseDelayMs: number;
+  private declare readonly fetchFn: FetchLike;
+  private declare readonly origin: string;
 
   constructor(options: ClientOptions = {}) {
-    const parsed = assertSafeBaseUrl(options.baseUrl ?? BASE_URL);
-    const root = parsed.toString();
-    this.baseUrl = root.endsWith("/") ? root.slice(0, -1) : root;
+    const parsed = assertSafeBaseUrl(options.baseUrl ?? "https://management.azure.com");
+    this.baseUrl = parsed.toString().replace(/\/$/, "");
     this.origin = parsed.origin;
-    this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.apiVersion = options.apiVersion ?? "2019-07-01";
     this.accessToken = options.accessToken;
     const getter = options.getAccessToken;
     this.refreshToken = getter === undefined ? undefined : createSingleFlight(getter);
@@ -241,7 +234,7 @@ export class OrchidClient {
       sanitizeHeaderValue(value);
     }
     this.headers = headers;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.timeoutMs = options.timeoutMs ?? 15e3;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
@@ -250,14 +243,11 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
     if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
+      if (value != null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
@@ -268,52 +258,36 @@ export class OrchidClient {
   async call<T = unknown>(index: number, args: CallArgs = {}, options: RequestOptions = {}): Promise<T> {
     const route = ROUTES[index];
     if (route === undefined) {
-      throw new Error(`Unknown route index: ${index}`);
+      throw new Error(`Unknown route: ${index}`);
     }
-    return this.request<T>(
-      route[0],
-      fillPath(route[1], args),
-      { "api-version": args.apiVersion ?? this.apiVersion },
-      args.body,
-      options
-    );
-  }
-
-  /** Resolve the bearer token, coalescing concurrent refreshes into one call. */
-  private async token(): Promise<string | undefined> {
-    return this.accessToken ?? (this.refreshToken === undefined ? undefined : this.refreshToken());
+    const [method = "", path = ""] = route.split(" ");
+    return this.request<T>(method, fillPath(path, args), args, options);
   }
 
   private async request<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
+    args: CallArgs,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
+    const url = this.buildUrl(path, { "api-version": args.apiVersion ?? this.apiVersion });
+    const body = args.body;
     if (body !== undefined) {
       assertSafePayload(body);
     }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const caller = options.signal;
     if (isAborted(caller)) {
-      throw new AbortedError(method, path);
+      throw new AbortedError();
     }
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      caller?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const signal = caller === undefined ? controller.signal : AbortSignal.any([caller, controller.signal]);
       let token: string | undefined;
       try {
-        token = await this.token();
+        token = this.accessToken ?? (this.refreshToken === undefined ? undefined : await this.refreshToken());
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
@@ -322,7 +296,7 @@ export class OrchidClient {
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = { method, headers, signal };
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = payload;
@@ -336,29 +310,20 @@ export class OrchidClient {
         }
         if ((response.status === 429 || response.status >= 502) && attempt < this.maxRetries) {
           const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-          clearTimeout(timer);
-          await sleep(
-            retryAfter === null ? this.baseDelayMs * (attempt + 1) : Math.min(retryAfter, MAX_RETRY_DELAY_MS),
-            caller
-          );
+          await sleep(retryAfter === null ? this.baseDelayMs * (attempt + 1) : Math.min(retryAfter, 2e3), caller);
           continue;
         }
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, token),
-          response.status,
-          parsed
-        );
+        throw new ApiError(redactSecrets(`HTTP ${response.status}`, token), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         if (isAborted(caller)) {
-          throw new AbortedError(method, path);
+          throw new AbortedError();
         }
-        if (timedOut && attempt === this.maxRetries) {
-          throw new TimeoutError(method, path, this.timeoutMs);
+        if (controller.signal.aborted && attempt === this.maxRetries) {
+          throw new TimeoutError(this.timeoutMs);
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1), caller);
           continue;
@@ -366,11 +331,10 @@ export class OrchidClient {
         throw redactError(error, token);
       } finally {
         clearTimeout(timer);
-        caller?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    throw redactError(lastError ?? new Error(`Request failed: ${method} ${path}`), undefined);
+    throw new Error("Request failed");
   }
 }
 
@@ -379,81 +343,43 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
 
-for (let index = 0; index < ROUTES.length; index += 1) {
-  const route = ROUTES[index];
-  if (route === undefined) {
-    continue;
+ROUTES.forEach((_route, index) => {
+  const operationId = IDS[index];
+  if (operationId === undefined) {
+    return;
   }
-  Object.defineProperty(OrchidClient.prototype, methodName(route[2]), {
+  Object.defineProperty(OrchidClient.prototype, methodName(operationId), {
     value(this: OrchidClient, args: CallArgs = {}, options: RequestOptions = {}): Promise<unknown> {
       return this.call(index, args, options);
     },
-    writable: true,
-    configurable: true,
   });
-}
+});
 
 /** Every operation method generated from the route table. */
 export interface OrchidClient {
-  listOperations(params?: ListOperationsParams, options?: RequestOptions): Promise<OperationListResult>;
-  applicationsListBySubscription(
-    params: SubscriptionParams,
-    options?: RequestOptions
-  ): Promise<ApplicationListResult>;
-  jitRequestsListBySubscription(
-    params: SubscriptionParams,
-    options?: RequestOptions
-  ): Promise<JitRequestDefinitionListResult>;
+  listOperations(params?: CallArgs, options?: RequestOptions): Promise<OperationListResult>;
+  applicationsListBySubscription(params: CallArgs, options?: RequestOptions): Promise<ApplicationListResult>;
+  jitRequestsListBySubscription(params: CallArgs, options?: RequestOptions): Promise<JitRequestDefinitionListResult>;
   applicationDefinitionsListByResourceGroup(
-    params: ResourceGroupParams,
+    params: CallArgs,
     options?: RequestOptions
   ): Promise<ApplicationDefinitionListResult>;
-  applicationDefinitionsDelete(params: ApplicationDefinitionParams, options?: RequestOptions): Promise<unknown>;
-  applicationDefinitionsGet(
-    params: ApplicationDefinitionParams,
-    options?: RequestOptions
-  ): Promise<ApplicationDefinition>;
-  applicationDefinitionsCreateOrUpdate(
-    params: ApplicationDefinitionParams & { body: ApplicationDefinition },
-    options?: RequestOptions
-  ): Promise<ApplicationDefinition>;
-  applicationsListByResourceGroup(
-    params: ResourceGroupParams,
-    options?: RequestOptions
-  ): Promise<ApplicationListResult>;
-  applicationsDelete(params: ApplicationParams, options?: RequestOptions): Promise<unknown>;
-  applicationsGet(params: ApplicationParams, options?: RequestOptions): Promise<Application>;
-  applicationsUpdate(
-    params: ApplicationParams & { body?: ApplicationPatchable },
-    options?: RequestOptions
-  ): Promise<Application>;
-  applicationsCreateOrUpdate(
-    params: ApplicationParams & { body: Application },
-    options?: RequestOptions
-  ): Promise<Application>;
-  applicationsRefreshPermissions(params: ApplicationParams, options?: RequestOptions): Promise<unknown>;
-  jitRequestsListByResourceGroup(
-    params: ResourceGroupParams,
-    options?: RequestOptions
-  ): Promise<JitRequestDefinitionListResult>;
-  jitRequestsDelete(params: JitRequestParams, options?: RequestOptions): Promise<unknown>;
-  jitRequestsGet(params: JitRequestParams, options?: RequestOptions): Promise<JitRequestDefinition>;
-  jitRequestsUpdate(
-    params: JitRequestParams & { body: JitRequestPatchable },
-    options?: RequestOptions
-  ): Promise<JitRequestDefinition>;
-  jitRequestsCreateOrUpdate(
-    params: JitRequestParams & { body: JitRequestDefinition },
-    options?: RequestOptions
-  ): Promise<JitRequestDefinition>;
-  applicationsDeleteById(params: ApplicationIdParams, options?: RequestOptions): Promise<unknown>;
-  applicationsGetById(params: ApplicationIdParams, options?: RequestOptions): Promise<Application>;
-  applicationsUpdateById(
-    params: ApplicationIdParams & { body?: ApplicationPatchable },
-    options?: RequestOptions
-  ): Promise<Application>;
-  applicationsCreateOrUpdateById(
-    params: ApplicationIdParams & { body: Application },
-    options?: RequestOptions
-  ): Promise<Application>;
+  applicationDefinitionsDelete(params: CallArgs, options?: RequestOptions): Promise<unknown>;
+  applicationDefinitionsGet(params: CallArgs, options?: RequestOptions): Promise<ApplicationDefinition>;
+  applicationDefinitionsCreateOrUpdate(params: CallArgs, options?: RequestOptions): Promise<ApplicationDefinition>;
+  applicationsListByResourceGroup(params: CallArgs, options?: RequestOptions): Promise<ApplicationListResult>;
+  applicationsDelete(params: CallArgs, options?: RequestOptions): Promise<unknown>;
+  applicationsGet(params: CallArgs, options?: RequestOptions): Promise<Application>;
+  applicationsUpdate(params: CallArgs, options?: RequestOptions): Promise<Application>;
+  applicationsCreateOrUpdate(params: CallArgs, options?: RequestOptions): Promise<Application>;
+  applicationsRefreshPermissions(params: CallArgs, options?: RequestOptions): Promise<unknown>;
+  jitRequestsListByResourceGroup(params: CallArgs, options?: RequestOptions): Promise<JitRequestDefinitionListResult>;
+  jitRequestsDelete(params: CallArgs, options?: RequestOptions): Promise<unknown>;
+  jitRequestsGet(params: CallArgs, options?: RequestOptions): Promise<JitRequestDefinition>;
+  jitRequestsUpdate(params: CallArgs, options?: RequestOptions): Promise<JitRequestDefinition>;
+  jitRequestsCreateOrUpdate(params: CallArgs, options?: RequestOptions): Promise<JitRequestDefinition>;
+  applicationsDeleteById(params: CallArgs, options?: RequestOptions): Promise<unknown>;
+  applicationsGetById(params: CallArgs, options?: RequestOptions): Promise<Application>;
+  applicationsUpdateById(params: CallArgs, options?: RequestOptions): Promise<Application>;
+  applicationsCreateOrUpdateById(params: CallArgs, options?: RequestOptions): Promise<Application>;
 }
