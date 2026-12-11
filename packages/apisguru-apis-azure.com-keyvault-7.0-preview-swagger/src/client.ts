@@ -3,10 +3,8 @@
  * (`apisguru-apis-azure.com-keyvault-7.0-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- *
- * Hardened against hostile input: origin-override/SSRF, path traversal in path
- * parameters, prototype pollution in query/header/body input, CRLF header
- * injection, and concurrent OAuth refresh races with single-flight locking.
+ * Hardened against origin-override/SSRF, path traversal, prototype pollution,
+ * CRLF header injection and concurrent OAuth refresh races.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -16,87 +14,126 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/certificates", operationId: "GetCertificates" },
-  { method: "DELETE", path: "/certificates/contacts", operationId: "DeleteCertificateContacts" },
-  { method: "GET", path: "/certificates/contacts", operationId: "GetCertificateContacts" },
-  { method: "PUT", path: "/certificates/contacts", operationId: "SetCertificateContacts" },
-  { method: "GET", path: "/certificates/issuers", operationId: "GetCertificateIssuers" },
-  { method: "DELETE", path: "/certificates/issuers/{issuer-name}", operationId: "DeleteCertificateIssuer" },
-  { method: "GET", path: "/certificates/issuers/{issuer-name}", operationId: "GetCertificateIssuer" },
-  { method: "PATCH", path: "/certificates/issuers/{issuer-name}", operationId: "UpdateCertificateIssuer" },
-  { method: "PUT", path: "/certificates/issuers/{issuer-name}", operationId: "SetCertificateIssuer" },
-  { method: "POST", path: "/certificates/restore", operationId: "RestoreCertificate" },
-  { method: "DELETE", path: "/certificates/{certificate-name}", operationId: "DeleteCertificate" },
-  { method: "POST", path: "/certificates/{certificate-name}/backup", operationId: "BackupCertificate" },
-  { method: "POST", path: "/certificates/{certificate-name}/create", operationId: "CreateCertificate" },
-  { method: "POST", path: "/certificates/{certificate-name}/import", operationId: "ImportCertificate" },
-  { method: "DELETE", path: "/certificates/{certificate-name}/pending", operationId: "DeleteCertificateOperation" },
-  { method: "GET", path: "/certificates/{certificate-name}/pending", operationId: "GetCertificateOperation" },
-  { method: "PATCH", path: "/certificates/{certificate-name}/pending", operationId: "UpdateCertificateOperation" },
-  { method: "POST", path: "/certificates/{certificate-name}/pending/merge", operationId: "MergeCertificate" },
-  { method: "GET", path: "/certificates/{certificate-name}/policy", operationId: "GetCertificatePolicy" },
-  { method: "PATCH", path: "/certificates/{certificate-name}/policy", operationId: "UpdateCertificatePolicy" },
-  { method: "GET", path: "/certificates/{certificate-name}/versions", operationId: "GetCertificateVersions" },
-  { method: "GET", path: "/certificates/{certificate-name}/{certificate-version}", operationId: "GetCertificate" },
-  { method: "PATCH", path: "/certificates/{certificate-name}/{certificate-version}", operationId: "UpdateCertificate" },
-  { method: "GET", path: "/deletedcertificates", operationId: "GetDeletedCertificates" },
-  { method: "DELETE", path: "/deletedcertificates/{certificate-name}", operationId: "PurgeDeletedCertificate" },
-  { method: "GET", path: "/deletedcertificates/{certificate-name}", operationId: "GetDeletedCertificate" },
-  { method: "POST", path: "/deletedcertificates/{certificate-name}/recover", operationId: "RecoverDeletedCertificate" },
-  { method: "GET", path: "/deletedkeys", operationId: "GetDeletedKeys" },
-  { method: "DELETE", path: "/deletedkeys/{key-name}", operationId: "PurgeDeletedKey" },
-  { method: "GET", path: "/deletedkeys/{key-name}", operationId: "GetDeletedKey" },
-  { method: "POST", path: "/deletedkeys/{key-name}/recover", operationId: "RecoverDeletedKey" },
-  { method: "GET", path: "/deletedsecrets", operationId: "GetDeletedSecrets" },
-  { method: "DELETE", path: "/deletedsecrets/{secret-name}", operationId: "PurgeDeletedSecret" },
-  { method: "GET", path: "/deletedsecrets/{secret-name}", operationId: "GetDeletedSecret" },
-  { method: "POST", path: "/deletedsecrets/{secret-name}/recover", operationId: "RecoverDeletedSecret" },
-  { method: "GET", path: "/deletedstorage", operationId: "GetDeletedStorageAccounts" },
-  { method: "DELETE", path: "/deletedstorage/{storage-account-name}", operationId: "PurgeDeletedStorageAccount" },
-  { method: "GET", path: "/deletedstorage/{storage-account-name}", operationId: "GetDeletedStorageAccount" },
-  { method: "POST", path: "/deletedstorage/{storage-account-name}/recover", operationId: "RecoverDeletedStorageAccount" },
-  { method: "GET", path: "/deletedstorage/{storage-account-name}/sas", operationId: "GetDeletedSasDefinitions" },
-  { method: "GET", path: "/deletedstorage/{storage-account-name}/sas/{sas-definition-name}", operationId: "GetDeletedSasDefinition" },
-  { method: "POST", path: "/deletedstorage/{storage-account-name}/sas/{sas-definition-name}/recover", operationId: "RecoverDeletedSasDefinition" },
-  { method: "GET", path: "/keys", operationId: "GetKeys" },
-  { method: "POST", path: "/keys/restore", operationId: "RestoreKey" },
-  { method: "DELETE", path: "/keys/{key-name}", operationId: "DeleteKey" },
-  { method: "PUT", path: "/keys/{key-name}", operationId: "ImportKey" },
-  { method: "POST", path: "/keys/{key-name}/backup", operationId: "BackupKey" },
-  { method: "POST", path: "/keys/{key-name}/create", operationId: "CreateKey" },
-  { method: "GET", path: "/keys/{key-name}/versions", operationId: "GetKeyVersions" },
-  { method: "GET", path: "/keys/{key-name}/{key-version}", operationId: "GetKey" },
-  { method: "PATCH", path: "/keys/{key-name}/{key-version}", operationId: "UpdateKey" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/decrypt", operationId: "decrypt" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/encrypt", operationId: "encrypt" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/sign", operationId: "sign" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/unwrapkey", operationId: "unwrapKey" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/verify", operationId: "verify" },
-  { method: "POST", path: "/keys/{key-name}/{key-version}/wrapkey", operationId: "wrapKey" },
-  { method: "GET", path: "/secrets", operationId: "GetSecrets" },
-  { method: "POST", path: "/secrets/restore", operationId: "RestoreSecret" },
-  { method: "DELETE", path: "/secrets/{secret-name}", operationId: "DeleteSecret" },
-  { method: "PUT", path: "/secrets/{secret-name}", operationId: "SetSecret" },
-  { method: "POST", path: "/secrets/{secret-name}/backup", operationId: "BackupSecret" },
-  { method: "GET", path: "/secrets/{secret-name}/versions", operationId: "GetSecretVersions" },
-  { method: "GET", path: "/secrets/{secret-name}/{secret-version}", operationId: "GetSecret" },
-  { method: "PATCH", path: "/secrets/{secret-name}/{secret-version}", operationId: "UpdateSecret" },
-  { method: "GET", path: "/storage", operationId: "GetStorageAccounts" },
-  { method: "POST", path: "/storage/restore", operationId: "RestoreStorageAccount" },
-  { method: "DELETE", path: "/storage/{storage-account-name}", operationId: "DeleteStorageAccount" },
-  { method: "GET", path: "/storage/{storage-account-name}", operationId: "GetStorageAccount" },
-  { method: "PATCH", path: "/storage/{storage-account-name}", operationId: "UpdateStorageAccount" },
-  { method: "PUT", path: "/storage/{storage-account-name}", operationId: "SetStorageAccount" },
-  { method: "POST", path: "/storage/{storage-account-name}/backup", operationId: "BackupStorageAccount" },
-  { method: "POST", path: "/storage/{storage-account-name}/regeneratekey", operationId: "RegenerateStorageAccountKey" },
-  { method: "GET", path: "/storage/{storage-account-name}/sas", operationId: "GetSasDefinitions" },
-  { method: "DELETE", path: "/storage/{storage-account-name}/sas/{sas-definition-name}", operationId: "DeleteSasDefinition" },
-  { method: "GET", path: "/storage/{storage-account-name}/sas/{sas-definition-name}", operationId: "GetSasDefinition" },
-  { method: "PATCH", path: "/storage/{storage-account-name}/sas/{sas-definition-name}", operationId: "UpdateSasDefinition" },
-  { method: "PUT", path: "/storage/{storage-account-name}/sas/{sas-definition-name}", operationId: "SetSasDefinition" },
+/**
+ * Compact route table: one `"<METHOD> <path> <operationId>"` entry per
+ * operation. Every path template lives here exactly once; the endpoint
+ * manifest and the typed client methods are both derived from it.
+ */
+const ROUTES: readonly string[] = [
+  "GET /certificates GetCertificates",
+  "DELETE /certificates/contacts DeleteCertificateContacts",
+  "GET /certificates/contacts GetCertificateContacts",
+  "PUT /certificates/contacts SetCertificateContacts",
+  "GET /certificates/issuers GetCertificateIssuers",
+  "DELETE /certificates/issuers/{issuer-name} DeleteCertificateIssuer",
+  "GET /certificates/issuers/{issuer-name} GetCertificateIssuer",
+  "PATCH /certificates/issuers/{issuer-name} UpdateCertificateIssuer",
+  "PUT /certificates/issuers/{issuer-name} SetCertificateIssuer",
+  "POST /certificates/restore RestoreCertificate",
+  "DELETE /certificates/{certificate-name} DeleteCertificate",
+  "POST /certificates/{certificate-name}/backup BackupCertificate",
+  "POST /certificates/{certificate-name}/create CreateCertificate",
+  "POST /certificates/{certificate-name}/import ImportCertificate",
+  "DELETE /certificates/{certificate-name}/pending DeleteCertificateOperation",
+  "GET /certificates/{certificate-name}/pending GetCertificateOperation",
+  "PATCH /certificates/{certificate-name}/pending UpdateCertificateOperation",
+  "POST /certificates/{certificate-name}/pending/merge MergeCertificate",
+  "GET /certificates/{certificate-name}/policy GetCertificatePolicy",
+  "PATCH /certificates/{certificate-name}/policy UpdateCertificatePolicy",
+  "GET /certificates/{certificate-name}/versions GetCertificateVersions",
+  "GET /certificates/{certificate-name}/{certificate-version} GetCertificate",
+  "PATCH /certificates/{certificate-name}/{certificate-version} UpdateCertificate",
+  "GET /deletedcertificates GetDeletedCertificates",
+  "DELETE /deletedcertificates/{certificate-name} PurgeDeletedCertificate",
+  "GET /deletedcertificates/{certificate-name} GetDeletedCertificate",
+  "POST /deletedcertificates/{certificate-name}/recover RecoverDeletedCertificate",
+  "GET /deletedkeys GetDeletedKeys",
+  "DELETE /deletedkeys/{key-name} PurgeDeletedKey",
+  "GET /deletedkeys/{key-name} GetDeletedKey",
+  "POST /deletedkeys/{key-name}/recover RecoverDeletedKey",
+  "GET /deletedsecrets GetDeletedSecrets",
+  "DELETE /deletedsecrets/{secret-name} PurgeDeletedSecret",
+  "GET /deletedsecrets/{secret-name} GetDeletedSecret",
+  "POST /deletedsecrets/{secret-name}/recover RecoverDeletedSecret",
+  "GET /deletedstorage GetDeletedStorageAccounts",
+  "DELETE /deletedstorage/{storage-account-name} PurgeDeletedStorageAccount",
+  "GET /deletedstorage/{storage-account-name} GetDeletedStorageAccount",
+  "POST /deletedstorage/{storage-account-name}/recover RecoverDeletedStorageAccount",
+  "GET /deletedstorage/{storage-account-name}/sas GetDeletedSasDefinitions",
+  "GET /deletedstorage/{storage-account-name}/sas/{sas-definition-name} GetDeletedSasDefinition",
+  "POST /deletedstorage/{storage-account-name}/sas/{sas-definition-name}/recover RecoverDeletedSasDefinition",
+  "GET /keys GetKeys",
+  "POST /keys/restore RestoreKey",
+  "DELETE /keys/{key-name} DeleteKey",
+  "PUT /keys/{key-name} ImportKey",
+  "POST /keys/{key-name}/backup BackupKey",
+  "POST /keys/{key-name}/create CreateKey",
+  "GET /keys/{key-name}/versions GetKeyVersions",
+  "GET /keys/{key-name}/{key-version} GetKey",
+  "PATCH /keys/{key-name}/{key-version} UpdateKey",
+  "POST /keys/{key-name}/{key-version}/decrypt decrypt",
+  "POST /keys/{key-name}/{key-version}/encrypt encrypt",
+  "POST /keys/{key-name}/{key-version}/sign sign",
+  "POST /keys/{key-name}/{key-version}/unwrapkey unwrapKey",
+  "POST /keys/{key-name}/{key-version}/verify verify",
+  "POST /keys/{key-name}/{key-version}/wrapkey wrapKey",
+  "GET /secrets GetSecrets",
+  "POST /secrets/restore RestoreSecret",
+  "DELETE /secrets/{secret-name} DeleteSecret",
+  "PUT /secrets/{secret-name} SetSecret",
+  "POST /secrets/{secret-name}/backup BackupSecret",
+  "GET /secrets/{secret-name}/versions GetSecretVersions",
+  "GET /secrets/{secret-name}/{secret-version} GetSecret",
+  "PATCH /secrets/{secret-name}/{secret-version} UpdateSecret",
+  "GET /storage GetStorageAccounts",
+  "POST /storage/restore RestoreStorageAccount",
+  "DELETE /storage/{storage-account-name} DeleteStorageAccount",
+  "GET /storage/{storage-account-name} GetStorageAccount",
+  "PATCH /storage/{storage-account-name} UpdateStorageAccount",
+  "PUT /storage/{storage-account-name} SetStorageAccount",
+  "POST /storage/{storage-account-name}/backup BackupStorageAccount",
+  "POST /storage/{storage-account-name}/regeneratekey RegenerateStorageAccountKey",
+  "GET /storage/{storage-account-name}/sas GetSasDefinitions",
+  "DELETE /storage/{storage-account-name}/sas/{sas-definition-name} DeleteSasDefinition",
+  "GET /storage/{storage-account-name}/sas/{sas-definition-name} GetSasDefinition",
+  "PATCH /storage/{storage-account-name}/sas/{sas-definition-name} UpdateSasDefinition",
+  "PUT /storage/{storage-account-name}/sas/{sas-definition-name} SetSasDefinition",
 ];
+
+/** A parsed route-table entry. */
+interface Route {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly name: string;
+  readonly params: readonly string[];
+  readonly hasQuery: boolean;
+  readonly hasBody: boolean;
+}
+
+const PARSED: readonly Route[] = ROUTES.map((entry) => {
+  const [method = "", path = "", operationId = ""] = entry.split(" ");
+  const params: string[] = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    params.push(match[1] ?? "");
+  }
+  return {
+    method,
+    path,
+    operationId,
+    name: operationId.charAt(0).toLowerCase() + operationId.slice(1),
+    params,
+    hasQuery: method === "GET",
+    hasBody: method !== "GET" && method !== "DELETE",
+  };
+});
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = PARSED.map((route) => ({
+  method: route.method,
+  path: route.path,
+  operationId: route.operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -163,11 +200,7 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent in the `Authorization` header. */
   token?: string;
-  /**
-   * Token source for OAuth flows. Concurrent calls share a single in-flight
-   * refresh (single-flight mutex) so a rotating token is never requested twice
-   * in parallel and a stale token is never sent.
-   */
+  /** Token source; concurrent calls share one in-flight refresh. */
   tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
@@ -204,14 +237,12 @@ interface OpOptions {
 
 const DEFAULT_BASE_URL = "https://azure.local";
 const DEFAULT_API_VERSION = "7.0-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-const MAX_JSON_DEPTH = 64;
-const MAX_JSON_NODES = 100_000;
+const RETRYABLE = [429, 502, 503, 504];
+const DANGEROUS = ["__proto__", "prototype", "constructor"];
 
 /**
- * Reject CR/LF (and other header-splitting control characters) so a hostile
- * value can never inject extra headers or smuggle a second request.
+ * Reject CR/LF (and NUL) so a hostile value can never inject extra headers or
+ * smuggle a second request.
  */
 function assertHeaderValue(value: string): string {
   if (/[\r\n\u0000]/.test(value)) {
@@ -222,17 +253,16 @@ function assertHeaderValue(value: string): string {
 
 /**
  * Reject path parameters that could escape the endpoint template: raw or
- * percent-encoded traversal sequences (`../`, `..\`, `%2e%2e`, `%2f`, `%5c`),
- * absolute URLs, protocol-relative URLs and backslashes.
+ * percent-encoded traversal, absolute/protocol-relative URLs, backslashes and
+ * control characters.
  */
 function assertPathSegment(name: string, value: string): string {
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      throw new Error(`Invalid percent-encoding in path parameter: ${name}`);
-    }
-  })();
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    throw new Error(`Invalid percent-encoding in path parameter: ${name}`);
+  }
   const hostile = /(^|[\/\\])\.\.([\/\\]|$)|\/|\\|%2e|%2f|%5c|:|[\u0000-\u001f\u007f]/i;
   if (hostile.test(value) || hostile.test(decoded) || decoded === "." || decoded === "..") {
     throw new Error(`Path traversal blocked in path parameter: ${name}`);
@@ -240,33 +270,31 @@ function assertPathSegment(name: string, value: string): string {
   return encodeURIComponent(value);
 }
 
-/** Only own, non-symbol keys are iterated (never inherited/prototype keys). */
+/** Only own, non-symbol, non-polluting keys are iterated. */
 function ownEntries<T>(record: Record<string, T> | undefined): [string, T][] {
   if (!record || typeof record !== "object") {
     return [];
   }
   const out: [string, T][] = [];
   for (const key of Object.keys(record)) {
-    if (DANGEROUS_KEYS.has(key)) {
-      continue;
+    if (!DANGEROUS.includes(key)) {
+      out.push([key, record[key] as T]);
     }
-    out.push([key, record[key] as T]);
   }
   return out;
 }
 
 /**
  * Parse untrusted JSON with a bounded depth/node budget and strip every
- * prototype-polluting key, so `{"__proto__": {...}}` can never mutate
- * `Object.prototype` (JSON.parse alone is safe; the sanitizing walk is what
- * guarantees a polluted payload never reaches application objects).
+ * prototype-polluting key, so a polluted payload never reaches application
+ * objects.
  */
 function safeJson(text: string): unknown {
-  const parsed: unknown = JSON.parse(text, (key, value) => (DANGEROUS_KEYS.has(key) ? undefined : value));
+  const parsed: unknown = JSON.parse(text, (key, value) => (DANGEROUS.includes(key) ? undefined : value));
   let nodes = 0;
   const walk = (value: unknown, depth: number): void => {
     nodes += 1;
-    if (nodes > MAX_JSON_NODES || depth > MAX_JSON_DEPTH) {
+    if (nodes > 100_000 || depth > 64) {
       throw new Error("Response payload exceeds structural limits");
     }
     if (Array.isArray(value)) {
@@ -274,9 +302,8 @@ function safeJson(text: string): unknown {
         walk(item, depth + 1);
       }
     } else if (value && typeof value === "object") {
-      for (const [key, child] of ownEntries(value as Record<string, unknown>)) {
-        void key;
-        walk(child, depth + 1);
+      for (const pair of ownEntries(value as Record<string, unknown>)) {
+        walk(pair[1], depth + 1);
       }
     }
   };
@@ -284,12 +311,9 @@ function safeJson(text: string): unknown {
   return parsed;
 }
 
-/** Remove bearer credentials from anything that may be surfaced to a caller. */
-function redactSecrets(text: string, secret: string | undefined): string {
-  if (!secret) {
-    return text;
-  }
-  return text.split(secret).join("[REDACTED]");
+/** Remove bearer credentials from anything surfaced to a caller. */
+function redact(text: string, secret: string | undefined): string {
+  return secret ? text.split(secret).join("[REDACTED]") : text;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -383,14 +407,16 @@ export class KeyVaultClient {
     if (baseUrl.username || baseUrl.password) {
       throw new Error("Credentials in base URL are not allowed");
     }
-    const relative = template.startsWith("/") ? template : `/${template}`;
-    const filled = relative.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-      const value = path?.[name];
-      if (value === undefined || value === "") {
-        throw new Error(`Missing required path parameter: ${name}`);
+    const filled = (template.startsWith("/") ? template : `/${template}`).replace(
+      /\{([^}]+)\}/g,
+      (_match, name: string) => {
+        const value = path?.[name];
+        if (value === undefined || value === "") {
+          throw new Error(`Missing required path parameter: ${name}`);
+        }
+        return assertPathSegment(name, value);
       }
-      return assertPathSegment(name, value);
-    });
+    );
     const url = new URL(`${base}${filled}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -399,9 +425,10 @@ export class KeyVaultClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of ownEntries(query)) {
+    for (const pair of ownEntries(query)) {
+      const value = pair[1];
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(pair[0], String(value));
       }
     }
     return url;
@@ -420,8 +447,8 @@ export class KeyVaultClient {
       opts.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of ownEntries(this.headers)) {
-          headers.set(assertHeaderValue(key), assertHeaderValue(value));
+        for (const pair of ownEntries(this.headers)) {
+          headers.set(assertHeaderValue(pair[0]), assertHeaderValue(pair[1]));
         }
         headers.set("Accept", "application/json");
         if (token !== undefined) {
@@ -439,13 +466,12 @@ export class KeyVaultClient {
           signal: controller.signal,
           ...(payload === undefined ? {} : { body: payload }),
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -453,7 +479,7 @@ export class KeyVaultClient {
           this.invalidateToken();
         }
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${template}`, token),
+          redact(`HTTP ${response.status} for ${method} ${template}`, token),
           response.status,
           parsed
         );
@@ -467,7 +493,7 @@ export class KeyVaultClient {
           continue;
         }
         if (error instanceof Error) {
-          throw new Error(redactSecrets(error.message, token));
+          throw new Error(redact(error.message, token));
         }
         throw error;
       } finally {
@@ -489,570 +515,172 @@ export class KeyVaultClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  // --- Certificates -------------------------------------------------------
-
-  getCertificates(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/certificates", { query, signal: o.signal });
-  }
-
-  deleteCertificateContacts(o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/certificates/contacts", { signal: o.signal });
-  }
-
-  getCertificateContacts(o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/certificates/contacts", { signal: o.signal });
-  }
-
-  setCertificateContacts(body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PUT", "/certificates/contacts", { body, signal: o.signal });
-  }
-
-  getCertificateIssuers(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/certificates/issuers", { query, signal: o.signal });
-  }
-
-  deleteCertificateIssuer(issuerName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/certificates/issuers/{issuer-name}", {
-      path: { "issuer-name": issuerName },
-      signal: o.signal,
-    });
-  }
-
-  getCertificateIssuer(issuerName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/certificates/issuers/{issuer-name}", {
-      path: { "issuer-name": issuerName },
-      signal: o.signal,
-    });
-  }
-
-  updateCertificateIssuer(issuerName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/certificates/issuers/{issuer-name}", {
-      path: { "issuer-name": issuerName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  setCertificateIssuer(issuerName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PUT", "/certificates/issuers/{issuer-name}", {
-      path: { "issuer-name": issuerName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  restoreCertificate(body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/certificates/restore", { body, signal: o.signal });
-  }
-
-  deleteCertificate(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/certificates/{certificate-name}", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  backupCertificate(certificateName: string, o: RequestOptions = {}): Promise<BackupResult> {
-    return this.request("POST", "/certificates/{certificate-name}/backup", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  createCertificate(certificateName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/certificates/{certificate-name}/create", {
-      path: { "certificate-name": certificateName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  importCertificate(certificateName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/certificates/{certificate-name}/import", {
-      path: { "certificate-name": certificateName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  deleteCertificateOperation(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/certificates/{certificate-name}/pending", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  getCertificateOperation(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/certificates/{certificate-name}/pending", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  updateCertificateOperation(certificateName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/certificates/{certificate-name}/pending", {
-      path: { "certificate-name": certificateName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  mergeCertificate(certificateName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/certificates/{certificate-name}/pending/merge", {
-      path: { "certificate-name": certificateName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  getCertificatePolicy(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/certificates/{certificate-name}/policy", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  updateCertificatePolicy(certificateName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/certificates/{certificate-name}/policy", {
-      path: { "certificate-name": certificateName },
-      body,
-      signal: o.signal,
-    });
-  }
-
+/**
+ * Typed surface of the generated operations (type-only; erased at build time).
+ * Path parameters come first, then the optional query object (GET), then the
+ * optional JSON body (POST/PUT/PATCH), then per-call options.
+ */
+export interface KeyVaultClient {
+  getCertificates(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  deleteCertificateContacts(o?: RequestOptions): Promise<VaultObject>;
+  getCertificateContacts(o?: RequestOptions): Promise<VaultObject>;
+  setCertificateContacts(body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  getCertificateIssuers(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  deleteCertificateIssuer(issuerName: string, o?: RequestOptions): Promise<VaultObject>;
+  getCertificateIssuer(issuerName: string, o?: RequestOptions): Promise<VaultObject>;
+  updateCertificateIssuer(issuerName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  setCertificateIssuer(issuerName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  restoreCertificate(body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  deleteCertificate(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  backupCertificate(certificateName: string, o?: RequestOptions): Promise<BackupResult>;
+  createCertificate(certificateName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  importCertificate(certificateName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  deleteCertificateOperation(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  getCertificateOperation(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  updateCertificateOperation(certificateName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  mergeCertificate(certificateName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  getCertificatePolicy(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  updateCertificatePolicy(certificateName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
   getCertificateVersions(
     certificateName: string,
-    query: Record<string, QueryValue> = {},
-    o: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request("GET", "/certificates/{certificate-name}/versions", {
-      path: { "certificate-name": certificateName },
-      query,
-      signal: o.signal,
-    });
-  }
-
-  getCertificate(certificateName: string, certificateVersion: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/certificates/{certificate-name}/{certificate-version}", {
-      path: { "certificate-name": certificateName, "certificate-version": certificateVersion },
-      signal: o.signal,
-    });
-  }
-
+    query?: Record<string, QueryValue>,
+    o?: RequestOptions
+  ): Promise<ListResult>;
+  getCertificate(certificateName: string, certificateVersion: string, o?: RequestOptions): Promise<VaultObject>;
   updateCertificate(
     certificateName: string,
     certificateVersion: string,
-    body: unknown,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("PATCH", "/certificates/{certificate-name}/{certificate-version}", {
-      path: { "certificate-name": certificateName, "certificate-version": certificateVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  getDeletedCertificates(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/deletedcertificates", { query, signal: o.signal });
-  }
-
-  purgeDeletedCertificate(certificateName: string, o: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/deletedcertificates/{certificate-name}", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  getDeletedCertificate(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/deletedcertificates/{certificate-name}", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  recoverDeletedCertificate(certificateName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/deletedcertificates/{certificate-name}/recover", {
-      path: { "certificate-name": certificateName },
-      signal: o.signal,
-    });
-  }
-
-  // --- Deleted keys / secrets / storage ------------------------------------
-
-  getDeletedKeys(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/deletedkeys", { query, signal: o.signal });
-  }
-
-  purgeDeletedKey(keyName: string, o: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/deletedkeys/{key-name}", { path: { "key-name": keyName }, signal: o.signal });
-  }
-
-  getDeletedKey(keyName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/deletedkeys/{key-name}", { path: { "key-name": keyName }, signal: o.signal });
-  }
-
-  recoverDeletedKey(keyName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/deletedkeys/{key-name}/recover", {
-      path: { "key-name": keyName },
-      signal: o.signal,
-    });
-  }
-
-  getDeletedSecrets(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/deletedsecrets", { query, signal: o.signal });
-  }
-
-  purgeDeletedSecret(secretName: string, o: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/deletedsecrets/{secret-name}", {
-      path: { "secret-name": secretName },
-      signal: o.signal,
-    });
-  }
-
-  getDeletedSecret(secretName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/deletedsecrets/{secret-name}", {
-      path: { "secret-name": secretName },
-      signal: o.signal,
-    });
-  }
-
-  recoverDeletedSecret(secretName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/deletedsecrets/{secret-name}/recover", {
-      path: { "secret-name": secretName },
-      signal: o.signal,
-    });
-  }
-
-  getDeletedStorageAccounts(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/deletedstorage", { query, signal: o.signal });
-  }
-
-  purgeDeletedStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/deletedstorage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
-  getDeletedStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/deletedstorage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
-  recoverDeletedStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/deletedstorage/{storage-account-name}/recover", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
+    body?: unknown,
+    o?: RequestOptions
+  ): Promise<VaultObject>;
+  getDeletedCertificates(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  purgeDeletedCertificate(certificateName: string, o?: RequestOptions): Promise<void>;
+  getDeletedCertificate(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  recoverDeletedCertificate(certificateName: string, o?: RequestOptions): Promise<VaultObject>;
+  getDeletedKeys(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  purgeDeletedKey(keyName: string, o?: RequestOptions): Promise<void>;
+  getDeletedKey(keyName: string, o?: RequestOptions): Promise<VaultObject>;
+  recoverDeletedKey(keyName: string, o?: RequestOptions): Promise<VaultObject>;
+  getDeletedSecrets(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  purgeDeletedSecret(secretName: string, o?: RequestOptions): Promise<void>;
+  getDeletedSecret(secretName: string, o?: RequestOptions): Promise<VaultObject>;
+  recoverDeletedSecret(secretName: string, o?: RequestOptions): Promise<VaultObject>;
+  getDeletedStorageAccounts(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  purgeDeletedStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<void>;
+  getDeletedStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<VaultObject>;
+  recoverDeletedStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<VaultObject>;
   getDeletedSasDefinitions(
     storageAccountName: string,
-    query: Record<string, QueryValue> = {},
-    o: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request("GET", "/deletedstorage/{storage-account-name}/sas", {
-      path: { "storage-account-name": storageAccountName },
-      query,
-      signal: o.signal,
-    });
-  }
-
+    query?: Record<string, QueryValue>,
+    o?: RequestOptions
+  ): Promise<ListResult>;
   getDeletedSasDefinition(
     storageAccountName: string,
     sasDefinitionName: string,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("GET", "/deletedstorage/{storage-account-name}/sas/{sas-definition-name}", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      signal: o.signal,
-    });
-  }
-
+    o?: RequestOptions
+  ): Promise<VaultObject>;
   recoverDeletedSasDefinition(
     storageAccountName: string,
     sasDefinitionName: string,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("POST", "/deletedstorage/{storage-account-name}/sas/{sas-definition-name}/recover", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      signal: o.signal,
-    });
-  }
-
-  // --- Keys ---------------------------------------------------------------
-
-  getKeys(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/keys", { query, signal: o.signal });
-  }
-
-  restoreKey(body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/keys/restore", { body, signal: o.signal });
-  }
-
-  deleteKey(keyName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/keys/{key-name}", { path: { "key-name": keyName }, signal: o.signal });
-  }
-
-  importKey(keyName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PUT", "/keys/{key-name}", { path: { "key-name": keyName }, body, signal: o.signal });
-  }
-
-  backupKey(keyName: string, o: RequestOptions = {}): Promise<BackupResult> {
-    return this.request("POST", "/keys/{key-name}/backup", { path: { "key-name": keyName }, signal: o.signal });
-  }
-
-  createKey(keyName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/keys/{key-name}/create", {
-      path: { "key-name": keyName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  getKeyVersions(keyName: string, query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/keys/{key-name}/versions", {
-      path: { "key-name": keyName },
-      query,
-      signal: o.signal,
-    });
-  }
-
-  getKey(keyName: string, keyVersion: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/keys/{key-name}/{key-version}", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      signal: o.signal,
-    });
-  }
-
-  updateKey(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/keys/{key-name}/{key-version}", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  decrypt(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyOperationResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/decrypt", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  encrypt(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyOperationResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/encrypt", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  sign(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyOperationResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/sign", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  unwrapKey(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyOperationResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/unwrapkey", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  verify(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyVerifyResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/verify", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  wrapKey(keyName: string, keyVersion: string, body: unknown, o: RequestOptions = {}): Promise<KeyOperationResult> {
-    return this.request("POST", "/keys/{key-name}/{key-version}/wrapkey", {
-      path: { "key-name": keyName, "key-version": keyVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  // --- Secrets ------------------------------------------------------------
-
-  getSecrets(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/secrets", { query, signal: o.signal });
-  }
-
-  restoreSecret(body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/secrets/restore", { body, signal: o.signal });
-  }
-
-  deleteSecret(secretName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/secrets/{secret-name}", {
-      path: { "secret-name": secretName },
-      signal: o.signal,
-    });
-  }
-
-  setSecret(secretName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PUT", "/secrets/{secret-name}", {
-      path: { "secret-name": secretName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  backupSecret(secretName: string, o: RequestOptions = {}): Promise<BackupResult> {
-    return this.request("POST", "/secrets/{secret-name}/backup", {
-      path: { "secret-name": secretName },
-      signal: o.signal,
-    });
-  }
-
+    o?: RequestOptions
+  ): Promise<VaultObject>;
+  getKeys(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  restoreKey(body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  deleteKey(keyName: string, o?: RequestOptions): Promise<VaultObject>;
+  importKey(keyName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  backupKey(keyName: string, o?: RequestOptions): Promise<BackupResult>;
+  createKey(keyName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  getKeyVersions(keyName: string, query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  getKey(keyName: string, keyVersion: string, o?: RequestOptions): Promise<VaultObject>;
+  updateKey(keyName: string, keyVersion: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  decrypt(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyOperationResult>;
+  encrypt(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyOperationResult>;
+  sign(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyOperationResult>;
+  unwrapKey(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyOperationResult>;
+  verify(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyVerifyResult>;
+  wrapKey(keyName: string, keyVersion: string, body: unknown, o?: RequestOptions): Promise<KeyOperationResult>;
+  getSecrets(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  restoreSecret(body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  deleteSecret(secretName: string, o?: RequestOptions): Promise<VaultObject>;
+  setSecret(secretName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  backupSecret(secretName: string, o?: RequestOptions): Promise<BackupResult>;
   getSecretVersions(
     secretName: string,
-    query: Record<string, QueryValue> = {},
-    o: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request("GET", "/secrets/{secret-name}/versions", {
-      path: { "secret-name": secretName },
-      query,
-      signal: o.signal,
-    });
-  }
-
-  getSecret(secretName: string, secretVersion: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/secrets/{secret-name}/{secret-version}", {
-      path: { "secret-name": secretName, "secret-version": secretVersion },
-      signal: o.signal,
-    });
-  }
-
-  updateSecret(secretName: string, secretVersion: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/secrets/{secret-name}/{secret-version}", {
-      path: { "secret-name": secretName, "secret-version": secretVersion },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  // --- Storage ------------------------------------------------------------
-
-  getStorageAccounts(query: Record<string, QueryValue> = {}, o: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/storage", { query, signal: o.signal });
-  }
-
-  restoreStorageAccount(body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/storage/restore", { body, signal: o.signal });
-  }
-
-  deleteStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("DELETE", "/storage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
-  getStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/storage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
-  updateStorageAccount(storageAccountName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PATCH", "/storage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  setStorageAccount(storageAccountName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("PUT", "/storage/{storage-account-name}", {
-      path: { "storage-account-name": storageAccountName },
-      body,
-      signal: o.signal,
-    });
-  }
-
-  backupStorageAccount(storageAccountName: string, o: RequestOptions = {}): Promise<BackupResult> {
-    return this.request("POST", "/storage/{storage-account-name}/backup", {
-      path: { "storage-account-name": storageAccountName },
-      signal: o.signal,
-    });
-  }
-
-  regenerateStorageAccountKey(storageAccountName: string, body: unknown, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("POST", "/storage/{storage-account-name}/regeneratekey", {
-      path: { "storage-account-name": storageAccountName },
-      body,
-      signal: o.signal,
-    });
-  }
-
+    query?: Record<string, QueryValue>,
+    o?: RequestOptions
+  ): Promise<ListResult>;
+  getSecret(secretName: string, secretVersion: string, o?: RequestOptions): Promise<VaultObject>;
+  updateSecret(secretName: string, secretVersion: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  getStorageAccounts(query?: Record<string, QueryValue>, o?: RequestOptions): Promise<ListResult>;
+  restoreStorageAccount(body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  deleteStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<VaultObject>;
+  getStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<VaultObject>;
+  updateStorageAccount(storageAccountName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  setStorageAccount(storageAccountName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
+  backupStorageAccount(storageAccountName: string, o?: RequestOptions): Promise<BackupResult>;
+  regenerateStorageAccountKey(storageAccountName: string, body?: unknown, o?: RequestOptions): Promise<VaultObject>;
   getSasDefinitions(
     storageAccountName: string,
-    query: Record<string, QueryValue> = {},
-    o: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request("GET", "/storage/{storage-account-name}/sas", {
-      path: { "storage-account-name": storageAccountName },
-      query,
-      signal: o.signal,
-    });
-  }
-
+    query?: Record<string, QueryValue>,
+    o?: RequestOptions
+  ): Promise<ListResult>;
   deleteSasDefinition(
     storageAccountName: string,
     sasDefinitionName: string,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("DELETE", "/storage/{storage-account-name}/sas/{sas-definition-name}", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      signal: o.signal,
-    });
-  }
-
-  getSasDefinition(storageAccountName: string, sasDefinitionName: string, o: RequestOptions = {}): Promise<VaultObject> {
-    return this.request("GET", "/storage/{storage-account-name}/sas/{sas-definition-name}", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      signal: o.signal,
-    });
-  }
-
+    o?: RequestOptions
+  ): Promise<VaultObject>;
+  getSasDefinition(
+    storageAccountName: string,
+    sasDefinitionName: string,
+    o?: RequestOptions
+  ): Promise<VaultObject>;
   updateSasDefinition(
     storageAccountName: string,
     sasDefinitionName: string,
-    body: unknown,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("PATCH", "/storage/{storage-account-name}/sas/{sas-definition-name}", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      body,
-      signal: o.signal,
-    });
-  }
-
+    body?: unknown,
+    o?: RequestOptions
+  ): Promise<VaultObject>;
   setSasDefinition(
     storageAccountName: string,
     sasDefinitionName: string,
-    body: unknown,
-    o: RequestOptions = {}
-  ): Promise<VaultObject> {
-    return this.request("PUT", "/storage/{storage-account-name}/sas/{sas-definition-name}", {
-      path: { "storage-account-name": storageAccountName, "sas-definition-name": sasDefinitionName },
-      body,
-      signal: o.signal,
-    });
-  }
+    body?: unknown,
+    o?: RequestOptions
+  ): Promise<VaultObject>;
+}
+
+/** Runtime method shared by every generated operation. */
+type Operation = (this: KeyVaultClient, ...args: unknown[]) => Promise<unknown>;
+
+/** Bind one route-table entry to the shared dispatcher. */
+function binder(route: Route): Operation {
+  return function (this: KeyVaultClient, ...args: unknown[]): Promise<unknown> {
+    const path: Record<string, string> = {};
+    for (let i = 0; i < route.params.length; i += 1) {
+      const value = args[i];
+      if (value !== undefined) {
+        path[route.params[i] as string] = String(value);
+      }
+    }
+    let index = route.params.length;
+    const opts: OpOptions = { path };
+    if (route.hasQuery) {
+      opts.query = (args[index] as Record<string, QueryValue> | undefined) ?? {};
+      index += 1;
+    }
+    if (route.hasBody) {
+      opts.body = args[index];
+      index += 1;
+    }
+    opts.signal = (args[index] as RequestOptions | undefined)?.signal;
+    return this.request(route.method, route.path, opts);
+  };
+}
+
+const proto = KeyVaultClient.prototype as unknown as Record<string, Operation>;
+for (const route of PARSED) {
+  proto[route.name] = binder(route);
 }
 
 /** Convenience factory mirroring `new KeyVaultClient(options)`. */
