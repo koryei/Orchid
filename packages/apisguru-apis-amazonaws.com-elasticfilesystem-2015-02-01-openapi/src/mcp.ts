@@ -509,3 +509,20 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+import { assertSafePayload } from "./http";
+
+/**
+ * Hostile-input guard applied to every registered tool: the raw input shape
+ * (nesting depth, value count, string length and prototype-poisoning keys) is
+ * checked before the Zod schema runs, so oversized or deeply nested payloads
+ * are refused without exhausting the schema engine.
+ */
+for (const tool of MCP_TOOLS) {
+  const mutable = tool as { handler: McpTool["handler"] };
+  const inner = mutable.handler;
+  mutable.handler = (input: unknown, client?: EfsClient): Promise<unknown> => {
+    assertSafePayload(input);
+    return inner(input, client);
+  };
+}

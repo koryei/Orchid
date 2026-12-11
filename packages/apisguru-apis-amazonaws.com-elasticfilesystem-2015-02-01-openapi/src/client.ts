@@ -8,9 +8,16 @@
  * JSON body, as described by
  * `specs/valid/apisguru-apis-amazonaws.com-elasticfilesystem-2015-02-01-openapi.json`.
  */
+import { TokenSource, type TokenProvider } from "./auth";
 import {
   appendQuery,
+  assertSafeBaseUrl,
+  assertSafeHeaders,
+  assertSafePayload,
+  assertSafeRegion,
   fillPath,
+  isSecretHeader,
+  redactSecrets,
   resolveSameOrigin,
   toQueryParams,
   type PathParams,
@@ -44,6 +51,7 @@ export interface EfsClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  token?: TokenProvider;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -52,7 +60,7 @@ export class EfsApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "EfsApiError";
     this.status = status;
     this.body = body;
@@ -417,12 +425,23 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
   return 50 * (attempt + 1);
 }
 
+function mergeHeaders(
+  defaults: Record<string, string>,
+  overrides: Record<string, string> | undefined
+): Record<string, string> {
+  assertSafeHeaders(defaults);
+  if (overrides !== undefined) {
+    assertSafeHeaders(overrides);
+  }
+  return { ...defaults, ...overrides };
+}
+
 /**
  * Client for the Amazon EFS API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so every endpoint method stays a thin, typed
- * wrapper.
+ * Transport concerns (origin locking, header validation, credential
+ * redaction, timeouts, abort signals, retry with backoff) live in one place so
+ * every endpoint method stays a thin, typed wrapper.
  */
 export class EfsClient {
   private readonly baseUrl: string;
@@ -431,18 +450,20 @@ export class EfsClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokens: TokenSource;
 
   constructor(config: EfsClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://elasticfilesystem.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    const region = assertSafeRegion(config.region ?? DEFAULT_REGION);
+    this.baseUrl = assertSafeBaseUrl(
+      config.baseUrl ?? `https://elasticfilesystem.${region}.amazonaws.com`
     );
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 30_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokens = new TokenSource(config.token);
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -464,8 +485,16 @@ export class EfsClient {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
+    if (options.body !== undefined) {
+      assertSafePayload(options.body);
+    }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const headers = mergeHeaders(this.defaultHeaders, options.headers);
+    const token = await this.tokens.get();
+    if (token !== null) {
+      headers.Authorization = `Bearer ${token}`;
+    }
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -475,17 +504,14 @@ export class EfsClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const requestHeaders = new Headers();
+        for (const [key, value] of Object.entries(headers)) {
+          requestHeaders.set(key, value);
+        }
         if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
+          requestHeaders.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error(`Invalid CRLF sequence in header ${key}`);
-          }
-          headers.set(key, value);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = { method, headers: requestHeaders, signal: controller.signal };
         if (payload !== undefined) {
           init.body = payload;
         }
@@ -497,6 +523,9 @@ export class EfsClient {
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
+        }
+        if (response.status === 401) {
+          this.tokens.invalidate();
         }
         throw new EfsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
       } catch (error) {
