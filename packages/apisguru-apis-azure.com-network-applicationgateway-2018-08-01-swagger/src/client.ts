@@ -3,7 +3,21 @@
  * (`apisguru-apis-azure.com-network-applicationgateway-2018-08-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every URL, path parameter, header and body passes through the defensive
+ * primitives in `./security` before it can reach the network.
  */
+
+import {
+  SingleFlightToken,
+  assertSafeBaseUrl,
+  assertSafePathParam,
+  assertSafeQuery,
+  assertSafeRequestPath,
+  redactError,
+  redactSecrets,
+  sanitizeHeader,
+  serializeBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -23,7 +37,11 @@ const ALL_GATEWAYS = `${SUBSCRIPTION}/providers/Microsoft.Network/applicationGat
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: SSL_OPTIONS, operationId: "ApplicationGateways_ListAvailableSslOptions" },
-  { method: "GET", path: `${SSL_OPTIONS}/predefinedPolicies`, operationId: "ApplicationGateways_ListAvailableSslPredefinedPolicies" },
+  {
+    method: "GET",
+    path: `${SSL_OPTIONS}/predefinedPolicies`,
+    operationId: "ApplicationGateways_ListAvailableSslPredefinedPolicies",
+  },
   {
     method: "GET",
     path: `${SSL_OPTIONS}/predefinedPolicies/{predefinedPolicyName}`,
@@ -96,18 +114,12 @@ export interface ApplicationGatewayCustomError {
 
 /** Authentication certificate of an application gateway. */
 export interface ApplicationGatewayAuthenticationCertificate extends ApplicationGatewayChildResource {
-  readonly properties?: {
-    readonly data?: string;
-    readonly provisioningState?: string;
-  };
+  readonly properties?: { readonly data?: string; readonly provisioningState?: string };
 }
 
 /** IP configuration of an application gateway. */
 export interface ApplicationGatewayIPConfiguration extends ApplicationGatewayChildResource {
-  readonly properties?: {
-    readonly subnet?: SubResource;
-    readonly provisioningState?: string;
-  };
+  readonly properties?: { readonly subnet?: SubResource; readonly provisioningState?: string };
 }
 
 /** Frontend IP configuration of an application gateway. */
@@ -123,10 +135,7 @@ export interface ApplicationGatewayFrontendIPConfiguration extends ApplicationGa
 
 /** Frontend port of an application gateway. */
 export interface ApplicationGatewayFrontendPort extends ApplicationGatewayChildResource {
-  readonly properties?: {
-    readonly port?: number;
-    readonly provisioningState?: string;
-  };
+  readonly properties?: { readonly port?: number; readonly provisioningState?: string };
 }
 
 /** Backend address of an application gateway. */
@@ -159,10 +168,7 @@ export interface ApplicationGatewayBackendHttpSettings extends ApplicationGatewa
     readonly authenticationCertificates?: readonly SubResource[];
     readonly trustedRootCertificates?: readonly SubResource[];
     readonly probe?: SubResource;
-    readonly connectionDraining?: {
-      readonly enabled: boolean;
-      readonly drainTimeoutInSec: number;
-    };
+    readonly connectionDraining?: { readonly enabled: boolean; readonly drainTimeoutInSec: number };
   };
 }
 
@@ -205,10 +211,7 @@ export interface ApplicationGatewayProbe extends ApplicationGatewayChildResource
     readonly pickHostNameFromBackendHttpSettings?: boolean;
     readonly minServers?: number;
     readonly provisioningState?: string;
-    readonly match?: {
-      readonly body?: string;
-      readonly statusCodes?: readonly string[];
-    };
+    readonly match?: { readonly body?: string; readonly statusCodes?: readonly string[] };
   };
 }
 
@@ -342,10 +345,7 @@ export interface ApplicationGatewayAvailableSslOptions extends Resource {
 /** An SSL predefined policy. */
 export interface ApplicationGatewaySslPredefinedPolicy extends SubResource {
   readonly name?: string;
-  readonly properties?: {
-    readonly cipherSuites?: readonly string[];
-    readonly minProtocolVersion?: string;
-  };
+  readonly properties?: { readonly cipherSuites?: readonly string[]; readonly minProtocolVersion?: string };
 }
 
 /** Response for the ListAvailableSslPredefinedPolicies API call. */
@@ -414,6 +414,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Bearer token, or an async provider refreshed with single-flight semantics. */
+  token?: string | (() => Promise<string>);
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -435,7 +437,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -445,13 +447,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-08-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -473,14 +469,22 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/**
+ * Substitute `{name}` placeholders after validating each value.
+ *
+ * Values are percent-encoded, so a separator, `%2e%2e` or a CRLF payload can
+ * never escape its path segment.
+ */
 function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match: string, key: string): string => {
+  assertSafeRequestPath(template);
+  const filled = template.replace(PATH_PARAM, (_match: string, key: string): string => {
     const value = params[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
+  return assertSafeRequestPath(filled);
 }
 
 /**
@@ -498,28 +502,51 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenSource: SingleFlightToken | null;
+  private readonly staticToken: string | null;
+  private origin: string;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.origin = "";
+    if (typeof options.token === "function") {
+      this.tokenSource = new SingleFlightToken(options.token);
+      this.staticToken = null;
+    } else {
+      this.tokenSource = null;
+      this.staticToken = options.token ?? null;
+    }
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The path is validated against traversal payloads and the resulting URL is
+   * pinned to the configured origin, so a parameter can never redirect the
+   * request to an attacker-controlled host.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertSafeRequestPath(path);
+    const base = assertSafeBaseUrl(this.baseUrl);
+    this.origin = base.origin;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${this.baseUrl}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials in request URL are not allowed");
+    }
+    assertSafeQuery(query ?? {});
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -533,13 +560,8 @@ export class OrchidClient {
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<ApplicationGatewayAvailableSslOptions> {
-    return (await this.request(
-      "GET",
-      fillPath(SSL_OPTIONS, { subscriptionId }),
-      {},
-      undefined,
-      options
-    )) as ApplicationGatewayAvailableSslOptions;
+    return (await this.request("GET", fillPath(SSL_OPTIONS, { subscriptionId }), {}, undefined, options)) as
+      ApplicationGatewayAvailableSslOptions;
   }
 
   /** `GET` all SSL predefined policies. */
@@ -576,13 +598,8 @@ export class OrchidClient {
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<ApplicationGatewayAvailableWafRuleSetsResult> {
-    return (await this.request(
-      "GET",
-      fillPath(WAF_RULE_SETS, { subscriptionId }),
-      {},
-      undefined,
-      options
-    )) as ApplicationGatewayAvailableWafRuleSetsResult;
+    return (await this.request("GET", fillPath(WAF_RULE_SETS, { subscriptionId }), {}, undefined, options)) as
+      ApplicationGatewayAvailableWafRuleSetsResult;
   }
 
   /** `GET` all application gateways in a subscription. */
@@ -590,13 +607,8 @@ export class OrchidClient {
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<ApplicationGatewayListResult> {
-    return (await this.request(
-      "GET",
-      fillPath(ALL_GATEWAYS, { subscriptionId }),
-      {},
-      undefined,
-      options
-    )) as ApplicationGatewayListResult;
+    return (await this.request("GET", fillPath(ALL_GATEWAYS, { subscriptionId }), {}, undefined, options)) as
+      ApplicationGatewayListResult;
   }
 
   /** `GET` all application gateways in a resource group. */
@@ -729,6 +741,13 @@ export class OrchidClient {
     );
   }
 
+  private async resolveToken(): Promise<string | null> {
+    if (this.tokenSource !== null) {
+      return this.tokenSource.current();
+    }
+    return this.staticToken;
+  }
+
   private async request(
     method: string,
     path: string,
@@ -737,6 +756,9 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<unknown> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = serializeBody(body);
+    let token = await this.resolveToken();
+    let refreshed = false;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -746,18 +768,21 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [name, value] of Object.entries(this.headers)) {
+          headers.set(name, sanitizeHeader(name, value));
+        }
+        if (token !== null && token.length > 0) {
+          headers.set("Authorization", sanitizeHeader("Authorization", `Bearer ${token.replace(/[\r\n]/g, "")}`));
         }
         headers.set("Accept", "application/json");
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
 
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: payload,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -765,6 +790,11 @@ export class OrchidClient {
 
         if (response.ok) {
           return parsed;
+        }
+        if (response.status === 401 && this.tokenSource !== null && !refreshed) {
+          refreshed = true;
+          token = await this.tokenSource.refreshIfStale(token ?? "");
+          continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -775,12 +805,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        lastError = redactError(error);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

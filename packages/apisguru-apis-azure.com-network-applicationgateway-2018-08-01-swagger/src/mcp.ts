@@ -11,6 +11,7 @@ import {
   type ApplicationGatewaySslPredefinedPolicy,
   type TagsObject,
 } from "./client";
+import { assertSafePathParam, assertSafePayload, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,23 +47,60 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-applicationgateway-2018-08-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_BOUND_PARAM = 256;
+const MAX_RESULT_CHARS = 262_144;
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Azure subscription.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
-const applicationGatewayName = z.string().min(1).describe("The name of the application gateway.");
-const predefinedPolicyName = z.string().min(1).describe("Name of Ssl predefined policy.");
+const INVALID_PARAM = "Invalid path parameter: traversal, control characters and absolute URLs are rejected";
+
+/** Bounded, traversal-safe path parameter schema. */
+function pathParam(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_BOUND_PARAM)
+    .describe(description)
+    .refine(
+      (value: string): boolean => {
+        try {
+          assertSafePathParam("param", value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: INVALID_PARAM }
+    );
+}
+
+/** Bounded free-form query parameter schema. */
+function queryParam(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(MAX_BOUND_PARAM)
+    .refine((value: string): boolean => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: "Control characters are rejected",
+    })
+    .describe(description);
+}
+
+/** Bounded structured body schema for arbitrary resource payloads. */
+function safeBody(description: string): z.ZodType<Record<string, unknown>> {
+  return z.record(z.unknown()).describe(description);
+}
+
+const subscriptionId = pathParam("The subscription credentials which uniquely identify the Azure subscription.");
+const resourceGroupName = pathParam("The name of the resource group.");
+const applicationGatewayName = pathParam("The name of the application gateway.");
+const predefinedPolicyName = pathParam("Name of Ssl predefined policy.");
 
 const subscriptionSchema = z.object({ subscriptionId }).strict();
 const resourceGroupSchema = z.object({ subscriptionId, resourceGroupName }).strict();
 const gatewaySchema = z.object({ subscriptionId, resourceGroupName, applicationGatewayName }).strict();
 const policySchema = z.object({ subscriptionId, predefinedPolicyName }).strict();
 
-const applicationGatewayBodySchema = z
-  .record(z.unknown())
-  .describe("ApplicationGateway resource payload (properties, sku, sslCertificates, ...).");
+const applicationGatewayBodySchema = safeBody(
+  "ApplicationGateway resource payload (properties, sku, sslCertificates, ...)."
+);
 
 const createSchema = z
   .object({
@@ -79,7 +117,7 @@ const updateTagsSchema = z
     resourceGroupName,
     applicationGatewayName,
     body: z
-      .object({ tags: z.record(z.string()).optional().describe("Resource tags.") })
+      .object({ tags: z.record(z.string().max(MAX_BOUND_PARAM)).optional().describe("Resource tags.") })
       .strict()
       .describe("Tags object for patch operations."),
   })
@@ -90,10 +128,8 @@ const backendHealthSchema = z
     subscriptionId,
     resourceGroupName,
     applicationGatewayName,
-    expand: z
-      .string()
-      .optional()
-      .describe("Expands BackendAddressPool and BackendHttpSettings referenced in backend health."),
+    expand: queryParam("Expands BackendAddressPool and BackendHttpSettings referenced in backend health.")
+      .optional(),
   })
   .strict();
 
@@ -102,11 +138,16 @@ function textResult(data: unknown): McpToolResult {
     return { content: [{ type: "text", text: "{}" }] };
   }
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  if (typeof text !== "string") {
+    return { content: [{ type: "text", text: "{}" }] };
+  }
+  const bounded = text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}[truncated]` : text;
+  return { content: [{ type: "text", text: bounded }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -114,19 +155,29 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Validate untrusted tool input.
+ *
+ * The raw value is inspected before Zod runs, because `__proto__` keys are
+ * invisible to `Object.keys`-based object schemas and would otherwise be
+ * silently dropped instead of reported.
+ */
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    assertSafePayload(input, "arguments");
   } catch (error) {
     return errorResult(error);
   }
+  const parsedResult = schema.safeParse(input);
+  if (!parsedResult.success) {
+    return errorResult(new Error(parsedResult.error.issues.map((issue) => issue.message).join("; ")));
+  }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsedResult.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -353,7 +404,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
