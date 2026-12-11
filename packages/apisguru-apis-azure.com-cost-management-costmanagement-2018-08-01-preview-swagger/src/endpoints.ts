@@ -91,6 +91,37 @@ export const ROWS = [
 /** One row of the operation table. */
 export type Row = (typeof ROWS)[number];
 
+/** Keys that would let a caller reach an object prototype. */
+export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** True when a key must never be copied into a request or a scope object. */
+export function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key);
+}
+
+/**
+ * True when `text` is safe to embed as a single URL path segment.
+ *
+ * Rejects dot segments (`.`/`..`), both raw and percent-encoded separators
+ * (`/`, `\`, `%2e`, `%2f`, `%5c`) and control characters, so a path parameter
+ * can never escape its segment or normalise into a different endpoint.
+ */
+export function isSafePathSegment(text: string): boolean {
+  if (!text) {
+    return false;
+  }
+  if (text === "." || text === "..") {
+    return false;
+  }
+  if (/[\\/]/.test(text)) {
+    return false;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(text)) {
+    return false;
+  }
+  return !/%2e|%2f|%5c/i.test(text);
+}
+
 /**
  * Calling convention of a generated SDK method: `2` sends a JSON body,
  * `1` adds list parameters, `4` adds dimension parameters, `0` is plain.
@@ -106,7 +137,10 @@ export function kindOf(method: string, path: string): number {
 /** Fill every `{parameter}` placeholder of a path template from `scope`. */
 export function fill(template: string, scope: Record<string, unknown>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
-    const value = scope[key];
+    if (isForbiddenKey(key)) {
+      throw new Error(`Forbidden path parameter name: ${key}`);
+    }
+    const value = Object.hasOwn(scope, key) ? scope[key] : undefined;
     if (typeof value !== "string" && typeof value !== "number") {
       throw new Error(`Missing path parameter: ${key}`);
     }
@@ -116,6 +150,15 @@ export function fill(template: string, scope: Record<string, unknown>): string {
     }
     if (/[\\/]/.test(text)) {
       throw new Error(`Path parameter must not contain a slash: ${text}`);
+    }
+    if (text === "." || text === "..") {
+      throw new Error(`Path parameter must not be a dot segment: ${text}`);
+    }
+    if (/[\u0000-\u001f\u007f]/.test(text)) {
+      throw new Error("Path parameter must not contain control characters");
+    }
+    if (/%2e|%2f|%5c/i.test(text)) {
+      throw new Error(`Path parameter must not contain encoded separators: ${text}`);
     }
     return encodeURIComponent(text);
   });

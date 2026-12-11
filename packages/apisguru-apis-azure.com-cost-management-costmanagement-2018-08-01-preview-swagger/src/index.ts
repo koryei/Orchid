@@ -27,10 +27,25 @@ export {
 export {
   HttpTransport,
   TimeoutError,
+  assertHeaderName,
   parseRetryAfter,
+  redact,
+  sanitizeHeaderValue,
   type TokenProviderOptions,
   type TransportOptions,
 } from "./http";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PARAM_LENGTH,
+  assertSafePath,
+  buildRequestUrl,
+  isWithinJsonLimits,
+  normalizeBaseUrl,
+} from "./guard";
+
+export { fill, isForbiddenKey, isSafePathSegment } from "./endpoints";
 
 export {
   MCP_SERVER,

@@ -54,6 +54,31 @@ export type TokenProvider = (options: TokenProviderOptions) => Promise<string>;
 /** Statuses that are worth retrying: rate limits and transient outages. */
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
+/** Replace bearer credentials and known secrets before a message is surfaced. */
+export function redact(text: string, secrets: readonly string[] = []): string {
+  let out = text.replace(/\b(bearer|basic)\s+[^\s,;]+/gi, "$1 [REDACTED]");
+  out = out.replace(/\b(?:sig|token|key|secret|password)=[^&\s]+/gi, "[REDACTED]");
+  for (const secret of secrets) {
+    if (secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
+/**
+ * Validate an HTTP header name.
+ *
+ * RFC 7230 token characters only: anything else (CR, LF, colon, space) could
+ * split the header block and smuggle a second header.
+ */
+export function assertHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
 /** Reject header values that could smuggle a second header (CRLF injection). */
 export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -166,10 +191,36 @@ export class HttpTransport {
     this.provider = options.tokenProvider;
   }
 
-  /** Resolve the bearer token, sharing one in-flight refresh between callers. */
+  /** Secrets that must never appear in a surfaced message. */
+  private secrets(): string[] {
+    const values = [this.cached, this.accessToken].filter(
+      (value): value is string => typeof value === "string" && value.length > 0
+    );
+    for (const value of Object.values(this.headers)) {
+      if (value.length >= 4) {
+        values.push(value);
+      }
+    }
+    return values;
+  }
+
+  /** Redact this transport's credentials from an arbitrary message. */
+  private scrub(message: string): string {
+    return redact(message, this.secrets());
+  }
+
+  /**
+   * Resolve the bearer token, sharing one in-flight refresh between callers.
+   *
+   * A rejected token triggers at most one refresh: concurrent 401s join the
+   * in-flight promise instead of starting their own.
+   */
   private async token(force = false): Promise<string | undefined> {
     if (!this.provider) {
       return this.accessToken;
+    }
+    if (this.pending) {
+      return this.pending;
     }
     if (force) {
       this.cached = undefined;
@@ -177,8 +228,11 @@ export class HttpTransport {
     if (this.cached !== undefined) {
       return this.cached;
     }
-    this.pending ??= this.provider({ forceRefresh: force })
-      .then((value) => (this.cached = value))
+    this.pending = this.provider({ forceRefresh: force })
+      .then((value) => {
+        this.cached = value;
+        return value;
+      })
       .finally(() => {
         this.pending = undefined;
       });
@@ -204,7 +258,7 @@ export class HttpTransport {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -228,7 +282,7 @@ export class HttpTransport {
         if (timeout?.aborted) {
           throw new TimeoutError(this.timeoutMs);
         }
-        throw error;
+        throw this.scrubError(error);
       }
 
       const parsed = parseBody(text, response.ok);
@@ -238,9 +292,10 @@ export class HttpTransport {
       if (response.status === 401 && !authRetried && this.provider) {
         authRetried = true;
         if (this.cached === token) {
-          this.cached = undefined;
+          await this.token(true);
+        } else {
+          await this.token();
         }
-        await this.token(true);
         continue;
       }
       if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
@@ -252,7 +307,22 @@ export class HttpTransport {
         );
         continue;
       }
-      throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
+      throw new ApiError(
+        this.scrub(`HTTP ${response.status} for ${method} ${url.pathname}`),
+        response.status,
+        parsed
+      );
     }
+  }
+
+  /** Re-throw an error with credentials redacted, preserving its type when clean. */
+  private scrubError(error: unknown): unknown {
+    const message = error instanceof Error ? error.message : String(error);
+    const clean = this.scrub(message);
+    if (clean === message) {
+      return error;
+    }
+    const replacement = error instanceof Error ? new Error(clean) : new Error("Request failed");
+    return replacement;
   }
 }

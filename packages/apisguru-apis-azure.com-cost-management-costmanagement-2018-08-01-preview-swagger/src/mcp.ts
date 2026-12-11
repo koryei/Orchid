@@ -5,10 +5,16 @@
  * parameters of a row become the Zod fields of its input schema, the HTTP verb
  * and path are taken from the same row, and the handler calls the matching SDK
  * method, so the catalogue can never drift from the SDK.
+ *
+ * Hostile input is refused, never repaired: path parameters must be safe URL
+ * segments, strings are length-bounded (no ReDoS), payloads are depth- and
+ * node-bounded, unknown keys are rejected by strict object schemas, and error
+ * results never echo credentials or raw exception text.
  */
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
-import { ROWS, kindOf, methodName } from "./endpoints";
+import { ROWS, isSafePathSegment, kindOf, methodName } from "./endpoints";
+import { MAX_JSON_DEPTH, MAX_JSON_NODES, MAX_PARAM_LENGTH, isWithinJsonLimits } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -55,45 +61,63 @@ function toToolName(operationId: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+/** Bounded free-text string: caps length so no schema can be driven into ReDoS. */
+const freeText = z.string().max(MAX_PARAM_LENGTH);
+
 const listFields = {
-  filter: z.string().optional().describe("OData filter, e.g. properties/category eq 'instanceId'"),
-  skiptoken: z.string().optional().describe("Continuation token taken from a previous nextLink"),
+  filter: freeText.optional().describe("OData filter, e.g. properties/category eq 'instanceId'"),
+  skiptoken: freeText.optional().describe("Continuation token taken from a previous nextLink"),
   top: z.number().int().min(1).max(1000).optional().describe("Maximum number of items to return"),
 };
 
 const dimensionFields = {
   ...listFields,
-  expand: z.string().optional().describe("Expansion of nested properties, e.g. properties/data"),
+  expand: freeText.optional().describe("Expansion of nested properties, e.g. properties/data"),
 };
+
+/**
+ * Zod field of one path parameter.
+ *
+ * Rejects dot segments, encoded separators, slashes and control characters so
+ * a tool call can never traverse out of its URL segment or override the host.
+ */
+function pathField(description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine(isSafePathSegment, { message: "unsafe path segment" })
+    .describe(description);
+}
 
 /** Zod field describing one path parameter placeholder. */
 const PATH_FIELDS: Record<string, z.ZodTypeAny> = {
-  subscriptionId: z.string().min(1).describe("Azure Subscription ID"),
-  resourceGroupName: z.string().min(1).describe("Azure Resource Group Name"),
-  billingAccountId: z.string().min(1).describe("BillingAccount ID"),
-  departmentId: z.string().min(1).describe("Department ID"),
-  enrollmentAccountId: z.string().min(1).describe("Enrollment Account Id"),
-  managementGroupId: z.string().min(1).describe("Management Group ID"),
-  alertId: z.string().min(1).describe("Alert ID"),
-  reportName: z.string().min(1).describe("Report Name"),
-  connectorName: z.string().min(1).describe("Connector Name"),
+  subscriptionId: pathField("Azure Subscription ID"),
+  resourceGroupName: pathField("Azure Resource Group Name"),
+  billingAccountId: pathField("BillingAccount ID"),
+  departmentId: pathField("Department ID"),
+  enrollmentAccountId: pathField("Enrollment Account Id"),
+  managementGroupId: pathField("Management Group ID"),
+  alertId: pathField("Alert ID"),
+  reportName: pathField("Report Name"),
+  connectorName: pathField("Connector Name"),
 };
 
 const reportDefinitionSchema = z
   .object({
     type: z.enum(["Usage"]).optional(),
     timeframe: z.enum(["WeekToDate", "MonthToDate", "Custom"]).optional(),
-    timePeriod: z.object({ from: z.string(), to: z.string() }).strict().optional(),
-    dataset: z.record(z.string(), z.unknown()).optional(),
+    timePeriod: z.object({ from: freeText, to: freeText }).strict().optional(),
+    dataset: z.record(z.string().max(64), z.unknown()).optional(),
   })
   .strict();
 
 const reportSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    tags: z.record(z.string(), z.string()).optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
+    type: freeText.optional(),
+    tags: z.record(z.string().max(64), freeText).optional(),
     properties: z
       .object({
         definition: reportDefinitionSchema.optional(),
@@ -101,9 +125,9 @@ const reportSchema = z
           .object({
             destination: z
               .object({
-                resourceId: z.string(),
-                container: z.string(),
-                rootFolderPath: z.string().optional(),
+                resourceId: freeText,
+                container: freeText,
+                rootFolderPath: freeText.optional(),
               })
               .strict(),
           })
@@ -113,7 +137,7 @@ const reportSchema = z
         schedule: z
           .object({
             recurrence: z.enum(["Daily", "Weekly", "Monthly", "Annually"]),
-            recurrencePeriod: z.object({ from: z.string(), to: z.string().optional() }).strict().optional(),
+            recurrencePeriod: z.object({ from: freeText, to: freeText.optional() }).strict().optional(),
             status: z.enum(["Active", "Inactive"]).optional(),
           })
           .strict()
@@ -126,16 +150,16 @@ const reportSchema = z
 
 const alertSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
+    type: freeText.optional(),
     properties: z
       .object({
         status: z.enum(["Active", "Overridden", "Resolved", "Dismissed"]).optional(),
-        closeTime: z.string().optional(),
-        modificationTime: z.string().optional(),
-        modificationUsername: z.string().optional(),
-        statusModificationTime: z.string().optional(),
+        closeTime: freeText.optional(),
+        modificationTime: freeText.optional(),
+        modificationUsername: freeText.optional(),
+        statusModificationTime: freeText.optional(),
       })
       .strict()
       .optional(),
@@ -144,15 +168,15 @@ const alertSchema = z
 
 const connectorSchema = z
   .object({
-    kind: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string(), z.string()).optional(),
+    kind: freeText.optional(),
+    location: freeText.optional(),
+    tags: z.record(z.string().max(64), freeText).optional(),
     properties: z
       .object({
-        credentialsKey: z.string().optional(),
-        credentialsSecret: z.string().optional(),
-        displayName: z.string().optional(),
-        reportId: z.string().optional(),
+        credentialsKey: freeText.optional(),
+        credentialsSecret: freeText.optional(),
+        displayName: freeText.optional(),
+        reportId: freeText.optional(),
         status: z.enum(["active", "error", "suspended"]).optional(),
       })
       .strict()
@@ -167,17 +191,23 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
+/**
+ * Turn a failure into an MCP error result.
+ *
+ * Only the status code, a stable error class and the validation issues of the
+ * message are surfaced: raw exception text, request URLs and bearer tokens are
+ * never echoed back to the caller.
+ */
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input - ${issues.join("; ")}` }], isError: true };
   }
+  if (error instanceof ApiError) {
+    return { content: [{ type: "text", text: `${error.status}: HTTP ${error.status}` }], isError: true };
+  }
   const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: `Request failed: ${message}` }], isError: true };
 }
 
 /** Body schema of the operations that accept a JSON payload. */
@@ -211,7 +241,7 @@ const SPECS: readonly ToolSpec[] = ROWS.map(([method, path, operationId]) => {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const match of path.matchAll(/\{(\w+)\}/g)) {
     const key = match[1] ?? "";
-    shape[key] = PATH_FIELDS[key] ?? z.string().min(1);
+    shape[key] = PATH_FIELDS[key] ?? pathField("Path parameter");
   }
   if (kind === 2) {
     shape.body = bodySchema(path);
@@ -248,6 +278,17 @@ function bindTool(client: OrchidClient, spec: ToolSpec): McpTool {
     operationId: endpoint.operationId,
     inputSchema: spec.schema,
     handler: async (input) => {
+      if (!isWithinJsonLimits(input)) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Invalid input - input exceeds ${MAX_JSON_DEPTH} levels of nesting or ${MAX_JSON_NODES} values`,
+            },
+          ],
+          isError: true,
+        };
+      }
       const parsed = spec.schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);

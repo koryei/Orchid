@@ -6,7 +6,8 @@
  * function serves all of them and the typed surface is declared separately so
  * it costs nothing at runtime. Uses only Web Standards: `fetch`, `URL`,
  * `Headers` and `AbortController`. Retries, timeouts, abort propagation and
- * single-flight OAuth refresh live in `./http`.
+ * single-flight OAuth refresh live in `./http`, hostile-input refusal lives in
+ * `./guard`.
  */
 import {
   ApiError,
@@ -18,6 +19,7 @@ import {
 } from "./http";
 import type { QueryResult } from "./query";
 import { ROWS, fill, kindOf, methodName } from "./endpoints";
+import { buildRequestUrl, normalizeBaseUrl } from "./guard";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -273,7 +275,8 @@ class OrchidClientBase {
   private readonly transport: HttpTransport;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = base.origin === "https://management.azure.com" ? DEFAULT_BASE_URL : base.origin;
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.transport = new HttpTransport({
       fetch: options.fetch,
@@ -286,23 +289,14 @@ class OrchidClientBase {
     });
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Refuses absolute or scheme-relative paths, origin overrides, embedded
+   * credentials, control characters and prototype-polluting query keys.
+   */
   buildUrl(path: string, query?: Query): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query ?? EMPTY)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url;
+    return buildRequestUrl(this.baseUrl, path, this.apiVersion, query ?? EMPTY);
   }
 
   /** Perform one request against a path template resolved from `scope`. */
