@@ -117,7 +117,9 @@ export class AirbyteApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** Upper bound applied to any server-provided `Retry-After` hint. */
+const MAX_RETRY_AFTER_MS = 5000;
+const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "http://localhost:8000/api";
 
 /**
@@ -162,6 +164,34 @@ function isRetryable(err: unknown): boolean {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Parses a `Retry-After` header, which is either a delta in seconds or an
+ * HTTP date, into a bounded millisecond delay. Returns `undefined` when the
+ * header is absent or unparseable.
+ */
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    if (seconds < 0) {
+      return undefined;
+    }
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  const delta = date - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_RETRY_AFTER_MS) : 0;
 }
 
 /** Typed client for the Airbyte Configuration API. */
@@ -255,9 +285,11 @@ export class AirbyteClient {
         response.status,
         parsed
       );
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
+      if (RETRYABLE_STATUS.has(response.status)) {
+        const hinted = parseRetryAfter(response.headers.get("Retry-After"));
+        if (hinted !== undefined) {
+          error.retryAfterMs = hinted;
+        }
       }
       throw error;
     } finally {
