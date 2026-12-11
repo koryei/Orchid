@@ -60,7 +60,7 @@ describe("OrchidClient", () => {
   test("listSiteDiagnosticCategories hits the diagnostics path with api-version", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [{ name: "availability" }] }));
     const client = new OrchidClient({ fetch });
-    const result = await client.listSiteDiagnosticCategories(scope);
+    const result = (await client.listSiteDiagnosticCategories(scope)) as { value: { name: string }[] };
     expect(result.value[0]?.name).toBe("availability");
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
@@ -167,18 +167,15 @@ describe("OrchidClient", () => {
   });
 
   test("rejects non-http protocols and missing path parameters", () => {
-    const client = new OrchidClient({ baseUrl: "ftp://example.test" });
-    expect(() => client.buildUrl("/subscriptions")).toThrow("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" })).toThrow("Unsupported protocol");
     const ok = new OrchidClient({ fetch: mockFetch(() => json({})).fetch });
     expect(() =>
       ok.listSiteDetectorResponses({ subscriptionId: "", resourceGroupName: "rg", siteName: "app" })
     ).toThrow("Missing required path parameter");
   });
 
-  test("rejects CRLF header injection", async () => {
-    const { fetch } = mockFetch(() => json({}));
-    const client = new OrchidClient({ fetch, headers: { "X-Evil": "a\r\nb" } });
-    await expect(client.listSiteDetectorResponses(scope)).rejects.toThrow("CRLF");
+  test("rejects CRLF header injection at construction time", () => {
+    expect(() => new OrchidClient({ headers: { "X-Evil": "a\r\nb" } })).toThrow("CRLF");
   });
 });
 
@@ -227,7 +224,7 @@ describe("MCP server", () => {
       analysisName: "appanalysis",
     });
     expect(failure.isError).toBe(true);
-    expect(failure.content[0]?.text.startsWith("401:")).toBe(true);
+    expect(failure.content[0]?.text.startsWith("HTTP 401")).toBe(true);
   });
 
   test("unknown tools return an error result while listTools stays complete", async () => {
