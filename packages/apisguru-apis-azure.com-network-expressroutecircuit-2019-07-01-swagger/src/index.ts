@@ -1,5 +1,7 @@
 export {
   ApiError,
+  AbortError,
+  TimeoutError,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
@@ -48,6 +50,13 @@ export {
   type SubscriptionParams,
   type TagsObject,
 } from "./client";
+
+export {
+  SingleFlightTokenSource,
+  assertSafeToken,
+  createAuthorizedFetch,
+  type TokenSourceOptions,
+} from "./auth";
 
 export {
   MCP_SERVER,

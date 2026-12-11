@@ -349,7 +349,7 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, timeouts and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
@@ -416,6 +416,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when the per-attempt timeout aborts a request. */
+export class TimeoutError extends Error {
+  constructor(ms: number) {
+    super(`Request timed out after ${ms}ms`);
+    this.name = "TimeoutError";
+  }
+}
+
+/** Error thrown when the caller's AbortSignal cancels a request. */
+export class AbortError extends Error {
+  constructor() {
+    super("Request aborted by caller");
+    this.name = "AbortError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
@@ -423,6 +439,7 @@ const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const MAX_BODY_DEPTH = 64;
 const MAX_QUERY_LENGTH = 8192;
+const MAX_RETRY_AFTER_MS = 2_000;
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /** Strip CRLF and other control characters, refusing header injection. */
@@ -507,6 +524,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Parse a JSON body, tolerating the empty payloads ARM returns for 204/202. */
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -556,8 +574,7 @@ function deepSafeClone(value: unknown, depth = 0, budget = { nodes: 0 }): unknow
 
 /** Serialize a request body after sanitizing it against prototype pollution. */
 function serializeBody(body: unknown): string {
-  const safe = deepSafeClone(body);
-  const text = JSON.stringify(safe);
+  const text = JSON.stringify(deepSafeClone(body));
   return text === undefined ? "null" : text;
 }
 
@@ -573,7 +590,7 @@ function sanitizeQueryValue(value: QueryValue, key: string): string {
   return text;
 }
 
-function resourceGroupBase(params: ResourceGroupParams, apiVersion: string): string {
+function resourceGroupBase(params: ResourceGroupParams): string {
   return (
     `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
     `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
@@ -581,12 +598,12 @@ function resourceGroupBase(params: ResourceGroupParams, apiVersion: string): str
   );
 }
 
-function circuitPath(params: CircuitParams, apiVersion: string): string {
-  return `${resourceGroupBase(params, apiVersion)}/${encodeSegment(params.circuitName, "circuitName")}`;
+function circuitPath(params: CircuitParams): string {
+  return `${resourceGroupBase(params)}/${encodeSegment(params.circuitName, "circuitName")}`;
 }
 
-function peeringPath(params: PeeringParams, apiVersion: string): string {
-  return `${circuitPath(params, apiVersion)}/peerings/${encodeSegment(params.peeringName, "peeringName")}`;
+function peeringPath(params: PeeringParams): string {
+  return `${circuitPath(params)}/peerings/${encodeSegment(params.peeringName, "peeringName")}`;
 }
 
 /**
@@ -693,7 +710,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitListResult> {
     return this.request<ExpressRouteCircuitListResult>(
       "GET",
-      resourceGroupBase(params, this.apiVersion),
+      resourceGroupBase(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -707,7 +724,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuit> {
     return this.request<ExpressRouteCircuit>(
       "GET",
-      circuitPath(params, this.apiVersion),
+      circuitPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -722,7 +739,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuit> {
     return this.request<ExpressRouteCircuit>(
       "PUT",
-      circuitPath(params, this.apiVersion),
+      circuitPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       body,
       options
@@ -737,7 +754,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuit> {
     return this.request<ExpressRouteCircuit>(
       "PATCH",
-      circuitPath(params, this.apiVersion),
+      circuitPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       body,
       options
@@ -751,7 +768,7 @@ export class OrchidClient {
   ): Promise<undefined> {
     return this.request<undefined>(
       "DELETE",
-      circuitPath(params, this.apiVersion),
+      circuitPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -765,7 +782,7 @@ export class OrchidClient {
   ): Promise<AuthorizationListResult> {
     return this.request<AuthorizationListResult>(
       "GET",
-      `${circuitPath(params, this.apiVersion)}/authorizations`,
+      `${circuitPath(params)}/authorizations`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -822,7 +839,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitPeeringListResult> {
     return this.request<ExpressRouteCircuitPeeringListResult>(
       "GET",
-      `${circuitPath(params, this.apiVersion)}/peerings`,
+      `${circuitPath(params)}/peerings`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -836,7 +853,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitPeering> {
     return this.request<ExpressRouteCircuitPeering>(
       "GET",
-      peeringPath(params, this.apiVersion),
+      peeringPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -851,7 +868,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitPeering> {
     return this.request<ExpressRouteCircuitPeering>(
       "PUT",
-      peeringPath(params, this.apiVersion),
+      peeringPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       body,
       options
@@ -865,7 +882,7 @@ export class OrchidClient {
   ): Promise<undefined> {
     return this.request<undefined>(
       "DELETE",
-      peeringPath(params, this.apiVersion),
+      peeringPath(params),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -879,7 +896,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitsArpTableListResult> {
     return this.request<ExpressRouteCircuitsArpTableListResult>(
       "POST",
-      `${peeringPath(params, this.apiVersion)}/arpTables/${encodeSegment(params.devicePath, "devicePath")}`,
+      `${peeringPath(params)}/arpTables/${encodeSegment(params.devicePath, "devicePath")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -893,7 +910,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitsRoutesTableListResult> {
     return this.request<ExpressRouteCircuitsRoutesTableListResult>(
       "POST",
-      `${peeringPath(params, this.apiVersion)}/routeTables/${encodeSegment(params.devicePath, "devicePath")}`,
+      `${peeringPath(params)}/routeTables/${encodeSegment(params.devicePath, "devicePath")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -907,7 +924,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitsRoutesTableSummaryListResult> {
     return this.request<ExpressRouteCircuitsRoutesTableSummaryListResult>(
       "POST",
-      `${peeringPath(params, this.apiVersion)}/routeTablesSummary/${encodeSegment(params.devicePath, "devicePath")}`,
+      `${peeringPath(params)}/routeTablesSummary/${encodeSegment(params.devicePath, "devicePath")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -921,7 +938,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitStats> {
     return this.request<ExpressRouteCircuitStats>(
       "GET",
-      `${peeringPath(params, this.apiVersion)}/stats`,
+      `${peeringPath(params)}/stats`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -935,7 +952,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitStats> {
     return this.request<ExpressRouteCircuitStats>(
       "GET",
-      `${circuitPath(params, this.apiVersion)}/stats`,
+      `${circuitPath(params)}/stats`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -949,7 +966,7 @@ export class OrchidClient {
   ): Promise<ExpressRouteCircuitConnectionListResult> {
     return this.request<ExpressRouteCircuitConnectionListResult>(
       "GET",
-      `${peeringPath(params, this.apiVersion)}/connections`,
+      `${peeringPath(params)}/connections`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -1006,7 +1023,7 @@ export class OrchidClient {
   ): Promise<PeerExpressRouteCircuitConnectionListResult> {
     return this.request<PeerExpressRouteCircuitConnectionListResult>(
       "GET",
-      `${peeringPath(params, this.apiVersion)}/peerConnections`,
+      `${peeringPath(params)}/peerConnections`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -1020,7 +1037,7 @@ export class OrchidClient {
   ): Promise<PeerExpressRouteCircuitConnection> {
     return this.request<PeerExpressRouteCircuitConnection>(
       "GET",
-      `${peeringPath(params, this.apiVersion)}/peerConnections/${encodeSegment(params.connectionName, "connectionName")}`,
+      `${peeringPath(params)}/peerConnections/${encodeSegment(params.connectionName, "connectionName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -1028,17 +1045,14 @@ export class OrchidClient {
   }
 
   private authorizationPath(params: AuthorizationParams): string {
-    return `${circuitPath(params, this.apiVersion)}/authorizations/${encodeSegment(
+    return `${circuitPath(params)}/authorizations/${encodeSegment(
       params.authorizationName,
       "authorizationName"
     )}`;
   }
 
   private connectionPath(params: ConnectionParams): string {
-    return `${peeringPath(params, this.apiVersion)}/connections/${encodeSegment(
-      params.connectionName,
-      "connectionName"
-    )}`;
+    return `${peeringPath(params)}/connections/${encodeSegment(params.connectionName, "connectionName")}`;
   }
 
   private async request<T>(
@@ -1053,11 +1067,18 @@ export class OrchidClient {
     const extraHeaders = Object.entries(this.headers).map(
       ([key, value]) => [sanitizeHeaderName(key), sanitizeHeaderValue(value)] as const
     );
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      const canRetry = attempt < this.maxRetries;
+      if (options.signal?.aborted) {
+        throw new AbortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1077,12 +1098,11 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
         if (response.ok) {
-          return parsed as T;
+          return parseBody(text, true) as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const parsed = parseBody(text, false);
+        if (RETRYABLE_STATUS.has(response.status) && canRetry) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1091,29 +1111,27 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
+        if (options.signal?.aborted) {
+          throw new AbortError();
+        }
+        const failure = timedOut ? new TimeoutError(this.timeoutMs) : error;
+        if (canRetry) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw failure;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const header = (response.headers.get("Retry-After") ?? "0").trim();
     const retryAfter = /^\d+$/.test(header) ? Number(header) : 0;
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
