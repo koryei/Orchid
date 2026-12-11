@@ -3,12 +3,13 @@
  * (`apisguru-apis-onsched.com-consumer-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All untrusted input (path parameters, query values, headers, JSON bodies,
- * base URLs) passes through the hardening helpers in `./guard`.
+ * Every operation is one short row of a table; the typed methods, the
+ * `SDK_ENDPOINTS` manifest and the MCP catalogue are all derived from it.
+ * Untrusted input (path parameters, query values, headers, JSON bodies, base
+ * URLs) passes through the hardening helpers in `./guard`.
  */
 import {
   assertNoControlChars,
-  assertSafeKey,
   assertSafeStructure,
   isDangerousKey,
   redact,
@@ -22,51 +23,64 @@ export type EndpointSpec = {
   readonly operationId: string;
 };
 
+/** Path prefix shared by every operation of the document. */
+const BASE_PATH = "/consumer/v1";
+
+/**
+ * One operation: operation id, HTTP verb, path suffix and argument shape.
+ * The shape lists the arguments in call order using one character each:
+ * `p` for a path value, `q` for the query object and `b` for the JSON body.
+ * The optional `RequestOptions` object always comes last.
+ */
+type Row = readonly [string, string, string, string];
+
+const ROWS = [
+  ["listAppointments", "GET", "/appointments", "q"],
+  ["createAppointment", "POST", "/appointments", "bq"],
+  ["getAppointmentBookingFields", "GET", "/appointments/bookingfields", "q"],
+  ["getAppointmentCustomFields", "GET", "/appointments/customfields", "q"],
+  ["deleteAppointment", "DELETE", "/appointments/{id}", "p"],
+  ["getAppointment", "GET", "/appointments/{id}", "p"],
+  ["bookAppointment", "PUT", "/appointments/{id}/book", "pb"],
+  ["cancelAppointment", "PUT", "/appointments/{id}/cancel", "p"],
+  ["confirmAppointment", "PUT", "/appointments/{id}/confirm", "pq"],
+  ["setAppointmentNoShow", "PUT", "/appointments/{id}/noshow", "pb"],
+  ["rescheduleAppointment", "PUT", "/appointments/{id}/reschedule", "pb"],
+  ["reserveAppointment", "PUT", "/appointments/{id}/reserve", "pbq"],
+  ["getAvailability", "GET", "/availability/{serviceId}/{startDate}/{endDate}", "pq"],
+  ["getAvailableDays", "GET", "/availability/{serviceId}/{startDate}/{endDate}/days", "pq"],
+  ["getUnavailableTimes", "GET", "/availability/{serviceId}/{startDate}/{endDate}/unavailable", "pq"],
+  ["listCustomers", "GET", "/customers", "q"],
+  ["createCustomer", "POST", "/customers", "b"],
+  ["getCustomerBookingFields", "GET", "/customers/bookingfields", "q"],
+  ["listCountries", "GET", "/customers/countries", ""],
+  ["getCustomerCustomFields", "GET", "/customers/customfields", "q"],
+  ["listStates", "GET", "/customers/states", "q"],
+  ["deleteCustomer", "DELETE", "/customers/{id}", "p"],
+  ["getCustomer", "GET", "/customers/{id}", "p"],
+  ["updateCustomer", "PUT", "/customers/{id}", "pb"],
+  ["listLocations", "GET", "/locations", "q"],
+  ["getLocation", "GET", "/locations/{id}", "p"],
+  ["listResourceGroups", "GET", "/resourcegroups", "q"],
+  ["getResourceGroup", "GET", "/resourcegroups/{id}", "p"],
+  ["listResources", "GET", "/resources", "q"],
+  ["getResource", "GET", "/resources/{id}", "p"],
+  ["getResourceServices", "GET", "/resources/{id}/services", "pq"],
+  ["listServiceGroups", "GET", "/servicegroups", "q"],
+  ["getServiceGroup", "GET", "/servicegroups/{id}", "p"],
+  ["listServices", "GET", "/services", "q"],
+  ["getServiceAllocation", "GET", "/services/allocations/{id}", "p"],
+  ["getService", "GET", "/services/{id}", "p"],
+  ["listServiceAllocations", "GET", "/services/{id}/allocations", "pq"],
+  ["listServiceResources", "GET", "/services/{id}/resources", "pq"],
+] as const satisfies readonly Row[];
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/consumer/v1/appointments", operationId: "listAppointments" },
-  { method: "POST", path: "/consumer/v1/appointments", operationId: "createAppointment" },
-  { method: "GET", path: "/consumer/v1/appointments/bookingfields", operationId: "getAppointmentBookingFields" },
-  { method: "GET", path: "/consumer/v1/appointments/customfields", operationId: "getAppointmentCustomFields" },
-  { method: "DELETE", path: "/consumer/v1/appointments/{id}", operationId: "deleteAppointment" },
-  { method: "GET", path: "/consumer/v1/appointments/{id}", operationId: "getAppointment" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/book", operationId: "bookAppointment" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/cancel", operationId: "cancelAppointment" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/confirm", operationId: "confirmAppointment" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/noshow", operationId: "setAppointmentNoShow" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/reschedule", operationId: "rescheduleAppointment" },
-  { method: "PUT", path: "/consumer/v1/appointments/{id}/reserve", operationId: "reserveAppointment" },
-  { method: "GET", path: "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}", operationId: "getAvailability" },
-  { method: "GET", path: "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}/days", operationId: "getAvailableDays" },
-  {
-    method: "GET",
-    path: "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}/unavailable",
-    operationId: "getUnavailableTimes",
-  },
-  { method: "GET", path: "/consumer/v1/customers", operationId: "listCustomers" },
-  { method: "POST", path: "/consumer/v1/customers", operationId: "createCustomer" },
-  { method: "GET", path: "/consumer/v1/customers/bookingfields", operationId: "getCustomerBookingFields" },
-  { method: "GET", path: "/consumer/v1/customers/countries", operationId: "listCountries" },
-  { method: "GET", path: "/consumer/v1/customers/customfields", operationId: "getCustomerCustomFields" },
-  { method: "GET", path: "/consumer/v1/customers/states", operationId: "listStates" },
-  { method: "DELETE", path: "/consumer/v1/customers/{id}", operationId: "deleteCustomer" },
-  { method: "GET", path: "/consumer/v1/customers/{id}", operationId: "getCustomer" },
-  { method: "PUT", path: "/consumer/v1/customers/{id}", operationId: "updateCustomer" },
-  { method: "GET", path: "/consumer/v1/locations", operationId: "listLocations" },
-  { method: "GET", path: "/consumer/v1/locations/{id}", operationId: "getLocation" },
-  { method: "GET", path: "/consumer/v1/resourcegroups", operationId: "listResourceGroups" },
-  { method: "GET", path: "/consumer/v1/resourcegroups/{id}", operationId: "getResourceGroup" },
-  { method: "GET", path: "/consumer/v1/resources", operationId: "listResources" },
-  { method: "GET", path: "/consumer/v1/resources/{id}", operationId: "getResource" },
-  { method: "GET", path: "/consumer/v1/resources/{id}/services", operationId: "getResourceServices" },
-  { method: "GET", path: "/consumer/v1/servicegroups", operationId: "listServiceGroups" },
-  { method: "GET", path: "/consumer/v1/servicegroups/{id}", operationId: "getServiceGroup" },
-  { method: "GET", path: "/consumer/v1/services", operationId: "listServices" },
-  { method: "GET", path: "/consumer/v1/services/allocations/{id}", operationId: "getServiceAllocation" },
-  { method: "GET", path: "/consumer/v1/services/{id}", operationId: "getService" },
-  { method: "GET", path: "/consumer/v1/services/{id}/allocations", operationId: "listServiceAllocations" },
-  { method: "GET", path: "/consumer/v1/services/{id}/resources", operationId: "listServiceResources" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => ({
+  method: row[1],
+  path: BASE_PATH + row[2],
+  operationId: row[0],
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -248,6 +262,13 @@ export type UnavailableTime = {
   [key: string]: unknown;
 };
 
+/** Unavailability explanation envelope. */
+export type UnavailableTimes = {
+  object?: string;
+  url?: string;
+  unavailableTimes?: UnavailableTime[];
+};
+
 /** Constructor options for {@link OrchidClient}. */
 export type ClientOptions = {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -287,15 +308,21 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://sandbox-api.onsched.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([^}]+)\}/g;
-const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 const MAX_RETRY_DELAY_MS = 2_000;
 const ABORTED_MESSAGE = "Request aborted";
 
-/** True when the caller signal has already fired (kept out of narrowing scopes). */
+/** True when the caller signal has already fired. */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
+}
+
+function isHttpProtocol(protocol: string): boolean {
+  return protocol === "https:" || protocol === "http:";
+}
+
+function isRetryable(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 /**
@@ -310,7 +337,7 @@ function parseBaseUrl(baseUrl: string): URL {
   } catch {
     throw new Error("Invalid base URL");
   }
-  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+  if (!isHttpProtocol(parsed.protocol)) {
     throw new Error(`Unsupported protocol: ${parsed.protocol}`);
   }
   if (parsed.username !== "" || parsed.password !== "") {
@@ -322,14 +349,12 @@ function parseBaseUrl(baseUrl: string): URL {
   return parsed;
 }
 
-function fillPath(template: string, params?: Record<string, PathValue>): string {
-  if (params !== undefined) {
-    for (const key of Object.keys(params)) {
-      assertSafeKey(key);
-    }
-  }
+/** Fill `{name}` placeholders from an ordered list of already-validated values. */
+function fillPath(template: string, values: readonly PathValue[]): string {
+  let index = 0;
   return template.replace(PATH_PARAM, (_match: string, key: string) => {
-    const value = params?.[key];
+    const value = values[index];
+    index += 1;
     if (value === undefined || value === null) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
@@ -622,14 +647,29 @@ export type CustomerCustomFieldsParams = {
   leadQuestions?: boolean;
 };
 
+/** Operation ids of the table. */
+type OperationId = (typeof ROWS)[number][0];
+
+/** Shape of one generated SDK method: every argument is passed through. */
+type SdkMethod = (...args: unknown[]) => Promise<unknown>;
+
+/** Generated methods keyed by operation id. */
+type SdkMethods = { [K in OperationId]: SdkMethod };
+
+/** Per-request extras accepted by the shared dispatcher. */
+type SendOptions = {
+  pathValues: readonly PathValue[];
+  query?: Record<string, QueryValue> | undefined;
+  body?: unknown;
+  signal?: AbortSignal | undefined;
+};
+
 /**
- * Typed client for the OnSched Consumer API.
- *
- * @example
- * const client = new OrchidClient({ accessToken: process.env.ONSCHED_TOKEN });
- * const availability = await client.getAvailability("42", "2024-05-01", "2024-05-07");
+ * Core client: transport, retries, OAuth refresh collapsing and URL safety.
+ * The per-operation methods are generated from {@link ROWS} onto the
+ * prototype, so the public type is `ClientCore & SdkMethods`.
  */
-export class OrchidClient {
+class ClientCore {
   readonly baseUrl: string;
   private readonly accessToken: string | undefined;
   private readonly tokenProvider: (() => Promise<string> | string) | undefined;
@@ -671,7 +711,7 @@ export class OrchidClient {
     const base = parseBaseUrl(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base.origin}${relative}`);
-    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+    if (!isHttpProtocol(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== base.origin) {
@@ -690,347 +730,6 @@ export class OrchidClient {
     return url;
   }
 
-  /** GET /consumer/v1/appointments */
-  listAppointments(params: ListAppointmentsParams = {}, options: RequestOptions = {}): Promise<ListEnvelope<Appointment>> {
-    return this.send("GET", "/consumer/v1/appointments", { query: params, signal: options.signal });
-  }
-
-  /** POST /consumer/v1/appointments */
-  createAppointment(
-    body: AppointmentInitialInput,
-    params: { completeBooking?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Appointment> {
-    return this.send("POST", "/consumer/v1/appointments", {
-      query: params,
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/appointments/bookingfields */
-  getAppointmentBookingFields(
-    params: { locationId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send("GET", "/consumer/v1/appointments/bookingfields", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/appointments/customfields */
-  getAppointmentCustomFields(
-    params: { locationId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send("GET", "/consumer/v1/appointments/customfields", { query: params, signal: options.signal });
-  }
-
-  /** DELETE /consumer/v1/appointments/{id} */
-  deleteAppointment(id: string, options: RequestOptions = {}): Promise<Appointment> {
-    return this.send("DELETE", "/consumer/v1/appointments/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/appointments/{id} */
-  getAppointment(id: string, options: RequestOptions = {}): Promise<Appointment> {
-    return this.send("GET", "/consumer/v1/appointments/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/book */
-  bookAppointment(id: string, body: AppointmentBookInput = {}, options: RequestOptions = {}): Promise<Appointment> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/book", {
-      pathParams: { id },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/cancel */
-  cancelAppointment(id: string, options: RequestOptions = {}): Promise<Appointment> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/cancel", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/confirm */
-  confirmAppointment(id: number, params: { undo?: boolean } = {}, options: RequestOptions = {}): Promise<void> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/confirm", {
-      pathParams: { id },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/noshow */
-  setAppointmentNoShow(
-    id: number,
-    body: AppointmentNoShowInput = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/noshow", {
-      pathParams: { id },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/reschedule */
-  rescheduleAppointment(
-    id: string,
-    body: AppointmentRescheduleInput,
-    options: RequestOptions = {}
-  ): Promise<Appointment> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/reschedule", {
-      pathParams: { id },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/appointments/{id}/reserve */
-  reserveAppointment(
-    id: string,
-    body: AppointmentReserveInput = {},
-    params: { sendNotifications?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send("PUT", "/consumer/v1/appointments/{id}/reserve", {
-      pathParams: { id },
-      query: params,
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/availability/{serviceId}/{startDate}/{endDate} */
-  getAvailability(
-    serviceId: string,
-    startDate: string,
-    endDate: string,
-    params: AvailabilityParams = {},
-    options: RequestOptions = {}
-  ): Promise<Availability> {
-    return this.send("GET", "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}", {
-      pathParams: { serviceId, startDate, endDate },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/availability/{serviceId}/{startDate}/{endDate}/days */
-  getAvailableDays(
-    serviceId: string,
-    startDate: string,
-    endDate: string,
-    params: AvailabilityDaysParams = {},
-    options: RequestOptions = {}
-  ): Promise<AvailabilityDay> {
-    return this.send("GET", "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}/days", {
-      pathParams: { serviceId, startDate, endDate },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/availability/{serviceId}/{startDate}/{endDate}/unavailable */
-  getUnavailableTimes(
-    serviceId: string,
-    startDate: string,
-    endDate: string,
-    params: UnavailableTimesParams = {},
-    options: RequestOptions = {}
-  ): Promise<{ object?: string; url?: string; unavailableTimes?: UnavailableTime[] }> {
-    return this.send("GET", "/consumer/v1/availability/{serviceId}/{startDate}/{endDate}/unavailable", {
-      pathParams: { serviceId, startDate, endDate },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/customers */
-  listCustomers(params: ListCustomersParams = {}, options: RequestOptions = {}): Promise<ListEnvelope<Customer>> {
-    return this.send("GET", "/consumer/v1/customers", { query: params, signal: options.signal });
-  }
-
-  /** POST /consumer/v1/customers */
-  createCustomer(body: CustomerInput, options: RequestOptions = {}): Promise<Customer> {
-    return this.send("POST", "/consumer/v1/customers", { body, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/customers/bookingfields */
-  getCustomerBookingFields(
-    params: { locationId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send("GET", "/consumer/v1/customers/bookingfields", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/customers/countries */
-  listCountries(options: RequestOptions = {}): Promise<Country[]> {
-    return this.send("GET", "/consumer/v1/customers/countries", { signal: options.signal });
-  }
-
-  /** GET /consumer/v1/customers/customfields */
-  getCustomerCustomFields(
-    params: CustomerCustomFieldsParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send("GET", "/consumer/v1/customers/customfields", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/customers/states */
-  listStates(params: { country?: string } = {}, options: RequestOptions = {}): Promise<State[]> {
-    return this.send("GET", "/consumer/v1/customers/states", { query: params, signal: options.signal });
-  }
-
-  /** DELETE /consumer/v1/customers/{id} */
-  deleteCustomer(id: string, options: RequestOptions = {}): Promise<void> {
-    return this.send("DELETE", "/consumer/v1/customers/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/customers/{id} */
-  getCustomer(id: string, options: RequestOptions = {}): Promise<Customer> {
-    return this.send("GET", "/consumer/v1/customers/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** PUT /consumer/v1/customers/{id} */
-  updateCustomer(id: string, body: CustomerUpdateInput, options: RequestOptions = {}): Promise<void> {
-    return this.send("PUT", "/consumer/v1/customers/{id}", {
-      pathParams: { id },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/locations */
-  listLocations(params: ListLocationsParams = {}, options: RequestOptions = {}): Promise<ListEnvelope<Location>> {
-    return this.send("GET", "/consumer/v1/locations", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/locations/{id} */
-  getLocation(id: string, options: RequestOptions = {}): Promise<Location> {
-    return this.send("GET", "/consumer/v1/locations/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/resourcegroups */
-  listResourceGroups(
-    params: ListResourceGroupsParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnvelope<ResourceGroup>> {
-    return this.send("GET", "/consumer/v1/resourcegroups", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/resourcegroups/{id} */
-  getResourceGroup(id: string, options: RequestOptions = {}): Promise<ResourceGroup> {
-    return this.send("GET", "/consumer/v1/resourcegroups/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/resources */
-  listResources(params: ListResourcesParams = {}, options: RequestOptions = {}): Promise<ListEnvelope<Resource>> {
-    return this.send("GET", "/consumer/v1/resources", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/resources/{id} */
-  getResource(id: number, options: RequestOptions = {}): Promise<Resource> {
-    return this.send("GET", "/consumer/v1/resources/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/resources/{id}/services */
-  getResourceServices(
-    id: number,
-    params: ResourceServicesParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnvelope<Service>> {
-    return this.send("GET", "/consumer/v1/resources/{id}/services", {
-      pathParams: { id },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/servicegroups */
-  listServiceGroups(
-    params: ListServiceGroupsParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnvelope<ServiceGroup>> {
-    return this.send("GET", "/consumer/v1/servicegroups", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/servicegroups/{id} */
-  getServiceGroup(id: number, options: RequestOptions = {}): Promise<ServiceGroup> {
-    return this.send("GET", "/consumer/v1/servicegroups/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/services */
-  listServices(params: ListServicesParams = {}, options: RequestOptions = {}): Promise<ListEnvelope<Service>> {
-    return this.send("GET", "/consumer/v1/services", { query: params, signal: options.signal });
-  }
-
-  /** GET /consumer/v1/services/allocations/{id} */
-  getServiceAllocation(id: string, options: RequestOptions = {}): Promise<ServiceAllocation> {
-    return this.send("GET", "/consumer/v1/services/allocations/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/services/{id} */
-  getService(id: number, options: RequestOptions = {}): Promise<Service> {
-    return this.send("GET", "/consumer/v1/services/{id}", {
-      pathParams: { id },
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/services/{id}/allocations */
-  listServiceAllocations(
-    id: string,
-    params: ListServiceAllocationsParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnvelope<ServiceAllocation>> {
-    return this.send("GET", "/consumer/v1/services/{id}/allocations", {
-      pathParams: { id },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
-  /** GET /consumer/v1/services/{id}/resources */
-  listServiceResources(
-    id: string,
-    params: ServiceResourcesParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnvelope<Resource>> {
-    return this.send("GET", "/consumer/v1/services/{id}/resources", {
-      pathParams: { id },
-      query: params,
-      signal: options.signal,
-    });
-  }
-
   /**
    * Resolve the bearer token, collapsing concurrent refreshes into a single
    * in-flight provider call so parallel requests cannot race the OAuth flow.
@@ -1047,17 +746,9 @@ export class OrchidClient {
     return this.refreshInFlight;
   }
 
-  private async send<T>(
-    method: string,
-    pathTemplate: string,
-    opts: {
-      pathParams?: Record<string, PathValue>;
-      query?: Record<string, QueryValue>;
-      body?: unknown;
-      signal?: AbortSignal;
-    } = {}
-  ): Promise<T> {
-    const path = fillPath(pathTemplate, opts.pathParams);
+  /** Shared dispatcher: build the URL, send, retry and decode. */
+  async send<T>(method: string, pathTemplate: string, opts: SendOptions): Promise<T> {
+    const path = fillPath(pathTemplate, opts.pathValues);
     const url = this.buildUrl(path, opts.query);
     const callerSignal = opts.signal;
     let lastError: unknown = null;
@@ -1101,7 +792,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (isRetryable(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt), callerSignal);
           continue;
         }
@@ -1131,7 +822,8 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  /** Delay before the next attempt, honouring `Retry-After` when usable. */
+  retryDelay(response: Response, attempt: number): number {
     const header = response.headers.get("Retry-After");
     let retryAfterSeconds = 0;
     if (header !== null) {
@@ -1151,6 +843,47 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** Count `{name}` placeholders in a path template. */
+function countPlaceholders(template: string): number {
+  return template.split("{").length - 1;
+}
+
+const PROTOTYPE: Record<string, unknown> = ClientCore.prototype as unknown as Record<string, unknown>;
+
+for (const [operationId, method, suffix, shape] of ROWS) {
+  const template = BASE_PATH + suffix;
+  const pathCount = countPlaceholders(template);
+  PROTOTYPE[operationId] = function (this: ClientCore, ...args: unknown[]): Promise<unknown> {
+    let index = 0;
+    const pathValues: PathValue[] = [];
+    if (shape.includes("p")) {
+      for (let slot = 0; slot < pathCount; slot += 1) {
+        pathValues.push(args[index] as PathValue);
+        index += 1;
+      }
+    }
+    let query: Record<string, QueryValue> | undefined;
+    let body: unknown;
+    for (const kind of shape) {
+      if (kind === "q") {
+        query = (args[index] as Record<string, QueryValue> | undefined) ?? {};
+        index += 1;
+      } else if (kind === "b") {
+        body = args[index];
+        index += 1;
+      }
+    }
+    const options = (args[index] as RequestOptions | undefined) ?? {};
+    return this.send(method, template, { pathValues, query, body, signal: options.signal });
+  };
+}
+
+/** Typed client for the OnSched Consumer API. */
+export type OrchidClient = ClientCore & SdkMethods;
+
+/** Constructor of {@link OrchidClient}. */
+export const OrchidClient = ClientCore as unknown as new (options?: ClientOptions) => OrchidClient;
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
