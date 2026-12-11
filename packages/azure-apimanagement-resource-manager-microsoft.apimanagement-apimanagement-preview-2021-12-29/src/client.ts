@@ -73,11 +73,7 @@ export interface ClientOptions {
 }
 
 /** Path parameters that may be supplied by the client instead of each call. */
-export const SERVICE_SCOPE_PARAMS: readonly string[] = [
-  "subscriptionId",
-  "resourceGroupName",
-  "serviceName",
-];
+export const SERVICE_SCOPE_PARAMS: readonly string[] = ["subscriptionId", "resourceGroupName", "serviceName"];
 
 /** Service scope shared by every path of the OpenAPI document. */
 export const SERVICE_PATH =
@@ -96,98 +92,89 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2021-12-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2021-12-01-preview";
+const RETRYABLE = [429, 502, 503, 504];
 
-interface OperationSeed {
-  readonly method: string;
-  /** Path after {@link SERVICE_PATH}. */
-  readonly suffix: string;
-  readonly operationId: string;
-  readonly query?: readonly string[];
-  readonly body?: boolean;
-}
+/** `[method, path suffix, operationId, query parameters, hasBody]`. */
+type Seed = readonly [string, string, string, string?, boolean?];
 
-/**
- * Every operation of the OpenAPI document, in document order.
- * `api-version` is supplied by the client for all operations.
- */
-const OPERATION_SEEDS: readonly OperationSeed[] = [
-  { method: "GET", suffix: "/apis", operationId: "Api_ListByService", query: ["$filter", "$top", "$skip", "tags", "expandApiVersionSet"] },
-  { method: "HEAD", suffix: "/apis/{apiId}", operationId: "Api_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}", operationId: "Api_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}", operationId: "Api_CreateOrUpdate", body: true },
-  { method: "PATCH", suffix: "/apis/{apiId}", operationId: "Api_Update", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}", operationId: "Api_Delete", query: ["deleteRevisions"] },
-  { method: "GET", suffix: "/apis/{apiId}/revisions", operationId: "ApiRevision_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "GET", suffix: "/apis/{apiId}/releases", operationId: "ApiRelease_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/releases/{releaseId}", operationId: "ApiRelease_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/releases/{releaseId}", operationId: "ApiRelease_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/releases/{releaseId}", operationId: "ApiRelease_CreateOrUpdate", body: true },
-  { method: "PATCH", suffix: "/apis/{apiId}/releases/{releaseId}", operationId: "ApiRelease_Update", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/releases/{releaseId}", operationId: "ApiRelease_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/operations", operationId: "ApiOperation_ListByApi", query: ["$filter", "$top", "$skip", "tags"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/operations/{operationId}", operationId: "ApiOperation_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/operations/{operationId}", operationId: "ApiOperation_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/operations/{operationId}", operationId: "ApiOperation_CreateOrUpdate", body: true },
-  { method: "PATCH", suffix: "/apis/{apiId}/operations/{operationId}", operationId: "ApiOperation_Update", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/operations/{operationId}", operationId: "ApiOperation_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/operations/{operationId}/policies", operationId: "ApiOperationPolicy_ListByOperation" },
-  { method: "HEAD", suffix: "/apis/{apiId}/operations/{operationId}/policies/{policyId}", operationId: "ApiOperationPolicy_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/operations/{operationId}/policies/{policyId}", operationId: "ApiOperationPolicy_Get", query: ["format"] },
-  { method: "PUT", suffix: "/apis/{apiId}/operations/{operationId}/policies/{policyId}", operationId: "ApiOperationPolicy_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/operations/{operationId}/policies/{policyId}", operationId: "ApiOperationPolicy_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/operations/{operationId}/tags", operationId: "Tag_ListByOperation", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/operations/{operationId}/tags/{tagId}", operationId: "Tag_GetEntityStateByOperation" },
-  { method: "GET", suffix: "/apis/{apiId}/operations/{operationId}/tags/{tagId}", operationId: "Tag_GetByOperation" },
-  { method: "PUT", suffix: "/apis/{apiId}/operations/{operationId}/tags/{tagId}", operationId: "Tag_AssignToOperation" },
-  { method: "DELETE", suffix: "/apis/{apiId}/operations/{operationId}/tags/{tagId}", operationId: "Tag_DetachFromOperation" },
-  { method: "GET", suffix: "/apis/{apiId}/products", operationId: "ApiProduct_ListByApis", query: ["$filter", "$top", "$skip"] },
-  { method: "GET", suffix: "/apis/{apiId}/policies", operationId: "ApiPolicy_ListByApi" },
-  { method: "HEAD", suffix: "/apis/{apiId}/policies/{policyId}", operationId: "ApiPolicy_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/policies/{policyId}", operationId: "ApiPolicy_Get", query: ["format"] },
-  { method: "PUT", suffix: "/apis/{apiId}/policies/{policyId}", operationId: "ApiPolicy_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/policies/{policyId}", operationId: "ApiPolicy_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/schemas", operationId: "ApiSchema_ListByApi", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/schemas/{schemaId}", operationId: "ApiSchema_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/schemas/{schemaId}", operationId: "ApiSchema_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/schemas/{schemaId}", operationId: "ApiSchema_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/schemas/{schemaId}", operationId: "ApiSchema_Delete", query: ["force"] },
-  { method: "GET", suffix: "/apis/{apiId}/diagnostics", operationId: "ApiDiagnostic_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/diagnostics/{diagnosticId}", operationId: "ApiDiagnostic_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/diagnostics/{diagnosticId}", operationId: "ApiDiagnostic_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/diagnostics/{diagnosticId}", operationId: "ApiDiagnostic_CreateOrUpdate", body: true },
-  { method: "PATCH", suffix: "/apis/{apiId}/diagnostics/{diagnosticId}", operationId: "ApiDiagnostic_Update", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/diagnostics/{diagnosticId}", operationId: "ApiDiagnostic_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/issues", operationId: "ApiIssue_ListByService", query: ["$filter", "expandCommentsAttachments", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/issues/{issueId}", operationId: "ApiIssue_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/issues/{issueId}", operationId: "ApiIssue_Get", query: ["expandCommentsAttachments"] },
-  { method: "PUT", suffix: "/apis/{apiId}/issues/{issueId}", operationId: "ApiIssue_CreateOrUpdate", body: true },
-  { method: "PATCH", suffix: "/apis/{apiId}/issues/{issueId}", operationId: "ApiIssue_Update", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/issues/{issueId}", operationId: "ApiIssue_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/issues/{issueId}/comments", operationId: "ApiIssueComment_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/issues/{issueId}/comments/{commentId}", operationId: "ApiIssueComment_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/issues/{issueId}/comments/{commentId}", operationId: "ApiIssueComment_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/issues/{issueId}/comments/{commentId}", operationId: "ApiIssueComment_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/issues/{issueId}/comments/{commentId}", operationId: "ApiIssueComment_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/issues/{issueId}/attachments", operationId: "ApiIssueAttachment_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", operationId: "ApiIssueAttachment_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", operationId: "ApiIssueAttachment_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", operationId: "ApiIssueAttachment_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", operationId: "ApiIssueAttachment_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/tagDescriptions", operationId: "ApiTagDescription_ListByService", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", operationId: "ApiTagDescription_GetEntityTag" },
-  { method: "GET", suffix: "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", operationId: "ApiTagDescription_Get" },
-  { method: "PUT", suffix: "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", operationId: "ApiTagDescription_CreateOrUpdate", body: true },
-  { method: "DELETE", suffix: "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", operationId: "ApiTagDescription_Delete" },
-  { method: "GET", suffix: "/apis/{apiId}/tags", operationId: "Tag_ListByApi", query: ["$filter", "$top", "$skip"] },
-  { method: "HEAD", suffix: "/apis/{apiId}/tags/{tagId}", operationId: "Tag_GetEntityStateByApi" },
-  { method: "GET", suffix: "/apis/{apiId}/tags/{tagId}", operationId: "Tag_GetByApi" },
-  { method: "PUT", suffix: "/apis/{apiId}/tags/{tagId}", operationId: "Tag_AssignToApi" },
-  { method: "DELETE", suffix: "/apis/{apiId}/tags/{tagId}", operationId: "Tag_DetachFromApi" },
-  { method: "GET", suffix: "/apis/{apiId}/operationsByTags", operationId: "Operation_ListByTags", query: ["$filter", "$top", "$skip", "includeNotTaggedOperations"] },
-  { method: "GET", suffix: "/apis/{apiId}?export=true", operationId: "ApiExport_Get", query: ["format"] },
+/** Every operation of the OpenAPI document, in document order. */
+const SEEDS: readonly Seed[] = [
+  ["GET", "/apis", "Api_ListByService", "$filter,$top,$skip,tags,expandApiVersionSet"],
+  ["HEAD", "/apis/{apiId}", "Api_GetEntityTag"],
+  ["GET", "/apis/{apiId}", "Api_Get"],
+  ["PUT", "/apis/{apiId}", "Api_CreateOrUpdate", "", true],
+  ["PATCH", "/apis/{apiId}", "Api_Update", "", true],
+  ["DELETE", "/apis/{apiId}", "Api_Delete", "deleteRevisions"],
+  ["GET", "/apis/{apiId}/revisions", "ApiRevision_ListByService", "$filter,$top,$skip"],
+  ["GET", "/apis/{apiId}/releases", "ApiRelease_ListByService", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/releases/{releaseId}", "ApiRelease_GetEntityTag"],
+  ["GET", "/apis/{apiId}/releases/{releaseId}", "ApiRelease_Get"],
+  ["PUT", "/apis/{apiId}/releases/{releaseId}", "ApiRelease_CreateOrUpdate", "", true],
+  ["PATCH", "/apis/{apiId}/releases/{releaseId}", "ApiRelease_Update", "", true],
+  ["DELETE", "/apis/{apiId}/releases/{releaseId}", "ApiRelease_Delete"],
+  ["GET", "/apis/{apiId}/operations", "ApiOperation_ListByApi", "$filter,$top,$skip,tags"],
+  ["HEAD", "/apis/{apiId}/operations/{operationId}", "ApiOperation_GetEntityTag"],
+  ["GET", "/apis/{apiId}/operations/{operationId}", "ApiOperation_Get"],
+  ["PUT", "/apis/{apiId}/operations/{operationId}", "ApiOperation_CreateOrUpdate", "", true],
+  ["PATCH", "/apis/{apiId}/operations/{operationId}", "ApiOperation_Update", "", true],
+  ["DELETE", "/apis/{apiId}/operations/{operationId}", "ApiOperation_Delete"],
+  ["GET", "/apis/{apiId}/operations/{operationId}/policies", "ApiOperationPolicy_ListByOperation"],
+  ["HEAD", "/apis/{apiId}/operations/{operationId}/policies/{policyId}", "ApiOperationPolicy_GetEntityTag"],
+  ["GET", "/apis/{apiId}/operations/{operationId}/policies/{policyId}", "ApiOperationPolicy_Get", "format"],
+  ["PUT", "/apis/{apiId}/operations/{operationId}/policies/{policyId}", "ApiOperationPolicy_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/operations/{operationId}/policies/{policyId}", "ApiOperationPolicy_Delete"],
+  ["GET", "/apis/{apiId}/operations/{operationId}/tags", "Tag_ListByOperation", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/operations/{operationId}/tags/{tagId}", "Tag_GetEntityStateByOperation"],
+  ["GET", "/apis/{apiId}/operations/{operationId}/tags/{tagId}", "Tag_GetByOperation"],
+  ["PUT", "/apis/{apiId}/operations/{operationId}/tags/{tagId}", "Tag_AssignToOperation"],
+  ["DELETE", "/apis/{apiId}/operations/{operationId}/tags/{tagId}", "Tag_DetachFromOperation"],
+  ["GET", "/apis/{apiId}/products", "ApiProduct_ListByApis", "$filter,$top,$skip"],
+  ["GET", "/apis/{apiId}/policies", "ApiPolicy_ListByApi"],
+  ["HEAD", "/apis/{apiId}/policies/{policyId}", "ApiPolicy_GetEntityTag"],
+  ["GET", "/apis/{apiId}/policies/{policyId}", "ApiPolicy_Get", "format"],
+  ["PUT", "/apis/{apiId}/policies/{policyId}", "ApiPolicy_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/policies/{policyId}", "ApiPolicy_Delete"],
+  ["GET", "/apis/{apiId}/schemas", "ApiSchema_ListByApi", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/schemas/{schemaId}", "ApiSchema_GetEntityTag"],
+  ["GET", "/apis/{apiId}/schemas/{schemaId}", "ApiSchema_Get"],
+  ["PUT", "/apis/{apiId}/schemas/{schemaId}", "ApiSchema_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/schemas/{schemaId}", "ApiSchema_Delete", "force"],
+  ["GET", "/apis/{apiId}/diagnostics", "ApiDiagnostic_ListByService", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/diagnostics/{diagnosticId}", "ApiDiagnostic_GetEntityTag"],
+  ["GET", "/apis/{apiId}/diagnostics/{diagnosticId}", "ApiDiagnostic_Get"],
+  ["PUT", "/apis/{apiId}/diagnostics/{diagnosticId}", "ApiDiagnostic_CreateOrUpdate", "", true],
+  ["PATCH", "/apis/{apiId}/diagnostics/{diagnosticId}", "ApiDiagnostic_Update", "", true],
+  ["DELETE", "/apis/{apiId}/diagnostics/{diagnosticId}", "ApiDiagnostic_Delete"],
+  ["GET", "/apis/{apiId}/issues", "ApiIssue_ListByService", "$filter,expandCommentsAttachments,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/issues/{issueId}", "ApiIssue_GetEntityTag"],
+  ["GET", "/apis/{apiId}/issues/{issueId}", "ApiIssue_Get", "expandCommentsAttachments"],
+  ["PUT", "/apis/{apiId}/issues/{issueId}", "ApiIssue_CreateOrUpdate", "", true],
+  ["PATCH", "/apis/{apiId}/issues/{issueId}", "ApiIssue_Update", "", true],
+  ["DELETE", "/apis/{apiId}/issues/{issueId}", "ApiIssue_Delete"],
+  ["GET", "/apis/{apiId}/issues/{issueId}/comments", "ApiIssueComment_ListByService", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/issues/{issueId}/comments/{commentId}", "ApiIssueComment_GetEntityTag"],
+  ["GET", "/apis/{apiId}/issues/{issueId}/comments/{commentId}", "ApiIssueComment_Get"],
+  ["PUT", "/apis/{apiId}/issues/{issueId}/comments/{commentId}", "ApiIssueComment_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/issues/{issueId}/comments/{commentId}", "ApiIssueComment_Delete"],
+  ["GET", "/apis/{apiId}/issues/{issueId}/attachments", "ApiIssueAttachment_ListByService", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", "ApiIssueAttachment_GetEntityTag"],
+  ["GET", "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", "ApiIssueAttachment_Get"],
+  ["PUT", "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", "ApiIssueAttachment_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/issues/{issueId}/attachments/{attachmentId}", "ApiIssueAttachment_Delete"],
+  ["GET", "/apis/{apiId}/tagDescriptions", "ApiTagDescription_ListByService", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", "ApiTagDescription_GetEntityTag"],
+  ["GET", "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", "ApiTagDescription_Get"],
+  ["PUT", "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", "ApiTagDescription_CreateOrUpdate", "", true],
+  ["DELETE", "/apis/{apiId}/tagDescriptions/{tagDescriptionId}", "ApiTagDescription_Delete"],
+  ["GET", "/apis/{apiId}/tags", "Tag_ListByApi", "$filter,$top,$skip"],
+  ["HEAD", "/apis/{apiId}/tags/{tagId}", "Tag_GetEntityStateByApi"],
+  ["GET", "/apis/{apiId}/tags/{tagId}", "Tag_GetByApi"],
+  ["PUT", "/apis/{apiId}/tags/{tagId}", "Tag_AssignToApi"],
+  ["DELETE", "/apis/{apiId}/tags/{tagId}", "Tag_DetachFromApi"],
+  ["GET", "/apis/{apiId}/operationsByTags", "Operation_ListByTags", "$filter,$top,$skip,includeNotTaggedOperations"],
+  ["GET", "/apis/{apiId}?export=true", "ApiExport_Get", "format"],
 ];
 
 /** Path parameters of a path template, in order of first appearance. */
@@ -202,57 +189,41 @@ export function collectPathParams(path: string): readonly string[] {
   return names;
 }
 
-function humanize(operationId: string): string {
-  return operationId
-    .replace(/_/g, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function toToolName(operationId: string): string {
-  return operationId
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/_+/g, "_")
-    .toLowerCase();
-}
-
-function toMethodName(operationId: string): string {
-  const [head, ...rest] = operationId.split("_");
-  const first = head ? `${head.charAt(0).toLowerCase()}${head.slice(1)}` : "";
-  return `${first}${rest.join("")}`;
-}
-
 /** Camel-cased SDK method name for an operation id (e.g. `Api_Get` -> `apiGet`). */
-export const operationMethodName = toMethodName;
+export function operationMethodName(operationId: string): string {
+  const [head = "", ...rest] = operationId.split("_");
+  return `${head.charAt(0).toLowerCase()}${head.slice(1)}${rest.join("")}`;
+}
+
+function toolName(operationId: string): string {
+  return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
 
 /** Operations of the OpenAPI document with derived tool metadata. */
-export const OPERATIONS: readonly OperationSpec[] = OPERATION_SEEDS.map((seed) => {
-  const path = `${SERVICE_PATH}${seed.suffix}`;
-  return {
-    method: seed.method,
-    path,
-    operationId: seed.operationId,
-    name: toToolName(seed.operationId),
-    description: `${humanize(seed.operationId)} (${seed.method} ${path}).`,
-    pathParams: collectPathParams(path),
-    queryParams: seed.query ?? [],
-    hasBody: seed.body === true,
-  };
-});
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((op) => ({
-  method: op.method,
-  path: op.path,
-  operationId: op.operationId,
-}));
-
-const OPERATION_INDEX: ReadonlyMap<string, OperationSpec> = new Map(
-  OPERATIONS.map((op): [string, OperationSpec] => [op.operationId, op])
+export const OPERATIONS: readonly OperationSpec[] = SEEDS.map(
+  ([method, suffix, operationId, query, hasBody]): OperationSpec => {
+    const path = `${SERVICE_PATH}${suffix}`;
+    return {
+      method,
+      path,
+      operationId,
+      name: toolName(operationId),
+      description: `${operationId} (${method} ${path}).`,
+      pathParams: collectPathParams(path),
+      queryParams: query ? query.split(",") : [],
+      hasBody: hasBody === true,
+    };
+  }
 );
 
-function sanitizeHeaderValue(value: string): string {
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(({ method, path, operationId }) => ({
+  method,
+  path,
+  operationId,
+}));
+
+function cleanHeader(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -267,7 +238,7 @@ function sleep(ms: number): Promise<void> {
 
 function encodePathParam(value: string | number): string {
   const text = String(value);
-  if (text.length === 0 || text.includes("/") || text.includes("\\") || text.includes("..")) {
+  if (text.length === 0 || /[/\\]|\.\./.test(text)) {
     throw new Error(`Invalid path parameter value: ${text}`);
   }
   return encodeURIComponent(text);
@@ -294,27 +265,27 @@ function parseText(text: string): unknown {
 export class ApiManagementClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly defaults: Readonly<Record<string, string | undefined>>;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly scope: Readonly<Record<string, string | undefined>>;
+  private readonly token: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly delayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.defaults = {
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.scope = {
       subscriptionId: options.subscriptionId,
       resourceGroupName: options.resourceGroupName,
       serviceName: options.serviceName,
     };
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.token = options.accessToken;
+    this.extra = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.delayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -355,8 +326,8 @@ export class ApiManagementClient {
   }
 
   /** Execute an operation by its OpenAPI `operationId`. */
-  async request(operationId: string, input: OperationInput = {}): Promise<unknown> {
-    const operation = OPERATION_INDEX.get(operationId);
+  async request(operationId: string, input?: OperationInput): Promise<unknown> {
+    const operation = OPERATIONS.find((entry) => entry.operationId === operationId);
     if (!operation) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
@@ -367,29 +338,28 @@ export class ApiManagementClient {
   async invoke(operation: OperationSpec, input: OperationInput = {}): Promise<unknown> {
     const pathParams: Record<string, string | number> = {};
     for (const name of operation.pathParams) {
-      const provided = input.pathParams?.[name];
-      const fallback = this.defaults[name];
-      if (provided !== undefined) {
-        pathParams[name] = provided;
-      } else if (fallback !== undefined) {
-        pathParams[name] = fallback;
+      const value = input.pathParams?.[name] ?? this.scope[name];
+      if (value !== undefined) {
+        pathParams[name] = value;
       }
     }
-    const query: Record<string, QueryValue> = { ...input.query, "api-version": this.apiVersion };
-    const url = this.buildUrl(operation.path, pathParams, query);
+    const url = this.buildUrl(operation.path, pathParams, {
+      ...input.query,
+      "api-version": this.apiVersion,
+    });
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+    for (const [key, value] of Object.entries(this.extra)) {
+      headers.set(key, cleanHeader(value));
     }
     for (const [key, value] of Object.entries(input.headers ?? {})) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(key, cleanHeader(value));
     }
     headers.set("Accept", "application/json");
-    if (this.accessToken !== undefined) {
-      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${cleanHeader(this.token)}`);
     }
     if (input.ifMatch !== undefined) {
-      headers.set("If-Match", sanitizeHeaderValue(input.ifMatch));
+      headers.set("If-Match", cleanHeader(input.ifMatch));
     }
     let payload: string | undefined;
     if (input.body !== undefined) {
@@ -406,12 +376,11 @@ export class ApiManagementClient {
     payload: string | undefined,
     signal: AbortSignal | undefined
   ): Promise<unknown> {
-    let lastError: unknown = null;
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const init: RequestInit = { method: operation.method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -422,34 +391,25 @@ export class ApiManagementClient {
         if (response.ok) {
           return this.decode(operation, response, text);
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(
+        const failure = new ApiError(
           `HTTP ${response.status} for ${operation.method} ${operation.path}`,
           response.status,
           parseText(text)
         );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
+        if (!RETRYABLE.includes(response.status) || attempt >= this.maxRetries) {
+          throw failure;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        await sleep(this.retryDelay(response, attempt));
+      } catch (thrown) {
+        if (thrown instanceof ApiError || attempt >= this.maxRetries) {
+          throw thrown;
         }
-        throw error;
+        await sleep(this.delayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${operation.method} ${operation.path}`);
   }
 
   private decode(operation: OperationSpec, response: Response, text: string): unknown {
@@ -461,8 +421,8 @@ export class ApiManagementClient {
       return undefined;
     }
     const contentType = response.headers.get("Content-Type") ?? "";
-    const trimmed = text.trimStart();
-    if (contentType.includes("json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const head = text.trimStart();
+    if (contentType.includes("json") || head.startsWith("{") || head.startsWith("[")) {
       try {
         return JSON.parse(text) as JsonValue;
       } catch {
@@ -473,87 +433,106 @@ export class ApiManagementClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const after = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(after) && after > 0) {
+      return Math.min(after * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delayMs * (attempt + 1);
   }
+}
 
-  apiListByService(input?: OperationInput): Promise<unknown> { return this.request("Api_ListByService", input); }
-  apiGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("Api_GetEntityTag", input); }
-  apiGet(input?: OperationInput): Promise<unknown> { return this.request("Api_Get", input); }
-  apiCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("Api_CreateOrUpdate", input); }
-  apiUpdate(input?: OperationInput): Promise<unknown> { return this.request("Api_Update", input); }
-  apiDelete(input?: OperationInput): Promise<unknown> { return this.request("Api_Delete", input); }
-  apiRevisionListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiRevision_ListByService", input); }
-  apiReleaseListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_ListByService", input); }
-  apiReleaseGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_GetEntityTag", input); }
-  apiReleaseGet(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_Get", input); }
-  apiReleaseCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_CreateOrUpdate", input); }
-  apiReleaseUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_Update", input); }
-  apiReleaseDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiRelease_Delete", input); }
-  apiOperationListByApi(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_ListByApi", input); }
-  apiOperationGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_GetEntityTag", input); }
-  apiOperationGet(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_Get", input); }
-  apiOperationCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_CreateOrUpdate", input); }
-  apiOperationUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_Update", input); }
-  apiOperationDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiOperation_Delete", input); }
-  apiOperationPolicyListByOperation(input?: OperationInput): Promise<unknown> { return this.request("ApiOperationPolicy_ListByOperation", input); }
-  apiOperationPolicyGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiOperationPolicy_GetEntityTag", input); }
-  apiOperationPolicyGet(input?: OperationInput): Promise<unknown> { return this.request("ApiOperationPolicy_Get", input); }
-  apiOperationPolicyCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiOperationPolicy_CreateOrUpdate", input); }
-  apiOperationPolicyDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiOperationPolicy_Delete", input); }
-  tagListByOperation(input?: OperationInput): Promise<unknown> { return this.request("Tag_ListByOperation", input); }
-  tagGetEntityStateByOperation(input?: OperationInput): Promise<unknown> { return this.request("Tag_GetEntityStateByOperation", input); }
-  tagGetByOperation(input?: OperationInput): Promise<unknown> { return this.request("Tag_GetByOperation", input); }
-  tagAssignToOperation(input?: OperationInput): Promise<unknown> { return this.request("Tag_AssignToOperation", input); }
-  tagDetachFromOperation(input?: OperationInput): Promise<unknown> { return this.request("Tag_DetachFromOperation", input); }
-  apiProductListByApis(input?: OperationInput): Promise<unknown> { return this.request("ApiProduct_ListByApis", input); }
-  apiPolicyListByApi(input?: OperationInput): Promise<unknown> { return this.request("ApiPolicy_ListByApi", input); }
-  apiPolicyGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiPolicy_GetEntityTag", input); }
-  apiPolicyGet(input?: OperationInput): Promise<unknown> { return this.request("ApiPolicy_Get", input); }
-  apiPolicyCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiPolicy_CreateOrUpdate", input); }
-  apiPolicyDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiPolicy_Delete", input); }
-  apiSchemaListByApi(input?: OperationInput): Promise<unknown> { return this.request("ApiSchema_ListByApi", input); }
-  apiSchemaGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiSchema_GetEntityTag", input); }
-  apiSchemaGet(input?: OperationInput): Promise<unknown> { return this.request("ApiSchema_Get", input); }
-  apiSchemaCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiSchema_CreateOrUpdate", input); }
-  apiSchemaDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiSchema_Delete", input); }
-  apiDiagnosticListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_ListByService", input); }
-  apiDiagnosticGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_GetEntityTag", input); }
-  apiDiagnosticGet(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_Get", input); }
-  apiDiagnosticCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_CreateOrUpdate", input); }
-  apiDiagnosticUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_Update", input); }
-  apiDiagnosticDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiDiagnostic_Delete", input); }
-  apiIssueListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_ListByService", input); }
-  apiIssueGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_GetEntityTag", input); }
-  apiIssueGet(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_Get", input); }
-  apiIssueCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_CreateOrUpdate", input); }
-  apiIssueUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_Update", input); }
-  apiIssueDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiIssue_Delete", input); }
-  apiIssueCommentListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueComment_ListByService", input); }
-  apiIssueCommentGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueComment_GetEntityTag", input); }
-  apiIssueCommentGet(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueComment_Get", input); }
-  apiIssueCommentCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueComment_CreateOrUpdate", input); }
-  apiIssueCommentDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueComment_Delete", input); }
-  apiIssueAttachmentListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueAttachment_ListByService", input); }
-  apiIssueAttachmentGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueAttachment_GetEntityTag", input); }
-  apiIssueAttachmentGet(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueAttachment_Get", input); }
-  apiIssueAttachmentCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueAttachment_CreateOrUpdate", input); }
-  apiIssueAttachmentDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiIssueAttachment_Delete", input); }
-  apiTagDescriptionListByService(input?: OperationInput): Promise<unknown> { return this.request("ApiTagDescription_ListByService", input); }
-  apiTagDescriptionGetEntityTag(input?: OperationInput): Promise<unknown> { return this.request("ApiTagDescription_GetEntityTag", input); }
-  apiTagDescriptionGet(input?: OperationInput): Promise<unknown> { return this.request("ApiTagDescription_Get", input); }
-  apiTagDescriptionCreateOrUpdate(input?: OperationInput): Promise<unknown> { return this.request("ApiTagDescription_CreateOrUpdate", input); }
-  apiTagDescriptionDelete(input?: OperationInput): Promise<unknown> { return this.request("ApiTagDescription_Delete", input); }
-  tagListByApi(input?: OperationInput): Promise<unknown> { return this.request("Tag_ListByApi", input); }
-  tagGetEntityStateByApi(input?: OperationInput): Promise<unknown> { return this.request("Tag_GetEntityStateByApi", input); }
-  tagGetByApi(input?: OperationInput): Promise<unknown> { return this.request("Tag_GetByApi", input); }
-  tagAssignToApi(input?: OperationInput): Promise<unknown> { return this.request("Tag_AssignToApi", input); }
-  tagDetachFromApi(input?: OperationInput): Promise<unknown> { return this.request("Tag_DetachFromApi", input); }
-  operationListByTags(input?: OperationInput): Promise<unknown> { return this.request("Operation_ListByTags", input); }
-  apiExportGet(input?: OperationInput): Promise<unknown> { return this.request("ApiExport_Get", input); }
+/** Typed convenience methods, one per OpenAPI operation (installed on the prototype below). */
+export interface ApiManagementClient {
+  apiListByService(input?: OperationInput): Promise<unknown>;
+  apiGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiGet(input?: OperationInput): Promise<unknown>;
+  apiCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiUpdate(input?: OperationInput): Promise<unknown>;
+  apiDelete(input?: OperationInput): Promise<unknown>;
+  apiRevisionListByService(input?: OperationInput): Promise<unknown>;
+  apiReleaseListByService(input?: OperationInput): Promise<unknown>;
+  apiReleaseGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiReleaseGet(input?: OperationInput): Promise<unknown>;
+  apiReleaseCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiReleaseUpdate(input?: OperationInput): Promise<unknown>;
+  apiReleaseDelete(input?: OperationInput): Promise<unknown>;
+  apiOperationListByApi(input?: OperationInput): Promise<unknown>;
+  apiOperationGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiOperationGet(input?: OperationInput): Promise<unknown>;
+  apiOperationCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiOperationUpdate(input?: OperationInput): Promise<unknown>;
+  apiOperationDelete(input?: OperationInput): Promise<unknown>;
+  apiOperationPolicyListByOperation(input?: OperationInput): Promise<unknown>;
+  apiOperationPolicyGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiOperationPolicyGet(input?: OperationInput): Promise<unknown>;
+  apiOperationPolicyCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiOperationPolicyDelete(input?: OperationInput): Promise<unknown>;
+  tagListByOperation(input?: OperationInput): Promise<unknown>;
+  tagGetEntityStateByOperation(input?: OperationInput): Promise<unknown>;
+  tagGetByOperation(input?: OperationInput): Promise<unknown>;
+  tagAssignToOperation(input?: OperationInput): Promise<unknown>;
+  tagDetachFromOperation(input?: OperationInput): Promise<unknown>;
+  apiProductListByApis(input?: OperationInput): Promise<unknown>;
+  apiPolicyListByApi(input?: OperationInput): Promise<unknown>;
+  apiPolicyGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiPolicyGet(input?: OperationInput): Promise<unknown>;
+  apiPolicyCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiPolicyDelete(input?: OperationInput): Promise<unknown>;
+  apiSchemaListByApi(input?: OperationInput): Promise<unknown>;
+  apiSchemaGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiSchemaGet(input?: OperationInput): Promise<unknown>;
+  apiSchemaCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiSchemaDelete(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticListByService(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticGet(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticUpdate(input?: OperationInput): Promise<unknown>;
+  apiDiagnosticDelete(input?: OperationInput): Promise<unknown>;
+  apiIssueListByService(input?: OperationInput): Promise<unknown>;
+  apiIssueGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiIssueGet(input?: OperationInput): Promise<unknown>;
+  apiIssueCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiIssueUpdate(input?: OperationInput): Promise<unknown>;
+  apiIssueDelete(input?: OperationInput): Promise<unknown>;
+  apiIssueCommentListByService(input?: OperationInput): Promise<unknown>;
+  apiIssueCommentGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiIssueCommentGet(input?: OperationInput): Promise<unknown>;
+  apiIssueCommentCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiIssueCommentDelete(input?: OperationInput): Promise<unknown>;
+  apiIssueAttachmentListByService(input?: OperationInput): Promise<unknown>;
+  apiIssueAttachmentGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiIssueAttachmentGet(input?: OperationInput): Promise<unknown>;
+  apiIssueAttachmentCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiIssueAttachmentDelete(input?: OperationInput): Promise<unknown>;
+  apiTagDescriptionListByService(input?: OperationInput): Promise<unknown>;
+  apiTagDescriptionGetEntityTag(input?: OperationInput): Promise<unknown>;
+  apiTagDescriptionGet(input?: OperationInput): Promise<unknown>;
+  apiTagDescriptionCreateOrUpdate(input?: OperationInput): Promise<unknown>;
+  apiTagDescriptionDelete(input?: OperationInput): Promise<unknown>;
+  tagListByApi(input?: OperationInput): Promise<unknown>;
+  tagGetEntityStateByApi(input?: OperationInput): Promise<unknown>;
+  tagGetByApi(input?: OperationInput): Promise<unknown>;
+  tagAssignToApi(input?: OperationInput): Promise<unknown>;
+  tagDetachFromApi(input?: OperationInput): Promise<unknown>;
+  operationListByTags(input?: OperationInput): Promise<unknown>;
+  apiExportGet(input?: OperationInput): Promise<unknown>;
+}
+
+type OperationMethod = (this: ApiManagementClient, input?: OperationInput) => Promise<unknown>;
+
+const PROTOTYPE_METHODS: Record<string, OperationMethod> = ApiManagementClient.prototype as unknown as Record<
+  string,
+  OperationMethod
+>;
+
+for (const operation of OPERATIONS) {
+  PROTOTYPE_METHODS[operationMethodName(operation.operationId)] = function (
+    this: ApiManagementClient,
+    input?: OperationInput
+  ): Promise<unknown> {
+    return this.request(operation.operationId, input);
+  };
 }
 
 /** Convenience factory mirroring `new ApiManagementClient(options)`. */

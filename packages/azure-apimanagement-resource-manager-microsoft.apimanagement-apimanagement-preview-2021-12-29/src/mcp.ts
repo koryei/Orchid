@@ -44,24 +44,18 @@ export interface McpServer {
 const SERVER_NAME = "azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2021-12-29";
 const SERVER_VERSION = "0.0.1";
 
-const BOOLEAN_QUERY = new Set([
-  "expandApiVersionSet",
-  "deleteRevisions",
-  "force",
-  "expandCommentsAttachments",
-  "includeNotTaggedOperations",
-]);
-
-const NUMERIC_QUERY = new Set(["$top", "$skip"]);
+const BOOLEAN_QUERY = ["expandApiVersionSet", "deleteRevisions", "force", "expandCommentsAttachments", "includeNotTaggedOperations"];
+const NUMERIC_QUERY = ["$top", "$skip"];
 
 function querySchema(name: string): z.ZodTypeAny {
-  if (BOOLEAN_QUERY.has(name)) {
-    return z.union([z.boolean(), z.enum(["true", "false"])]).optional().describe(`Query parameter ${name}.`);
+  const doc = `Query parameter ${name}.`;
+  if (BOOLEAN_QUERY.includes(name)) {
+    return z.union([z.boolean(), z.enum(["true", "false"])]).optional().describe(doc);
   }
-  if (NUMERIC_QUERY.has(name)) {
-    return z.union([z.number().int().nonnegative(), z.string().min(1)]).optional().describe(`Query parameter ${name}.`);
+  if (NUMERIC_QUERY.includes(name)) {
+    return z.union([z.number().int().nonnegative(), z.string().min(1)]).optional().describe(doc);
   }
-  return z.string().min(1).optional().describe(`Query parameter ${name}.`);
+  return z.string().min(1).optional().describe(doc);
 }
 
 function buildShape(operation: OperationSpec): z.ZodRawShape {
@@ -70,10 +64,9 @@ function buildShape(operation: OperationSpec): z.ZodRawShape {
     shape[name] = z.string().min(1).optional().describe(`Path parameter ${name} (client default when omitted).`);
   }
   for (const name of operation.pathParams) {
-    if (SERVICE_SCOPE_PARAMS.includes(name)) {
-      continue;
+    if (!SERVICE_SCOPE_PARAMS.includes(name)) {
+      shape[name] = z.string().min(1).describe(`Path parameter ${name}.`);
     }
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}.`);
   }
   for (const name of operation.queryParams) {
     shape[name] = querySchema(name);
@@ -141,7 +134,8 @@ function buildTool(client: ApiManagementClient, operation: OperationSpec): McpTo
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = schema.safeParse(input ?? {});
       if (!parsed.success) {
-        return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")));
+        const issues = parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+        return errorResult(new Error(issues.join("; ")));
       }
       const data: Record<string, unknown> = parsed.data;
       try {
@@ -165,14 +159,10 @@ export function createMcpServer(client: ApiManagementClient): McpServer {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     tools,
-    listTools: () =>
-      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+    listTools: () => tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
-      }
-      return tool.handler(input);
+      return tool ? tool.handler(input) : { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
     },
   };
 }
