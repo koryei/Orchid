@@ -2,8 +2,12 @@ export {
   ApiError,
   BatchAIClient,
   SDK_ENDPOINTS,
+  assertNoPrototypePollution,
+  assertSafeHeader,
   buildPath,
   createClient,
+  parseBaseUrl,
+  redactSecrets,
   sanitizePathParam,
   type ClientOptions,
   type ClusterScope,
@@ -24,6 +28,8 @@ export {
   type SubscriptionScope,
   type UpdateClusterParams,
 } from "./client.js";
+
+export { boundedJson, safeText } from "./schemas.js";
 
 export {
   ClustersCreateInput,
@@ -56,6 +62,7 @@ export {
   findTool,
   inputByOperation,
   jobCreateParametersSchema,
+  parseToolInput,
   type McpTool,
   type ToolInput,
 } from "./mcp.js";

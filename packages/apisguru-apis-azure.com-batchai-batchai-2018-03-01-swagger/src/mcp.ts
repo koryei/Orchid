@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BatchAIClient, SDK_ENDPOINTS, type ClientOptions } from "./client.js";
+import { BatchAIClient, SDK_ENDPOINTS, assertNoPrototypePollution, redactSecrets, type ClientOptions } from "./client.js";
 import {
   BODY_PARAMS,
   EXTRA_PARAMS,
@@ -19,6 +19,8 @@ export {
 };
 
 export type ToolInput = Record<string, unknown>;
+
+const MAX_INPUT_BYTES = 256 * 1024;
 
 function snake(value: string): string {
   return value
@@ -41,7 +43,7 @@ function shapeFor(operationId: string, path: string, method: string): Record<str
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1] ?? "";
-    shape[name] = PATH_PARAMS[name] ?? z.string().min(1);
+    shape[name] = PATH_PARAMS[name] ?? z.string().min(1).max(1024);
   }
   if (method === "GET" && (operationId.endsWith("_List") || operationId.endsWith("ByResourceGroup"))) {
     Object.assign(shape, PAGED_PARAMS);
@@ -60,6 +62,23 @@ function inputFor(operationId: string): z.ZodType<ToolInput> {
     throw new Error(`Unknown operation: ${operationId}`);
   }
   return z.object(shapeFor(operationId, route.path, route.method)).strict();
+}
+
+/**
+ * Validates untrusted tool input: size bound first (denial of service),
+ * then the prototype-pollution guard, then the strict Zod schema.
+ */
+export function parseToolInput(schema: z.ZodType<ToolInput>, input: unknown): ToolInput {
+  const text = JSON.stringify(input ?? {});
+  if (text !== undefined && text.length > MAX_INPUT_BYTES) {
+    throw new Error("Tool input exceeds the maximum allowed size");
+  }
+  assertNoPrototypePollution(input);
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    throw new Error(redactSecrets(`Invalid tool input: ${result.error.issues[0]?.message ?? "validation failed"}`));
+  }
+  return result.data;
 }
 
 export const OperationsListInput = inputFor("Operations_List");
@@ -129,7 +148,7 @@ export function createTools(options: ClientOptions = {}): McpTool<ToolInput, unk
       operationId: route.operationId,
       inputSchema,
       handler: async (input: ToolInput): Promise<unknown> => {
-        const parsed = inputSchema.parse(input);
+        const parsed = parseToolInput(inputSchema, input);
         const result = await client.exec(route.operationId, parsed);
         const override = RESULT_OVERRIDES[route.operationId];
         return override ? override() : result;
