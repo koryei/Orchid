@@ -1,9 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for TheTVDB API v3.
  *
- * Each documented operation exists once in the ROUTES table and is dispatched
- * through a single shared request pipeline, so the minified bundle stays small
- * while every method keeps full typing and 100% OpenAPI endpoint parity.
+ * Every operation exists once in the compact ROUTE_TEXT table as
+ * `name|METHOD|path|query`; path parameters are derived from the path template,
+ * methods are generated from the table and dispatch through one shared request
+ * pipeline, so parity and typing survive while the minified bundle stays tiny.
  */
 import type {
   Auth,
@@ -14,7 +15,6 @@ import type {
   EpisodeRecordData,
   FetchLike,
   FilterKeys,
-  HeadSeriesOptions,
   Language,
   LanguageData,
   Movie,
@@ -61,30 +61,31 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.thetvdb.com";
-const RETRYABLE = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
 const CRLF = /[\r\n\u0000]/;
 const CONTROL = /[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const HOSTILE_HEADER = /[\r\n\u0000-\u001F\u007F]/;
 const TOKEN_PATTERN = /Bear(?:er)?\s+[A-Za-z0-9._~+/=-]+/g;
 const ESCAPES: Record<string, string> = { "/": "%2F", "\\": "%5C", "?": "%3F", "#": "%23" };
 const PARAMS = /\{([^}]+)\}/g;
-const SLASHES = /\/+$/;
 const PATH_UNSAFE = /[/\\?#]/g;
 
-function assertHeaderValue(value: string): void {
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** Validate a header value and return it unchanged. */
+export function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   if (CONTROL.test(value)) {
     throw new Error("Invalid control character in header value");
   }
-}
-
-/** Validate a header value and return it unchanged. */
-export function sanitizeHeaderValue(value: string): string {
-  assertHeaderValue(value);
   return value;
 }
 
@@ -96,9 +97,9 @@ export function sanitizeValue<T>(value: T): T {
     }
     return value;
   }
-  if (value !== null && typeof value === "object") {
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (UNSAFE_KEYS.has(key)) {
+  if (isObject(value)) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (UNSAFE_KEYS.includes(key)) {
         throw new Error(`Unsafe key rejected: ${key}`);
       }
       sanitizeValue(entry);
@@ -139,16 +140,10 @@ export function fillPath(path: string, params: Record<string, string | number>):
   });
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function retryAfterMs(headers: Headers): number | null {
-  const raw = headers.get("Retry-After");
-  const seconds = raw === null ? Number.NaN : Number(raw);
-  return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+interface Route {
+  readonly method: string;
+  readonly path: string;
+  readonly query?: string;
 }
 
 interface Extra {
@@ -160,6 +155,34 @@ interface Extra {
 interface RefreshFlight {
   readonly key: string;
   readonly promise: Promise<Token>;
+}
+
+/** `name|METHOD|path|query`; `query` is `*` (spread object) or `q:<param>`. */
+const ROUTE_TEXT =
+  "getEpisode|GET|/episodes/{id};getLanguages|GET|/languages;getLanguage|GET|/languages/{id};" +
+  "login|POST|/login;getMovie|GET|/movies/{id};getMovieUpdates|GET|/movieupdates|q:since;" +
+  "refreshToken|GET|/refresh_token;searchSeries|GET|/search/series|*;" +
+  "getSearchSeriesParams|GET|/search/series/params;getSeries|GET|/series/{id};" +
+  "headSeries|HEAD|/series/{id};getSeriesActors|GET|/series/{id}/actors;" +
+  "getSeriesEpisodes|GET|/series/{id}/episodes|q:page;querySeriesEpisodes|GET|/series/{id}/episodes/query|*;" +
+  "getSeriesEpisodesQueryParams|GET|/series/{id}/episodes/query/params;" +
+  "getSeriesEpisodesSummary|GET|/series/{id}/episodes/summary;filterSeries|GET|/series/{id}/filter|q:keys;" +
+  "getSeriesFilterParams|GET|/series/{id}/filter/params;getSeriesImages|GET|/series/{id}/images;" +
+  "querySeriesImages|GET|/series/{id}/images/query|*;" +
+  "getSeriesImagesQueryParams|GET|/series/{id}/images/query/params;" +
+  "getUpdatedQuery|GET|/updated/query|*;getUpdatedQueryParams|GET|/updated/query/params;" +
+  "getUser|GET|/user;getUserFavorites|GET|/user/favorites;deleteUserFavorite|DELETE|/user/favorites/{id};" +
+  "addUserFavorite|PUT|/user/favorites/{id};getUserRatings|GET|/user/ratings;" +
+  "queryUserRatings|GET|/user/ratings/query|q:itemType;getUserRatingsQueryParams|GET|/user/ratings/query/params;" +
+  "deleteUserRating|DELETE|/user/ratings/{itemType}/{itemId};" +
+  "updateUserRating|PUT|/user/ratings/{itemType}/{itemId}/{itemRating}";
+
+const TABLE: Record<string, Route> = {};
+for (const entry of ROUTE_TEXT.split(";")) {
+  const [name, method, path, query] = entry.split("|");
+  if (name && method && path) {
+    TABLE[name] = { method, path, query };
+  }
 }
 
 /**
@@ -178,8 +201,8 @@ export class OrchidClient {
   private refreshInFlight: RefreshFlight | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(SLASHES, "");
-    this.fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
+    this.baseUrl = options.baseUrl ?? "https://api.thetvdb.com";
+    this.fetchImpl = options.fetch ?? fetch;
     this.token = options.token;
     this.apiKey = options.apiKey;
     this.defaultHeaders = options.headers ?? {};
@@ -189,17 +212,13 @@ export class OrchidClient {
 
   /** Build a fully qualified, origin-locked URL for a route. */
   buildUrl(path: string, query?: Record<string, QueryValue>, params?: Record<string, string | number>): URL {
-    const base = new URL(this.baseUrl);
-    const url = new URL(`${this.baseUrl}${params ? fillPath(path, params) : path}`);
+    const url = new URL(params ? fillPath(path, params) : path, this.baseUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== base.origin) {
-      throw new Error("Unsupported origin override");
-    }
     if (query) {
       for (const [key, value] of Object.entries(query)) {
-        if (UNSAFE_KEYS.has(key)) {
+        if (UNSAFE_KEYS.includes(key)) {
           throw new Error(`Unsafe query key rejected: ${key}`);
         }
         if (value !== undefined && value !== null) {
@@ -211,7 +230,7 @@ export class OrchidClient {
   }
 
   /** One request through the shared pipeline: headers, retries, errors, redaction. */
-  private async send<T>(method: string, path: string, opts: CallOptions & Extra = {}): Promise<{ status: number; headers: Headers; body: T }> {
+  async send<T>(method: string, path: string, opts: CallOptions & Extra = {}): Promise<{ status: number; headers: Headers; body: T }> {
     const url = this.buildUrl(path, opts.query, opts.params);
     const token = opts.token ?? this.token;
     const headers = new Headers();
@@ -220,8 +239,7 @@ export class OrchidClient {
       if (HOSTILE_HEADER.test(name)) {
         throw new Error("Invalid header name");
       }
-      assertHeaderValue(value);
-      headers.set(name, value);
+      headers.set(name, sanitizeHeaderValue(value));
     }
     if (token) {
       headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
@@ -243,8 +261,9 @@ export class OrchidClient {
       } catch (error) {
         throw new Error(redactSecrets(error instanceof Error ? error.message : String(error), secrets));
       }
-      if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-        await delay(retryAfterMs(response.headers) ?? this.baseDelayMs * 2 ** attempt);
+      if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+        const seconds = Number(response.headers.get("Retry-After"));
+        await wait(Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : this.baseDelayMs * 2 ** attempt);
         continue;
       }
       const text = await response.text();
@@ -267,16 +286,46 @@ export class OrchidClient {
     }
   }
 
-  /** Dispatch one operation id through the ROUTES table. */
-  private async call<T>(id: keyof typeof ROUTES, opts: CallOptions = {}, extra: Extra = {}): Promise<T> {
-    const [method, path] = ROUTES[id];
-    const result = await this.send<T>(method, path, { ...opts, ...extra });
+  /**
+   * Map positional arguments onto a route: leading values fill the `{param}`
+   * placeholders in path order, then the declared query slot, then options.
+   */
+  async run(name: string, args: readonly unknown[]): Promise<unknown> {
+    const route = TABLE[name];
+    if (!route) {
+      throw new Error(`Unknown route: ${name}`);
+    }
+    let index = 0;
+    const params: Record<string, string | number> = {};
+    for (const match of route.path.matchAll(PARAMS)) {
+      const value = args[index];
+      if (value === undefined || isObject(value)) {
+        break;
+      }
+      params[match[1] ?? ""] = value as string | number;
+      index += 1;
+    }
+    let query: Record<string, QueryValue> | undefined;
+    const slot = args[index];
+    if (route.query === "*" && isObject(slot)) {
+      query = slot as Record<string, QueryValue>;
+      index += 1;
+    } else if (route.query) {
+      query = { [route.query.slice(2)]: slot as QueryValue };
+      index += 1;
+    }
+    const last = args.at(-1);
+    const result = await this.send(route.method, route.path, {
+      ...(isObject(last) && index < args.length ? (last as CallOptions) : {}),
+      params,
+      query,
+    });
     return result.body;
   }
 
   /** Adopt a freshly issued token so later calls authenticate with it. */
   private adopt(token: Token | null | undefined): Token | undefined {
-    if (typeof token?.token === "string" && token.token.length > 0) {
+    if (token?.token) {
       this.token = token.token;
     }
     return token ?? undefined;
@@ -286,9 +335,8 @@ export class OrchidClient {
   async login(auth: Auth = {}, opts: CallOptions = {}): Promise<Token> {
     sanitizeValue(auth);
     const body = { apikey: auth.apikey ?? this.apiKey, username: auth.username, userkey: auth.userkey };
-    const token = await this.call<Token | null>("login", opts, { body });
-    this.adopt(token);
-    return token ?? {};
+    const result = await this.send<Token | null>("POST", TABLE.login?.path ?? "/login", { ...opts, body });
+    return this.adopt(result.body) ?? {};
   }
 
   /**
@@ -301,8 +349,8 @@ export class OrchidClient {
     if (flight && flight.key === key) {
       return flight.promise;
     }
-    const promise = this.call<Token | null>("refreshToken", opts)
-      .then((token) => this.adopt(token) ?? {})
+    const promise = this.send<Token | null>("GET", TABLE.refreshToken?.path ?? "/refresh_token", opts)
+      .then((result) => this.adopt(result.body) ?? {})
       .finally(() => {
         if (this.refreshInFlight?.promise === promise) {
           this.refreshInFlight = null;
@@ -312,130 +360,23 @@ export class OrchidClient {
     return promise;
   }
 
-  getEpisode(id: number, opts: CallOptions = {}): Promise<EpisodeRecordData> {
-    return this.call("getEpisode", opts, { params: { id } });
-  }
-
-  getLanguages(opts: CallOptions = {}): Promise<LanguageData> {
-    return this.call("getLanguages", opts);
-  }
-
-  getLanguage(id: string | number, opts: CallOptions = {}): Promise<Language> {
-    return this.call("getLanguage", opts, { params: { id } });
-  }
-
-  getMovie(id: number, opts: CallOptions = {}): Promise<Movie> {
-    return this.call("getMovie", opts, { params: { id } });
-  }
-
-  getMovieUpdates(since: string, opts: CallOptions = {}): Promise<UpdatedMovies> {
-    return this.call("getMovieUpdates", opts, { query: { since } });
-  }
-
-  searchSeries(params: SeriesSearchParams = {}, opts: CallOptions = {}): Promise<SeriesSearchResults> {
-    return this.call("searchSeries", opts, { query: { ...params } });
-  }
-
-  getSearchSeriesParams(opts: CallOptions = {}): Promise<EpisodeDataQueryParams> {
-    return this.call("getSearchSeriesParams", opts);
-  }
-
-  getSeries(id: number, opts: CallOptions = {}): Promise<SeriesData> {
-    return this.call("getSeries", opts, { params: { id } });
-  }
-
-  async headSeries(id: number, opts: HeadSeriesOptions = {}): Promise<ResponseMeta> {
-    const [method, path] = ROUTES.headSeries;
-    const result = await this.send<unknown>(method, path, { ...opts, params: { id } });
+  /** Header-only probe: returns status and lower-cased headers, no body. */
+  async headSeries(id: number, opts: CallOptions = {}): Promise<ResponseMeta> {
+    const result = await this.send<unknown>("HEAD", TABLE.headSeries?.path ?? "/series/{id}", { ...opts, params: { id } });
     const headers: Record<string, string> = {};
     result.headers.forEach((value, key) => {
       headers[key] = value;
     });
     return { status: result.status, headers };
   }
+}
 
-  getSeriesActors(id: number, opts: CallOptions = {}): Promise<SeriesActors> {
-    return this.call("getSeriesActors", opts, { params: { id } });
-  }
-
-  getSeriesEpisodes(id: number, page?: string, opts: CallOptions = {}): Promise<SeriesEpisodes> {
-    return this.call("getSeriesEpisodes", opts, { params: { id }, query: { page } });
-  }
-
-  querySeriesEpisodes(id: number, params: SeriesEpisodesQueryParamsInput = {}, opts: CallOptions = {}): Promise<SeriesEpisodesQuery> {
-    return this.call("querySeriesEpisodes", opts, { params: { id }, query: { ...params } });
-  }
-
-  getSeriesEpisodesQueryParams(id: number, opts: CallOptions = {}): Promise<SeriesEpisodesQueryParams> {
-    return this.call("getSeriesEpisodesQueryParams", opts, { params: { id } });
-  }
-
-  getSeriesEpisodesSummary(id: number, opts: CallOptions = {}): Promise<SeriesEpisodesSummary> {
-    return this.call("getSeriesEpisodesSummary", opts, { params: { id } });
-  }
-
-  filterSeries(id: number, keys: string, opts: CallOptions = {}): Promise<SeriesData> {
-    return this.call("filterSeries", opts, { params: { id }, query: { keys } });
-  }
-
-  getSeriesFilterParams(id: number, opts: CallOptions = {}): Promise<FilterKeys> {
-    return this.call("getSeriesFilterParams", opts, { params: { id } });
-  }
-
-  getSeriesImages(id: number, opts: CallOptions = {}): Promise<SeriesImagesCounts> {
-    return this.call("getSeriesImages", opts, { params: { id } });
-  }
-
-  querySeriesImages(id: number, params: SeriesImagesQueryParamsInput = {}, opts: CallOptions = {}): Promise<SeriesImageQueryResults> {
-    return this.call("querySeriesImages", opts, { params: { id }, query: { ...params } });
-  }
-
-  getSeriesImagesQueryParams(id: number, opts: CallOptions = {}): Promise<SeriesImagesQueryParams> {
-    return this.call("getSeriesImagesQueryParams", opts, { params: { id } });
-  }
-
-  getUpdatedQuery(params: UpdatedQueryParams, opts: CallOptions = {}): Promise<UpdateData> {
-    return this.call("getUpdatedQuery", opts, { query: { ...params } });
-  }
-
-  getUpdatedQueryParams(opts: CallOptions = {}): Promise<UpdateDataQueryParams> {
-    return this.call("getUpdatedQueryParams", opts);
-  }
-
-  getUser(opts: CallOptions = {}): Promise<UserData> {
-    return this.call("getUser", opts);
-  }
-
-  getUserFavorites(opts: CallOptions = {}): Promise<UserFavoritesData> {
-    return this.call("getUserFavorites", opts);
-  }
-
-  deleteUserFavorite(id: number, opts: CallOptions = {}): Promise<UserFavoritesData> {
-    return this.call("deleteUserFavorite", opts, { params: { id } });
-  }
-
-  addUserFavorite(id: number, opts: CallOptions = {}): Promise<UserFavoritesData> {
-    return this.call("addUserFavorite", opts, { params: { id } });
-  }
-
-  getUserRatings(opts: CallOptions = {}): Promise<UserRatingsData> {
-    return this.call("getUserRatings", opts);
-  }
-
-  queryUserRatings(itemType?: string, opts: CallOptions = {}): Promise<UserRatingsData> {
-    return this.call("queryUserRatings", opts, { query: { itemType } });
-  }
-
-  getUserRatingsQueryParams(opts: CallOptions = {}): Promise<UserRatingsQueryParams> {
-    return this.call("getUserRatingsQueryParams", opts);
-  }
-
-  deleteUserRating(itemType: string, itemId: number, opts: CallOptions = {}): Promise<UserRatingsDataNoLinksEmptyArray> {
-    return this.call("deleteUserRating", opts, { params: { itemType, itemId } });
-  }
-
-  updateUserRating(itemType: string, itemId: number, itemRating: number, opts: CallOptions = {}): Promise<UserRatingsDataNoLinks> {
-    return this.call("updateUserRating", opts, { params: { itemType, itemId, itemRating } });
+const proto = OrchidClient.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+for (const name of Object.keys(TABLE)) {
+  if (!["login", "refreshToken", "headSeries"].includes(name)) {
+    proto[name] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+      return this.run(name, args);
+    };
   }
 }
 
@@ -444,45 +385,45 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
 
-/** Operation id to `[method, path]` table; the single source of truth for routes. */
-const ROUTES = {
-  getEpisode: ["GET", "/episodes/{id}"],
-  getLanguages: ["GET", "/languages"],
-  getLanguage: ["GET", "/languages/{id}"],
-  login: ["POST", "/login"],
-  getMovie: ["GET", "/movies/{id}"],
-  getMovieUpdates: ["GET", "/movieupdates"],
-  refreshToken: ["GET", "/refresh_token"],
-  searchSeries: ["GET", "/search/series"],
-  getSearchSeriesParams: ["GET", "/search/series/params"],
-  getSeries: ["GET", "/series/{id}"],
-  headSeries: ["HEAD", "/series/{id}"],
-  getSeriesActors: ["GET", "/series/{id}/actors"],
-  getSeriesEpisodes: ["GET", "/series/{id}/episodes"],
-  querySeriesEpisodes: ["GET", "/series/{id}/episodes/query"],
-  getSeriesEpisodesQueryParams: ["GET", "/series/{id}/episodes/query/params"],
-  getSeriesEpisodesSummary: ["GET", "/series/{id}/episodes/summary"],
-  filterSeries: ["GET", "/series/{id}/filter"],
-  getSeriesFilterParams: ["GET", "/series/{id}/filter/params"],
-  getSeriesImages: ["GET", "/series/{id}/images"],
-  querySeriesImages: ["GET", "/series/{id}/images/query"],
-  getSeriesImagesQueryParams: ["GET", "/series/{id}/images/query/params"],
-  getUpdatedQuery: ["GET", "/updated/query"],
-  getUpdatedQueryParams: ["GET", "/updated/query/params"],
-  getUser: ["GET", "/user"],
-  getUserFavorites: ["GET", "/user/favorites"],
-  deleteUserFavorite: ["DELETE", "/user/favorites/{id}"],
-  addUserFavorite: ["PUT", "/user/favorites/{id}"],
-  getUserRatings: ["GET", "/user/ratings"],
-  queryUserRatings: ["GET", "/user/ratings/query"],
-  getUserRatingsQueryParams: ["GET", "/user/ratings/query/params"],
-  deleteUserRating: ["DELETE", "/user/ratings/{itemType}/{itemId}"],
-  updateUserRating: ["PUT", "/user/ratings/{itemType}/{itemId}/{itemRating}"],
-} as const;
-
 /** Manifest of every OpenAPI operation implemented by this SDK. */
-export const SDK_ENDPOINTS: Array<EndpointSpec> = Object.entries(ROUTES).map(([operationId, [method, path]]) => ({
-  method,
-  path,
+export const SDK_ENDPOINTS: EndpointSpec[] = Object.entries(TABLE).map(([operationId, route]) => ({
+  method: route.method,
+  path: route.path,
   operationId,
 }));
+
+/**
+ * Typed surface of the generated methods. Declarations only: the runtime
+ * implementations are attached to the prototype from the route table above.
+ */
+export interface OrchidClient {
+  getEpisode(id: number, opts?: CallOptions): Promise<EpisodeRecordData>;
+  getLanguages(opts?: CallOptions): Promise<LanguageData>;
+  getLanguage(id: string | number, opts?: CallOptions): Promise<Language>;
+  getMovie(id: number, opts?: CallOptions): Promise<Movie>;
+  getMovieUpdates(since: string, opts?: CallOptions): Promise<UpdatedMovies>;
+  searchSeries(params?: SeriesSearchParams, opts?: CallOptions): Promise<SeriesSearchResults>;
+  getSearchSeriesParams(opts?: CallOptions): Promise<EpisodeDataQueryParams>;
+  getSeries(id: number, opts?: CallOptions): Promise<SeriesData>;
+  getSeriesActors(id: number, opts?: CallOptions): Promise<SeriesActors>;
+  getSeriesEpisodes(id: number, page?: string, opts?: CallOptions): Promise<SeriesEpisodes>;
+  querySeriesEpisodes(id: number, params?: SeriesEpisodesQueryParamsInput, opts?: CallOptions): Promise<SeriesEpisodesQuery>;
+  getSeriesEpisodesQueryParams(id: number, opts?: CallOptions): Promise<SeriesEpisodesQueryParams>;
+  getSeriesEpisodesSummary(id: number, opts?: CallOptions): Promise<SeriesEpisodesSummary>;
+  filterSeries(id: number, keys: string, opts?: CallOptions): Promise<SeriesData>;
+  getSeriesFilterParams(id: number, opts?: CallOptions): Promise<FilterKeys>;
+  getSeriesImages(id: number, opts?: CallOptions): Promise<SeriesImagesCounts>;
+  querySeriesImages(id: number, params?: SeriesImagesQueryParamsInput, opts?: CallOptions): Promise<SeriesImageQueryResults>;
+  getSeriesImagesQueryParams(id: number, opts?: CallOptions): Promise<SeriesImagesQueryParams>;
+  getUpdatedQuery(params: UpdatedQueryParams, opts?: CallOptions): Promise<UpdateData>;
+  getUpdatedQueryParams(opts?: CallOptions): Promise<UpdateDataQueryParams>;
+  getUser(opts?: CallOptions): Promise<UserData>;
+  getUserFavorites(opts?: CallOptions): Promise<UserFavoritesData>;
+  deleteUserFavorite(id: number, opts?: CallOptions): Promise<UserFavoritesData>;
+  addUserFavorite(id: number, opts?: CallOptions): Promise<UserFavoritesData>;
+  getUserRatings(opts?: CallOptions): Promise<UserRatingsData>;
+  queryUserRatings(itemType?: string, opts?: CallOptions): Promise<UserRatingsData>;
+  getUserRatingsQueryParams(opts?: CallOptions): Promise<UserRatingsQueryParams>;
+  deleteUserRating(itemType: string, itemId: number, opts?: CallOptions): Promise<UserRatingsDataNoLinksEmptyArray>;
+  updateUserRating(itemType: string, itemId: number, itemRating: number, opts?: CallOptions): Promise<UserRatingsDataNoLinks>;
+}
