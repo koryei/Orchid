@@ -5,6 +5,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { encodePathValue, redactSecrets, sanitizeHeaderName, sanitizeHeaderValue } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -399,6 +401,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-21";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const API_VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.-]{0,31}$/;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -414,27 +417,10 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function encodePathValue(key: string, value: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  return encodeURIComponent(value);
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -482,6 +468,9 @@ export class KustoClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    if (!API_VERSION_PATTERN.test(this.apiVersion)) {
+      throw new Error("Invalid api-version");
+    }
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -494,12 +483,25 @@ export class KustoClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials in base URL are rejected");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL origin override rejected (SSRF blocked)");
+    }
+    if (url.hash.length > 0) {
+      throw new Error("URL fragment rejected");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -869,6 +871,22 @@ export class KustoClient {
     return result.data as T;
   }
 
+  private redactError(error: unknown): unknown {
+    if (this.token === undefined || !(error instanceof Error)) {
+      return error;
+    }
+    const message = redactSecrets(error.message, [this.token]);
+    if (message === error.message) {
+      return error;
+    }
+    if (error instanceof ApiError) {
+      return new ApiError(message, error.status, error.body);
+    }
+    const replacement = new Error(message);
+    replacement.name = error.name;
+    return replacement;
+  }
+
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
@@ -882,7 +900,7 @@ export class KustoClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -918,7 +936,7 @@ export class KustoClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.redactError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -926,7 +944,7 @@ export class KustoClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.redactError(lastError);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
