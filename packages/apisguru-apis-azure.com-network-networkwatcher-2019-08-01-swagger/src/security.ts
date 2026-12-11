@@ -21,7 +21,6 @@ export const MAX_JSON_DEPTH = 32;
 export const MAX_RESPONSE_DEPTH = 64;
 
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
 /** Allocation-free scan for CRLF/control characters. */
 function hasControlChars(value: string): boolean {
@@ -108,13 +107,7 @@ export function encodeSegment(value: string, label: string): string {
   if (value.length > MAX_PATH_SEGMENT_LENGTH) {
     throw new Error(`Path parameter too long: ${label}`);
   }
-  if (value.indexOf("%") < 0) {
-    if (value.includes("..") || value.includes("/") || value.includes("\\") || hasControlChars(value)) {
-      throw new Error(`Invalid path parameter: ${label}`);
-    }
-    return encodeURIComponent(value);
-  }
-  const decoded = decodeRepeated(value);
+  const decoded = value.indexOf("%") < 0 ? value : decodeRepeated(value);
   if (decoded.includes("..") || decoded.includes("/") || decoded.includes("\\") || hasControlChars(decoded)) {
     throw new Error(`Invalid path parameter: ${label}`);
   }
@@ -160,8 +153,6 @@ export function assertSafePayload(value: unknown, label: string, depth = 0): voi
   }
 }
 
-const DANGEROUS_KEY_RE = /^(?:__proto__|constructor|prototype)$/;
-
 /** Depth-check and strip prototype keys in a single pass (no reviver). */
 function sanitizeParsed(value: unknown, depth: number): unknown {
   if (depth > MAX_RESPONSE_DEPTH) {
@@ -178,7 +169,7 @@ function sanitizeParsed(value: unknown, depth: number): unknown {
   }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (DANGEROUS_KEY_RE.test(key)) {
+    if (isDangerousKey(key)) {
       delete record[key];
       continue;
     }
@@ -213,39 +204,13 @@ export function redactValue(value: unknown, secret: string | undefined, depth = 
     return value;
   }
   if (Array.isArray(value)) {
-    let out: unknown[] | undefined;
-    for (let i = 0; i < value.length; i += 1) {
-      const item = value[i];
-      const next = redactValue(item, secret, depth + 1);
-      if (next !== item && out === undefined) {
-        out = value.slice(0, i);
-      }
-      if (out !== undefined) {
-        out.push(next);
-      }
-    }
-    return out ?? value;
+    return value.map((item: unknown) => redactValue(item, secret, depth + 1));
   }
-  const record = value as Record<string, unknown>;
-  let copy: Record<string, unknown> | undefined;
-  for (const key of Object.keys(record)) {
-    if (isDangerousKey(key)) {
-      if (copy === undefined) {
-        copy = { ...record };
-        delete copy[key];
-      } else {
-        delete copy[key];
-      }
-      continue;
-    }
-    const child = record[key];
-    const next = redactValue(child, secret, depth + 1);
-    if (next !== child) {
-      if (copy === undefined) {
-        copy = { ...record };
-      }
-      copy[key] = next;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (!isDangerousKey(key)) {
+      out[key] = redactValue(child, secret, depth + 1);
     }
   }
-  return copy ?? record;
+  return out;
 }

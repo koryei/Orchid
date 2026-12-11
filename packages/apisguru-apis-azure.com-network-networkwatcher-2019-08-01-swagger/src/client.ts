@@ -1,10 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Network Watcher API
- * (`apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Network Watcher API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of the {@link SDK_ENDPOINTS} table; a single
+ * request pipeline serves all of them, so the SDK stays small and uniform.
  */
-import { isAborted } from "./abort";
 import {
   assertHeaderName,
   assertQueryEntry,
@@ -24,54 +23,46 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
-const WATCHER = `${WATCHERS}/{networkWatcherName}`;
-const CAPTURES = `${WATCHER}/packetCaptures`;
-const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
+const P1 = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers";
+const P2 = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
+const P3 = `${P2}/{networkWatcherName}`;
+const P4 = `${P3}/packetCaptures`;
+const P5 = `${P4}/{packetCaptureName}`;
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
-    operationId: "NetworkWatchers_ListAll",
-  },
-  { method: "GET", path: WATCHERS, operationId: "NetworkWatchers_List" },
-  { method: "DELETE", path: WATCHER, operationId: "NetworkWatchers_Delete" },
-  { method: "GET", path: WATCHER, operationId: "NetworkWatchers_Get" },
-  { method: "PATCH", path: WATCHER, operationId: "NetworkWatchers_UpdateTags" },
-  { method: "PUT", path: WATCHER, operationId: "NetworkWatchers_CreateOrUpdate" },
-  { method: "POST", path: `${WATCHER}/availableProvidersList`, operationId: "NetworkWatchers_ListAvailableProviders" },
-  {
-    method: "POST",
-    path: `${WATCHER}/azureReachabilityReport`,
-    operationId: "NetworkWatchers_GetAzureReachabilityReport",
-  },
-  { method: "POST", path: `${WATCHER}/configureFlowLog`, operationId: "NetworkWatchers_SetFlowLogConfiguration" },
-  { method: "POST", path: `${WATCHER}/connectivityCheck`, operationId: "NetworkWatchers_CheckConnectivity" },
-  { method: "POST", path: `${WATCHER}/ipFlowVerify`, operationId: "NetworkWatchers_VerifyIPFlow" },
-  {
-    method: "POST",
-    path: `${WATCHER}/networkConfigurationDiagnostic`,
-    operationId: "NetworkWatchers_GetNetworkConfigurationDiagnostic",
-  },
-  { method: "POST", path: `${WATCHER}/nextHop`, operationId: "NetworkWatchers_GetNextHop" },
-  { method: "GET", path: CAPTURES, operationId: "PacketCaptures_List" },
-  { method: "DELETE", path: CAPTURE, operationId: "PacketCaptures_Delete" },
-  { method: "GET", path: CAPTURE, operationId: "PacketCaptures_Get" },
-  { method: "PUT", path: CAPTURE, operationId: "PacketCaptures_Create" },
-  { method: "POST", path: `${CAPTURE}/queryStatus`, operationId: "PacketCaptures_GetStatus" },
-  { method: "POST", path: `${CAPTURE}/stop`, operationId: "PacketCaptures_Stop" },
-  { method: "POST", path: `${WATCHER}/queryFlowLogStatus`, operationId: "NetworkWatchers_GetFlowLogStatus" },
-  {
-    method: "POST",
-    path: `${WATCHER}/queryTroubleshootResult`,
-    operationId: "NetworkWatchers_GetTroubleshootingResult",
-  },
-  { method: "POST", path: `${WATCHER}/securityGroupView`, operationId: "NetworkWatchers_GetVMSecurityRules" },
-  { method: "POST", path: `${WATCHER}/topology`, operationId: "NetworkWatchers_GetTopology" },
-  { method: "POST", path: `${WATCHER}/troubleshoot`, operationId: "NetworkWatchers_GetTroubleshooting" },
+/** 100% of the operations defined in the OpenAPI document (compact rows). */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", P1, "NetworkWatchers_ListAll"],
+  ["GET", P2, "NetworkWatchers_List"],
+  ["DELETE", P3, "NetworkWatchers_Delete"],
+  ["GET", P3, "NetworkWatchers_Get"],
+  ["PATCH", P3, "NetworkWatchers_UpdateTags"],
+  ["PUT", P3, "NetworkWatchers_CreateOrUpdate"],
+  ["POST", `${P3}/availableProvidersList`, "NetworkWatchers_ListAvailableProviders"],
+  ["POST", `${P3}/azureReachabilityReport`, "NetworkWatchers_GetAzureReachabilityReport"],
+  ["POST", `${P3}/configureFlowLog`, "NetworkWatchers_SetFlowLogConfiguration"],
+  ["POST", `${P3}/connectivityCheck`, "NetworkWatchers_CheckConnectivity"],
+  ["POST", `${P3}/ipFlowVerify`, "NetworkWatchers_VerifyIPFlow"],
+  ["POST", `${P3}/networkConfigurationDiagnostic`, "NetworkWatchers_GetNetworkConfigurationDiagnostic"],
+  ["POST", `${P3}/nextHop`, "NetworkWatchers_GetNextHop"],
+  ["GET", P4, "PacketCaptures_List"],
+  ["DELETE", P5, "PacketCaptures_Delete"],
+  ["GET", P5, "PacketCaptures_Get"],
+  ["PUT", P5, "PacketCaptures_Create"],
+  ["POST", `${P5}/queryStatus`, "PacketCaptures_GetStatus"],
+  ["POST", `${P5}/stop`, "PacketCaptures_Stop"],
+  ["POST", `${P3}/queryFlowLogStatus`, "NetworkWatchers_GetFlowLogStatus"],
+  ["POST", `${P3}/queryTroubleshootResult`, "NetworkWatchers_GetTroubleshootingResult"],
+  ["POST", `${P3}/securityGroupView`, "NetworkWatchers_GetVMSecurityRules"],
+  ["POST", `${P3}/topology`, "NetworkWatchers_GetTopology"],
+  ["POST", `${P3}/troubleshoot`, "NetworkWatchers_GetTroubleshooting"],
 ];
+
+/** Manifest of every operation: `{ method, path, operationId }`. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -389,7 +380,7 @@ export interface NetworkSecurityGroupResult {
   readonly evaluatedNetworkSecurityGroups?: readonly EvaluatedNetworkSecurityGroup[];
 }
 
-/** Network configuration diagnostic result corresponded to provided traffic query. */
+/** Network configuration diagnostic result for a traffic query. */
 export interface NetworkConfigurationDiagnosticResult {
   readonly profile?: NetworkConfigurationDiagnosticProfile;
   readonly networkSecurityGroupResult?: NetworkSecurityGroupResult;
@@ -586,6 +577,7 @@ export interface TroubleshootingResult {
   readonly code?: string;
   readonly results?: readonly TroubleshootingDetails[];
 }
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -662,19 +654,15 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-/** Error raised when a per-attempt timeout fires. */
-function timeoutError(ms: number): Error {
-  const error = new Error(`Request timed out after ${ms}ms`);
-  error.name = "TimeoutError";
-  return error;
+/** Substitute `{placeholder}` path parameters, hardening every segment. */
+function fillPath(template: string, params: Record<string, unknown>): string {
+  return template.replace(/\{(\w+)\}/g, (_match: string, key: string) =>
+    encodeSegment(String(params[key] ?? ""), key)
+  );
 }
 
-/** Error raised when the caller aborts a request. */
-function callerAbortError(method: string, path: string): Error {
-  const error = new Error(`Request aborted by caller: ${method} ${path}`);
-  error.name = "AbortError";
-  return error;
-}
+/** Per-request parameter bag: path/query values plus an optional body. */
+type ParamBag = { apiVersion?: unknown; body?: unknown } & Record<string, unknown>;
 
 /** Result of a single HTTP attempt. */
 type AttemptOutcome<T> =
@@ -702,7 +690,6 @@ export class OrchidClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly urlCache = new Map<string, URL>();
-  private readonly headerCache = new Map<string, Headers>();
   private cachedToken: string | undefined;
   private refreshPromise: Promise<string> | undefined;
 
@@ -712,9 +699,7 @@ export class OrchidClient {
     this.origin = base.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken =
-      options.accessToken === undefined
-        ? undefined
-        : sanitizeHeaderValue(options.accessToken, "accessToken");
+      options.accessToken === undefined ? undefined : sanitizeHeaderValue(options.accessToken, "accessToken");
     this.tokenProvider = options.tokenProvider;
     this.headers = OrchidClient.validateHeaders(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -723,9 +708,7 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  private static validateHeaders(
-    headers: Record<string, string>
-  ): readonly (readonly [string, string])[] {
+  private static validateHeaders(headers: Record<string, string>): readonly (readonly [string, string])[] {
     const validated: [string, string][] = [];
     for (const [name, value] of Object.entries(headers)) {
       const key = assertHeaderName(name);
@@ -740,8 +723,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -758,10 +740,7 @@ export class OrchidClient {
     return url;
   }
 
-  /**
-   * Cached request URL for an internal path/version pair. The returned URL is
-   * shared and never mutated, so repeated calls skip URL parsing entirely.
-   */
+  /** Cached request URL for an internal path/version pair. */
   private resolveUrl(path: string, apiVersion: string): URL {
     const key = `${apiVersion}\u0000${path}`;
     const cached = this.urlCache.get(key);
@@ -773,13 +752,8 @@ export class OrchidClient {
     return url;
   }
 
-  /** Cached request headers for a token/body combination. */
+  /** Request headers for a token/body combination. */
   private resolveHeaders(token: string | undefined, withBody: boolean): Headers {
-    const key = `${withBody ? "1" : "0"}\u0000${token ?? ""}`;
-    const cached = this.headerCache.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
     const headers = new Headers();
     for (const [name, value] of this.headers) {
       headers.set(name, value);
@@ -791,355 +765,164 @@ export class OrchidClient {
     if (withBody) {
       headers.set("Content-Type", "application/json");
     }
-    this.headerCache.set(key, headers);
     return headers;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers`. */
-  async networkWatchersListAll(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<NetworkWatcherListResult> {
-    return this.request<NetworkWatcherListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network/networkWatchers`,
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  /** Shared dispatch: substitute path parameters, then execute the request. */
+  private async op<T>(method: HttpMethod, template: string, params: object, options?: RequestOptions): Promise<T> {
+    const bag = params as ParamBag;
+    const path = fillPath(template, bag);
+    const apiVersion = typeof bag.apiVersion === "string" ? bag.apiVersion : this.apiVersion;
+    return this.request<T>(method, path, apiVersion, bag.body, options ?? {});
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers`. */
-  async networkWatchersList(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<NetworkWatcherListResult> {
-    return this.request<NetworkWatcherListResult>(
-      "GET",
-      this.watchersPath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  networkWatchersListAll(params: SubscriptionParams, options?: RequestOptions): Promise<NetworkWatcherListResult> {
+    return this.op<NetworkWatcherListResult>("GET", P1, params, options);
   }
 
-  /** `DELETE .../networkWatchers/{networkWatcherName}`. */
-  async networkWatchersDelete(params: NetworkWatcherParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.watcherPath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  networkWatchersList(params: ResourceGroupParams, options?: RequestOptions): Promise<NetworkWatcherListResult> {
+    return this.op<NetworkWatcherListResult>("GET", P2, params, options);
   }
 
-  /** `GET .../networkWatchers/{networkWatcherName}`. */
-  async networkWatchersGet(
-    params: NetworkWatcherParams,
-    options: RequestOptions = {}
-  ): Promise<NetworkWatcher> {
-    return this.request<NetworkWatcher>(
-      "GET",
-      this.watcherPath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  networkWatchersDelete(params: NetworkWatcherParams, options?: RequestOptions): Promise<void> {
+    return this.op<void>("DELETE", P3, params, options);
   }
 
-  /** `PATCH .../networkWatchers/{networkWatcherName}`. */
-  async networkWatchersUpdateTags(
+  networkWatchersGet(params: NetworkWatcherParams, options?: RequestOptions): Promise<NetworkWatcher> {
+    return this.op<NetworkWatcher>("GET", P3, params, options);
+  }
+
+  networkWatchersUpdateTags(
     params: NetworkWatcherParams & { body: TagsObject },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<NetworkWatcher> {
-    return this.request<NetworkWatcher>(
-      "PATCH",
-      this.watcherPath(params),
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<NetworkWatcher>("PATCH", P3, params, options);
   }
 
-  /** `PUT .../networkWatchers/{networkWatcherName}`. */
-  async networkWatchersCreateOrUpdate(
+  networkWatchersCreateOrUpdate(
     params: NetworkWatcherParams & { body: NetworkWatcher },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<NetworkWatcher> {
-    return this.request<NetworkWatcher>(
-      "PUT",
-      this.watcherPath(params),
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<NetworkWatcher>("PUT", P3, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/availableProvidersList`. */
-  async networkWatchersListAvailableProviders(
+  networkWatchersListAvailableProviders(
     params: NetworkWatcherParams & { body: AvailableProvidersListParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AvailableProvidersList> {
-    return this.request<AvailableProvidersList>(
-      "POST",
-      `${this.watcherPath(params)}/availableProvidersList`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<AvailableProvidersList>("POST", `${P3}/availableProvidersList`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/azureReachabilityReport`. */
-  async networkWatchersGetAzureReachabilityReport(
+  networkWatchersGetAzureReachabilityReport(
     params: NetworkWatcherParams & { body: AzureReachabilityReportParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AzureReachabilityReport> {
-    return this.request<AzureReachabilityReport>(
-      "POST",
-      `${this.watcherPath(params)}/azureReachabilityReport`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<AzureReachabilityReport>("POST", `${P3}/azureReachabilityReport`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/configureFlowLog`. */
-  async networkWatchersSetFlowLogConfiguration(
+  networkWatchersSetFlowLogConfiguration(
     params: NetworkWatcherParams & { body: FlowLogInformation },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<FlowLogInformation> {
-    return this.request<FlowLogInformation>(
-      "POST",
-      `${this.watcherPath(params)}/configureFlowLog`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<FlowLogInformation>("POST", `${P3}/configureFlowLog`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/connectivityCheck`. */
-  async networkWatchersCheckConnectivity(
+  networkWatchersCheckConnectivity(
     params: NetworkWatcherParams & { body: ConnectivityParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ConnectivityInformation> {
-    return this.request<ConnectivityInformation>(
-      "POST",
-      `${this.watcherPath(params)}/connectivityCheck`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<ConnectivityInformation>("POST", `${P3}/connectivityCheck`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/ipFlowVerify`. */
-  async networkWatchersVerifyIPFlow(
+  networkWatchersVerifyIPFlow(
     params: NetworkWatcherParams & { body: VerificationIPFlowParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<VerificationIPFlowResult> {
-    return this.request<VerificationIPFlowResult>(
-      "POST",
-      `${this.watcherPath(params)}/ipFlowVerify`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<VerificationIPFlowResult>("POST", `${P3}/ipFlowVerify`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/networkConfigurationDiagnostic`. */
-  async networkWatchersGetNetworkConfigurationDiagnostic(
+  networkWatchersGetNetworkConfigurationDiagnostic(
     params: NetworkWatcherParams & { body: NetworkConfigurationDiagnosticParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<NetworkConfigurationDiagnosticResponse> {
-    return this.request<NetworkConfigurationDiagnosticResponse>(
+    return this.op<NetworkConfigurationDiagnosticResponse>(
       "POST",
-      `${this.watcherPath(params)}/networkConfigurationDiagnostic`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
+      `${P3}/networkConfigurationDiagnostic`,
+      params,
       options
     );
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/nextHop`. */
-  async networkWatchersGetNextHop(
+  networkWatchersGetNextHop(
     params: NetworkWatcherParams & { body: NextHopParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<NextHopResult> {
-    return this.request<NextHopResult>(
-      "POST",
-      `${this.watcherPath(params)}/nextHop`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<NextHopResult>("POST", `${P3}/nextHop`, params, options);
   }
 
-  /** `GET .../networkWatchers/{networkWatcherName}/packetCaptures`. */
-  async packetCapturesList(
-    params: NetworkWatcherParams,
-    options: RequestOptions = {}
-  ): Promise<PacketCaptureListResult> {
-    return this.request<PacketCaptureListResult>(
-      "GET",
-      this.capturesPath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  packetCapturesList(params: NetworkWatcherParams, options?: RequestOptions): Promise<PacketCaptureListResult> {
+    return this.op<PacketCaptureListResult>("GET", P4, params, options);
   }
 
-  /** `DELETE .../packetCaptures/{packetCaptureName}`. */
-  async packetCapturesDelete(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.capturePath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  packetCapturesDelete(params: PacketCaptureParams, options?: RequestOptions): Promise<void> {
+    return this.op<void>("DELETE", P5, params, options);
   }
 
-  /** `GET .../packetCaptures/{packetCaptureName}`. */
-  async packetCapturesGet(
-    params: PacketCaptureParams,
-    options: RequestOptions = {}
-  ): Promise<PacketCaptureResult> {
-    return this.request<PacketCaptureResult>(
-      "GET",
-      this.capturePath(params),
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  packetCapturesGet(params: PacketCaptureParams, options?: RequestOptions): Promise<PacketCaptureResult> {
+    return this.op<PacketCaptureResult>("GET", P5, params, options);
   }
 
-  /** `PUT .../packetCaptures/{packetCaptureName}`. */
-  async packetCapturesCreate(
+  packetCapturesCreate(
     params: PacketCaptureParams & { body: PacketCapture },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PacketCaptureResult> {
-    return this.request<PacketCaptureResult>(
-      "PUT",
-      this.capturePath(params),
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<PacketCaptureResult>("PUT", P5, params, options);
   }
 
-  /** `POST .../packetCaptures/{packetCaptureName}/queryStatus`. */
-  async packetCapturesGetStatus(
+  packetCapturesGetStatus(
     params: PacketCaptureParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PacketCaptureQueryStatusResult> {
-    return this.request<PacketCaptureQueryStatusResult>(
-      "POST",
-      `${this.capturePath(params)}/queryStatus`,
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+    return this.op<PacketCaptureQueryStatusResult>("POST", `${P5}/queryStatus`, params, options);
   }
 
-  /** `POST .../packetCaptures/{packetCaptureName}/stop`. */
-  async packetCapturesStop(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.capturePath(params)}/stop`,
-      params.apiVersion ?? this.apiVersion,
-      undefined,
-      options
-    );
+  packetCapturesStop(params: PacketCaptureParams, options?: RequestOptions): Promise<void> {
+    return this.op<void>("POST", `${P5}/stop`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/queryFlowLogStatus`. */
-  async networkWatchersGetFlowLogStatus(
+  networkWatchersGetFlowLogStatus(
     params: NetworkWatcherParams & { body: FlowLogStatusParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<FlowLogInformation> {
-    return this.request<FlowLogInformation>(
-      "POST",
-      `${this.watcherPath(params)}/queryFlowLogStatus`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<FlowLogInformation>("POST", `${P3}/queryFlowLogStatus`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/queryTroubleshootResult`. */
-  async networkWatchersGetTroubleshootingResult(
+  networkWatchersGetTroubleshootingResult(
     params: NetworkWatcherParams & { body: QueryTroubleshootingParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<TroubleshootingResult> {
-    return this.request<TroubleshootingResult>(
-      "POST",
-      `${this.watcherPath(params)}/queryTroubleshootResult`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<TroubleshootingResult>("POST", `${P3}/queryTroubleshootResult`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/securityGroupView`. */
-  async networkWatchersGetVMSecurityRules(
+  networkWatchersGetVMSecurityRules(
     params: NetworkWatcherParams & { body: SecurityGroupViewParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<SecurityGroupViewResult> {
-    return this.request<SecurityGroupViewResult>(
-      "POST",
-      `${this.watcherPath(params)}/securityGroupView`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<SecurityGroupViewResult>("POST", `${P3}/securityGroupView`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/topology`. */
-  async networkWatchersGetTopology(
+  networkWatchersGetTopology(
     params: NetworkWatcherParams & { body: TopologyParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Topology> {
-    return this.request<Topology>(
-      "POST",
-      `${this.watcherPath(params)}/topology`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
+    return this.op<Topology>("POST", `${P3}/topology`, params, options);
   }
 
-  /** `POST .../networkWatchers/{networkWatcherName}/troubleshoot`. */
-  async networkWatchersGetTroubleshooting(
+  networkWatchersGetTroubleshooting(
     params: NetworkWatcherParams & { body: TroubleshootingParameters },
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<TroubleshootingResult> {
-    return this.request<TroubleshootingResult>(
-      "POST",
-      `${this.watcherPath(params)}/troubleshoot`,
-      params.apiVersion ?? this.apiVersion,
-      params.body,
-      options
-    );
-  }
-
-  private watchersPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.Network/networkWatchers"
-    );
-  }
-
-  private watcherPath(params: NetworkWatcherParams): string {
-    return `${this.watchersPath(params)}/${encodeSegment(params.networkWatcherName, "networkWatcherName")}`;
-  }
-
-  private capturesPath(params: NetworkWatcherParams): string {
-    return `${this.watcherPath(params)}/packetCaptures`;
-  }
-
-  private capturePath(params: PacketCaptureParams): string {
-    return `${this.capturesPath(params)}/${encodeSegment(params.packetCaptureName, "packetCaptureName")}`;
+    return this.op<TroubleshootingResult>("POST", `${P3}/troubleshoot`, params, options);
   }
 
   /**
@@ -1187,8 +970,8 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<AttemptOutcome<T>> {
     const signal = options.signal;
-    if (isAborted(signal)) {
-      throw callerAbortError(method, path);
+    if (signal !== undefined && signal.aborted) {
+      throw this.abortError(method, path);
     }
     const controller = new AbortController();
     let timedOut = false;
@@ -1229,11 +1012,13 @@ export class OrchidClient {
       if (error instanceof ApiError) {
         throw error;
       }
-      if (isAborted(signal)) {
-        throw callerAbortError(method, path);
+      if (signal !== undefined && signal.aborted) {
+        throw this.abortError(method, path);
       }
       if (timedOut) {
-        return { kind: "network", error: timeoutError(this.timeoutMs) };
+        const timeout = new Error(`Request timed out after ${this.timeoutMs}ms`);
+        timeout.name = "TimeoutError";
+        return { kind: "network", error: timeout };
       }
       if (error instanceof Error) {
         return { kind: "network", error };
@@ -1243,6 +1028,13 @@ export class OrchidClient {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forwardAbort);
     }
+  }
+
+  /** Error raised when the caller aborts a request. */
+  private abortError(method: string, path: string): Error {
+    const error = new Error(`Request aborted by caller: ${method} ${path}`);
+    error.name = "AbortError";
+    return error;
   }
 
   private async request<T>(
