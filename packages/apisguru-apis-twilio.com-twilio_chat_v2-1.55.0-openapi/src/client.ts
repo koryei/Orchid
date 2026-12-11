@@ -631,6 +631,9 @@ export class TwilioChatClient {
   /**
    * Low-level request entry point addressed by OpenAPI method + path.
    * Used by every typed method and by the semantic MCP tools.
+   *
+   * Retries `429/502/503/504` and transport failures up to `maxRetries`, but
+   * never after the caller aborted: an aborted request is final.
    */
   async request<T>(method: string, path: string, init: RequestInit2 = {}, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
@@ -647,6 +650,9 @@ export class TwilioChatClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      }
       try {
         const headers = new Headers();
         if (this.auth !== undefined) {
@@ -676,7 +682,7 @@ export class TwilioChatClient {
         }
         throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError || attempt >= this.maxRetries || options.signal?.aborted === true) {
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
