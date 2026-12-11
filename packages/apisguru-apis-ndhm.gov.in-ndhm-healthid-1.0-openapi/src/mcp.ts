@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { ApiError, HealthIdClient } from "./client";
 import { ROUTES, type Route } from "./endpoints";
+import {
+  MAX_HEADER_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  assertSafeJson,
+  safeHeaderValue,
+  safePathParam,
+  safeQueryValue,
+} from "./guard";
 import type { CallOptions } from "./types";
 
 /** Text content block returned by an MCP tool handler. */
@@ -37,6 +45,8 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-ndhm.gov.in-ndhm-healthid-1.0-openapi";
 const SERVER_VERSION = "0.0.1";
+const REDACTED = "[redacted]";
+const MIN_SECRET_LENGTH = 4;
 
 /** Parsed shape shared by every tool input schema. */
 export interface ToolInput {
@@ -69,36 +79,151 @@ function pathParams(path: string): string[] {
   return names;
 }
 
+/** Bounded, injection-proof header schema. */
+function headerSchema(name: string, description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_HEADER_LENGTH)
+    .refine(
+      (value) => {
+        try {
+          safeHeaderValue(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Header "${name}" must be a single line without CRLF or control characters` }
+    )
+    .optional()
+    .describe(description);
+}
+
+/** Bounded, traversal-proof path parameter schema. */
+function pathSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine(
+      (value) => {
+        try {
+          safePathParam(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Path parameter "${name}" must be one safe path segment` }
+    )
+    .describe(`Path parameter ${name}`);
+}
+
+/** Bounded query parameter schema. */
+function querySchema(name: string, description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine(
+      (value) => {
+        try {
+          safeQueryValue(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Query parameter "${name}" must be a single line without control characters` }
+    )
+    .describe(description);
+}
+
+/** JSON body schema rejecting prototype pollution, oversized and deep payloads. */
+function bodySchema(route: Route): z.ZodTypeAny {
+  return z
+    .record(z.string(), z.unknown())
+    .refine(
+      (value) => {
+        try {
+          assertSafeJson(value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "JSON body contains a forbidden key, or is too large or too deeply nested" }
+    )
+    .describe(`JSON request body for ${route.method} ${route.path}`);
+}
+
 /** Build the strict Zod input schema for a route from its method and path. */
 export function schemaFor(route: Route): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {
-    token: z.string().min(1).optional().describe("Auth token sent as the X-Token header"),
-    acceptLanguage: z.string().min(1).optional().describe("Accept-Language header, defaults to en-US"),
-    healthId: z.string().min(1).optional().describe("Health-ID header value, e.g. demo@ndhm"),
+    token: headerSchema("X-Token", "Auth token sent as the X-Token header"),
+    acceptLanguage: headerSchema("Accept-Language", "Accept-Language header, defaults to en-US"),
+    healthId: headerSchema("Health-ID", "Health-ID header value, e.g. demo@ndhm"),
   };
   for (const param of pathParams(route.path)) {
-    shape[param] = z.string().min(1).describe(`Path parameter ${param}`);
+    shape[param] = pathSchema(param);
   }
   if (route.args === "body") {
-    shape.body = z.record(z.string(), z.unknown()).describe(`JSON request body for ${route.method} ${route.path}`);
+    shape.body = bodySchema(route);
   }
   if (route.args === "query") {
-    shape.stateCode = z.string().min(1).describe("LGD state code used as the stateCode query parameter");
+    shape.stateCode = querySchema("stateCode", "LGD state code used as the stateCode query parameter");
   }
   return z.object(shape).strict();
+}
+
+/**
+ * Validate a raw tool input before Zod sees it.
+ *
+ * Zod copies known keys only, so a `__proto__` key would silently vanish from
+ * `parsed.data` and look harmless; inspecting the raw input refuses it loudly.
+ */
+export function assertSafeInput(input: unknown): void {
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  const record = input as Record<string, unknown>;
+  const body = record.body;
+  if (body !== undefined) {
+    assertSafeJson(body);
+  }
+  assertSafeJson(record);
+}
+
+/** Remove every known secret from a piece of text before it is surfaced. */
+export function redactSecrets(text: string, secrets: readonly (string | undefined)[]): string {
+  let output = text;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= MIN_SECRET_LENGTH && output.includes(secret)) {
+      output = output.split(secret).join(REDACTED);
+    }
+  }
+  return output;
 }
 
 function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data ?? null) }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secrets: readonly (string | undefined)[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
+}
+
+/** Validation failure: only our own schema messages are reported, never the input. */
+function validationError(error: z.ZodError): Error {
+  const reasons = error.issues.map((issue) => issue.message).join("; ");
+  return new Error(`Invalid input${reasons ? `: ${reasons}` : ""}`);
 }
 
 /** Invoke a typed SDK method by name without duplicating per-endpoint plumbing. */
@@ -122,11 +247,17 @@ export function buildTool(client: HealthIdClient, route: Route): McpTool {
     operationId: route.operationId,
     inputSchema,
     handler: async (input) => {
+      try {
+        assertSafeInput(input);
+      } catch (error) {
+        return errorResult(error);
+      }
       const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(parsed.error);
+        return errorResult(validationError(parsed.error));
       }
       const value = parsed.data as ToolInput;
+      const secrets = [value.token, value.healthId];
       const options: CallOptions = {
         token: value.token,
         acceptLanguage: value.acceptLanguage,
@@ -137,7 +268,7 @@ export function buildTool(client: HealthIdClient, route: Route): McpTool {
       try {
         return textResult(await invoke(client, route.name, args));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, secrets);
       }
     },
   };
@@ -160,7 +291,7 @@ export function createMcpServer(client: HealthIdClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
