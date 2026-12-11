@@ -3,8 +3,18 @@
  * API (`2017-06-01-preview`).
  *
  * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers`,
- * `AbortController` and `setTimeout`.
+ * `AbortController` and `setTimeout`. All untrusted values (path parameters,
+ * query keys, header names/values, JSON bodies) pass through the guards in
+ * `./security` before they can influence a request.
  */
+import {
+  assertSameOrigin,
+  redactSecrets,
+  safeHeaderPair,
+  safePathSegment,
+  safeQuery,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -452,20 +462,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-06-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function segment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 30_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -489,18 +486,18 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function registryPath(scope: RegistryScope): string {
   return (
-    `/subscriptions/${segment(scope.subscriptionId, "subscriptionId")}` +
-    `/resourceGroups/${segment(scope.resourceGroupName, "resourceGroupName")}` +
-    `/providers/Microsoft.ContainerRegistry/registries/${segment(scope.registryName, "registryName")}`
+    `/subscriptions/${safePathSegment(scope.subscriptionId, "subscriptionId")}` +
+    `/resourceGroups/${safePathSegment(scope.resourceGroupName, "resourceGroupName")}` +
+    `/providers/Microsoft.ContainerRegistry/registries/${safePathSegment(scope.registryName, "registryName")}`
   );
 }
 
 function replicationPath(scope: ReplicationScope): string {
-  return `${registryPath(scope)}/replications/${segment(scope.replicationName, "replicationName")}`;
+  return `${registryPath(scope)}/replications/${safePathSegment(scope.replicationName, "replicationName")}`;
 }
 
 function webhookPath(scope: WebhookScope): string {
-  return `${registryPath(scope)}/webhooks/${segment(scope.webhookName, "webhookName")}`;
+  return `${registryPath(scope)}/webhooks/${safePathSegment(scope.webhookName, "webhookName")}`;
 }
 
 /**
@@ -531,23 +528,30 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects non-HTTP(S) protocols, credential-bearing base URLs, origin
+   * overrides (SSRF) and control characters / prototype keys in the query.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    const baseUrl = new URL(base);
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    assertSameOrigin(baseUrl, url);
+    for (const [key, raw] of Object.entries(query ?? {})) {
+      if (raw !== undefined && raw !== null && raw !== "") {
+        const [safeKey, safeValue] = safeQuery(key, String(raw));
+        url.searchParams.set(safeKey, safeValue);
       }
     }
     return url;
+  }
+
+  /** Strip every known credential from a message before it is surfaced. */
+  private redact(message: string): string {
+    return redactSecrets(message, [this.accessToken]);
   }
 
   /** `GET /providers/Microsoft.ContainerRegistry/operations` — list available operations. */
@@ -571,7 +575,7 @@ export class OrchidClient {
   ): Promise<RegistryNameStatus> {
     return this.call<RegistryNameStatus>(
       "POST",
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}` +
+      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}` +
         "/providers/Microsoft.ContainerRegistry/checkNameAvailability",
       params.apiVersion,
       params.body,
@@ -583,7 +587,7 @@ export class OrchidClient {
   async registriesList(params: SubscriptionScope, options: RequestOptions = {}): Promise<RegistryListResult> {
     return this.call<RegistryListResult>(
       "GET",
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerRegistry/registries`,
+      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerRegistry/registries`,
       params.apiVersion,
       undefined,
       options
@@ -597,8 +601,8 @@ export class OrchidClient {
   ): Promise<RegistryListResult> {
     return this.call<RegistryListResult>(
       "GET",
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}` +
-        `/resourceGroups/${segment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}` +
+        `/resourceGroups/${safePathSegment(params.resourceGroupName, "resourceGroupName")}` +
         "/providers/Microsoft.ContainerRegistry/registries",
       params.apiVersion,
       undefined,
@@ -793,16 +797,17 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, headerValue(value));
+          const [name, safeValue] = safeHeaderPair(key, value);
+          headers.set(name, safeValue);
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${headerValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${safeHeaderPair("Authorization", this.accessToken)[1]}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(sanitizeJson(body));
         }
 
         const response = await this.fetchFn(url, init);
@@ -816,7 +821,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -842,7 +847,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

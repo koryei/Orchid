@@ -22,6 +22,7 @@ import {
   type WebhookListResult,
   type WebhookUpdateParameters,
 } from "./client";
+import { assertBoundedInput, isUnsafeKey } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -63,13 +64,30 @@ const REGISTRY = `${BASE}/{registryName}`;
 const REPLICATION = `${REGISTRY}/replications/{replicationName}`;
 const WEBHOOK = `${REGISTRY}/webhooks/{webhookName}`;
 
+/** Control characters that enable CRLF/header injection or NUL truncation. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+/** Bearer credentials that must never leak through an error message. */
+const BEARER_TOKEN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+
 const apiVersion = z
   .string()
   .min(1)
+  .max(64)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
   .optional()
   .describe("Client API version query parameter, defaults to 2017-06-01-preview");
-const subscriptionId = z.string().min(1).describe("The Microsoft Azure subscription ID");
-const resourceGroupName = z.string().min(1).describe("The resource group holding the container registry");
+const subscriptionId = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
+  .describe("The Microsoft Azure subscription ID");
+const resourceGroupName = z
+  .string()
+  .min(1)
+  .max(90)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
+  .describe("The resource group holding the container registry");
 const registryName = z
   .string()
   .min(5)
@@ -88,15 +106,36 @@ const webhookName = z
   .max(50)
   .regex(/^[a-zA-Z0-9]*$/)
   .describe("The name of the webhook (5-50 alphanumeric characters)");
-const tags = z.record(z.string()).describe("Resource tags");
+/** Record key that cannot rewrite a prototype chain. */
+const safeRecordKey = z.string().refine((key) => !isUnsafeKey(key), {
+  message: "Prototype-polluting key rejected",
+});
+const tags = z
+  .record(safeRecordKey, z.string().max(256))
+  .refine((record) => Object.keys(record).length <= 64, { message: "Too many tags" })
+  .describe("Resource tags");
+const headerValue = z
+  .string()
+  .max(1024)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "CRLF/header injection rejected" });
+const customHeaders = z
+  .record(safeRecordKey, headerValue)
+  .refine((record) => Object.keys(record).length <= 64, { message: "Too many custom headers" })
+  .describe("Custom headers delivered with the webhook notification");
+const serviceUri = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((value) => /^https?:\/\/[^\s]+$/i.test(value), { message: "Must be an absolute http(s) URI" })
+  .describe("The service URI for the webhook to post notifications");
 const provisioningState = z
   .enum(["Creating", "Updating", "Deleting", "Succeeded", "Failed", "Canceled"])
   .describe("Provisioning state of the resource");
 const status = z
   .object({
-    displayStatus: z.string().optional(),
-    message: z.string().optional(),
-    timestamp: z.string().optional(),
+    displayStatus: z.string().max(1024).optional(),
+    message: z.string().max(4096).optional(),
+    timestamp: z.string().max(64).optional(),
   })
   .describe("Status of the Azure resource at the time of the call");
 const sku = z
@@ -105,12 +144,12 @@ const sku = z
     tier: z.enum(["Basic", "Managed"]).optional(),
   })
   .describe("The SKU of the container registry");
-const storageAccount = z.object({ id: z.string() }).describe("Storage account used by a Basic registry");
+const storageAccount = z.object({ id: z.string().max(2048) }).describe("Storage account used by a Basic registry");
 const registryProperties = z
   .object({
     adminUserEnabled: z.boolean().optional(),
-    creationDate: z.string().optional(),
-    loginServer: z.string().optional(),
+    creationDate: z.string().max(64).optional(),
+    loginServer: z.string().max(256).optional(),
     provisioningState: provisioningState.optional(),
     status: status.optional(),
     storageAccount: storageAccount.optional(),
@@ -118,7 +157,7 @@ const registryProperties = z
   .describe("Properties of a container registry");
 const registryBody = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(64),
     tags: tags.optional(),
     sku,
     properties: registryProperties.optional(),
@@ -139,7 +178,11 @@ const replicationProperties = z
   .object({ provisioningState: provisioningState.optional(), status: status.optional() })
   .describe("Properties of a replication");
 const replicationBody = z
-  .object({ location: z.string().min(1), tags: tags.optional(), properties: replicationProperties.optional() })
+  .object({
+    location: z.string().min(1).max(64),
+    tags: tags.optional(),
+    properties: replicationProperties.optional(),
+  })
   .strict()
   .describe("An object that represents a replication");
 const replicationUpdateBody = z
@@ -148,26 +191,30 @@ const replicationUpdateBody = z
   .describe("The parameters for updating a replication");
 const webhookProperties = z
   .object({
-    actions: z.array(z.enum(["push", "delete"])),
+    actions: z.array(z.enum(["push", "delete"])).max(2),
     provisioningState: provisioningState.optional(),
-    scope: z.string().optional(),
+    scope: z.string().max(1024).optional(),
     status: z.enum(["enabled", "disabled"]).optional(),
   })
   .describe("Properties of a webhook");
 const webhookBody = z
-  .object({ location: z.string().min(1), tags: tags.optional(), properties: webhookProperties.optional() })
+  .object({
+    location: z.string().min(1).max(64),
+    tags: tags.optional(),
+    properties: webhookProperties.optional(),
+  })
   .strict()
   .describe("An object that represents a webhook");
 const webhookCreateBody = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(64),
     tags: tags.optional(),
     properties: z
       .object({
-        actions: z.array(z.enum(["push", "delete"])),
-        customHeaders: z.record(z.string()).optional(),
-        scope: z.string().optional(),
-        serviceUri: z.string().min(1),
+        actions: z.array(z.enum(["push", "delete"])).max(2),
+        customHeaders: customHeaders.optional(),
+        scope: z.string().max(1024).optional(),
+        serviceUri,
         status: z.enum(["enabled", "disabled"]).optional(),
       })
       .optional(),
@@ -179,10 +226,10 @@ const webhookUpdateBody = z
     tags: tags.optional(),
     properties: z
       .object({
-        actions: z.array(z.enum(["push", "delete"])).optional(),
-        customHeaders: z.record(z.string()).optional(),
-        scope: z.string().optional(),
-        serviceUri: z.string().optional(),
+        actions: z.array(z.enum(["push", "delete"])).max(2).optional(),
+        customHeaders: customHeaders.optional(),
+        scope: z.string().max(1024).optional(),
+        serviceUri: serviceUri.optional(),
         status: z.enum(["enabled", "disabled"]).optional(),
       })
       .optional(),
@@ -230,16 +277,28 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Remove bearer credentials from any message leaving the server. */
+function redact(message: string): string {
+  return message.replace(BEARER_TOKEN, "Bearer [REDACTED]");
+}
+
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: redact(`Invalid input: ${detail.join("; ")}`) }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const code = error instanceof ApiError ? error.status : 0;
   return { content: [{ type: "text", text: code > 0 ? `${code}: ${message}` : message }], isError: true };
 }
 
+/**
+ * Validate `input` against `schema` and run `execute`.
+ *
+ * Inputs are size- and depth-bounded before Zod sees them so deeply nested or
+ * oversized payloads cannot exhaust the process, and every error message is
+ * redacted before it is returned to the caller.
+ */
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
@@ -247,6 +306,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -638,7 +698,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
