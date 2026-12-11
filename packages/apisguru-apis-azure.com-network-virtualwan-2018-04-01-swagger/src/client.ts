@@ -5,6 +5,7 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import { buildPath } from "./path";
+import { redactSecrets, sanitizeHeaderValue, sanitizeJson } from "./security";
 
 export { buildPath };
 
@@ -128,13 +129,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -158,19 +152,26 @@ function parseBody(text: string, ok: boolean): unknown {
 /**
  * Typed client for the Azure VirtualWAN management API.
  *
+ * Requests are hardened against origin override, path traversal, prototype
+ * pollution, CRLF/header injection and token leakage; bearer-token refresh is
+ * single-flight so concurrent callers never race the OAuth endpoint.
+ *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
  * const hubs = await client.virtualHubsList({ subscriptionId: "sub-1" });
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly apiVersion: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshHandler: (() => Promise<string>) | undefined;
+  private pendingRefresh: Promise<string> | null = null;
+  private refreshCount = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -183,16 +184,67 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Register the OAuth refresh callback used by {@link refreshAccessToken}. */
+  setRefreshHandler(handler: (() => Promise<string>) | undefined): void {
+    this.refreshHandler = handler;
+  }
+
+  /** Number of completed token refreshes (observability for race tests). */
+  get refreshes(): number {
+    return this.refreshCount;
+  }
+
+  /** Bearer token currently used for outgoing requests. */
+  get token(): string | undefined {
+    return this.accessToken;
+  }
+
+  /**
+   * Refresh the bearer token at most once for concurrent callers: every caller
+   * arriving while a refresh is in flight awaits the same promise, so a burst
+   * of 401s cannot stampede the OAuth endpoint or interleave token writes.
+   */
+  refreshAccessToken(): Promise<string> {
+    if (this.pendingRefresh) {
+      return this.pendingRefresh;
+    }
+    const handler = this.refreshHandler;
+    if (!handler) {
+      return Promise.reject(new Error("No refresh handler configured"));
+    }
+    const pending = handler()
+      .then((token) => {
+        this.accessToken = token;
+        this.refreshCount += 1;
+        return token;
+      })
+      .finally(() => {
+        this.pendingRefresh = null;
+      });
+    this.pendingRefresh = pending;
+    return pending;
+  }
+
+  /** Scrub the bearer token from text that may reach a log or an error. */
+  redact(text: string): string {
+    return redactSecrets(text, [this.accessToken]);
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Base URL must not contain credentials");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base.origin}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -366,6 +418,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const safeBody = body === undefined ? undefined : sanitizeJson(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -376,16 +429,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         let payload: string | undefined;
-        if (body !== undefined) {
+        if (safeBody !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = JSON.stringify(safeBody);
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -399,7 +452,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -408,6 +465,9 @@ export class OrchidClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
         }
         throw error;
       } finally {
@@ -419,7 +479,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {

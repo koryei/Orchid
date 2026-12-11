@@ -1,10 +1,12 @@
 /**
  * Path-template expansion shared by the VirtualWAN SDK client and MCP server.
  *
- * Every `{placeholder}` value is percent-encoded so caller-supplied input can
- * never escape its path segment (no path traversal) nor inject CRLF sequences
- * into the request line.
+ * Every `{placeholder}` value is validated and percent-encoded by
+ * {@link sanitizePathSegment}, so caller-supplied input can never escape its
+ * path segment (no path traversal) nor inject CRLF sequences into the request
+ * line.
  */
+import { sanitizePathSegment } from "./security";
 
 /** Fill `{placeholder}` segments of an OpenAPI path template. */
 export function buildPath(template: string, params: Readonly<Record<string, unknown>>): string {
@@ -13,6 +15,6 @@ export function buildPath(template: string, params: Readonly<Record<string, unkn
     if (raw === undefined || raw === null || String(raw).length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(String(raw));
+    return sanitizePathSegment(key, raw);
   });
 }

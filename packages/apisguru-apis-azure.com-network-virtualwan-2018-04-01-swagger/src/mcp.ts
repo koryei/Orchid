@@ -7,6 +7,18 @@ import {
   type Resource,
   type TagsObject,
 } from "./client";
+import {
+  connectionName,
+  gatewayName,
+  group,
+  resourceBody,
+  sub,
+  tagsBody,
+  virtualHubName,
+  virtualWanName,
+  vpnConfigurationBody,
+  vpnSiteName,
+} from "./schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,35 +55,6 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualwan-2018-04-01-swagger";
 const SERVER_VERSION = "2018-04-01";
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupName = z.string().min(1).describe("The resource group name.");
-const apiVersion = z.string().min(1).optional().describe("Client API version, defaults to 2018-04-01.");
-const virtualHubName = z.string().min(1).describe("The name of the VirtualHub.");
-const virtualWanName = z.string().min(1).describe("The name of the VirtualWAN.");
-const gatewayName = z.string().min(1).describe("The name of the VPN gateway.");
-const connectionName = z.string().min(1).describe("The name of the connection.");
-const vpnSiteName = z.string().min(1).describe("The name of the VpnSite.");
-const tagsBody = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags.") })
-  .strict()
-  .describe("Tags object for patch operations.");
-const resourceBody = z.record(z.unknown()).describe("Azure resource payload.");
-const vpnConfigurationBody = z
-  .object({
-    vpnSites: z
-      .array(z.object({ id: z.string().optional() }).strict())
-      .optional()
-      .describe("List of resource-ids of the vpn-sites for which config is to be downloaded."),
-    outputBlobSasUrl: z.string().optional().describe("The sas-url to download the configurations for vpn-sites."),
-  })
-  .strict();
-
-const sub = { subscriptionId, apiVersion };
-const group = { subscriptionId, resourceGroupName, apiVersion };
-
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "OK" }] };
@@ -80,8 +63,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(client: OrchidClient, error: unknown): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = client.redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -90,18 +74,22 @@ function errorResult(error: unknown): McpToolResult {
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
+  client: OrchidClient,
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(`Invalid input: ${parsed.error.issues.map((issue) => issue.message).join(", ")}`));
+    return errorResult(
+      client,
+      new Error(`Invalid input: ${parsed.error.issues.map((issue) => issue.message).join(", ")}`)
+    );
   }
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(client, error);
   }
 }
 
@@ -124,7 +112,7 @@ function makeTool<Schema extends z.ZodTypeAny>(client: OrchidClient, definition:
     path: definition.path,
     operationId: definition.operationId,
     inputSchema,
-    handler: (input: unknown) => run(inputSchema, input, (parsed) => definition.invoke(client, parsed)),
+    handler: (input: unknown) => run(client, inputSchema, input, (parsed) => definition.invoke(client, parsed)),
   };
 }
 
@@ -427,7 +415,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${client.redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
