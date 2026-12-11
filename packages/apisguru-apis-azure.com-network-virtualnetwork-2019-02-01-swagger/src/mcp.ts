@@ -2,9 +2,9 @@
  * Semantic MCP (Model Context Protocol) server surface for the Azure Network
  * management API (virtualNetworks, api-version 2019-02-01).
  *
- * Every operation of the OpenAPI document is exposed as a tool with a strict
- * Zod `inputSchema` and an executable `handler` wired to
- * {@link AzureNetworkClient}.
+ * Every operation exposed by {@link SDK_ENDPOINTS} becomes one tool with a
+ * strict Zod `inputSchema` (generated from the path template, never typed out
+ * by hand) and an executable `handler` wired to {@link AzureNetworkClient}.
  *
  * Untrusted arguments pass through {@link assertSafeInput} (prototype-pollution
  * keys, depth/node budgets, oversized strings) before Zod validation, and every
@@ -12,7 +12,7 @@
  * payloads cannot trigger ReDoS or a deep-nesting stack overflow.
  */
 import { z } from "zod";
-import { AzureNetworkClient } from "./client";
+import { AzureNetworkClient, SDK_ENDPOINTS, paramNames } from "./client";
 import { assertSafeInput } from "./guard";
 
 /** A single MCP tool exposing one Azure management operation. */
@@ -25,82 +25,41 @@ export interface McpTool {
   readonly handler: (args: unknown, client: AzureNetworkClient) => Promise<unknown>;
 }
 
-interface ToolConfig<S extends z.ZodTypeAny> {
-  name: string;
-  description: string;
-  method: string;
-  path: string;
-  inputSchema: S;
-  handler: (input: z.infer<S>, client: AzureNetworkClient) => Promise<unknown>;
-}
-
-/**
- * Builds a strongly typed {@link McpTool}: the handler receives the validated
- * schema output, while the exported tool re-validates untrusted input.
- */
-function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
-  return {
-    name: config.name,
-    description: config.description,
-    method: config.method,
-    path: config.path,
-    inputSchema: config.inputSchema,
-    handler: (args: unknown, client: AzureNetworkClient): Promise<unknown> => {
-      assertSafeInput(args);
-      return config.handler(config.inputSchema.parse(args), client);
-    },
-  };
-}
-
-// ---- shared parameter schemas --------------------------------------------
+// ---- parameter schemas ---------------------------------------------------
 
 /** ARM resource name: letters, digits, dots, underscores, hyphens, parentheses. */
-const ARM_NAME_PATTERN = /^[A-Za-z0-9._()-]+$/;
+const ARM_NAME = /^[A-Za-z0-9._()-]+$/;
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^[A-Za-z0-9._-]+$/)
-  .describe("Azure subscription id; defaults to the client configuration");
+/** Length-capped ARM name schema (linear-time pattern, no nested quantifiers). */
+const armName = (max: number, description: string): z.ZodString =>
+  z.string().min(1).max(max).regex(ARM_NAME).describe(description);
 
-const resourceGroupName = z
-  .string()
-  .min(1)
-  .max(90)
-  .regex(ARM_NAME_PATTERN)
-  .describe("Name of the resource group holding the virtual network");
+/** Schemas for every path parameter of the OpenAPI document. */
+const PATH_FIELDS: Record<string, z.ZodTypeAny> = {
+  subscriptionId: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9._-]+$/)
+    .optional()
+    .describe("Azure subscription id; defaults to the client configuration"),
+  resourceGroupName: armName(90, "Name of the resource group holding the virtual network"),
+  virtualNetworkName: armName(64, "Name of the virtual network"),
+  subnetName: armName(80, "Name of the subnet"),
+  virtualNetworkPeeringName: armName(80, "Name of the virtual network peering"),
+};
 
-const virtualNetworkName = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(ARM_NAME_PATTERN)
-  .describe("Name of the virtual network");
-
-const subnetName = z.string().min(1).max(80).regex(ARM_NAME_PATTERN).describe("Name of the subnet");
-
-const virtualNetworkPeeringName = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(ARM_NAME_PATTERN)
-  .describe("Name of the virtual network peering");
-
-const apiVersion = z
-  .string()
-  .min(1)
-  .max(32)
-  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
-  .describe("Client API version, e.g. 2019-02-01; defaults to the client configuration");
-
-const expand = z.string().min(1).max(256).describe("Expands referenced resources");
-
-const ipAddress = z.string().min(1).max(64).describe("The private IP address to be verified");
-
-const subscriptionField = { subscriptionId: subscriptionId.optional() };
-const versionField = { apiVersion: apiVersion.optional() };
-const commonFields = { ...subscriptionField, ...versionField };
+/** Optional client-level fields accepted by every tool. */
+const COMMON_FIELDS = {
+  subscriptionId: PATH_FIELDS["subscriptionId"] as z.ZodTypeAny,
+  apiVersion: z
+    .string()
+    .min(1)
+    .max(32)
+    .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
+    .optional()
+    .describe("Client API version, e.g. 2019-02-01; defaults to the client configuration"),
+};
 
 /** Maximum number of entries accepted in a free-form tags record. */
 const MAX_TAG_ENTRIES = 64;
@@ -108,446 +67,195 @@ const MAX_TAG_ENTRIES = 64;
 const MAX_TAG_LENGTH = 256;
 
 const tags = z
-  .record(
-    z.string().max(MAX_TAG_LENGTH),
-    z.string().max(MAX_TAG_LENGTH)
-  )
+  .record(z.string().max(MAX_TAG_LENGTH), z.string().max(MAX_TAG_LENGTH))
   .refine((value) => Object.keys(value).length <= MAX_TAG_ENTRIES, {
     message: `A tags object accepts at most ${MAX_TAG_ENTRIES} entries`,
   })
-  .refine((value) => Object.keys(value).every((key) => key !== "__proto__" && key !== "constructor" && key !== "prototype"), {
-    message: "Tag keys must not be prototype-mutating names",
-  })
+  .refine(
+    (value) => Object.keys(value).every((key) => key !== "__proto__" && key !== "constructor" && key !== "prototype"),
+    { message: "Tag keys must not be prototype-mutating names" }
+  )
   .describe("Resource tags as string key/value pairs");
 
-/**
- * Reference to an ARM resource whose shape lives in another Azure document
- * (interface endpoint, route table, network security group, ...). The `id`
- * field is modelled; any additional ARM members pass through untouched.
- */
-const armResourceRef = z
-  .object({ id: z.string().max(2048).optional().describe("Resource ID") })
-  .catchall(z.unknown())
-  .describe("Reference to an ARM resource defined in another Azure document");
-
-const addressSpace = z
-  .object({
-    addressPrefixes: z
-      .array(z.string().max(128))
-      .max(64)
-      .optional()
-      .describe("A list of address blocks reserved for this virtual network in CIDR notation"),
-  })
-  .strict()
-  .describe("AddressSpace contains an array of IP address ranges used by subnets of the virtual network");
-
-const dhcpOptions = z
-  .object({
-    dnsServers: z.array(z.string().max(256)).max(32).optional().describe("The list of DNS servers IP addresses"),
-  })
-  .strict()
-  .describe("DHCP options available to VMs deployed in the virtual network");
-
-const serviceDelegationProperties = z
-  .object({
-    actions: z.array(z.string().max(256)).max(64).optional().describe("Actions permitted to the service upon delegation"),
-    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
-    serviceName: z
-      .string()
-      .max(256)
-      .optional()
-      .describe("The name of the service to whom the subnet should be delegated (e.g. Microsoft.Sql/servers)"),
-  })
-  .strict();
-
-const delegation = z
-  .object({
-    id: z.string().max(2048).optional().describe("Resource ID"),
-    etag: z.string().max(256).optional().describe("A unique read-only string that changes whenever the resource is updated"),
-    name: z.string().max(256).optional().describe("The name of the resource that is unique within a subnet"),
-    properties: serviceDelegationProperties.optional(),
-  })
-  .strict()
-  .describe("Details the service to which the subnet is delegated");
-
-const serviceEndpointProperties = z
-  .object({
-    locations: z.array(z.string().max(128)).max(64).optional().describe("A list of locations"),
-    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
-    service: z.string().max(256).optional().describe("The type of the endpoint service"),
-  })
-  .strict();
-
-const subnetProperties = z
-  .object({
-    addressPrefix: z.string().max(128).optional().describe("The address prefix for the subnet"),
-    addressPrefixes: z.array(z.string().max(128)).max(64).optional().describe("List of address prefixes for the subnet"),
-    delegations: z.array(delegation).max(64).optional().describe("An array of references to the delegations on the subnet"),
-    interfaceEndpoints: z.array(armResourceRef).max(64).optional(),
-    ipConfigurationProfiles: z.array(armResourceRef).max(64).optional(),
-    ipConfigurations: z.array(armResourceRef).max(64).optional(),
-    natGateway: armResourceRef.optional(),
-    networkSecurityGroup: armResourceRef.optional(),
-    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
-    purpose: z.string().max(256).optional().describe("A read-only string identifying the intention of use for this subnet"),
-    resourceNavigationLinks: z.array(armResourceRef).max(64).optional(),
-    routeTable: armResourceRef.optional(),
-    serviceAssociationLinks: z.array(armResourceRef).max(64).optional(),
-    serviceEndpointPolicies: z.array(armResourceRef).max(64).optional(),
-    serviceEndpoints: z.array(serviceEndpointProperties).max(64).optional().describe("An array of service endpoints"),
-  })
-  .strict()
-  .describe("Properties of the subnet");
-
-const subnetBody = z
-  .object({
-    id: z.string().max(2048).optional().describe("Resource ID"),
-    etag: z.string().max(256).optional(),
-    name: z.string().max(256).optional(),
-    properties: subnetProperties.optional(),
-  })
-  .strict()
-  .describe("Subnet in a virtual network resource");
-
-const peeringProperties = z
-  .object({
-    allowForwardedTraffic: z.boolean().optional().describe("Whether forwarded traffic from local VMs is allowed"),
-    allowGatewayTransit: z.boolean().optional().describe("Whether gateway links can be used in the remote network"),
-    allowVirtualNetworkAccess: z.boolean().optional().describe("Whether local VMs may reach remote VMs"),
-    peeringState: z
-      .enum(["Initiated", "Connected", "Disconnected"])
-      .optional()
-      .describe("The status of the virtual network peering"),
-    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
-    remoteAddressSpace: addressSpace.optional(),
-    remoteVirtualNetwork: armResourceRef.optional(),
-    useRemoteGateways: z.boolean().optional().describe("Whether remote gateways can be used on this network"),
-  })
-  .strict()
-  .describe("Properties of the virtual network peering");
-
-const peeringBody = z
-  .object({
-    id: z.string().max(2048).optional().describe("Resource ID"),
-    etag: z.string().max(256).optional(),
-    name: z.string().max(256).optional(),
-    properties: peeringProperties.optional(),
-  })
-  .strict()
-  .describe("Peerings in a virtual network resource");
-
-const virtualNetworkProperties = z
-  .object({
-    addressSpace: addressSpace.optional(),
-    ddosProtectionPlan: armResourceRef.optional(),
-    dhcpOptions: dhcpOptions.optional(),
-    enableDdosProtection: z.boolean().optional().describe("Indicates if DDoS protection is enabled"),
-    enableVmProtection: z.boolean().optional().describe("Indicates if VM protection is enabled"),
-    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
-    resourceGuid: z.string().max(128).optional().describe("The resourceGuid property of the virtual network"),
-    subnets: z.array(subnetBody).max(64).optional().describe("A list of subnets in the virtual network"),
-    virtualNetworkPeerings: z.array(peeringBody).max(64).optional().describe("A list of peerings in the virtual network"),
-  })
-  .strict()
-  .describe("Properties of the virtual network");
+const resourceEnvelope = {
+  id: z.string().max(2048).optional().describe("Resource ID"),
+  name: z.string().max(256).optional().describe("Resource name"),
+  type: z.string().max(256).optional().describe("Resource type"),
+  location: z.string().max(128).optional().describe("Resource location"),
+  etag: z.string().max(256).optional().describe("A unique read-only string that changes whenever the resource is updated"),
+  tags: tags.optional(),
+};
 
 const virtualNetworkBody = z
   .object({
-    id: z.string().max(2048).optional().describe("Resource ID"),
-    location: z.string().max(128).optional().describe("Resource location"),
-    name: z.string().max(256).optional().describe("Resource name"),
-    type: z.string().max(256).optional().describe("Resource type"),
-    tags: tags.optional(),
-    etag: z.string().max(256).optional().describe("A unique read-only string that changes whenever the resource is updated"),
-    properties: virtualNetworkProperties.optional(),
-  })
-  .strict()
-  .describe("Virtual Network resource");
-
-const tagsObject = z
-  .object({ tags: tags.optional() })
-  .strict()
-  .describe("Tags object for patch operations");
-
-const intentPolicyConfiguration = z
-  .object({
-    networkIntentPolicyName: z
-      .string()
-      .max(256)
-      .optional()
-      .describe("The name of the Network Intent Policy for storing in the target subscription"),
-    sourceNetworkIntentPolicy: z
+    ...resourceEnvelope,
+    properties: z
       .object({
-        id: z.string().max(2048).optional(),
-        location: z.string().max(128).optional(),
-        name: z.string().max(256).optional(),
-        tags: tags.optional(),
-        type: z.string().max(256).optional(),
-        etag: z.string().max(256).optional(),
+        addressSpace: z.object({ addressPrefixes: z.array(z.string().max(128)).max(64).optional() }).strict().optional(),
+        dhcpOptions: z.object({ dnsServers: z.array(z.string().max(256)).max(32).optional() }).strict().optional(),
+        enableDdosProtection: z.boolean().optional(),
+        enableVmProtection: z.boolean().optional(),
+        resourceGuid: z.string().max(128).optional(),
+        subnets: z.array(z.record(z.string(), z.unknown())).max(64).optional(),
+        virtualNetworkPeerings: z.array(z.record(z.string(), z.unknown())).max(64).optional(),
       })
-      .strict()
+      .catchall(z.unknown())
       .optional(),
   })
-  .strict();
+  .catchall(z.unknown())
+  .describe("Virtual Network resource");
+
+const tagsObject = z.object({ tags: tags.optional() }).strict().describe("Tags object for patch operations");
+
+const subnetBody = z
+  .object({
+    ...resourceEnvelope,
+    properties: z
+      .object({
+        addressPrefix: z.string().max(128).optional(),
+        addressPrefixes: z.array(z.string().max(128)).max(64).optional(),
+        delegations: z.array(z.record(z.string(), z.unknown())).max(64).optional(),
+        networkSecurityGroup: z.record(z.string(), z.unknown()).optional(),
+        routeTable: z.record(z.string(), z.unknown()).optional(),
+        serviceEndpoints: z.array(z.record(z.string(), z.unknown())).max(64).optional(),
+      })
+      .catchall(z.unknown())
+      .optional(),
+  })
+  .catchall(z.unknown())
+  .describe("Subnet in a virtual network resource");
+
+const peeringBody = z
+  .object({
+    ...resourceEnvelope,
+    properties: z
+      .object({
+        allowForwardedTraffic: z.boolean().optional(),
+        allowGatewayTransit: z.boolean().optional(),
+        allowVirtualNetworkAccess: z.boolean().optional(),
+        peeringState: z.enum(["Initiated", "Connected", "Disconnected"]).optional(),
+        remoteVirtualNetwork: z.record(z.string(), z.unknown()).optional(),
+        useRemoteGateways: z.boolean().optional(),
+      })
+      .catchall(z.unknown())
+      .optional(),
+  })
+  .catchall(z.unknown())
+  .describe("Peerings in a virtual network resource");
 
 const prepareNetworkPoliciesRequest = z
   .object({
-    networkIntentPolicyConfigurations: z
-      .array(intentPolicyConfiguration)
-      .max(32)
-      .optional()
-      .describe("A list of NetworkIntentPolicyConfiguration"),
-    resourceGroupName: z
-      .string()
-      .max(90)
-      .optional()
-      .describe("The resource group where the Network Intent Policy will be stored"),
-    serviceName: z.string().max(256).optional().describe("The name of the service the subnet is prepared for"),
+    networkIntentPolicyConfigurations: z.array(z.record(z.string(), z.unknown())).max(32).optional(),
+    resourceGroupName: z.string().max(90).optional(),
+    serviceName: z.string().max(256).optional(),
   })
   .strict()
   .describe("Details of PrepareNetworkPolicies for a subnet");
 
-// ---- tools ---------------------------------------------------------------
+/** Optional `$expand` field for read operations that accept it. */
+const expand = z.string().min(1).max(256).describe("Expands referenced resources");
+
+/** Optional query fields per operation id. */
+const QUERY_FIELDS: Record<string, Record<string, z.ZodTypeAny>> = {
+  getVirtualNetwork: { expand: expand.optional() },
+  getSubnet: { expand: expand.optional() },
+  checkIpAddressAvailability: {
+    ipAddress: z.string().min(1).max(64).describe("The private IP address to be verified"),
+  },
+};
+
+/** Required query parameters, in the positional order the SDK expects. */
+const QUERY_ORDER: Record<string, readonly string[]> = { checkIpAddressAvailability: ["ipAddress"] };
+
+/** Request body schemas per operation id. */
+const BODY_FIELDS: Record<string, z.ZodTypeAny> = {
+  createOrUpdateVirtualNetwork: virtualNetworkBody,
+  updateVirtualNetworkTags: tagsObject,
+  createOrUpdateSubnet: subnetBody,
+  prepareNetworkPolicies: prepareNetworkPoliciesRequest,
+  createOrUpdateVirtualNetworkPeering: peeringBody,
+};
+
+/** Human-readable description per operation id. */
+const DESCRIPTIONS: Record<string, string> = {
+  listAllVirtualNetworks: "Gets all virtual networks in a subscription.",
+  listVirtualNetworks: "Gets all virtual networks in a resource group.",
+  getVirtualNetwork: "Gets the specified virtual network, optionally expanding referenced resources.",
+  createOrUpdateVirtualNetwork: "Creates or updates a virtual network in the specified resource group.",
+  updateVirtualNetworkTags: "Updates the tags of a virtual network.",
+  deleteVirtualNetwork: "Deletes the specified virtual network and all of its subnets and peerings.",
+  checkIpAddressAvailability: "Checks whether a private IP address is available inside a virtual network.",
+  listVirtualNetworkUsage: "Lists usage statistics of the subnets in a virtual network.",
+  listSubnets: "Gets all subnets in a virtual network.",
+  getSubnet: "Gets the specified subnet by virtual network and resource group.",
+  createOrUpdateSubnet: "Creates or updates a subnet in the specified virtual network.",
+  deleteSubnet: "Deletes the specified subnet from a virtual network.",
+  prepareNetworkPolicies: "Prepares a subnet by applying network intent policies.",
+  getResourceNavigationLinks: "Gets a list of resource navigation links for a subnet.",
+  getServiceAssociationLinks: "Gets a list of service association links for a subnet.",
+  listVirtualNetworkPeerings: "Gets all virtual network peerings in a virtual network.",
+  getVirtualNetworkPeering: "Gets the specified virtual network peering.",
+  createOrUpdateVirtualNetworkPeering: "Creates or updates a peering in the specified virtual network.",
+  deleteVirtualNetworkPeering: "Deletes the specified virtual network peering.",
+};
+
+/** camelCase operation id to snake_case MCP tool name. */
+function toolName(operationId: string): string {
+  return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+type ClientMethod = (...args: unknown[]) => Promise<unknown>;
 
 /**
- * Every tool exposed by the MCP server, one per OpenAPI `(METHOD, path)` pair.
+ * Every tool exposed by the MCP server, one per OpenAPI `(METHOD, path)` pair,
+ * generated from the SDK endpoint manifest.
  */
-export const MCP_TOOLS: readonly McpTool[] = [
-  defineTool({
-    name: "list_all_virtual_networks",
-    description: "Gets all virtual networks in a subscription.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks",
-    inputSchema: z.object({ ...commonFields }).strict(),
-    handler: (input, client) => client.listAllVirtualNetworks(input),
-  }),
-  defineTool({
-    name: "list_virtual_networks",
-    description: "Gets all virtual networks in a resource group.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
-    inputSchema: z.object({ resourceGroupName, ...commonFields }).strict(),
-    handler: (input, client) => client.listVirtualNetworks(input.resourceGroupName, input),
-  }),
-  defineTool({
-    name: "get_virtual_network",
-    description: "Gets the specified virtual network by resource group, optionally expanding referenced resources.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, expand: expand.optional(), ...commonFields }).strict(),
-    handler: (input, client) => client.getVirtualNetwork(input.resourceGroupName, input.virtualNetworkName, input),
-  }),
-  defineTool({
-    name: "create_or_update_virtual_network",
-    description: "Creates or updates a virtual network in the specified resource group.",
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, body: virtualNetworkBody, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.createOrUpdateVirtualNetwork(input.resourceGroupName, input.virtualNetworkName, input.body, input),
-  }),
-  defineTool({
-    name: "update_virtual_network_tags",
-    description: "Updates the tags of a virtual network.",
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, body: tagsObject, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.updateVirtualNetworkTags(input.resourceGroupName, input.virtualNetworkName, input.body, input),
-  }),
-  defineTool({
-    name: "delete_virtual_network",
-    description: "Deletes the specified virtual network and all of its subnets and peerings.",
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.deleteVirtualNetwork(input.resourceGroupName, input.virtualNetworkName, input),
-  }),
-  defineTool({
-    name: "check_ip_address_availability",
-    description: "Checks whether a private IP address is available for use inside a virtual network.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, ipAddress, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.checkIpAddressAvailability(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.ipAddress,
-        input
-      ),
-  }),
-  defineTool({
-    name: "list_virtual_network_usage",
-    description: "Lists usage statistics of the subnets in a virtual network.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.listVirtualNetworkUsage(input.resourceGroupName, input.virtualNetworkName, input),
-  }),
-  defineTool({
-    name: "list_subnets",
-    description: "Gets all subnets in a virtual network.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, ...commonFields }).strict(),
-    handler: (input, client) => client.listSubnets(input.resourceGroupName, input.virtualNetworkName, input),
-  }),
-  defineTool({
-    name: "get_subnet",
-    description: "Gets the specified subnet by virtual network and resource group.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    inputSchema: z
-      .object({ resourceGroupName, virtualNetworkName, subnetName, expand: expand.optional(), ...commonFields })
-      .strict(),
-    handler: (input, client) =>
-      client.getSubnet(input.resourceGroupName, input.virtualNetworkName, input.subnetName, input),
-  }),
-  defineTool({
-    name: "create_or_update_subnet",
-    description: "Creates or updates a subnet in the specified virtual network.",
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    inputSchema: z
-      .object({ resourceGroupName, virtualNetworkName, subnetName, body: subnetBody, ...commonFields })
-      .strict(),
-    handler: (input, client) =>
-      client.createOrUpdateSubnet(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.subnetName,
-        input.body,
-        input
-      ),
-  }),
-  defineTool({
-    name: "delete_subnet",
-    description: "Deletes the specified subnet from a virtual network.",
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, subnetName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.deleteSubnet(input.resourceGroupName, input.virtualNetworkName, input.subnetName, input),
-  }),
-  defineTool({
-    name: "prepare_network_policies",
-    description: "Prepares a subnet by applying network intent policies.",
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/PrepareNetworkPolicies",
-    inputSchema: z
-      .object({
-        resourceGroupName,
-        virtualNetworkName,
-        subnetName,
-        body: prepareNetworkPoliciesRequest,
-        ...commonFields,
-      })
-      .strict(),
-    handler: (input, client) =>
-      client.prepareNetworkPolicies(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.subnetName,
-        input.body,
-        input
-      ),
-  }),
-  defineTool({
-    name: "get_resource_navigation_links",
-    description: "Gets a list of resource navigation links for a subnet.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ResourceNavigationLinks",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, subnetName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.getResourceNavigationLinks(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.subnetName,
-        input
-      ),
-  }),
-  defineTool({
-    name: "get_service_association_links",
-    description: "Gets a list of service association links for a subnet.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ServiceAssociationLinks",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, subnetName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.getServiceAssociationLinks(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.subnetName,
-        input
-      ),
-  }),
-  defineTool({
-    name: "list_virtual_network_peerings",
-    description: "Gets all virtual network peerings in a virtual network.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings",
-    inputSchema: z.object({ resourceGroupName, virtualNetworkName, ...commonFields }).strict(),
-    handler: (input, client) =>
-      client.listVirtualNetworkPeerings(input.resourceGroupName, input.virtualNetworkName, input),
-  }),
-  defineTool({
-    name: "get_virtual_network_peering",
-    description: "Gets the specified virtual network peering.",
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    inputSchema: z
-      .object({ resourceGroupName, virtualNetworkName, virtualNetworkPeeringName, ...commonFields })
-      .strict(),
-    handler: (input, client) =>
-      client.getVirtualNetworkPeering(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.virtualNetworkPeeringName,
-        input
-      ),
-  }),
-  defineTool({
-    name: "create_or_update_virtual_network_peering",
-    description: "Creates or updates a peering in the specified virtual network.",
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    inputSchema: z
-      .object({
-        resourceGroupName,
-        virtualNetworkName,
-        virtualNetworkPeeringName,
-        body: peeringBody,
-        ...commonFields,
-      })
-      .strict(),
-    handler: (input, client) =>
-      client.createOrUpdateVirtualNetworkPeering(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.virtualNetworkPeeringName,
-        input.body,
-        input
-      ),
-  }),
-  defineTool({
-    name: "delete_virtual_network_peering",
-    description: "Deletes the specified virtual network peering.",
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    inputSchema: z
-      .object({ resourceGroupName, virtualNetworkName, virtualNetworkPeeringName, ...commonFields })
-      .strict(),
-    handler: (input, client) =>
-      client.deleteVirtualNetworkPeering(
-        input.resourceGroupName,
-        input.virtualNetworkName,
-        input.virtualNetworkPeeringName,
-        input
-      ),
-  }),
-];
+export const MCP_TOOLS: readonly McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
+  const params = paramNames(endpoint.path);
+  const body = BODY_FIELDS[endpoint.operationId];
+  const query = QUERY_FIELDS[endpoint.operationId] ?? {};
+  const shape: Record<string, z.ZodTypeAny> = { ...COMMON_FIELDS };
+  for (const name of params) {
+    const field = PATH_FIELDS[name];
+    if (!field) {
+      throw new Error(`No schema for path parameter ${name}`);
+    }
+    shape[name] = field;
+  }
+  Object.assign(shape, query);
+  if (body) {
+    shape["body"] = body;
+  }
+  const inputSchema = z.object(shape).strict();
+  return {
+    name: toolName(endpoint.operationId),
+    description: DESCRIPTIONS[endpoint.operationId] ?? endpoint.operationId,
+    method: endpoint.method,
+    path: endpoint.path,
+    inputSchema,
+    handler: (args: unknown, client: AzureNetworkClient): Promise<unknown> => {
+      assertSafeInput(args);
+      const input = inputSchema.parse(args) as Record<string, unknown>;
+      const call = (client as unknown as Record<string, ClientMethod>)[endpoint.operationId];
+      if (!call) {
+        throw new Error(`No SDK method for operation ${endpoint.operationId}`);
+      }
+      const positional: unknown[] = params.map((name) => input[name]);
+      if (body) {
+        positional.push(input["body"]);
+      }
+      for (const name of QUERY_ORDER[endpoint.operationId] ?? []) {
+        positional.push(input[name]);
+      }
+      positional.push({
+        subscriptionId: input["subscriptionId"],
+        apiVersion: input["apiVersion"],
+        expand: input["expand"],
+      });
+      return call.apply(client, positional);
+    },
+  };
+});
 
 /** Convenience map of tool name to tool definition. */
 export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS.map((tool) => [tool.name, tool]));
@@ -556,11 +264,7 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
  * Invokes an MCP tool by name with untrusted arguments.
  * Throws when the tool is unknown or the arguments fail schema validation.
  */
-export async function callMcpTool(
-  name: string,
-  args: unknown,
-  client: AzureNetworkClient
-): Promise<unknown> {
+export async function callMcpTool(name: string, args: unknown, client: AzureNetworkClient): Promise<unknown> {
   const tool = MCP_TOOLS_BY_NAME.get(name);
   if (!tool) {
     throw new Error(`Unknown MCP tool: ${name}`);

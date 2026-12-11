@@ -39,11 +39,16 @@ const subnetArgs = { resourceGroupName: "bench-rg", virtualNetworkName: "bench-v
 const listSubnetsTool = MCP_TOOLS_BY_NAME.get("list_subnets");
 const subnetSchema = listSubnetsTool?.inputSchema;
 
+function countEntries(result: unknown): number {
+  const entries = (result as { value?: unknown[] } | null | undefined)?.value;
+  return Array.isArray(entries) ? entries.length : 0;
+}
+
 async function runSdkDispatch(): Promise<number> {
   let checksum = 0;
   for (let i = 0; i < ITERATIONS; i += 1) {
     const result = await client.listSubnets(`rg-${i % 7}`, `vnet-${i % 11}`);
-    checksum += result.value?.length ?? 0;
+    checksum += countEntries(result);
   }
   return checksum;
 }
@@ -59,9 +64,7 @@ async function runMcpDispatch(): Promise<number> {
     if (!parsed.success) {
       throw new Error("benchmark arguments failed schema validation");
     }
-    const result = await dispatch(parsed.data, client);
-    const entries = (result as { value?: unknown[] } | null)?.value;
-    checksum += Array.isArray(entries) ? entries.length : 0;
+    checksum += countEntries(await dispatch(parsed.data, client));
   }
   return checksum;
 }

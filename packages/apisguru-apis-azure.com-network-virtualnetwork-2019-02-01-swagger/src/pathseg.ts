@@ -7,50 +7,35 @@
  */
 
 /** Maximum number of characters accepted in a single path segment. */
-export const MAX_PATH_SEGMENT = 256;
+const MAX = 256;
 
-/** Characters that must never survive into a path segment. */
-const SEPARATORS = new Set(["/", "\\", "?", "#"]);
-
-/** Percent-encoded sequences that decode into a separator or dot. */
-const ENCODED_DANGERS = ["%2e", "%2f", "%5c", "%00", "%25"];
+/** Percent-encoded sequences that decode into a separator, a dot or a NUL. */
+const DANGER = ["%2e", "%2f", "%5c", "%00", "%25"];
 
 /**
  * Validates and percent-encodes one path parameter.
  *
- * @throws {Error} when the value is empty, over-long, contains a control
- * character, a separator, an encoded separator, a dot segment or non-ASCII.
+ * @throws {Error} when the value is empty, over-long, not printable ASCII,
+ * contains a separator, a dot segment or an encoded danger sequence.
  */
-export function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (raw.length > MAX_PATH_SEGMENT) {
-    throw new Error(`Path parameter exceeds ${MAX_PATH_SEGMENT} characters`);
-  }
-  if (/[\r\n\0]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR, LF or NUL");
+export function enc(raw: string): string {
+  if (raw.length === 0 || raw.length > MAX) {
+    throw new Error(`Path parameter must be 1-${MAX} characters`);
   }
   if (!/^[\x20-\x7e]+$/.test(raw)) {
     throw new Error("Path parameter must be printable ASCII");
   }
-  for (const char of raw) {
-    if (SEPARATORS.has(char)) {
-      throw new Error("Path parameter must not contain a path separator, query or fragment delimiter");
-    }
+  const low = raw.toLowerCase();
+  if (/[/\\?#]/.test(raw)) {
+    throw new Error("Path parameter must not contain a separator");
   }
-  const lower = raw.toLowerCase();
-  if (lower.includes("..")) {
+  if (low.includes("..")) {
     throw new Error("Path parameter must not contain a dot segment");
   }
-  for (const danger of ENCODED_DANGERS) {
-    if (lower.includes(danger)) {
-      throw new Error(`Path parameter must not contain the encoded sequence ${danger}`);
+  for (const danger of DANGER) {
+    if (low.includes(danger)) {
+      throw new Error(`Path parameter must not contain ${danger}`);
     }
   }
-  const encoded = encodeURIComponent(raw);
-  if (encoded.includes("/") || encoded.toLowerCase().includes("%2f")) {
-    throw new Error("Path parameter must not encode to a path separator");
-  }
-  return encoded;
+  return encodeURIComponent(raw);
 }
