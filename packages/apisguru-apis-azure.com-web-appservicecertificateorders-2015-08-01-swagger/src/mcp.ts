@@ -11,6 +11,7 @@ import {
   type ClientOptions,
   type SiteSeal,
 } from "./client";
+import { assertSafeInput, redactSecret, sanitizeJsonValue } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -58,24 +59,35 @@ const CERTIFICATES_PATH = `${ORDER_PATH}/certificates`;
 const CERTIFICATE_PATH = `${CERTIFICATES_PATH}/{name}`;
 const NAMED_ORDER_PATH = `${GROUP_ORDERS_PATH}/{name}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Your Azure subscription ID. This is a GUID-formatted string.");
+/** Single path segment: no traversal, no separators, no control characters. */
+const TRAVERSAL_PATTERN = /\.\.|\/|\\|%2e|%2f|%5c|[\u0000-\u001f\u007f]/i;
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("Name of the resource group to which the resource belongs.");
+function safeSegment(schema: z.ZodString, label: string) {
+  return schema.refine((value) => !TRAVERSAL_PATTERN.test(value), {
+    message: `${label} must not contain path traversal or control characters`,
+  });
+}
 
-const certificateOrderNameSchema = z.string().min(1).describe("Name of the certificate order.");
+const subscriptionIdSchema = safeSegment(z.string().min(1).max(64), "subscriptionId").describe(
+  "Your Azure subscription ID. This is a GUID-formatted string."
+);
 
-const certificateNameSchema = z.string().min(1).describe("Name of the certificate.");
+const resourceGroupNameSchema = safeSegment(z.string().min(1).max(90), "resourceGroupName").describe(
+  "Name of the resource group to which the resource belongs."
+);
+
+const certificateOrderNameSchema = safeSegment(
+  z.string().min(1).max(256),
+  "certificateOrderName"
+).describe("Name of the certificate order.");
+
+const certificateNameSchema = safeSegment(z.string().min(1).max(256), "name").describe(
+  "Name of the certificate."
+);
 
 const apiVersionSchema = z
   .string()
-  .min(1)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "api-version must look like 2015-08-01")
   .optional()
   .describe("API version override, defaults to 2015-08-01.");
 
@@ -257,7 +269,9 @@ const siteSealRequestSchema = z
   })
   .strict();
 
-const subscriptionInput = z.object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema }).strict();
+const subscriptionInput = z
+  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
+  .strict();
 
 const orderInput = z
   .object({
@@ -299,17 +313,23 @@ function textResult(data: unknown): McpToolResult {
   } else if (typeof data === "string") {
     text = data;
   } else {
-    text = JSON.stringify(data);
+    text = JSON.stringify(sanitizeJsonValue(data));
   }
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    const detail = error.issues.map(
+      (issue) => `${issue.path.join(".") || "input"}: ${issue.message}`
+    );
+    return {
+      content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecret(raw, undefined);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -324,6 +344,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -669,7 +690,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       "AppServiceCertificateOrders_RetrieveCertificateActions",
       namedOrderInput,
       (parsed: NamedOrderInput): Promise<CertificateOrderAction[]> =>
-        client.retrieveCertificateActions(parsed.resourceGroupName, parsed.name, parsed.subscriptionId, orderOptions(parsed))
+        client.retrieveCertificateActions(
+          parsed.resourceGroupName,
+          parsed.name,
+          parsed.subscriptionId,
+          orderOptions(parsed)
+        )
     ),
     tool(
       "app_service_certificate_orders_retrieve_certificate_email_history",

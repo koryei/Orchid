@@ -33,6 +33,8 @@ export {
   type SiteSealRequest,
 } from "./client";
 
+export { MAX_JSON_DEPTH, assertSafeInput, redactSecret, sanitizeJsonValue } from "./guards";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,

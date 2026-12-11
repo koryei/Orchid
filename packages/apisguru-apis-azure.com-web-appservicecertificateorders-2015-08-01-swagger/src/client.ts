@@ -5,6 +5,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { redactSecret, sanitizeJsonValue } from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -397,16 +398,36 @@ const DEFAULT_API_VERSION = "2015-08-01";
 const PROVIDER = "/providers/Microsoft.CertificateRegistration";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+/** Maximum accepted header value length. */
+const MAX_HEADER_LENGTH = 8_192;
+
+/** Rejects anything that could escape a single URL path segment. */
 function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  const lowered = value.toLowerCase();
+  if (
+    value.includes("..") ||
+    value.includes("\\") ||
+    /%2e|%2f|%5c|%00/.test(lowered) ||
+    /[\u0000-\u001f\u007f]/.test(value)
+  ) {
+    throw new Error(`Invalid path parameter: ${label}`);
+  }
   return encodeURIComponent(value);
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Blocks CRLF/header splitting and control characters in a header value. */
+function sanitizeHeaderValue(value: string, label = "header"): string {
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  if (!/^[\t\u0020-\u007e\u0080-\u00ff]*$/.test(value)) {
+    throw new Error(`Invalid characters in ${label}`);
   }
   return value;
 }
@@ -421,11 +442,13 @@ function decode<T>(text: string): T {
   if (text.length === 0) {
     return undefined as T;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as T;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     throw new ApiError("Malformed JSON response", 200, text);
   }
+  return sanitizeJsonValue(parsed) as T;
 }
 
 function subscriptionPath(subscriptionId: string): string {
@@ -484,6 +507,9 @@ export class OrchidClient {
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.includes("..") || relative.includes("\\") || /[\u0000-\u001f]/.test(relative)) {
+      throw new Error("Invalid request path");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -746,7 +772,10 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<Response> {
-    const url = this.buildUrl(path, { "api-version": options.apiVersion ?? this.apiVersion });
+    const url = this.buildUrl(path, {
+      "api-version": sanitizeHeaderValue(options.apiVersion ?? this.apiVersion, "api-version"),
+    });
+    const serializedBody = body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(body));
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -760,16 +789,22 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(
+            sanitizeHeaderValue(key, "header name"),
+            sanitizeHeaderValue(value, "header value")
+          );
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set(
+            "Authorization",
+            `Bearer ${sanitizeHeaderValue(this.accessToken, "access token")}`
+          );
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (serializedBody !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = serializedBody;
         }
 
         const response = await this.fetchFn(url, init);
@@ -798,7 +833,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecret(message, this.accessToken));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
