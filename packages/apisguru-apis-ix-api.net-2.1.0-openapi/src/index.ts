@@ -2,18 +2,23 @@ export {
   ApiError,
   IxApiClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
-  type AuthToken,
-  type CancellationPolicy,
-  type ClientOptions,
-  type EndpointSpec,
-  type FetchLike,
-  type Json,
-  type OperationParams,
-  type PathValue,
-  type ProblemResponse,
-  type QueryParams,
-  type QueryValue,
+} from "./client";
+
+export type {
+  ApiMethods,
+  AuthToken,
+  CancellationPolicy,
+  ClientOptions,
+  EndpointSpec,
+  FetchLike,
+  Json,
+  OperationParams,
+  PathValue,
+  ProblemResponse,
+  QueryParams,
+  QueryValue,
 } from "./client";
 
 export {
