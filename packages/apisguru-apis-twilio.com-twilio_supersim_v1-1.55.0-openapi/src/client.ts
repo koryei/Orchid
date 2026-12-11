@@ -13,60 +13,57 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** Route table: operation id -> [HTTP method, OpenAPI path]. */
+const ROUTES: Record<string, readonly [string, string]> = {
+  ListEsimProfile: ["GET", "/v1/ESimProfiles"],
+  CreateEsimProfile: ["POST", "/v1/ESimProfiles"],
+  FetchEsimProfile: ["GET", "/v1/ESimProfiles/{Sid}"],
+  ListFleet: ["GET", "/v1/Fleets"],
+  CreateFleet: ["POST", "/v1/Fleets"],
+  FetchFleet: ["GET", "/v1/Fleets/{Sid}"],
+  UpdateFleet: ["POST", "/v1/Fleets/{Sid}"],
+  ListIpCommand: ["GET", "/v1/IpCommands"],
+  CreateIpCommand: ["POST", "/v1/IpCommands"],
+  FetchIpCommand: ["GET", "/v1/IpCommands/{Sid}"],
+  ListNetworkAccessProfile: ["GET", "/v1/NetworkAccessProfiles"],
+  CreateNetworkAccessProfile: ["POST", "/v1/NetworkAccessProfiles"],
+  ListNetworkAccessProfileNetwork: [
+    "GET",
+    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
+  ],
+  CreateNetworkAccessProfileNetwork: [
+    "POST",
+    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
+  ],
+  DeleteNetworkAccessProfileNetwork: [
+    "DELETE",
+    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
+  ],
+  FetchNetworkAccessProfileNetwork: [
+    "GET",
+    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
+  ],
+  FetchNetworkAccessProfile: ["GET", "/v1/NetworkAccessProfiles/{Sid}"],
+  UpdateNetworkAccessProfile: ["POST", "/v1/NetworkAccessProfiles/{Sid}"],
+  ListNetwork: ["GET", "/v1/Networks"],
+  FetchNetwork: ["GET", "/v1/Networks/{Sid}"],
+  ListSettingsUpdate: ["GET", "/v1/SettingsUpdates"],
+  ListSim: ["GET", "/v1/Sims"],
+  CreateSim: ["POST", "/v1/Sims"],
+  FetchSim: ["GET", "/v1/Sims/{Sid}"],
+  UpdateSim: ["POST", "/v1/Sims/{Sid}"],
+  ListBillingPeriod: ["GET", "/v1/Sims/{SimSid}/BillingPeriods"],
+  ListSimIpAddress: ["GET", "/v1/Sims/{SimSid}/IpAddresses"],
+  ListSmsCommand: ["GET", "/v1/SmsCommands"],
+  CreateSmsCommand: ["POST", "/v1/SmsCommands"],
+  FetchSmsCommand: ["GET", "/v1/SmsCommands/{Sid}"],
+  ListUsageRecord: ["GET", "/v1/UsageRecords"],
+};
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/ESimProfiles", operationId: "ListEsimProfile" },
-  { method: "POST", path: "/v1/ESimProfiles", operationId: "CreateEsimProfile" },
-  { method: "GET", path: "/v1/ESimProfiles/{Sid}", operationId: "FetchEsimProfile" },
-  { method: "GET", path: "/v1/Fleets", operationId: "ListFleet" },
-  { method: "POST", path: "/v1/Fleets", operationId: "CreateFleet" },
-  { method: "GET", path: "/v1/Fleets/{Sid}", operationId: "FetchFleet" },
-  { method: "POST", path: "/v1/Fleets/{Sid}", operationId: "UpdateFleet" },
-  { method: "GET", path: "/v1/IpCommands", operationId: "ListIpCommand" },
-  { method: "POST", path: "/v1/IpCommands", operationId: "CreateIpCommand" },
-  { method: "GET", path: "/v1/IpCommands/{Sid}", operationId: "FetchIpCommand" },
-  { method: "GET", path: "/v1/NetworkAccessProfiles", operationId: "ListNetworkAccessProfile" },
-  { method: "POST", path: "/v1/NetworkAccessProfiles", operationId: "CreateNetworkAccessProfile" },
-  {
-    method: "GET",
-    path: "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-    operationId: "ListNetworkAccessProfileNetwork",
-  },
-  {
-    method: "POST",
-    path: "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-    operationId: "CreateNetworkAccessProfileNetwork",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-    operationId: "DeleteNetworkAccessProfileNetwork",
-  },
-  {
-    method: "GET",
-    path: "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-    operationId: "FetchNetworkAccessProfileNetwork",
-  },
-  { method: "GET", path: "/v1/NetworkAccessProfiles/{Sid}", operationId: "FetchNetworkAccessProfile" },
-  {
-    method: "POST",
-    path: "/v1/NetworkAccessProfiles/{Sid}",
-    operationId: "UpdateNetworkAccessProfile",
-  },
-  { method: "GET", path: "/v1/Networks", operationId: "ListNetwork" },
-  { method: "GET", path: "/v1/Networks/{Sid}", operationId: "FetchNetwork" },
-  { method: "GET", path: "/v1/SettingsUpdates", operationId: "ListSettingsUpdate" },
-  { method: "GET", path: "/v1/Sims", operationId: "ListSim" },
-  { method: "POST", path: "/v1/Sims", operationId: "CreateSim" },
-  { method: "GET", path: "/v1/Sims/{Sid}", operationId: "FetchSim" },
-  { method: "POST", path: "/v1/Sims/{Sid}", operationId: "UpdateSim" },
-  { method: "GET", path: "/v1/Sims/{SimSid}/BillingPeriods", operationId: "ListBillingPeriod" },
-  { method: "GET", path: "/v1/Sims/{SimSid}/IpAddresses", operationId: "ListSimIpAddress" },
-  { method: "GET", path: "/v1/SmsCommands", operationId: "ListSmsCommand" },
-  { method: "POST", path: "/v1/SmsCommands", operationId: "CreateSmsCommand" },
-  { method: "GET", path: "/v1/SmsCommands/{Sid}", operationId: "FetchSmsCommand" },
-  { method: "GET", path: "/v1/UsageRecords", operationId: "ListUsageRecord" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(ROUTES).map(
+  ([operationId, [method, path]]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -118,8 +115,7 @@ export type Page<K extends CollectionKey, T> = { readonly meta?: PageMeta } & {
 
 /** Extract the records of a list envelope, tolerating a missing collection. */
 export function pageItems<K extends CollectionKey, T>(page: Page<K, T>, key: K): readonly T[] {
-  const items = page[key];
-  return items ?? [];
+  return page[key] ?? [];
 }
 
 /** eSIM Profile that can be loaded onto a consumer eUICC SIM. */
@@ -295,10 +291,7 @@ export interface ClientOptions {
   accountSid?: string;
   /** Twilio Auth Token used for HTTP Basic authentication. */
   authToken?: string;
-  /**
-   * Async credential source. Concurrent callers share a single in-flight
-   * refresh so a rotating token is never fetched twice in parallel.
-   */
+  /** Async credential source; concurrent callers share one in-flight refresh. */
   authProvider?: AuthProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
@@ -496,14 +489,14 @@ export function assertSafeKey(key: string): void {
 }
 
 /** Strip CR/LF and NUL characters so headers cannot be injected. */
-function sanitizeHeaderValue(value: string): string {
+function safeHeaderValue(value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizeHeaderName(name: string): string {
+function safeHeaderName(name: string): string {
   if (!HEADER_NAME.test(name)) {
     throw new Error("Invalid header name");
   }
@@ -531,20 +524,21 @@ export function redactValue(value: unknown, secrets: readonly (string | undefine
       continue;
     }
     const current = next.value;
-    if (typeof current === "string") {
+    if (typeof current === "string" || current === null || typeof current !== "object") {
       continue;
     }
-    if (current === null || typeof current !== "object" || seen.has(current)) {
+    if (seen.has(current)) {
       continue;
     }
     seen.add(current);
+    const depth = next.depth + 1;
     if (Array.isArray(current)) {
       for (let i = 0; i < current.length; i += 1) {
         const item: unknown = current[i];
         if (typeof item === "string") {
           current[i] = redactSecrets(item, secrets);
         } else {
-          stack.push({ value: item, depth: next.depth + 1 });
+          stack.push({ value: item, depth });
         }
       }
       continue;
@@ -555,18 +549,17 @@ export function redactValue(value: unknown, secrets: readonly (string | undefine
       if (typeof item === "string") {
         record[key] = redactSecrets(item, secrets);
       } else {
-        stack.push({ value: item, depth: next.depth + 1 });
+        stack.push({ value: item, depth });
       }
     }
   }
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -613,12 +606,14 @@ function toFormBody(fields: Record<string, FormValue>): URLSearchParams {
 }
 
 /** Base64-encode a UTF-8 string without Node-only globals. */
-function base64(input: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(input)));
-}
+const base64 = (input: string): string =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(input)));
 
 /**
  * Typed client for the Twilio Super SIM API.
+ *
+ * One generic request pipeline serves every operation; the operation table
+ * (`ROUTES`) is the single source of truth for method, path and operation id.
  *
  * @example
  * const client = new SupersimClient({ accountSid, authToken });
@@ -637,6 +632,31 @@ export class SupersimClient {
   private credentials: AuthCredentials | null = null;
   private refreshInFlight: Promise<AuthCredentials> | null = null;
   private tokenGeneration = 0;
+
+  static {
+    for (const [name, [method, path]] of Object.entries(ROUTES)) {
+      const keys = [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? "");
+      Object.defineProperty(SupersimClient.prototype, name, {
+        value: function (this: SupersimClient, ...args: unknown[]): Promise<unknown> {
+          const pathParams: Record<string, string> = {};
+          for (let i = 0; i < keys.length; i += 1) {
+            pathParams[keys[i] ?? ""] = String(args[i]);
+          }
+          const params = (args[keys.length] ?? {}) as Record<string, QueryValue>;
+          const options = (args[keys.length + 1] ?? {}) as RequestOptions;
+          const form = method === "GET" || method === "DELETE" ? undefined : params;
+          return this.send(
+            method,
+            path,
+            pathParams,
+            form === undefined ? params : {},
+            form,
+            options
+          );
+        },
+      });
+    }
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -675,8 +695,7 @@ export class SupersimClient {
     if (url.username.length > 0 || url.password.length > 0) {
       throw new Error("Credentials in base URL are not allowed");
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (url.pathname.includes("..") || url.pathname.includes("//")) {
@@ -739,301 +758,12 @@ export class SupersimClient {
     }
     if (error instanceof Error) {
       error.message = redactSecrets(error.message, secrets);
-      return error;
     }
     return error;
   }
 
-  /** `GET /v1/ESimProfiles` — list eSIM Profiles. */
-  async listEsimProfile(
-    params: ListEsimProfileParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"esim_profiles", EsimProfile>> {
-    return this.request("GET", "/v1/ESimProfiles", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/ESimProfiles` — order an eSIM Profile. */
-  async createEsimProfile(
-    params: CreateEsimProfileParams = {},
-    options: RequestOptions = {}
-  ): Promise<EsimProfile> {
-    return this.request("POST", "/v1/ESimProfiles", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/ESimProfiles/{Sid}` — fetch an eSIM Profile. */
-  async fetchEsimProfile(sid: string, options: RequestOptions = {}): Promise<EsimProfile> {
-    return this.request("GET", "/v1/ESimProfiles/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `GET /v1/Fleets` — list Fleets. */
-  async listFleet(
-    params: ListFleetParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"fleets", Fleet>> {
-    return this.request("GET", "/v1/Fleets", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/Fleets` — create a Fleet. */
-  async createFleet(params: CreateFleetParams, options: RequestOptions = {}): Promise<Fleet> {
-    return this.request("POST", "/v1/Fleets", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/Fleets/{Sid}` — fetch a Fleet. */
-  async fetchFleet(sid: string, options: RequestOptions = {}): Promise<Fleet> {
-    return this.request("GET", "/v1/Fleets/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `POST /v1/Fleets/{Sid}` — update a Fleet. */
-  async updateFleet(
-    sid: string,
-    params: UpdateFleetParams = {},
-    options: RequestOptions = {}
-  ): Promise<Fleet> {
-    return this.request("POST", "/v1/Fleets/{Sid}", { Sid: sid }, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/IpCommands` — list IP Commands. */
-  async listIpCommand(
-    params: ListIpCommandParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"ip_commands", IpCommand>> {
-    return this.request("GET", "/v1/IpCommands", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/IpCommands` — send an IP Command to a Super SIM. */
-  async createIpCommand(
-    params: CreateIpCommandParams,
-    options: RequestOptions = {}
-  ): Promise<IpCommand> {
-    return this.request("POST", "/v1/IpCommands", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/IpCommands/{Sid}` — fetch an IP Command. */
-  async fetchIpCommand(sid: string, options: RequestOptions = {}): Promise<IpCommand> {
-    return this.request("GET", "/v1/IpCommands/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `GET /v1/NetworkAccessProfiles` — list Network Access Profiles. */
-  async listNetworkAccessProfile(
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"network_access_profiles", NetworkAccessProfile>> {
-    return this.request("GET", "/v1/NetworkAccessProfiles", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/NetworkAccessProfiles` — create a Network Access Profile. */
-  async createNetworkAccessProfile(
-    params: CreateNetworkAccessProfileParams = {},
-    options: RequestOptions = {}
-  ): Promise<NetworkAccessProfile> {
-    return this.request("POST", "/v1/NetworkAccessProfiles", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks` — list attached Networks. */
-  async listNetworkAccessProfileNetwork(
-    networkAccessProfileSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"networks", NetworkAccessProfileNetwork>> {
-    return this.request(
-      "GET",
-      "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-      { NetworkAccessProfileSid: networkAccessProfileSid },
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks` — attach a Network. */
-  async createNetworkAccessProfileNetwork(
-    networkAccessProfileSid: string,
-    params: CreateNetworkAccessProfileNetworkParams,
-    options: RequestOptions = {}
-  ): Promise<NetworkAccessProfileNetwork> {
-    return this.request(
-      "POST",
-      "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-      { NetworkAccessProfileSid: networkAccessProfileSid },
-      {},
-      { ...params },
-      options
-    );
-  }
-
-  /** `DELETE /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}` — detach a Network. */
-  async deleteNetworkAccessProfileNetwork(
-    networkAccessProfileSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request(
-      "DELETE",
-      "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-      { NetworkAccessProfileSid: networkAccessProfileSid, Sid: sid },
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}` — fetch an attached Network. */
-  async fetchNetworkAccessProfileNetwork(
-    networkAccessProfileSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkAccessProfileNetwork> {
-    return this.request(
-      "GET",
-      "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-      { NetworkAccessProfileSid: networkAccessProfileSid, Sid: sid },
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/NetworkAccessProfiles/{Sid}` — fetch a Network Access Profile. */
-  async fetchNetworkAccessProfile(
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkAccessProfile> {
-    return this.request(
-      "GET",
-      "/v1/NetworkAccessProfiles/{Sid}",
-      { Sid: sid },
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /v1/NetworkAccessProfiles/{Sid}` — update a Network Access Profile. */
-  async updateNetworkAccessProfile(
-    sid: string,
-    params: UpdateNetworkAccessProfileParams = {},
-    options: RequestOptions = {}
-  ): Promise<NetworkAccessProfile> {
-    return this.request(
-      "POST",
-      "/v1/NetworkAccessProfiles/{Sid}",
-      { Sid: sid },
-      {},
-      { ...params },
-      options
-    );
-  }
-
-  /** `GET /v1/Networks` — list Networks. */
-  async listNetwork(
-    params: ListNetworkParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"networks", Network>> {
-    return this.request("GET", "/v1/Networks", {}, { ...params }, undefined, options);
-  }
-
-  /** `GET /v1/Networks/{Sid}` — fetch a Network. */
-  async fetchNetwork(sid: string, options: RequestOptions = {}): Promise<Network> {
-    return this.request("GET", "/v1/Networks/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `GET /v1/SettingsUpdates` — list Settings Updates. */
-  async listSettingsUpdate(
-    params: ListSettingsUpdateParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"settings_updates", SettingsUpdate>> {
-    return this.request("GET", "/v1/SettingsUpdates", {}, { ...params }, undefined, options);
-  }
-
-  /** `GET /v1/Sims` — list Super SIMs. */
-  async listSim(
-    params: ListSimParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"sims", Sim>> {
-    return this.request("GET", "/v1/Sims", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/Sims` — register a Super SIM to your Account. */
-  async createSim(params: CreateSimParams, options: RequestOptions = {}): Promise<Sim> {
-    return this.request("POST", "/v1/Sims", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/Sims/{Sid}` — fetch a Super SIM. */
-  async fetchSim(sid: string, options: RequestOptions = {}): Promise<Sim> {
-    return this.request("GET", "/v1/Sims/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `POST /v1/Sims/{Sid}` — update a Super SIM. */
-  async updateSim(
-    sid: string,
-    params: UpdateSimParams = {},
-    options: RequestOptions = {}
-  ): Promise<Sim> {
-    return this.request("POST", "/v1/Sims/{Sid}", { Sid: sid }, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/Sims/{SimSid}/BillingPeriods` — list Billing Periods for a Super SIM. */
-  async listBillingPeriod(
-    simSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"billing_periods", BillingPeriod>> {
-    return this.request(
-      "GET",
-      "/v1/Sims/{SimSid}/BillingPeriods",
-      { SimSid: simSid },
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/Sims/{SimSid}/IpAddresses` — list IP Addresses for a Super SIM. */
-  async listSimIpAddress(
-    simSid: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"ip_addresses", SimIpAddress>> {
-    return this.request(
-      "GET",
-      "/v1/Sims/{SimSid}/IpAddresses",
-      { SimSid: simSid },
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /v1/SmsCommands` — list SMS Commands. */
-  async listSmsCommand(
-    params: ListSmsCommandParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"sms_commands", SmsCommand>> {
-    return this.request("GET", "/v1/SmsCommands", {}, { ...params }, undefined, options);
-  }
-
-  /** `POST /v1/SmsCommands` — send an SMS Command to a SIM. */
-  async createSmsCommand(
-    params: CreateSmsCommandParams,
-    options: RequestOptions = {}
-  ): Promise<SmsCommand> {
-    return this.request("POST", "/v1/SmsCommands", {}, {}, { ...params }, options);
-  }
-
-  /** `GET /v1/SmsCommands/{Sid}` — fetch an SMS Command. */
-  async fetchSmsCommand(sid: string, options: RequestOptions = {}): Promise<SmsCommand> {
-    return this.request("GET", "/v1/SmsCommands/{Sid}", { Sid: sid }, {}, undefined, options);
-  }
-
-  /** `GET /v1/UsageRecords` — list Usage Records. */
-  async listUsageRecord(
-    params: ListUsageRecordParams = {},
-    options: RequestOptions = {}
-  ): Promise<Page<"usage_records", UsageRecord>> {
-    return this.request("GET", "/v1/UsageRecords", {}, { ...params }, undefined, options);
-  }
-
-  private request<T>(
+  /** Execute one operation with timeout, retries and redaction. */
+  private async send<T>(
     method: string,
     path: string,
     pathParams: Record<string, string>,
@@ -1042,17 +772,17 @@ export class SupersimClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
-
-    const attempt = async (index: number): Promise<T> => {
+    for (let index = 0; ; index += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let wait: number | null = null;
       try {
         const credentials = await this.currentCredentials();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers.set(safeHeaderName(key), safeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         let body: string | undefined;
@@ -1061,21 +791,18 @@ export class SupersimClient {
           headers.set("Content-Type", "application/x-www-form-urlencoded");
         }
         if (credentials !== null) {
-          const pair = `${sanitizeHeaderValue(credentials.accountSid)}:${sanitizeHeaderValue(
+          const pair = `${safeHeaderValue(credentials.accountSid)}:${safeHeaderValue(
             credentials.authToken
           )}`;
           headers.set("Authorization", `Basic ${base64(pair)}`);
         }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
           body,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
@@ -1083,31 +810,23 @@ export class SupersimClient {
           this.invalidateCredentials();
         }
         if (RETRYABLE_STATUS.has(response.status) && index < this.maxRetries) {
-          await sleep(this.retryDelay(response, index));
-          return attempt(index + 1);
+          wait = this.retryDelay(response, index);
+        } else {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || index >= this.maxRetries) {
           throw this.redactError(error);
         }
-        if (index < this.maxRetries) {
-          await sleep(this.baseDelayMs * (index + 1));
-          return attempt(index + 1);
-        }
-        throw this.redactError(error);
+        wait = this.baseDelayMs * (index + 1);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
-    };
-
-    return attempt(0).catch((error: unknown) => {
-      if (error instanceof Error) {
-        throw error;
+      if (wait !== null) {
+        await delay(wait);
       }
-      throw new Error(`Request failed: ${method} ${path}`);
-    });
+    }
   }
 
   private retryDelay(response: Response, attemptIndex: number): number {
@@ -1119,7 +838,136 @@ export class SupersimClient {
   }
 }
 
+/**
+ * Typed operation signature for every row of `ROUTES`, merged into
+ * {@link SupersimClient}. These declarations are erased at build time; the
+ * runtime implementation is installed once from the table.
+ */
+export interface SupersimClient {
+  /** `GET /v1/ESimProfiles` — list eSIM Profiles. */
+  listEsimProfile(
+    params?: ListEsimProfileParams,
+    options?: RequestOptions
+  ): Promise<Page<"esim_profiles", EsimProfile>>;
+  /** `POST /v1/ESimProfiles` — order an eSIM Profile. */
+  createEsimProfile(params?: CreateEsimProfileParams, options?: RequestOptions): Promise<EsimProfile>;
+  /** `GET /v1/ESimProfiles/{Sid}` — fetch an eSIM Profile. */
+  fetchEsimProfile(sid: string, options?: RequestOptions): Promise<EsimProfile>;
+  /** `GET /v1/Fleets` — list Fleets. */
+  listFleet(params?: ListFleetParams, options?: RequestOptions): Promise<Page<"fleets", Fleet>>;
+  /** `POST /v1/Fleets` — create a Fleet. */
+  createFleet(params: CreateFleetParams, options?: RequestOptions): Promise<Fleet>;
+  /** `GET /v1/Fleets/{Sid}` — fetch a Fleet. */
+  fetchFleet(sid: string, options?: RequestOptions): Promise<Fleet>;
+  /** `POST /v1/Fleets/{Sid}` — update a Fleet. */
+  updateFleet(sid: string, params?: UpdateFleetParams, options?: RequestOptions): Promise<Fleet>;
+  /** `GET /v1/IpCommands` — list IP Commands. */
+  listIpCommand(
+    params?: ListIpCommandParams,
+    options?: RequestOptions
+  ): Promise<Page<"ip_commands", IpCommand>>;
+  /** `POST /v1/IpCommands` — send an IP Command to a Super SIM. */
+  createIpCommand(params: CreateIpCommandParams, options?: RequestOptions): Promise<IpCommand>;
+  /** `GET /v1/IpCommands/{Sid}` — fetch an IP Command. */
+  fetchIpCommand(sid: string, options?: RequestOptions): Promise<IpCommand>;
+  /** `GET /v1/NetworkAccessProfiles` — list Network Access Profiles. */
+  listNetworkAccessProfile(
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Page<"network_access_profiles", NetworkAccessProfile>>;
+  /** `POST /v1/NetworkAccessProfiles` — create a Network Access Profile. */
+  createNetworkAccessProfile(
+    params?: CreateNetworkAccessProfileParams,
+    options?: RequestOptions
+  ): Promise<NetworkAccessProfile>;
+  /** `GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks` — list attached Networks. */
+  listNetworkAccessProfileNetwork(
+    networkAccessProfileSid: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Page<"networks", NetworkAccessProfileNetwork>>;
+  /** `POST /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks` — attach a Network. */
+  createNetworkAccessProfileNetwork(
+    networkAccessProfileSid: string,
+    params: CreateNetworkAccessProfileNetworkParams,
+    options?: RequestOptions
+  ): Promise<NetworkAccessProfileNetwork>;
+  /** `DELETE /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}` — detach a Network. */
+  deleteNetworkAccessProfileNetwork(
+    networkAccessProfileSid: string,
+    sid: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}` — fetch an attached Network. */
+  fetchNetworkAccessProfileNetwork(
+    networkAccessProfileSid: string,
+    sid: string,
+    options?: RequestOptions
+  ): Promise<NetworkAccessProfileNetwork>;
+  /** `GET /v1/NetworkAccessProfiles/{Sid}` — fetch a Network Access Profile. */
+  fetchNetworkAccessProfile(sid: string, options?: RequestOptions): Promise<NetworkAccessProfile>;
+  /** `POST /v1/NetworkAccessProfiles/{Sid}` — update a Network Access Profile. */
+  updateNetworkAccessProfile(
+    sid: string,
+    params?: UpdateNetworkAccessProfileParams,
+    options?: RequestOptions
+  ): Promise<NetworkAccessProfile>;
+  /** `GET /v1/Networks` — list Networks. */
+  listNetwork(params?: ListNetworkParams, options?: RequestOptions): Promise<Page<"networks", Network>>;
+  /** `GET /v1/Networks/{Sid}` — fetch a Network. */
+  fetchNetwork(sid: string, options?: RequestOptions): Promise<Network>;
+  /** `GET /v1/SettingsUpdates` — list Settings Updates. */
+  listSettingsUpdate(
+    params?: ListSettingsUpdateParams,
+    options?: RequestOptions
+  ): Promise<Page<"settings_updates", SettingsUpdate>>;
+  /** `GET /v1/Sims` — list Super SIMs. */
+  listSim(params?: ListSimParams, options?: RequestOptions): Promise<Page<"sims", Sim>>;
+  /** `POST /v1/Sims` — register a Super SIM to your Account. */
+  createSim(params: CreateSimParams, options?: RequestOptions): Promise<Sim>;
+  /** `GET /v1/Sims/{Sid}` — fetch a Super SIM. */
+  fetchSim(sid: string, options?: RequestOptions): Promise<Sim>;
+  /** `POST /v1/Sims/{Sid}` — update a Super SIM. */
+  updateSim(sid: string, params?: UpdateSimParams, options?: RequestOptions): Promise<Sim>;
+  /** `GET /v1/Sims/{SimSid}/BillingPeriods` — list Billing Periods for a Super SIM. */
+  listBillingPeriod(
+    simSid: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Page<"billing_periods", BillingPeriod>>;
+  /** `GET /v1/Sims/{SimSid}/IpAddresses` — list IP Addresses for a Super SIM. */
+  listSimIpAddress(
+    simSid: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Page<"ip_addresses", SimIpAddress>>;
+  /** `GET /v1/SmsCommands` — list SMS Commands. */
+  listSmsCommand(
+    params?: ListSmsCommandParams,
+    options?: RequestOptions
+  ): Promise<Page<"sms_commands", SmsCommand>>;
+  /** `POST /v1/SmsCommands` — send an SMS Command to a SIM. */
+  createSmsCommand(params: CreateSmsCommandParams, options?: RequestOptions): Promise<SmsCommand>;
+  /** `GET /v1/SmsCommands/{Sid}` — fetch an SMS Command. */
+  fetchSmsCommand(sid: string, options?: RequestOptions): Promise<SmsCommand>;
+  /** `GET /v1/UsageRecords` — list Usage Records. */
+  listUsageRecord(
+    params?: ListUsageRecordParams,
+    options?: RequestOptions
+  ): Promise<Page<"usage_records", UsageRecord>>;
+}
+
 /** Convenience factory mirroring `new SupersimClient(options)`. */
 export function createClient(options: ClientOptions = {}): SupersimClient {
   return new SupersimClient(options);
+}
+
+// The dispatch table is keyed by OpenAPI operation id; expose every operation
+// under the camelCase method name declared by the interface above.
+for (const operationId of Object.keys(ROUTES)) {
+  const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+  const descriptor = Object.getOwnPropertyDescriptor(SupersimClient.prototype, operationId);
+  if (descriptor !== undefined) {
+    Object.defineProperty(SupersimClient.prototype, name, descriptor);
+  }
 }
