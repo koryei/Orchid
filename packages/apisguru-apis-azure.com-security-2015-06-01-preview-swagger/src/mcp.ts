@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   SecurityCenterClient,
+  redactSecrets,
   type Alert,
   type AlertList,
   type AllowedConnectionsList,
@@ -58,32 +59,49 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-security-2015-06-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z.string().min(1).describe("Azure subscription ID.");
-const ascLocationSchema = z
-  .string()
-  .min(1)
-  .describe("The location where ASC stores the data of the subscription (home region).");
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group within the user's subscription (case insensitive).");
-const alertNameSchema = z.string().min(1).describe("Name of the alert object.");
-const alertUpdateActionTypeSchema = z
-  .enum(["Dismiss", "Reactivate"])
-  .describe("Type of the action to do on the alert.");
-const taskNameSchema = z.string().min(1).describe("Name of the task object (a GUID).");
+/** Longest accepted free-form string input (bounds ReDoS and payload size). */
+const MAX_INPUT_LENGTH = 2_048;
+/** Longest accepted OData expression. */
+const MAX_ODATA_LENGTH = 512;
+/** Longest error text echoed back to a caller. */
+const MAX_ERROR_TEXT = 512;
+
+/** Reject path traversal, encoded separators and control characters. */
+const SAFE_SEGMENT = /^(?!.*(?:\.\.|%2e|%2f|%5c|[\\/]|[\u0000-\u001f\u007f]))[^]{1,512}$/;
+
+/**
+ * A single-value path parameter: bounded length, no traversal shapes.
+ *
+ * The regex is linear (anchored lookahead over a fixed alternation), so a
+ * multi-megabyte hostile string cannot trigger catastrophic backtracking.
+ */
+function segmentSchema(description: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_INPUT_LENGTH)
+    .regex(SAFE_SEGMENT, "Unsafe path parameter value rejected.")
+    .describe(description);
+}
+
+const subscriptionIdSchema = segmentSchema("Azure subscription ID.");
+const ascLocationSchema = segmentSchema("The location where ASC stores the data of the subscription (home region).");
+const resourceGroupNameSchema = segmentSchema("The name of the resource group within the user's subscription (case insensitive).");
+const alertNameSchema = segmentSchema("Name of the alert object.");
+const alertUpdateActionTypeSchema = z.enum(["Dismiss", "Reactivate"]).describe("Type of the action to do on the alert.");
+const taskNameSchema = segmentSchema("Name of the task object (a GUID).");
 const taskUpdateActionTypeSchema = z
   .enum(["Activate", "Dismiss", "Start", "Resolve", "Close"])
   .describe("Type of the action to do on the task.");
-const jitPolicyNameSchema = z.string().min(1).describe("Name of a Just-in-Time access configuration policy.");
+const jitPolicyNameSchema = segmentSchema("Name of a Just-in-Time access configuration policy.");
 const jitInitiateTypeSchema = z.enum(["initiate"]).describe("Type of the action to do on the JIT access policy.");
 const connectionTypeSchema = z.enum(["Internal", "External"]).describe("The type of allowed connections.");
-const discoveredSolutionNameSchema = z.string().min(1).describe("Name of a discovered security solution.");
-const externalSolutionNameSchema = z.string().min(1).describe("Name of an external security solution.");
-const topologyResourceNameSchema = z.string().min(1).describe("Name of a topology resources collection.");
-const filterSchema = z.string().optional().describe("OData filter. Optional.");
-const selectSchema = z.string().optional().describe("OData select. Optional.");
-const expandSchema = z.string().optional().describe("OData expand. Optional.");
+const discoveredSolutionNameSchema = segmentSchema("Name of a discovered security solution.");
+const externalSolutionNameSchema = segmentSchema("Name of an external security solution.");
+const topologyResourceNameSchema = segmentSchema("Name of a topology resources collection.");
+const filterSchema = z.string().max(MAX_ODATA_LENGTH).optional().describe("OData filter. Optional.");
+const selectSchema = z.string().max(MAX_ODATA_LENGTH).optional().describe("OData select. Optional.");
+const expandSchema = z.string().max(MAX_ODATA_LENGTH).optional().describe("OData expand. Optional.");
 
 const odataShape = { filter: filterSchema, select: selectSchema, expand: expandSchema };
 
@@ -180,24 +198,23 @@ const jitPolicyInitiateSchema = z
           .array(
             z
               .object({
-                id: z.string().describe("Resource ID of the virtual machine that is linked to this policy."),
+                id: segmentSchema("Resource ID of the virtual machine that is linked to this policy."),
                 ports: z
                   .array(
                     z
                       .object({
-                        allowedSourceAddressPrefix: z
-                          .string()
-                          .optional()
-                          .describe("Source of the allowed traffic."),
-                        endTimeUtc: z.string().describe("The time to close the request in UTC."),
+                        allowedSourceAddressPrefix: z.string().max(MAX_ODATA_LENGTH).optional().describe("Source of the allowed traffic."),
+                        endTimeUtc: z.string().max(64).describe("The time to close the request in UTC."),
                         number: portNumberSchema,
                       })
                       .strict()
                   )
+                  .max(64)
                   .describe("The ports to open for the resource with the id."),
               })
               .strict()
           )
+          .max(64)
           .describe("A list of virtual machines and ports to open access for."),
       })
       .strict()
@@ -213,36 +230,36 @@ const jitPolicyBodySchema = z
     jitNetworkAccessPolicyName: jitPolicyNameSchema,
     body: z
       .object({
-        id: z.string().optional(),
-        name: z.string().optional(),
-        type: z.string().optional(),
-        kind: z.string().optional(),
-        location: z.string().optional(),
+        id: z.string().max(MAX_INPUT_LENGTH).optional(),
+        name: z.string().max(MAX_INPUT_LENGTH).optional(),
+        type: z.string().max(MAX_INPUT_LENGTH).optional(),
+        kind: z.string().max(MAX_INPUT_LENGTH).optional(),
+        location: z.string().max(MAX_INPUT_LENGTH).optional(),
         properties: z
           .object({
             virtualMachines: z
               .array(
                 z
                   .object({
-                    id: z.string().describe("Resource ID of the virtual machine that is linked to this policy."),
+                    id: segmentSchema("Resource ID of the virtual machine that is linked to this policy."),
                     ports: z
                       .array(
                         z
                           .object({
-                            allowedSourceAddressPrefix: z.string().optional(),
-                            allowedSourceAddressPrefixes: z.array(z.string()).optional(),
-                            maxRequestAccessDuration: z
-                              .string()
-                              .describe("Maximum duration requests can be made for (ISO 8601)."),
+                            allowedSourceAddressPrefix: z.string().max(MAX_ODATA_LENGTH).optional(),
+                            allowedSourceAddressPrefixes: z.array(z.string().max(MAX_ODATA_LENGTH)).max(32).optional(),
+                            maxRequestAccessDuration: z.string().max(64).describe("Maximum duration requests can be made for (ISO 8601)."),
                             number: portNumberSchema,
                             protocol: z.enum(["TCP", "UDP", "*"]),
                           })
                           .strict()
                       )
+                      .max(64)
                       .describe("Port configurations for the virtual machine."),
                   })
                   .strict()
               )
+              .max(64)
               .describe("Configurations for Microsoft.Compute/virtualMachines resource type."),
           })
           .strict()
@@ -327,19 +344,33 @@ const topologyGetSchema = z
   })
   .strict();
 
+function truncate(text: string): string {
+  return text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT)}...` : text;
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Convert any thrown value into a bounded, secret-free error result.
+ *
+ * Only the message is echoed, never the request headers or token, and it is
+ * capped so a hostile upstream body cannot flood the caller.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = truncate(redactSecrets(raw, TOOL_SECRETS));
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
 }
+
+/** Values that must never be echoed; populated by {@link createMcpTools}. */
+const TOOL_SECRETS: (string | undefined)[] = [];
 
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
@@ -348,7 +379,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    const message = parsed.error.issues
+      .slice(0, 8)
+      .map((issue) => truncate(issue.message))
+      .join("; ");
+    return errorResult(new Error(message));
   }
   try {
     return textResult(await execute(parsed.data));
@@ -1011,6 +1046,7 @@ export function createMcpTools(client: SecurityCenterClient): readonly McpTool[]
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: SecurityCenterClient): McpServer {
   const tools = createMcpTools(client);
+  const byName: ReadonlyMap<string, McpTool> = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -1022,9 +1058,9 @@ export function createMcpServer(client: SecurityCenterClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      const tool = byName.get(name);
+      if (tool === undefined) {
+        return { content: [{ type: "text", text: `Unknown tool: ${truncate(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

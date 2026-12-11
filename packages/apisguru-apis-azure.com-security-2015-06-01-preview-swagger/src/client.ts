@@ -3,7 +3,34 @@
  * (`apisguru-apis-azure.com-security-2015-06-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (path parameters, query keys, header values, bodies and
+ * response payloads) passes through the hardened primitives in `./security`.
  */
+import {
+  DEFAULT_JSON_LIMITS,
+  REDACTED,
+  SingleFlight,
+  assertHeaderName,
+  assertJsonBudget,
+  assertQueryKey,
+  encodePathSegment,
+  redactDeep,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  type JsonLimits,
+} from "./security";
+
+export {
+  REDACTED,
+  SingleFlight,
+  encodePathSegment,
+  redactDeep,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  type JsonLimits,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -379,6 +406,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * OAuth2 refresh callback. It is invoked at most once at a time: concurrent
+   * callers share a single in-flight refresh (single-flight mutex).
+   */
+  refreshToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -387,6 +419,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in code units (default 1 MiB). */
+  maxResponseBytes?: number;
+  /** Maximum accepted response nesting depth (default 32). */
+  maxResponseDepth?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -419,6 +455,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-06-01-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_QUERY_VALUE = 8_192;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -434,30 +471,13 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
+/** Fill an OpenAPI path template, refusing every traversal shape. */
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
@@ -465,23 +485,8 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    return encodePathSegment(key, value);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed;
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -494,39 +499,64 @@ function parseBody(text: string, ok: boolean): unknown {
 export class SecurityCenterClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private readonly refreshFlight: SingleFlight<string> | null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly jsonLimits: JsonLimits;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.refreshFlight = options.refreshToken ? new SingleFlight(options.refreshToken) : null;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.jsonLimits = {
+      maxBytes: options.maxResponseBytes ?? DEFAULT_JSON_LIMITS.maxBytes,
+      maxDepth: options.maxResponseDepth ?? DEFAULT_JSON_LIMITS.maxDepth,
+    };
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Refuses non-HTTP(S) schemes, embedded credentials and any path that would
+   * move the request to a different origin (SSRF / origin override).
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Base URL must not contain credentials");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    for (const [rawKey, value] of Object.entries(query ?? {})) {
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const key = assertQueryKey(rawKey);
+      const text = String(value);
+      if (text.length > MAX_QUERY_VALUE) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -767,6 +797,48 @@ export class SecurityCenterClient {
     return result.data as T;
   }
 
+  private secrets(): readonly (string | undefined)[] {
+    return [this.token];
+  }
+
+  /** Parse an untrusted response body under a size/depth budget. */
+  private parseBody(text: string, ok: boolean): unknown {
+    if (text.length === 0) {
+      return undefined;
+    }
+    try {
+      assertJsonBudget(text, this.jsonLimits);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Response rejected";
+      throw new ApiError(redactSecrets(message, this.secrets()), ok ? 200 : 0, undefined);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      if (ok) {
+        throw new ApiError("Malformed JSON response", 200, undefined);
+      }
+      return redactSecrets(text, this.secrets());
+    }
+    try {
+      return sanitizeJsonValue(parsed, this.jsonLimits.maxDepth);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Response rejected";
+      throw new ApiError(redactSecrets(message, this.secrets()), ok ? 200 : 0, undefined);
+    }
+  }
+
+  /** Refresh the bearer token at most once for any number of concurrent callers. */
+  private async refreshTokenOnce(): Promise<void> {
+    const flight = this.refreshFlight;
+    if (flight === null) {
+      return;
+    }
+    const refreshed = await flight.run();
+    this.token = sanitizeHeaderValue(refreshed);
+  }
+
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
@@ -778,8 +850,8 @@ export class SecurityCenterClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [rawName, value] of Object.entries(this.headers)) {
+          headers.set(assertHeaderName(rawName), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -791,7 +863,13 @@ export class SecurityCenterClient {
 
         const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+
+        if (response.status === 401 && this.refreshFlight !== null && attempt < this.maxRetries) {
+          await this.refreshTokenOnce();
+          continue;
+        }
+
+        const parsed = this.parseBody(text, response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
@@ -800,7 +878,11 @@ export class SecurityCenterClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, this.secrets()),
+          response.status,
+          redactDeep(parsed, this.secrets())
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -809,14 +891,15 @@ export class SecurityCenterClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(`${message} (${method} ${path})`, this.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redactSecrets(`Request failed: ${method} ${path}`, this.secrets()));
   }
 
   private retryDelay(response: Response, attempt: number): number {
