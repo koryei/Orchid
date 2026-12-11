@@ -80,19 +80,96 @@ const SERVER_ENDPOINT = `${SERVER_ENDPOINTS}/{serverEndpointName}`;
 const WORKFLOWS = `${SERVICE}/workflows`;
 const WORKFLOW = `${WORKFLOWS}/{workflowId}`;
 
-const subscriptionIdSchema = z.string().min(1).describe("The Azure subscription ID.");
+const MAX_INPUT_CHARS = 100_000;
+const MAX_INPUT_DEPTH = 8;
+const MAX_INPUT_NODES = 5_000;
+const MAX_INPUT_STRING = 16_384;
+const MAX_ERROR_CHARS = 500;
+
+const REDACTION_PATTERNS: readonly RegExp[] = [
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /\beyJ[A-Za-z0-9._-]{8,}/g,
+  /\b(?:sig|se|sp|sv|skoid|secret|token|password|api[_-]?key)=[^&\s"']+/gi,
+  /\b[A-Za-z0-9+/]{40,}={0,2}\b/g,
+];
+
+/** Remove anything that looks like a credential from text bound for a tool result. */
+function redact(text: string): string {
+  let out = text;
+  for (const pattern of REDACTION_PATTERNS) {
+    out = out.replace(pattern, "[redacted]");
+  }
+  return out.length > MAX_ERROR_CHARS ? `${out.slice(0, MAX_ERROR_CHARS)}[truncated]` : out;
+}
+
+/** Bound an untrusted MCP input before schema validation (anti-DoS). */
+function boundedInput(input: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  let chars = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) break;
+    const { value, depth } = current;
+    if (depth > MAX_INPUT_DEPTH) {
+      return `Input nesting depth exceeds ${MAX_INPUT_DEPTH}`;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return `Input node count exceeds ${MAX_INPUT_NODES}`;
+    }
+    if (typeof value === "string") {
+      if (value.length > MAX_INPUT_STRING) {
+        return `Input string length exceeds ${MAX_INPUT_STRING}`;
+      }
+      chars += value.length;
+      if (chars > MAX_INPUT_CHARS) {
+        return `Input size exceeds ${MAX_INPUT_CHARS} characters`;
+      }
+      continue;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value) stack.push({ value: entry, depth: depth + 1 });
+      continue;
+    }
+    if (value !== null && typeof value === "object") {
+      for (const [key, entry] of Object.entries(value)) {
+        chars += key.length;
+        stack.push({ value: entry, depth: depth + 1 });
+      }
+    }
+  }
+  if (typeof input === "string" && input.length > MAX_INPUT_CHARS) {
+    return `Input size exceeds ${MAX_INPUT_CHARS} characters`;
+  }
+  return null;
+}
+
+const SAFE_NAME_RE = /^[A-Za-z0-9._-]+$/;
+
+function safeNameSchema(description: string, max = 260): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(SAFE_NAME_RE, "Name may only contain letters, digits, dots, dashes and underscores.")
+    .refine((value) => value !== "." && value !== "..", "Path traversal segment rejected.")
+    .describe(description);
+}
+
+const subscriptionIdSchema = z.string().min(1).max(260).describe("The Azure subscription ID.");
 const resourceGroupNameSchema = z
   .string()
   .min(1)
   .max(90)
   .regex(/^[-\w._()]+$/)
   .describe("The name of the resource group within the user's subscription. The name is case insensitive.");
-const storageSyncServiceNameSchema = z.string().min(1).describe("Name of Storage Sync Service resource.");
-const serverIdSchema = z.string().min(1).describe("GUID identifying the on-premises server.");
-const syncGroupNameSchema = z.string().min(1).describe("Name of Sync Group resource.");
-const cloudEndpointNameSchema = z.string().min(1).describe("Name of Cloud Endpoint object.");
-const serverEndpointNameSchema = z.string().min(1).describe("Name of Server Endpoint object.");
-const workflowIdSchema = z.string().min(1).describe("Workflow Id.");
+const storageSyncServiceNameSchema = safeNameSchema("Name of Storage Sync Service resource.");
+const serverIdSchema = safeNameSchema("GUID identifying the on-premises server.");
+const syncGroupNameSchema = safeNameSchema("Name of Sync Group resource.");
+const cloudEndpointNameSchema = safeNameSchema("Name of Cloud Endpoint object.");
+const serverEndpointNameSchema = safeNameSchema("Name of Server Endpoint object.");
+const workflowIdSchema = safeNameSchema("Workflow Id.");
 
 const serviceKey = {
   subscriptionId: subscriptionIdSchema,
@@ -115,17 +192,22 @@ const serverEndpointKey = {
   serverEndpointName: serverEndpointNameSchema,
 };
 
+const tagRecord = z
+  .record(z.string().max(128), z.string().max(2048))
+  .refine((tags) => Object.keys(tags).length <= 256, "Too many tags.")
+  .describe("The tags of the resource.");
+
 const storageSyncServiceBody: z.ZodType<StorageSyncService> = z
   .object({
-    id: z.string().optional().describe("The id of the resource."),
-    name: z.string().optional().describe("The name of the resource."),
-    type: z.string().optional().describe("The type of the resource."),
-    location: z.string().optional().describe("The location of the resource."),
-    tags: z.record(z.string()).optional().describe("The tags of the resource."),
+    id: z.string().max(2048).optional().describe("The id of the resource."),
+    name: z.string().max(260).optional().describe("The name of the resource."),
+    type: z.string().max(260).optional().describe("The type of the resource."),
+    location: z.string().max(260).optional().describe("The location of the resource."),
+    tags: tagRecord.optional(),
     properties: z
       .object({
         storageSyncServiceStatus: z.number().int().optional().describe("Storage Sync service status."),
-        storageSyncServiceUid: z.string().optional().describe("Storage Sync service Uid."),
+        storageSyncServiceUid: z.string().max(512).optional().describe("Storage Sync service Uid."),
       })
       .strict()
       .optional()
@@ -135,27 +217,27 @@ const storageSyncServiceBody: z.ZodType<StorageSyncService> = z
 
 const registeredServerBody: z.ZodType<RegisteredServer> = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    name: z.string().optional().describe("Resource name."),
-    type: z.string().optional().describe("Resource type."),
+    id: z.string().max(2048).optional().describe("Resource Id."),
+    name: z.string().max(260).optional().describe("Resource name."),
+    type: z.string().max(260).optional().describe("Resource type."),
     properties: z
       .object({
-        agentVersion: z.string().optional().describe("Registered Server Agent Version."),
-        clusterId: z.string().optional().describe("Registered Server clusterId."),
-        clusterName: z.string().optional().describe("Registered Server clusterName."),
-        lastHeartBeat: z.string().optional().describe("Registered Server last heart beat."),
-        lastWorkflowId: z.string().optional().describe("Registered Server lastWorkflowId."),
-        provisioningState: z.string().optional().describe("Registered Server Provisioning State."),
-        serverCertificate: z.string().optional().describe("Registered Server Certificate."),
-        serverId: z.string().optional().describe("Registered Server serverId."),
+        agentVersion: z.string().max(64).optional().describe("Registered Server Agent Version."),
+        clusterId: z.string().max(64).optional().describe("Registered Server clusterId."),
+        clusterName: z.string().max(260).optional().describe("Registered Server clusterName."),
+        lastHeartBeat: z.string().max(64).optional().describe("Registered Server last heart beat."),
+        lastWorkflowId: z.string().max(260).optional().describe("Registered Server lastWorkflowId."),
+        provisioningState: z.string().max(260).optional().describe("Registered Server Provisioning State."),
+        serverCertificate: z.string().max(16384).optional().describe("Registered Server Certificate."),
+        serverId: z.string().max(64).optional().describe("Registered Server serverId."),
         serverManagementtErrorCode: z
           .number()
           .int()
           .optional()
           .describe("Registered Server Management Error Code."),
-        serverOSVersion: z.string().optional().describe("Registered Server OS Version."),
-        serverRole: z.string().optional().describe("Registered Server serverRole."),
-        storageSyncServiceUid: z.string().optional().describe("Registered Server storageSyncServiceUid."),
+        serverOSVersion: z.string().max(64).optional().describe("Registered Server OS Version."),
+        serverRole: z.string().max(64).optional().describe("Registered Server serverRole."),
+        storageSyncServiceUid: z.string().max(512).optional().describe("Registered Server storageSyncServiceUid."),
       })
       .strict()
       .optional()
@@ -165,13 +247,13 @@ const registeredServerBody: z.ZodType<RegisteredServer> = z
 
 const syncGroupBody: z.ZodType<SyncGroup> = z
   .object({
-    id: z.string().optional().describe("The id of the resource."),
-    name: z.string().optional().describe("The name of the resource."),
-    type: z.string().optional().describe("The type of the resource."),
+    id: z.string().max(2048).optional().describe("The id of the resource."),
+    name: z.string().max(260).optional().describe("The name of the resource."),
+    type: z.string().max(260).optional().describe("The type of the resource."),
     properties: z
       .object({
-        syncGroupStatus: z.string().optional().describe("Sync group status."),
-        uniqueId: z.string().optional().describe("Unique Id."),
+        syncGroupStatus: z.string().max(260).optional().describe("Sync group status."),
+        uniqueId: z.string().max(512).optional().describe("Unique Id."),
       })
       .strict()
       .optional()
@@ -181,21 +263,21 @@ const syncGroupBody: z.ZodType<SyncGroup> = z
 
 const cloudEndpointBody: z.ZodType<CloudEndpoint> = z
   .object({
-    id: z.string().optional().describe("The id of the resource."),
-    name: z.string().optional().describe("The name of the resource."),
-    type: z.string().optional().describe("The type of the resource."),
+    id: z.string().max(2048).optional().describe("The id of the resource."),
+    name: z.string().max(260).optional().describe("The name of the resource."),
+    type: z.string().max(260).optional().describe("The type of the resource."),
     properties: z
       .object({
         backupEnabled: z.boolean().optional().describe("Backup Enabled."),
-        friendlyName: z.string().optional().describe("Friendly Name."),
-        lastWorkflowId: z.string().optional().describe("CloudEndpoint lastWorkflowId."),
-        partnershipId: z.string().optional().describe("Partnership Id."),
-        provisioningState: z.string().optional().describe("CloudEndpoint Provisioning State."),
-        storageAccount: z.string().optional().describe("Storage Account name."),
-        storageAccountKey: z.string().optional().describe("Storage Account access key."),
-        storageAccountResourceId: z.string().optional().describe("Storage Account Resource Id."),
-        storageAccountShareName: z.string().optional().describe("Storage Account Share name."),
-        storageAccountTenantId: z.string().optional().describe("Storage Account Tenant Id."),
+        friendlyName: z.string().max(260).optional().describe("Friendly Name."),
+        lastWorkflowId: z.string().max(260).optional().describe("CloudEndpoint lastWorkflowId."),
+        partnershipId: z.string().max(260).optional().describe("Partnership Id."),
+        provisioningState: z.string().max(260).optional().describe("CloudEndpoint Provisioning State."),
+        storageAccount: z.string().max(260).optional().describe("Storage Account name."),
+        storageAccountKey: z.string().max(2048).optional().describe("Storage Account access key."),
+        storageAccountResourceId: z.string().max(2048).optional().describe("Storage Account Resource Id."),
+        storageAccountShareName: z.string().max(260).optional().describe("Storage Account Share name."),
+        storageAccountTenantId: z.string().max(260).optional().describe("Storage Account Tenant Id."),
       })
       .strict()
       .optional()
@@ -205,9 +287,9 @@ const cloudEndpointBody: z.ZodType<CloudEndpoint> = z
 
 const serverEndpointBody: z.ZodType<ServerEndpoint> = z
   .object({
-    id: z.string().optional().describe("The id of the resource."),
-    name: z.string().optional().describe("The name of the resource."),
-    type: z.string().optional().describe("The type of the resource."),
+    id: z.string().max(2048).optional().describe("The id of the resource."),
+    name: z.string().max(260).optional().describe("The name of the resource."),
+    type: z.string().max(260).optional().describe("The type of the resource."),
     properties: z
       .object({
         byteProgress: z.number().int().optional().describe("Bytes in progress."),
@@ -217,23 +299,23 @@ const serverEndpointBody: z.ZodType<ServerEndpoint> = z
           .enum(["none", "initialize", "download", "upload", "recall"])
           .optional()
           .describe("Current progress type."),
-        friendlyName: z.string().optional().describe("Friendly Name."),
+        friendlyName: z.string().max(260).optional().describe("Friendly Name."),
         itemDownloadErrorCount: z.number().int().optional().describe("Item download error count."),
         itemProgressCount: z.number().int().optional().describe("Item Progress Count."),
         itemTotalCount: z.number().int().optional().describe("Item Total Count."),
         itemUploadErrorCount: z.number().int().optional().describe("Item Upload Error Count."),
-        lastSyncSuccess: z.string().optional().describe("Last Sync Success."),
-        lastWorkflowId: z.string().optional().describe("ServerEndpoint lastWorkflowId."),
-        provisioningState: z.string().optional().describe("ServerEndpoint Provisioning State."),
-        serverLocalPath: z.string().optional().describe("Server folder used for data synchronization."),
-        serverResourceId: z.string().optional().describe("Arm resource identifier."),
-        syncErrorContext: z.string().optional().describe("Sync error context."),
+        lastSyncSuccess: z.string().max(64).optional().describe("Last Sync Success."),
+        lastWorkflowId: z.string().max(260).optional().describe("ServerEndpoint lastWorkflowId."),
+        provisioningState: z.string().max(260).optional().describe("ServerEndpoint Provisioning State."),
+        serverLocalPath: z.string().max(1024).optional().describe("Server folder used for data synchronization."),
+        serverResourceId: z.string().max(2048).optional().describe("Arm resource identifier."),
+        syncErrorContext: z.string().max(1024).optional().describe("Sync error context."),
         syncErrorDirection: z
           .enum(["none", "initialize", "download", "upload", "recall"])
           .optional()
           .describe("Sync error direction."),
-        syncErrorState: z.string().optional().describe("Sync Error State."),
-        syncErrorStateTimestamp: z.string().optional().describe("Sync Error State Timestamp."),
+        syncErrorState: z.string().max(1024).optional().describe("Sync Error State."),
+        syncErrorStateTimestamp: z.string().max(64).optional().describe("Sync Error State Timestamp."),
         totalProgress: z.number().int().optional().describe("Total progress."),
         volumeFreeSpacePercent: z
           .number()
@@ -251,48 +333,55 @@ const serverEndpointBody: z.ZodType<ServerEndpoint> = z
 
 const backupRequestBody: z.ZodType<BackupRequest> = z
   .object({
-    azureFileShare: z.string().optional().describe("Azure File Share."),
+    azureFileShare: z.string().max(1024).optional().describe("Azure File Share."),
   })
   .strict();
 
 const restoreFileSpecSchema = z
   .object({
     isdir: z.boolean().optional().describe("Restore file spec isdir."),
-    path: z.string().optional().describe("Restore file spec path."),
+    path: z.string().max(2048).optional().describe("Restore file spec path."),
   })
   .strict();
 
 const postRestoreRequestBody: z.ZodType<PostRestoreRequest> = z
   .object({
-    azureFileShareUri: z.string().optional().describe("Post Restore Azure file share uri."),
-    failedFileList: z.string().optional().describe("Post Restore Azure failed file list."),
-    partition: z.string().optional().describe("Post Restore partition."),
-    replicaGroup: z.string().optional().describe("Post Restore replica group."),
-    requestId: z.string().optional().describe("Post Restore request id."),
+    azureFileShareUri: z.string().max(2048).optional().describe("Post Restore Azure file share uri."),
+    failedFileList: z.string().max(16384).optional().describe("Post Restore Azure failed file list."),
+    partition: z.string().max(260).optional().describe("Post Restore partition."),
+    replicaGroup: z.string().max(260).optional().describe("Post Restore replica group."),
+    requestId: z.string().max(260).optional().describe("Post Restore request id."),
     restoreFileSpec: z
       .array(restoreFileSpecSchema)
+      .max(1000)
       .optional()
       .describe("Post Restore restore file spec array."),
-    sourceAzureFileShareUri: z.string().optional().describe("Post Restore Azure source azure file share uri."),
-    status: z.string().optional().describe("Post Restore Azure status."),
+    sourceAzureFileShareUri: z.string().max(2048).optional().describe("Post Restore Azure source azure file share uri."),
+    status: z.string().max(260).optional().describe("Post Restore Azure status."),
   })
   .strict();
 
 const preRestoreRequestBody: z.ZodType<PreRestoreRequest> = z
   .object({
-    azureFileShareUri: z.string().optional().describe("Pre Restore Azure file share uri."),
-    backupMetadataPropertyBag: z.string().optional().describe("Pre Restore backup metadata property bag."),
-    partition: z.string().optional().describe("Pre Restore partition."),
+    azureFileShareUri: z.string().max(2048).optional().describe("Pre Restore Azure file share uri."),
+    backupMetadataPropertyBag: z.string().max(16384).optional().describe("Pre Restore backup metadata property bag."),
+    partition: z.string().max(260).optional().describe("Pre Restore partition."),
     pauseWaitForSyncDrainTimePeriodInSeconds: z
       .number()
       .int()
+      .min(0)
+      .max(86_400)
       .optional()
       .describe("Pre Restore pause wait for sync drain time period in seconds."),
-    replicaGroup: z.string().optional().describe("Pre Restore replica group."),
-    requestId: z.string().optional().describe("Pre Restore request id."),
-    restoreFileSpec: z.array(restoreFileSpecSchema).optional().describe("Pre Restore restore file spec array."),
-    sourceAzureFileShareUri: z.string().optional().describe("Pre Restore Azure source azure file share uri."),
-    status: z.string().optional().describe("Pre Restore Azure status."),
+    replicaGroup: z.string().max(260).optional().describe("Pre Restore replica group."),
+    requestId: z.string().max(260).optional().describe("Pre Restore request id."),
+    restoreFileSpec: z
+      .array(restoreFileSpecSchema)
+      .max(1000)
+      .optional()
+      .describe("Pre Restore restore file spec array."),
+    sourceAzureFileShareUri: z.string().max(2048).optional().describe("Pre Restore Azure source azure file share uri."),
+    status: z.string().max(260).optional().describe("Pre Restore Azure status."),
   })
   .strict();
 
@@ -352,7 +441,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -365,6 +455,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const bounded = boundedInput(input);
+  if (bounded !== null) {
+    return errorResult(new Error(bounded));
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));

@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-storagesync-2017-06-05-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path segment, query value, header, JSON body) passes
+ * through an explicit validation gate before it reaches the transport.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -345,6 +347,8 @@ export interface ClientOptions {
   readonly apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   readonly token?: string;
+  /** Async bearer-token source; concurrent requests share a single in-flight refresh. */
+  readonly tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   readonly headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -353,6 +357,10 @@ export interface ClientOptions {
   readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
+  /** Maximum characters accepted from a response body (default 8000000). */
+  readonly maxResponseChars?: number;
+  /** Maximum characters accepted in a request body (default 2000000). */
+  readonly maxRequestChars?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
@@ -371,6 +379,12 @@ export class ApiError extends Error {
 }
 
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const DEFAULT_MAX_RESPONSE_CHARS = 8_000_000;
+const DEFAULT_MAX_REQUEST_CHARS = 2_000_000;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const DEFAULT_API_VERSION = /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/;
+const BEARER_PREFIX_RE = /^Bearer\s+/i;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -379,11 +393,71 @@ interface RawResult {
   readonly data: unknown;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Decoded JSON without any attacker-controlled prototype keys. */
+function stripUnsafeKeys(value: unknown, depth = 0): unknown {
+  if (depth > 64) {
+    throw new Error("JSON nesting depth exceeded");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripUnsafeKeys(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      out[key] = stripUnsafeKeys(entry, depth + 1);
+    }
+    return out;
   }
   return value;
+}
+
+/** Reject CRLF and every other control character in a header value. */
+function sanitizeHeaderValue(value: string): string {
+  if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
+  return value;
+}
+
+/** Validate a header name so `Headers.set` can never split or inject. */
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_RE.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject traversal-shaped path segments before they are encoded. */
+function assertPathSegment(key: string, value: string): void {
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  })();
+  const probes = [value, decoded];
+  for (const probe of probes) {
+    if (probe === "." || probe === "..") {
+      throw new Error(`Path traversal segment rejected: ${key}`);
+    }
+    if (/[/\\\u0000-\u001f\u007f]/.test(probe)) {
+      throw new Error(`Path traversal segment rejected: ${key}`);
+    }
+    if (probe.split(/[%]+/i).some((part) => part === "2e" || part === "2E")) {
+      throw new Error(`Path traversal segment rejected: ${key}`);
+    }
+  }
+}
+
+/** Reject prototype-pollution keys in a query map. */
+function assertSafeQueryEntries(query: Record<string, QueryValue>): void {
+  for (const key of Object.keys(query)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Unsafe query parameter rejected: ${key}`);
+    }
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -401,9 +475,7 @@ function fillPath(template: string, values: readonly string[]): string {
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
-      throw new Error(`Path traversal segment rejected: ${key}`);
-    }
+    assertPathSegment(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -413,13 +485,30 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
-  } catch {
+    return stripUnsafeKeys(JSON.parse(text));
+  } catch (error) {
+    if (error instanceof Error && error.message === "JSON nesting depth exceeded") {
+      throw error;
+    }
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+}
+
+function serializeBody(body: unknown, maxChars: number): string | undefined {
+  if (body === undefined) {
+    return undefined;
+  }
+  const text = JSON.stringify(body);
+  if (text === undefined) {
+    return undefined;
+  }
+  if (text.length > maxChars) {
+    throw new Error("Request body exceeds maximum allowed size");
+  }
+  return text;
 }
 
 function toOperation<T>(raw: RawResult): OperationResult<T> {
@@ -446,20 +535,31 @@ export class StorageSyncClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseChars: number;
+  private readonly maxRequestChars: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private inflightRefresh: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.apiVersion = options.apiVersion ?? "2017-06-05-preview";
-    this.token = options.token;
+    if (!DEFAULT_API_VERSION.test(this.apiVersion)) {
+      throw new Error("Invalid api-version value");
+    }
+    this.token = options.token === undefined ? undefined : sanitizeHeaderValue(options.token.replace(BEARER_PREFIX_RE, ""));
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
+    this.maxRequestChars = options.maxRequestChars ?? DEFAULT_MAX_REQUEST_CHARS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -470,15 +570,41 @@ export class StorageSyncClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed");
+    }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafeQueryEntries(query ?? {});
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  /** Resolve the bearer token, de-duplicating concurrent refreshes. */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.inflightRefresh === undefined) {
+      this.inflightRefresh = this.tokenProvider()
+        .then((token) => {
+          const cleaned = sanitizeHeaderValue(token.replace(BEARER_PREFIX_RE, ""));
+          this.cachedToken = cleaned;
+          return cleaned;
+        })
+        .finally(() => {
+          this.inflightRefresh = undefined;
+        });
+    }
+    return this.inflightRefresh;
   }
 
   /** `GET /providers/Microsoft.StorageSync/operations` - list every Storage Sync REST operation. */
@@ -1023,7 +1149,7 @@ export class StorageSyncClient {
     signal: AbortSignal | undefined
   ): Promise<RawResult> {
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
-    const bodyText = body === undefined ? undefined : JSON.stringify(body);
+    const bodyText = serializeBody(body, this.maxRequestChars);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1034,14 +1160,15 @@ export class StorageSyncClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const token = await this.resolveToken();
+        if (token !== undefined && token.length > 0) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -1050,7 +1177,11 @@ export class StorageSyncClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text(), response.ok);
+        const text = await response.text();
+        if (text.length > this.maxResponseChars) {
+          throw new ApiError("Response body exceeds maximum allowed size", response.status, undefined);
+        }
+        const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
