@@ -55,22 +55,21 @@ export interface TwinMakerClientConfig {
 
 /** Error thrown for every non-2xx response. */
 export class TwinMakerApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
     this.name = "TwinMakerApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://iottwinmaker.${DEFAULT_REGION}.amazonaws.com`;
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const DEFAULT_MAX_RETRY_DELAY_MS = 2000;
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2000;
 
 type Row = (typeof OPS)[number];
 type Lower<S extends string> = S extends `${infer A}${infer B}` ? `${Lowercase<A>}${B}` : S;
@@ -81,9 +80,11 @@ export type ClientApi = {
 };
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(
-  ([operationId, method, path]) => ({ method, path, operationId })
-);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([operationId, method, path]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Percent-encodes one path parameter so it can never traverse the path. */
 export function segment(value: string): string {
@@ -93,27 +94,17 @@ export function segment(value: string): string {
   return encodeURIComponent(value);
 }
 
-/** Substitutes `{name}` placeholders with percent-encoded path parameters. */
-function fill(path: string, values: readonly string[]): string {
-  let index = 0;
-  return path.replace(/\{[^}]+\}/g, () => segment(values[index++] ?? ""));
-}
-
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
  * backslash-smuggled paths that would escape the base origin (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const origin = new URL(baseUrl).origin;
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  return url.toString();
+  return origin + relative;
 }
 
 /** Appends query parameters to `path`, keeping any fragment at the end. */
@@ -134,12 +125,10 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
   if (entries.length === 0) {
     return path;
   }
-  const qs = new URLSearchParams(entries).toString();
-  const hashAt = path.indexOf("#");
-  const head = hashAt < 0 ? path : path.slice(0, hashAt);
-  const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  const hash = path.indexOf("#");
+  const head = hash < 0 ? path : path.slice(0, hash);
+  const tail = hash < 0 ? "" : path.slice(hash);
+  return `${head}${head.includes("?") ? "&" : "?"}${new URLSearchParams(entries).toString()}${tail}`;
 }
 
 /**
@@ -147,22 +136,16 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
  * delay in milliseconds. Returns `null` when the header is absent or invalid.
  */
 export function parseRetryAfter(value: string | null): number | null {
-  if (value === null) {
+  const text = value === null ? "" : value.trim();
+  if (text.length === 0) {
     return null;
   }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
-  const seconds = Number(trimmed);
+  const seconds = Number(text);
   if (Number.isFinite(seconds)) {
     return seconds >= 0 ? seconds * 1000 : null;
   }
-  const at = Date.parse(trimmed);
-  if (Number.isNaN(at)) {
-    return null;
-  }
-  return Math.max(0, at - Date.now());
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
 function parseBody(text: string): unknown {
@@ -177,118 +160,77 @@ function parseBody(text: string): unknown {
 }
 
 function sleep(ms: number): Promise<void> {
-  if (ms <= 0) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function backoffMs(
-  attempt: number,
-  baseDelayMs: number,
-  retryAfterMs: number | null,
-  capMs: number
-): number {
-  if (retryAfterMs !== null) {
-    return Math.min(retryAfterMs, capMs);
-  }
-  return Math.min(baseDelayMs * 2 ** attempt, capMs);
+function backoff(attempt: number, retryAfterMs: number | null, capMs: number): number {
+  return Math.min(retryAfterMs ?? 50 * 2 ** attempt, capMs);
 }
 
 /**
- * Transport for AWS IoT TwinMaker: timeouts, abort signals, retry with
- * backoff and single-flight OAuth refresh all live here.
+ * Builds one TwinMaker client: transport (timeouts, abort signals, retries,
+ * single-flight token refresh) plus one method per OpenAPI operation.
  */
-class Transport {
-  private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly maxRetryDelayMs: number;
-  private readonly auth: TokenProvider | undefined;
-  private readonly signal: AbortSignal | undefined;
-  private refreshInFlight: Promise<string> | null = null;
+function makeClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
+  const base = (
+    config.baseUrl ?? `https://iottwinmaker.${config.region ?? DEFAULT_REGION}.amazonaws.com`
+  ).replace(/\/+$/, "");
+  const maxRetries = config.maxRetries ?? 2;
+  const capMs = config.maxRetryDelayMs ?? MAX_RETRY_DELAY_MS;
+  const timeoutMs = config.timeoutMs ?? 15_000;
+  const fetchImpl = config.fetch ?? globalThis.fetch;
+  let pendingRefresh: Promise<string> | null = null;
 
-  constructor(config: TwinMakerClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://iottwinmaker.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
-    );
-    this.defaultHeaders = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      ...config.headers,
-    };
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
-    this.auth = config.auth;
-    this.signal = config.signal;
-  }
-
-  /** Resolves a relative endpoint path against the configured base URL. */
-  buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
-  }
-
-  private async currentToken(): Promise<string | null> {
-    if (this.auth === undefined) {
-      return null;
-    }
-    return this.auth.getToken();
-  }
+  const buildUrl = (path: string): string => resolveSameOrigin(base, path);
 
   /**
    * Single-flight refresh: concurrent 401s share one refresh call instead of
    * stampeding the identity provider.
    */
-  private refreshTokenOnce(): Promise<string> {
-    const auth = this.auth;
+  const refresh = (): Promise<string> => {
+    const auth = config.auth;
     if (auth === undefined) {
       return Promise.reject(new Error("no token provider configured"));
     }
-    if (this.refreshInFlight === null) {
-      const pending = auth.refreshToken().finally(() => {
-        if (this.refreshInFlight === pending) {
-          this.refreshInFlight = null;
+    if (pendingRefresh === null) {
+      const running = auth.refreshToken().finally(() => {
+        if (pendingRefresh === running) {
+          pendingRefresh = null;
         }
       });
-      this.refreshInFlight = pending;
+      pendingRefresh = running;
     }
-    return this.refreshInFlight;
-  }
+    return pendingRefresh;
+  };
 
   /** Performs one endpoint call with retries, timeouts and token refresh. */
-  async request(
+  const request = async (
     method: string,
     operationId: string,
     path: string,
     body?: JsonObject,
     query?: Record<string, QueryValue>,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    const url = this.buildUrl(query === undefined ? path : appendQuery(path, query));
+  ): Promise<JsonObject> => {
+    const url = buildUrl(query === undefined ? path : appendQuery(path, query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    const external = options?.signal ?? this.signal;
+    const external = options?.signal ?? config.signal;
     let attempt = 0;
     let refreshed = false;
 
     for (;;) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
-        const token = await this.currentToken();
+        const headers = new Headers({
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...config.headers,
+          ...options?.headers,
+        });
+        const token = config.auth === undefined ? null : await config.auth.getToken();
         if (token !== null && !headers.has("Authorization")) {
           headers.set("Authorization", `Bearer ${token}`);
         }
@@ -296,27 +238,24 @@ class Transport {
         if (payload !== undefined) {
           init.body = payload;
         }
-        const response = await this.fetchImpl(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const response = await fetchImpl(url, init);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as JsonObject;
         }
-        if (response.status === 401 && this.auth !== undefined && !refreshed) {
+        if (response.status === 401 && config.auth !== undefined && !refreshed) {
           refreshed = true;
-          await this.refreshTokenOnce();
+          await refresh();
           continue;
         }
-        const aborted = external?.aborted === true;
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries && !aborted) {
-          const delay = backoffMs(
-            attempt,
-            50,
-            parseRetryAfter(response.headers.get("Retry-After")),
-            this.maxRetryDelayMs
+        if (
+          RETRYABLE.has(response.status) &&
+          attempt < maxRetries &&
+          external?.aborted !== true
+        ) {
+          await sleep(
+            backoff(attempt++, parseRetryAfter(response.headers.get("Retry-After")), capMs)
           );
-          attempt += 1;
-          await sleep(delay);
           continue;
         }
         throw new TwinMakerApiError(
@@ -325,62 +264,53 @@ class Transport {
           parsed
         );
       } catch (error) {
-        if (error instanceof TwinMakerApiError) {
+        if (error instanceof TwinMakerApiError || external?.aborted === true) {
           throw error;
         }
-        if (external?.aborted === true) {
+        if (attempt >= maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          const delay = backoffMs(attempt, 50, null, this.maxRetryDelayMs);
-          attempt += 1;
-          await sleep(delay);
-          continue;
-        }
-        throw error;
+        await sleep(backoff(attempt++, null, capMs));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-  }
-}
+  };
 
-class Generated extends Transport {
-  constructor(config: TwinMakerClientConfig = {}) {
-    super(config);
-    const self = this as unknown as Record<string, (...args: unknown[]) => Promise<JsonObject>>;
-    for (const [id, method, path, pathParams, bodyMode, queryKeys] of OPS) {
-      self[id.charAt(0).toLowerCase() + id.slice(1)] = (...args: unknown[]): Promise<JsonObject> => {
-        let at = 0;
-        const values: string[] = [];
-        for (let i = 0; i < pathParams; i += 1) {
-          values.push(String(args[at++]));
-        }
-        const payload = bodyMode === 0 ? undefined : ((args[at++] ?? {}) as JsonObject);
-        const query =
-          queryKeys.length === 0
-            ? undefined
-            : (args[at++] as Record<string, QueryValue> | undefined);
-        return this.request(
-          method,
-          id,
-          fill(path, values),
-          payload,
-          query,
-          args[at] as RequestOptions | undefined
-        );
-      };
-    }
+  const methods: Record<string, (...args: unknown[]) => Promise<JsonObject>> = {};
+  for (const [id, method, path, pathParams, bodyMode, queryKeys] of OPS) {
+    methods[id.charAt(0).toLowerCase() + id.slice(1)] = async (...args) => {
+      let at = 0;
+      let slot = 0;
+      const values: string[] = [];
+      for (let i = 0; i < pathParams; i += 1) {
+        values.push(String(args[at++]));
+      }
+      const payload = bodyMode === 0 ? undefined : ((args[at++] ?? {}) as JsonObject);
+      const query =
+        queryKeys.length === 0 ? undefined : (args[at++] as Record<string, QueryValue> | undefined);
+      const filled = path.replace(/\{[^}]+\}/g, () => segment(values[slot++] ?? ""));
+      return request(
+        method,
+        id,
+        filled,
+        payload,
+        query,
+        args[at] as RequestOptions | undefined
+      );
+    };
   }
+
+  return { buildUrl, ...methods } as unknown as TwinMakerClient;
 }
 
 /** The TwinMaker client: transport plus one method per OpenAPI operation. */
-export type TwinMakerClient = Generated & ClientApi;
+export type TwinMakerClient = { buildUrl(path: string): string } & ClientApi;
 
 /** Constructs a TwinMaker client with the given configuration. */
 export const TwinMakerClient: new (config?: TwinMakerClientConfig) => TwinMakerClient =
-  Generated as unknown as new (config?: TwinMakerClientConfig) => TwinMakerClient;
+  makeClient as unknown as new (config?: TwinMakerClientConfig) => TwinMakerClient;
 
 /** Creates a client with the given configuration. */
 export function createClient(config: TwinMakerClientConfig = {}): TwinMakerClient {
