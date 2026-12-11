@@ -10,6 +10,13 @@
 import { z } from "zod";
 import { IvsClient, SDK_ENDPOINTS, type JsonObject } from "./client";
 import { appendQuery, type QueryValue } from "./url";
+import {
+  assertSafePathValue,
+  assertSafePayload,
+  isDangerousKey,
+  nullProto,
+  ownValue,
+} from "./safety";
 
 const arn = z
   .string()
@@ -183,7 +190,7 @@ const BODY_FIELDS: Record<string, Record<string, z.ZodTypeAny>> = {
   },
   ImportPlaybackKeyPair: {
     name: channelName,
-    publicKeyMaterial: z.string().min(1).describe("The public portion of a key pair."),
+    publicKeyMaterial: z.string().min(1).max(4096).describe("The public portion of a key pair."),
     tags,
   },
   ListChannels: {
@@ -204,7 +211,7 @@ const BODY_FIELDS: Record<string, Record<string, z.ZodTypeAny>> = {
   },
   PutMetadata: {
     channelArn,
-    metadata: z.string().min(1).describe("Metadata to insert into the stream, max 1 KB."),
+    metadata: z.string().min(1).max(1024).describe("Metadata to insert into the stream, max 1 KB."),
   },
   StartViewerSessionRevocation: {
     channelArn,
@@ -289,17 +296,58 @@ export function getSharedClient(): IvsClient {
   return sharedClient;
 }
 
+/** Shortest number of leading bytes a redaction keeps of a secret. */
+const KEEP = 1;
+
+/**
+ * Replaces every secret in a message, keeping a short prefix so the error stays
+ * debuggable without ever being replayable.
+ */
+function scrub(message: string, secrets: readonly string[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret.length === 0) {
+      continue;
+    }
+    out = out.split(secret).join(`${secret.slice(0, KEEP)}[redacted]`);
+  }
+  return out;
+}
+
+/** Turns a Zod failure into one message that never echoes the input value. */
+function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => `${issue.path.map(String).join(".") || "input"}: ${issue.message}`)
+    .join("; ");
+}
+
+/** Validates `input` against `schema`, refusing pollution and echoing no value. */
+function parseInput(schema: z.ZodTypeAny, input: unknown): JsonObject {
+  assertSafePayload(input);
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    throw new Error(`Invalid MCP input: ${describeIssues(result.error)}`);
+  }
+  const parsed: unknown = result.data;
+  return parsed !== null && typeof parsed === "object" ? (parsed as JsonObject) : {};
+}
+
 /** Builds the schema from a row's path placeholders, query params and body fields. */
 function schemaFor(operationId: string, path: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1];
     if (name !== undefined) {
-      shape[name] = PATH_PARAMS[name] ?? z.string().min(1).describe(`Path parameter ${name}.`);
+      shape[name] = ownValue<z.ZodTypeAny>(PATH_PARAMS, name) ??
+        z.string().min(1).max(2048).describe(`Path parameter ${name}.`);
     }
   }
-  Object.assign(shape, QUERY_PARAMS[operationId] ?? {}, BODY_FIELDS[operationId] ?? {});
-  return z.object(shape);
+  Object.assign(
+    shape,
+    ownValue<Record<string, z.ZodTypeAny>>(QUERY_PARAMS, operationId) ?? {},
+    ownValue<Record<string, z.ZodTypeAny>>(BODY_FIELDS, operationId) ?? {}
+  );
+  return z.object(shape).strict();
 }
 
 /** Dispatches one call: path placeholders are encoded, query keys are appended. */
@@ -314,18 +362,26 @@ function dispatch(
   let concrete = path;
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1] ?? "";
-    const value = String(rest[name] ?? "");
+    const value = String(ownValue<unknown>(rest, name) ?? "");
     delete rest[name];
+    assertSafePathValue(value);
     concrete = concrete.split(`{${name}}`).join(encodeURIComponent(value));
   }
-  const queryKeys = QUERY_PARAMS[operationId] ?? {};
-  const query: Record<string, QueryValue> = {};
+  const query: Record<string, QueryValue> = nullProto<QueryValue>();
+  const queryKeys = ownValue<Record<string, z.ZodTypeAny>>(QUERY_PARAMS, operationId) ?? {};
   for (const key of Object.keys(queryKeys)) {
-    query[key] = rest[key] as QueryValue;
+    query[key] = ownValue<QueryValue>(rest, key);
     delete rest[key];
   }
-  const body = Object.keys(rest).length > 0 ? rest : undefined;
-  return client.send(operationId, method, appendQuery(concrete, query), body);
+  const body: JsonObject = nullProto<unknown>();
+  for (const [key, value] of Object.entries(rest)) {
+    if (isDangerousKey(key)) {
+      throw new Error("Refusing a prototype-polluting payload");
+    }
+    body[key] = value;
+  }
+  const payload = Object.keys(body).length > 0 ? body : undefined;
+  return client.send(operationId, method, appendQuery(concrete, query), payload);
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
@@ -333,13 +389,30 @@ export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map(({ method, path, operation
   const inputSchema = schemaFor(operationId, path);
   return {
     name: operationId,
-    description: DESCRIPTIONS[operationId] ?? `${method} ${path} operation of the IVS API.`,
+    description: ownValue<string>(DESCRIPTIONS, operationId) ??
+      `${method} ${path} operation of the IVS API.`,
     method,
     path,
     inputSchema,
-    handler: (input: unknown, client?: IvsClient): Promise<unknown> => {
-      const parsed = inputSchema.parse(input) as JsonObject;
-      return dispatch(client ?? getSharedClient(), operationId, method, path, parsed);
+    handler: async (input: unknown, client?: IvsClient): Promise<unknown> => {
+      const parsed = parseInput(inputSchema, input);
+      try {
+        return await dispatch(client ?? getSharedClient(), operationId, method, path, parsed);
+      } catch (error) {
+        // Error messages are scrubbed of everything that looks like a secret:
+        // the values of auth-ish fields the caller supplied in this call.
+        const secrets: string[] = [];
+        for (const key of Object.keys(parsed)) {
+          if (/token|secret|key|password|authorization|credential/i.test(key)) {
+            const value = ownValue<unknown>(parsed, key);
+            if (typeof value === "string") {
+              secrets.push(value);
+            }
+          }
+        }
+        const message = error instanceof Error ? error.message : "MCP tool call failed";
+        throw new Error(scrub(message, secrets));
+      }
     },
   };
 });
@@ -357,7 +430,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${name.slice(0, 64)}`);
   }
   return tool.handler(input, client);
 }

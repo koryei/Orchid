@@ -3,12 +3,13 @@
  * a configured base origin so a hostile path can never redirect a request to a
  * foreign host (SSRF guard).
  */
+import { POLLUTION, isDangerousKey } from "./safety";
 
 const FOREIGN = "Refusing to send a request to a foreign origin";
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or dot-segment paths that would escape the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
@@ -30,11 +31,17 @@ export type QueryValue = string | number | readonly string[] | undefined;
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined`
- * and empty values are dropped; array values are repeated per item.
+ * and empty values are dropped; array values are repeated per item, and
+ * prototype-walking keys are refused.
+ *
+ * @throws Error when a parameter key could pollute a prototype.
  */
 export function appendQuery(path: string, params: Record<string, QueryValue>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    if (isDangerousKey(key)) {
+      throw new Error(POLLUTION);
+    }
     if (value === undefined || value === "") {
       continue;
     }

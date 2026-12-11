@@ -4,6 +4,11 @@
  * methods, `SDK_ENDPOINTS` and the MCP tools all derive from that table.
  */
 import { isAborted } from "./abort";
+import {
+  assertHeader,
+  assertSafePathValue,
+  stringifyBody,
+} from "./safety";
 import { appendQuery, resolveSameOrigin } from "./url";
 import type { GeneratedMethods } from "./methods";
 import type * as T from "./types";
@@ -128,14 +133,10 @@ function decode(op: string, response: Response, text: string): unknown {
   }
   try {
     return JSON.parse(text) as unknown;
-  } catch (error) {
+  } catch {
     const type = (response.headers.get("Content-Type") ?? "").toLowerCase();
     if (type.includes("json") || /^[[{]/.test(text.trim())) {
-      throw new IvsApiError(
-        `Malformed JSON response for ${op}: ${(error as Error).message}`,
-        response.status,
-        text
-      );
+      throw new IvsApiError(`Malformed JSON response for ${op}`, response.status, text);
     }
     return text;
   }
@@ -168,7 +169,11 @@ export class IvsClient {
     this.auth = config.auth;
   }
 
-  /** Resolves a relative endpoint path against the configured base URL. */
+  /**
+   * Resolves a relative endpoint path against the configured base URL.
+   *
+   * @throws Error when the path would escape the configured origin.
+   */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
   }
@@ -209,7 +214,7 @@ export class IvsClient {
     options?: T.RequestOptions
   ): Promise<R> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : stringifyBody(body);
     const external = options?.signal ?? this.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -231,7 +236,11 @@ export class IvsClient {
           headers.set("Authorization", `Bearer ${token}`);
         }
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertHeader(key, value);
           headers.set(key, value);
+        }
+        for (const [key, value] of headers.entries()) {
+          assertHeader(key, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -275,6 +284,7 @@ export class IvsClient {
 
   /** Gets information about Amazon Web Services tags for the specified ARN. */
   listTagsForResource(r: string, o?: T.RequestOptions): Promise<T.ListTagsForResourceResponse> {
+    assertSafePathValue(r);
     const path = TAGS.replace("{resourceArn}", encodeURIComponent(r));
     return this.send("ListTagsForResource", "GET", path, undefined, o);
   }
@@ -285,6 +295,7 @@ export class IvsClient {
     b: T.TagResourceRequest,
     o?: T.RequestOptions
   ): Promise<T.TagResourceResponse> {
+    assertSafePathValue(r);
     const path = TAGS.replace("{resourceArn}", encodeURIComponent(r));
     return this.send("TagResource", "POST", path, b, o);
   }
@@ -295,6 +306,7 @@ export class IvsClient {
     q: T.UntagResourceQuery,
     o?: T.RequestOptions
   ): Promise<T.UntagResourceResponse> {
+    assertSafePathValue(r);
     const arn = encodeURIComponent(r);
     const path = appendQuery(`${TAGS}#tagKeys`.replace("{resourceArn}", arn), {
       tagKeys: q.tagKeys,

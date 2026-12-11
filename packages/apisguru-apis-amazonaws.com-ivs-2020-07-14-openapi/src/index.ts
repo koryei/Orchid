@@ -15,6 +15,17 @@ export { appendQuery, resolveSameOrigin } from "./url";
 
 export type { QueryValue } from "./url";
 
+export {
+  MAX_DEPTH,
+  assertHeader,
+  assertSafePathValue,
+  assertSafePayload,
+  hasControlChar,
+  isDangerousKey,
+  redact,
+  stringifyBody,
+} from "./safety";
+
 export type * from "./types";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
