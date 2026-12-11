@@ -6,8 +6,12 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  * Tools are built from the same endpoint table as the client, and each Zod
  * schema is derived from the operation's path, query and body parameters.
+ *
+ * Hostile input is bounded before Zod ever sees it, so oversized, deeply
+ * nested or prototype-polluting payloads are refused early.
  */
 import { z } from "zod";
+import { boundedInput, MAX_ENTRIES } from "./guard";
 import {
   MigrationHubStrategyClient,
   OPERATIONS,
@@ -15,131 +19,23 @@ import {
   type JsonObject,
   type OperationId,
 } from "./client";
-
-/* ------------------------------------------------------------------ *
- * Reusable schema fragments mirroring the specification constraints
- * ------------------------------------------------------------------ */
-
-const componentIdSchema = z
-  .string()
-  .max(44)
-  .regex(/^[0-9a-zA-Z-]+$/)
-  .describe("The ID of the application component. The ID is unique within an AWS account.");
-
-const serverIdSchema = z
-  .string()
-  .min(1)
-  .max(27)
-  .regex(/\S/)
-  .describe("The ID of the server.");
-
-const assessmentIdSchema = z
-  .string()
-  .max(52)
-  .regex(/^[0-9a-z-:]+$/)
-  .describe("The assessmentId returned by StartAssessment.");
-
-const importTaskIdSchema = z
-  .string()
-  .max(1024)
-  .regex(/\S/)
-  .describe("The ID of the import file task, as returned by StartImportFileTask.");
-
-const reportTaskIdSchema = z
-  .string()
-  .max(52)
-  .regex(/^[0-9a-z-:]+$/)
-  .describe("The recommendation report task id returned by StartRecommendationReportGeneration.");
-
-const maxResultsQuerySchema = z
-  .number()
-  .int()
-  .min(1)
-  .describe("The maximum number of items to include in the response. The maximum value is 100.");
-
-const nextTokenSchema = z
-  .string()
-  .max(2048)
-  .regex(/\S/)
-  .describe("The token from a previous call that you use to retrieve the next set of results.");
-
-const groupSchema = z.object({
-  name: z.enum(["ExternalId", "ExternalSourceType"]).describe("The key of the import group.").optional(),
-  value: z.string().max(1024).describe("The value of the import group.").optional(),
-});
-
-const strategySchema = z.enum([
-  "Rehost",
-  "Retirement",
-  "Refactor",
-  "Replatform",
-  "Retain",
-  "Relocate",
-  "Repurchase",
-]);
-
-const targetDestinationSchema = z.enum([
-  "None specified",
-  "AWS Elastic BeanStalk",
-  "AWS Fargate",
-  "Amazon Elastic Cloud Compute (EC2)",
-  "Amazon Elastic Container Service (ECS)",
-  "Amazon Elastic Kubernetes Service (EKS)",
-  "Aurora MySQL",
-  "Aurora PostgreSQL",
-  "Amazon Relational Database Service on MySQL",
-  "Amazon Relational Database Service on PostgreSQL",
-  "Amazon DocumentDB",
-  "Amazon DynamoDB",
-  "Amazon Relational Database Service",
-  "Babelfish for Aurora PostgreSQL",
-]);
-
-const toolNameSchema = z.enum([
-  "App2Container",
-  "Porting Assistant For .NET",
-  "End of Support Migration",
-  "Windows Web Application Migration Assistant",
-  "Application Migration Service",
-  "Strategy Recommendation Support",
-  "In Place Operating System Upgrade",
-  "Schema Conversion Tool",
-  "Database Migration Service",
-  "Native SQL Server Backup/Restore",
-]);
-
-const strategyOptionSchema = z.object({
-  isPreferred: z.boolean().optional(),
-  strategy: strategySchema.optional(),
-  targetDestination: targetDestinationSchema.optional(),
-  toolName: toolNameSchema.optional(),
-});
-
-const sourceCodeSchema = z.object({
-  location: z.string().min(1).max(128).optional(),
-  projectName: z.string().min(1).max(128).optional(),
-  sourceVersion: z.string().min(1).max(40).optional(),
-  versionControl: z.enum(["GITHUB", "GITHUB_ENTERPRISE", "AZURE_DEVOPS_GIT"]).optional(),
-});
-
-const assessmentTargetSchema = z.object({
-  condition: z.enum(["EQUALS", "NOT_EQUALS", "CONTAINS", "NOT_CONTAINS"]),
-  name: z.string().max(1024).regex(/\S/),
-  values: z.array(z.string().max(1024).regex(/\S/)).max(10),
-});
-
-const s3BucketSchema = z
-  .string()
-  .max(63)
-  .regex(/^[0-9a-z]+[0-9a-z.\-]*[0-9a-z]+$/)
-  .describe("An S3 bucket name. It must begin with migrationhub-strategy-.");
-
-const sortSchema = z.enum(["ASC", "DESC"]);
-
-const querySchema = z.object({
-  maxResults: z.string().describe("Pagination limit.").optional(),
-  nextToken: z.string().describe("Pagination token.").optional(),
-});
+import {
+  assessmentIdSchema,
+  assessmentTargetSchema,
+  componentIdSchema,
+  groupSchema,
+  importTaskIdSchema,
+  maxResultsQuerySchema,
+  nextTokenSchema,
+  querySchema,
+  reportTaskIdSchema,
+  s3BucketSchema,
+  serverIdSchema,
+  sortSchema,
+  sourceCodeSchema,
+  strategyOptionSchema,
+  targetDestinationSchema,
+} from "./schemas";
 
 /* ------------------------------------------------------------------ *
  * Per-operation parameter table
@@ -181,7 +77,7 @@ const PARAM_FIELDS: Record<string, Fields> = {
       ])
       .optional(),
     filterValue: z.string().max(256).regex(/\S/).optional(),
-    groupIdFilter: z.array(groupSchema).optional(),
+    groupIdFilter: z.array(groupSchema).max(MAX_ENTRIES).optional(),
     maxResults: z.number().int().optional(),
     nextToken: nextTokenSchema.optional(),
     sort: sortSchema.optional(),
@@ -189,7 +85,7 @@ const PARAM_FIELDS: Record<string, Fields> = {
   },
   ListServers: {
     filterValue: z.string().max(1024).regex(/\S/).optional(),
-    groupIdFilter: z.array(groupSchema).optional(),
+    groupIdFilter: z.array(groupSchema).max(MAX_ENTRIES).optional(),
     maxResults: z.number().int().optional(),
     nextToken: nextTokenSchema.optional(),
     serverCriteria: z
@@ -214,48 +110,46 @@ const PARAM_FIELDS: Record<string, Fields> = {
   StartImportFileTask: {
     S3Bucket: s3BucketSchema,
     dataSourceType: z.enum(["ApplicationDiscoveryService", "MPA", "Import"]).optional(),
-    groupId: z.array(groupSchema).optional(),
+    groupId: z.array(groupSchema).max(MAX_ENTRIES).optional(),
     name: z.string().min(1).max(50).regex(/^[a-zA-Z0-9_-]+$/),
     s3bucketForReportData: s3BucketSchema.optional(),
     s3key: z.string().max(1024).regex(/\S/),
   },
   StartRecommendationReportGeneration: {
-    groupIdFilter: z.array(groupSchema).optional(),
+    groupIdFilter: z.array(groupSchema).max(MAX_ENTRIES).optional(),
     outputFormat: z.enum(["Excel", "Json"]).optional(),
   },
   StopAssessment: { assessmentId: assessmentIdSchema },
   UpdateApplicationComponentConfig: {
-    appType: z
-      .enum([
-        "DotNetFramework",
-        "Java",
-        "SQLServer",
-        "IIS",
-        "Oracle",
-        "Other",
-        "Tomcat",
-        "JBoss",
-        "Spring",
-        "Mongo DB",
-        "DB2",
-        "Maria DB",
-        "MySQL",
-        "Sybase",
-        "PostgreSQLServer",
-        "Cassandra",
-        "IBM WebSphere",
-        "Oracle WebLogic",
-        "Visual Basic",
-        "Unknown",
-        "DotnetCore",
-        "Dotnet",
-      ])
-      .optional(),
+    appType: z.enum([
+      "DotNetFramework",
+      "Java",
+      "SQLServer",
+      "IIS",
+      "Oracle",
+      "Other",
+      "Tomcat",
+      "JBoss",
+      "Spring",
+      "Mongo DB",
+      "DB2",
+      "Maria DB",
+      "MySQL",
+      "Sybase",
+      "PostgreSQLServer",
+      "Cassandra",
+      "IBM WebSphere",
+      "Oracle WebLogic",
+      "Visual Basic",
+      "Unknown",
+      "DotnetCore",
+      "Dotnet",
+    ]).optional(),
     applicationComponentId: componentIdSchema,
     configureOnly: z.boolean().optional(),
     inclusionStatus: z.enum(["excludeFromAssessment", "includeInAssessment"]).optional(),
     secretsManagerKey: z.string().min(1).max(512).optional(),
-    sourceCodeList: z.array(sourceCodeSchema).optional(),
+    sourceCodeList: z.array(sourceCodeSchema).max(MAX_ENTRIES).optional(),
     strategyOption: strategyOptionSchema.optional(),
   },
   UpdateServerConfig: { serverId: serverIdSchema, strategyOption: strategyOptionSchema.optional() },
@@ -343,7 +237,7 @@ export function getSharedClient(): MigrationHubStrategyClient {
 
 function buildTool(endpoint: EndpointDefinition): McpTool {
   const fields = PARAM_FIELDS[endpoint.operationId] ?? {};
-  const schema = z.object(fields);
+  const schema = z.object(fields).strict();
   const withQuery = QUERY_OPS.has(endpoint.operationId);
   return {
     name: endpoint.operationId,
@@ -352,7 +246,7 @@ function buildTool(endpoint: EndpointDefinition): McpTool {
     path: endpoint.path,
     inputSchema: schema,
     handler: (input: unknown, client?: MigrationHubStrategyClient): Promise<unknown> => {
-      const parsed = schema.parse(input) as JsonObject;
+      const parsed = schema.parse(boundedInput(input)) as JsonObject;
       const target = client ?? getSharedClient();
       if (endpoint.method === "POST" && withQuery) {
         const { query, ...body } = parsed;

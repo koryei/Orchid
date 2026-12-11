@@ -3,6 +3,7 @@ export {
   DEFAULT_REGION,
   MigrationHubStrategyApiError,
   MigrationHubStrategyClient,
+  OPERATIONS,
   OPERATION_PATHS,
   SDK_ENDPOINTS,
   createClient,
@@ -10,87 +11,25 @@ export {
 
 export { appendQuery, encodeSegment, fillPath, resolveSameOrigin } from "./url";
 
-export type {
-  AntipatternReportStatus,
-  AppType,
-  ApplicationComponentCriteria,
-  ApplicationComponentDetail,
-  ApplicationComponentStrategy,
-  ApplicationMode,
-  AssociatedApplication,
-  AssessmentTarget,
-  BusinessGoals,
-  Collector,
-  Condition,
-  DataCollectionDetails,
-  DataSourceType,
-  DatabaseManagementPreference,
-  DatabaseMigrationPreference,
-  DatabasePreferences,
-  EndpointSpec,
-  GetApplicationComponentDetailsResponse,
-  GetApplicationComponentStrategiesResponse,
-  GetAssessmentResponse,
-  GetImportFileTaskResponse,
-  GetLatestAssessmentIdResponse,
-  GetPortfolioPreferencesResponse,
-  GetPortfolioSummaryResponse,
-  GetRecommendationReportDetailsResponse,
-  GetServerDetailsResponse,
-  GetServerStrategiesResponse,
-  Group,
-  GroupName,
-  ImportFileStatus,
-  ImportFileTaskInformation,
-  InclusionStatus,
-  JsonObject,
-  ListApplicationComponentsRequest,
-  ListApplicationComponentsResponse,
-  ListCollectorsResponse,
-  ListImportFileTaskResponse,
-  ListServersRequest,
-  ListServersResponse,
-  ManagementPreference,
-  MigrationHubStrategyClientConfig,
-  OperationId,
-  OutputFormat,
-  PaginationQuery,
-  PrioritizeBusinessGoals,
-  PutPortfolioPreferencesRequest,
-  RecommendationReportDetails,
-  RecommendationReportStatus,
-  RecommendationSet,
-  RequestOptions,
-  ResourceSubType,
-  RuntimeAnalysisStatus,
-  S3Object,
-  ServerCriteria,
-  ServerDetail,
-  ServerStrategy,
-  SortOrder,
-  SourceCode,
-  SrcCodeOrDbAnalysisStatus,
-  StartAssessmentRequest,
-  StartAssessmentResponse,
-  StartImportFileTaskRequest,
-  StartImportFileTaskResponse,
-  StartRecommendationReportGenerationRequest,
-  StartRecommendationReportGenerationResponse,
-  StopAssessmentRequest,
-  Strategy,
-  StrategyOption,
-  StrategyRecommendation,
-  TargetDestination,
-  TransformationToolName,
-  UpdateApplicationComponentConfigRequest,
-  UpdateServerConfigRequest,
-  VersionControl,
-} from "./client";
+export {
+  MAX_DEPTH,
+  MAX_ENTRIES,
+  MAX_STRING,
+  assertNoControlChars,
+  assertSafeToken,
+  isUnsafeKey,
+  redact,
+  sanitizeHeaders,
+  sanitizeRecord,
+  sanitizeValue,
+} from "./guard";
+
+export { withSingleFlightToken } from "./oauth";
+
+export type { TokenFetchOptions, TokenProvider } from "./oauth";
+
+export type * from "./types";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool } from "./mcp";
-
-export { withSingleFlightToken } from "./client";
-
-export type { TokenFetchOptions, TokenProvider } from "./client";
