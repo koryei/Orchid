@@ -2,9 +2,13 @@
  * Semantic MCP server for the Twilio IP Messaging API (v1).
  * Every OpenAPI operation is exposed as a tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Hardening (red-team round 1): inputs are depth/size bounded before Zod runs
+ * (no ReDoS or deep-nesting stack exhaustion) and prototype-pollution keys are
+ * stripped before parsing.
  */
 import { z } from "zod";
-import { IpMessagingClient, type SDKConfig } from "./client";
+import { IpMessagingClient, IpMessagingError, type SDKConfig } from "./client";
 
 const httpMethod = z.enum(["HEAD", "GET", "POST", "PATCH", "PUT", "DELETE"]);
 const channelType = z.enum(["public", "private"]);
@@ -12,16 +16,74 @@ const credentialType = z.enum(["gcm", "apn", "fcm"]);
 const messageOrder = z.enum(["asc", "desc"]);
 const roleType = z.enum(["channel", "deployment"]);
 
-const sid = z.string().min(1).describe("Resource SID, e.g. IS00000000000000000000000000000000.");
-const serviceSid = z.string().min(1).describe("SID of the parent IP Messaging service.");
-const channelSid = z.string().min(1).describe("SID of the parent channel.");
-const userSid = z.string().min(1).describe("SID of the parent user.");
+const sid = z.string().min(1).max(64).describe("Resource SID, e.g. IS00000000000000000000000000000000.");
+const serviceSid = z.string().min(1).max(64).describe("SID of the parent IP Messaging service.");
+const channelSid = z.string().min(1).max(64).describe("SID of the parent channel.");
+const userSid = z.string().min(1).max(64).describe("SID of the parent user.");
 
 const pageShape = {
   pageSize: z.number().int().min(1).max(1000).optional().describe("How many resources to return per page (1-1000, default 50)."),
   page: z.number().int().min(0).optional().describe("Page index, used for client-side paging state."),
-  pageToken: z.string().min(1).optional().describe("Opaque page token provided by the API."),
+  pageToken: z.string().min(1).max(512).optional().describe("Opaque page token provided by the API."),
 };
+
+/** Maximum nesting depth accepted from an MCP caller. */
+export const MAX_INPUT_DEPTH = 16;
+/** Maximum total nodes (objects, arrays and primitives) accepted from a caller. */
+export const MAX_INPUT_NODES = 2000;
+/** Maximum length of a single string value accepted from a caller. */
+export const MAX_INPUT_STRING = 4096;
+
+/** Keys that can rewrite an object's prototype when merged. */
+export const UNSAFE_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
+
+function unsafeKey(key: string): boolean {
+  return UNSAFE_KEYS.includes(key);
+}
+
+/**
+ * Walks the input iteratively (so a hostile 100k-deep payload costs bounded
+ * memory instead of overflowing the stack) and rejects oversized payloads.
+ */
+export function assertBoundedInput(input: unknown): void {
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: input, depth: 0 }];
+  const seen = new Set<object>();
+  let nodes = 0;
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (!frame) break;
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) throw new IpMessagingError("MCP input rejected: payload too large", 0, undefined);
+    if (frame.depth > MAX_INPUT_DEPTH) throw new IpMessagingError("MCP input rejected: nesting too deep", 0, undefined);
+    const { value, depth } = frame;
+    if (typeof value === "string") {
+      if (value.length > MAX_INPUT_STRING) throw new IpMessagingError("MCP input rejected: string too long", 0, undefined);
+      continue;
+    }
+    if (value === null || typeof value !== "object") continue;
+    if (seen.has(value)) throw new IpMessagingError("MCP input rejected: cyclic payload", 0, undefined);
+    seen.add(value);
+    const children: unknown[] = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+    if (children.length > MAX_INPUT_NODES) throw new IpMessagingError("MCP input rejected: payload too large", 0, undefined);
+    for (const child of children) stack.push({ value: child, depth: depth + 1 });
+  }
+}
+
+/**
+ * Returns a copy of the input with prototype-polluting keys removed and every
+ * object rebuilt on a null prototype, so no attacker key can reach Object.prototype.
+ */
+export function sanitizeInput<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => sanitizeInput(item)) as unknown as T;
+  const source = value as Record<string, unknown>;
+  const clean: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(source)) {
+    if (unsafeKey(key)) continue;
+    clean[key] = sanitizeInput(source[key]);
+  }
+  return clean as T;
+}
 
 export interface MCPTool {
   readonly name: string;
@@ -49,7 +111,8 @@ function defineTool<S extends z.ZodType<unknown>>(definition: ToolDefinition<S>)
     path: definition.path,
     inputSchema: definition.inputSchema,
     handler: async (input: unknown): Promise<unknown> => {
-      const parsed = definition.inputSchema.parse(input);
+      assertBoundedInput(input);
+      const parsed = definition.inputSchema.parse(sanitizeInput(input));
       return definition.run(client, parsed);
     },
   });
@@ -72,12 +135,12 @@ const createCredential = defineTool({
   inputSchema: z
     .object({
       type: credentialType.describe("Push service the credential belongs to."),
-      apiKey: z.string().optional().describe("API key for the push service."),
-      certificate: z.string().optional().describe("APN certificate payload."),
-      friendlyName: z.string().optional().describe("Human readable name for the credential."),
-      privateKey: z.string().optional().describe("Private key paired with the certificate."),
+      apiKey: z.string().max(MAX_INPUT_STRING).optional().describe("API key for the push service."),
+      certificate: z.string().max(MAX_INPUT_STRING).optional().describe("APN certificate payload."),
+      friendlyName: z.string().max(1024).optional().describe("Human readable name for the credential."),
+      privateKey: z.string().max(MAX_INPUT_STRING).optional().describe("Private key paired with the certificate."),
       sandbox: z.boolean().optional().describe("Whether the APN credential targets the sandbox."),
-      secret: z.string().optional().describe("Secret for the push service."),
+      secret: z.string().max(MAX_INPUT_STRING).optional().describe("Secret for the push service."),
     })
     .strict(),
   run: (client, input) => client.createCredential(input),
@@ -109,12 +172,12 @@ const updateCredential = defineTool({
   inputSchema: z
     .object({
       sid,
-      apiKey: z.string().optional().describe("API key for the push service."),
-      certificate: z.string().optional().describe("APN certificate payload."),
-      friendlyName: z.string().optional().describe("Human readable name for the credential."),
-      privateKey: z.string().optional().describe("Private key paired with the certificate."),
+      apiKey: z.string().max(MAX_INPUT_STRING).optional().describe("API key for the push service."),
+      certificate: z.string().max(MAX_INPUT_STRING).optional().describe("APN certificate payload."),
+      friendlyName: z.string().max(1024).optional().describe("Human readable name for the credential."),
+      privateKey: z.string().max(MAX_INPUT_STRING).optional().describe("Private key paired with the certificate."),
       sandbox: z.boolean().optional().describe("Whether the APN credential targets the sandbox."),
-      secret: z.string().optional().describe("Secret for the push service."),
+      secret: z.string().max(MAX_INPUT_STRING).optional().describe("Secret for the push service."),
     })
     .strict(),
   run: (client, { sid: credentialSid, ...params }) => client.updateCredential(credentialSid, params),
@@ -134,7 +197,7 @@ const createService = defineTool({
   description: "Create a new IP Messaging service with a friendly name.",
   method: "POST",
   path: "/v1/Services",
-  inputSchema: z.object({ friendlyName: z.string().min(1).describe("Human readable name of the service.") }).strict(),
+  inputSchema: z.object({ friendlyName: z.string().min(1).max(1024).describe("Human readable name of the service.") }).strict(),
   run: (client, input) => client.createService(input),
 });
 
@@ -143,7 +206,7 @@ const listChannel = defineTool({
   description: "List the channels of a service, optionally filtered by channel type.",
   method: "GET",
   path: "/v1/Services/{ServiceSid}/Channels",
-  inputSchema: z.object({ serviceSid, type: z.array(channelType).optional().describe("Only return channels of these types."), ...pageShape }).strict(),
+  inputSchema: z.object({ serviceSid, type: z.array(channelType).max(2).optional().describe("Only return channels of these types."), ...pageShape }).strict(),
   run: (client, input) => client.listChannels(input.serviceSid, input),
 });
 
@@ -155,10 +218,10 @@ const createChannel = defineTool({
   inputSchema: z
     .object({
       serviceSid,
-      attributes: z.string().optional().describe("JSON metadata attached to the channel."),
-      friendlyName: z.string().optional().describe("Human readable name of the channel."),
+      attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the channel."),
+      friendlyName: z.string().max(1024).optional().describe("Human readable name of the channel."),
       type: channelType.optional().describe("Channel visibility: public or private."),
-      uniqueName: z.string().optional().describe("Unique name of the channel within the service."),
+      uniqueName: z.string().max(256).optional().describe("Unique name of the channel within the service."),
     })
     .strict(),
   run: (client, { serviceSid: serviceSidValue, ...params }) => client.createChannel(serviceSidValue, params),
@@ -171,7 +234,7 @@ const listInvite = defineTool({
   description: "List the invites of a channel, optionally filtered by identity.",
   method: "GET",
   path: invitePath,
-  inputSchema: z.object({ serviceSid, channelSid, identity: z.array(z.string()).optional().describe("Only return invites for these identities."), ...pageShape }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, identity: z.array(z.string().max(256)).max(100).optional().describe("Only return invites for these identities."), ...pageShape }).strict(),
   run: (client, input) => client.listInvites(input.serviceSid, input.channelSid, input),
 });
 
@@ -180,7 +243,7 @@ const createInvite = defineTool({
   description: "Invite an identity to join a channel, optionally with a role.",
   method: "POST",
   path: invitePath,
-  inputSchema: z.object({ serviceSid, channelSid, identity: z.string().min(1).describe("Identity being invited."), roleSid: z.string().optional().describe("Role assigned to the invitee.") }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, identity: z.string().min(1).max(256).describe("Identity being invited."), roleSid: z.string().max(64).optional().describe("Role assigned to the invitee.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, channelSid: channelSidValue, ...params }) =>
     client.createInvite(serviceSidValue, channelSidValue, params),
 });
@@ -210,7 +273,7 @@ const listMember = defineTool({
   description: "List the members of a channel, optionally filtered by identity.",
   method: "GET",
   path: memberPath,
-  inputSchema: z.object({ serviceSid, channelSid, identity: z.array(z.string()).optional().describe("Only return members with these identities."), ...pageShape }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, identity: z.array(z.string().max(256)).max(100).optional().describe("Only return members with these identities."), ...pageShape }).strict(),
   run: (client, input) => client.listMembers(input.serviceSid, input.channelSid, input),
 });
 
@@ -219,7 +282,7 @@ const createMember = defineTool({
   description: "Add an identity as a member of a channel, optionally with a role.",
   method: "POST",
   path: memberPath,
-  inputSchema: z.object({ serviceSid, channelSid, identity: z.string().min(1).describe("Identity of the new member."), roleSid: z.string().optional().describe("Role assigned to the member.") }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, identity: z.string().min(1).max(256).describe("Identity of the new member."), roleSid: z.string().max(64).optional().describe("Role assigned to the member.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, channelSid: channelSidValue, ...params }) =>
     client.createMember(serviceSidValue, channelSidValue, params),
 });
@@ -247,7 +310,7 @@ const updateMember = defineTool({
   description: "Update the role or consumed message index of a channel member.",
   method: "POST",
   path: `${memberPath}/{Sid}`,
-  inputSchema: z.object({ serviceSid, channelSid, sid, lastConsumedMessageIndex: z.number().int().min(0).optional().describe("Index of the last message the member consumed."), roleSid: z.string().optional().describe("Role assigned to the member.") }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, sid, lastConsumedMessageIndex: z.number().int().min(0).optional().describe("Index of the last message the member consumed."), roleSid: z.string().max(64).optional().describe("Role assigned to the member.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, channelSid: channelSidValue, sid: memberSid, ...params }) =>
     client.updateMember(serviceSidValue, channelSidValue, memberSid, params),
 });
@@ -268,7 +331,7 @@ const createMessage = defineTool({
   description: "Send a message into a channel.",
   method: "POST",
   path: messagePath,
-  inputSchema: z.object({ serviceSid, channelSid, body: z.string().min(1).describe("Text body of the message."), attributes: z.string().optional().describe("JSON metadata attached to the message."), from: z.string().optional().describe("Identity of the sender.") }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, body: z.string().min(1).max(MAX_INPUT_STRING).describe("Text body of the message."), attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the message."), from: z.string().max(256).optional().describe("Identity of the sender.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, channelSid: channelSidValue, ...params }) =>
     client.createMessage(serviceSidValue, channelSidValue, params),
 });
@@ -296,7 +359,7 @@ const updateMessage = defineTool({
   description: "Update the body or attributes of an existing message.",
   method: "POST",
   path: `${messagePath}/{Sid}`,
-  inputSchema: z.object({ serviceSid, channelSid, sid, attributes: z.string().optional().describe("JSON metadata attached to the message."), body: z.string().optional().describe("New text body of the message.") }).strict(),
+  inputSchema: z.object({ serviceSid, channelSid, sid, attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the message."), body: z.string().max(MAX_INPUT_STRING).optional().describe("New text body of the message.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, channelSid: channelSidValue, sid: messageSid, ...params }) =>
     client.updateMessage(serviceSidValue, channelSidValue, messageSid, params),
 });
@@ -328,9 +391,9 @@ const updateChannel = defineTool({
     .object({
       serviceSid,
       sid,
-      attributes: z.string().optional().describe("JSON metadata attached to the channel."),
-      friendlyName: z.string().optional().describe("Human readable name of the channel."),
-      uniqueName: z.string().optional().describe("Unique name of the channel within the service."),
+      attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the channel."),
+      friendlyName: z.string().max(1024).optional().describe("Human readable name of the channel."),
+      uniqueName: z.string().max(256).optional().describe("Unique name of the channel within the service."),
     })
     .strict(),
   run: (client, { serviceSid: serviceSidValue, sid: channelSidValue, ...params }) =>
@@ -353,7 +416,7 @@ const createRole = defineTool({
   description: "Create a role with a set of permissions on a service.",
   method: "POST",
   path: rolePath,
-  inputSchema: z.object({ serviceSid, friendlyName: z.string().min(1).describe("Human readable name of the role."), type: roleType.describe("Scope of the role: channel or deployment."), permission: z.array(z.string()).min(1).describe("Permissions granted by the role.") }).strict(),
+  inputSchema: z.object({ serviceSid, friendlyName: z.string().min(1).max(1024).describe("Human readable name of the role."), type: roleType.describe("Scope of the role: channel or deployment."), permission: z.array(z.string().max(256)).min(1).max(100).describe("Permissions granted by the role.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, ...params }) => client.createRole(serviceSidValue, params),
 });
 
@@ -380,7 +443,7 @@ const updateRole = defineTool({
   description: "Replace the permission list of an existing role.",
   method: "POST",
   path: `${rolePath}/{Sid}`,
-  inputSchema: z.object({ serviceSid, sid, permission: z.array(z.string()).min(1).describe("Permissions granted by the role.") }).strict(),
+  inputSchema: z.object({ serviceSid, sid, permission: z.array(z.string().max(256)).min(1).max(100).describe("Permissions granted by the role.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, sid: roleSid, ...params }) => client.updateRole(serviceSidValue, roleSid, params),
 });
 
@@ -400,7 +463,7 @@ const createUser = defineTool({
   description: "Create a user inside a service with a unique identity.",
   method: "POST",
   path: userPath,
-  inputSchema: z.object({ serviceSid, identity: z.string().min(1).describe("Unique identity of the user."), attributes: z.string().optional().describe("JSON metadata attached to the user."), friendlyName: z.string().optional().describe("Human readable name of the user."), roleSid: z.string().optional().describe("Role assigned to the user.") }).strict(),
+  inputSchema: z.object({ serviceSid, identity: z.string().min(1).max(256).describe("Unique identity of the user."), attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the user."), friendlyName: z.string().max(1024).optional().describe("Human readable name of the user."), roleSid: z.string().max(64).optional().describe("Role assigned to the user.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, ...params }) => client.createUser(serviceSidValue, params),
 });
 
@@ -427,7 +490,7 @@ const updateUser = defineTool({
   description: "Update the attributes, friendly name or role of a user.",
   method: "POST",
   path: `${userPath}/{Sid}`,
-  inputSchema: z.object({ serviceSid, sid, attributes: z.string().optional().describe("JSON metadata attached to the user."), friendlyName: z.string().optional().describe("Human readable name of the user."), roleSid: z.string().optional().describe("Role assigned to the user.") }).strict(),
+  inputSchema: z.object({ serviceSid, sid, attributes: z.string().max(MAX_INPUT_STRING).optional().describe("JSON metadata attached to the user."), friendlyName: z.string().max(1024).optional().describe("Human readable name of the user."), roleSid: z.string().max(64).optional().describe("Role assigned to the user.") }).strict(),
   run: (client, { serviceSid: serviceSidValue, sid: userSidValue, ...params }) => client.updateUser(serviceSidValue, userSidValue, params),
 });
 
@@ -467,26 +530,26 @@ const updateService = defineTool({
     .object({
       sid,
       consumptionReportInterval: z.number().int().optional().describe("Interval in minutes between consumption reports."),
-      defaultChannelCreatorRoleSid: z.string().optional().describe("Default role for channel creators."),
-      defaultChannelRoleSid: z.string().optional().describe("Default role assigned to channel members."),
-      defaultServiceRoleSid: z.string().optional().describe("Default role for service-scoped actions."),
-      friendlyName: z.string().optional().describe("Human readable name of the service."),
+      defaultChannelCreatorRoleSid: z.string().max(64).optional().describe("Default role for channel creators."),
+      defaultChannelRoleSid: z.string().max(64).optional().describe("Default role assigned to channel members."),
+      defaultServiceRoleSid: z.string().max(64).optional().describe("Default role for service-scoped actions."),
+      friendlyName: z.string().max(1024).optional().describe("Human readable name of the service."),
       limitsChannelMembers: z.number().int().optional().describe("Maximum members per channel."),
       limitsUserChannels: z.number().int().optional().describe("Maximum channels per user."),
       notificationsAddedToChannelEnabled: z.boolean().optional().describe("Notify when a user is added to a channel."),
-      notificationsAddedToChannelTemplate: z.string().optional().describe("Template for the added-to-channel notification."),
+      notificationsAddedToChannelTemplate: z.string().max(MAX_INPUT_STRING).optional().describe("Template for the added-to-channel notification."),
       notificationsInvitedToChannelEnabled: z.boolean().optional().describe("Notify when a user is invited to a channel."),
-      notificationsInvitedToChannelTemplate: z.string().optional().describe("Template for the invited-to-channel notification."),
+      notificationsInvitedToChannelTemplate: z.string().max(MAX_INPUT_STRING).optional().describe("Template for the invited-to-channel notification."),
       notificationsNewMessageEnabled: z.boolean().optional().describe("Notify on new messages."),
-      notificationsNewMessageTemplate: z.string().optional().describe("Template for the new-message notification."),
+      notificationsNewMessageTemplate: z.string().max(MAX_INPUT_STRING).optional().describe("Template for the new-message notification."),
       notificationsRemovedFromChannelEnabled: z.boolean().optional().describe("Notify when a user is removed from a channel."),
-      notificationsRemovedFromChannelTemplate: z.string().optional().describe("Template for the removed-from-channel notification."),
-      postWebhookUrl: z.string().optional().describe("Webhook called after an event is processed."),
-      preWebhookUrl: z.string().optional().describe("Webhook called before an event is processed."),
+      notificationsRemovedFromChannelTemplate: z.string().max(MAX_INPUT_STRING).optional().describe("Template for the removed-from-channel notification."),
+      postWebhookUrl: z.string().max(2048).optional().describe("Webhook called after an event is processed."),
+      preWebhookUrl: z.string().max(2048).optional().describe("Webhook called before an event is processed."),
       reachabilityEnabled: z.boolean().optional().describe("Enable reachability indicators."),
       readStatusEnabled: z.boolean().optional().describe("Enable read status tracking."),
       typingIndicatorTimeout: z.number().int().optional().describe("Seconds before a typing indicator expires."),
-      webhookFilters: z.array(z.string()).optional().describe("Event filters applied to webhooks."),
+      webhookFilters: z.array(z.string().max(256)).max(100).optional().describe("Event filters applied to webhooks."),
       webhookMethod: httpMethod.optional().describe("HTTP method used to call webhooks."),
     })
     .strict(),

@@ -1,6 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the Twilio IP Messaging API (v1).
  * Uses only Web Standards: fetch, URL, Headers, AbortController.
+ *
+ * Hardening notes (red-team round 1): every user-controlled value that ends up
+ * in a URL path segment, a query/form key or a header is validated before use,
+ * and auth material is redacted from every error message.
  */
 
 export interface SDKEndpoint {
@@ -456,12 +460,62 @@ export class IpMessagingError extends Error {
 
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
+export const REDACTED = "[redacted]";
+
+/** Secrets registered for redaction; error messages never echo them back. */
+const secrets = new Set<string>();
+
+function rememberSecret(value: string | undefined): void {
+  if (value !== undefined && value.length > 0) secrets.add(value);
+}
+
+/** Replaces every known secret (and its base64 form) inside a message. */
+export function redact(message: string): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret.length === 0) continue;
+    if (out.includes(secret)) out = out.split(secret).join(REDACTED);
+    let encoded = "";
+    try {
+      encoded = btoa(secret);
+    } catch {
+      encoded = "";
+    }
+    if (encoded.length > 0 && out.includes(encoded)) out = out.split(encoded).join(REDACTED);
+  }
+  return out;
+}
+
 function fail(message: string, status = 0): IpMessagingError {
-  return new IpMessagingError(message, status, undefined);
+  return new IpMessagingError(redact(message), status, undefined);
 }
 
 function headerValue(value: string, name: string): string {
-  if (/[\r\n]/.test(value)) throw fail(`Invalid CRLF sequence in header ${name}`);
+  if (/[\r\n\u0000]/.test(value)) throw fail(`Invalid CRLF sequence in header ${name}`);
+  return value;
+}
+
+/** Rejects dot segments, encoded traversal and separator smuggling in a path segment. */
+function pathSegment(value: string, name: string): string {
+  const lowered = value.toLowerCase();
+  if (value.includes("\u0000") || /[\r\n]/.test(value)) throw fail(`Invalid control character in path parameter ${name}`);
+  if (lowered.includes("..") || lowered.includes("%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+    throw fail(`Path traversal attempt in path parameter ${name}`);
+  }
+  if (/[/\\]/.test(value)) throw fail(`Path separator in path parameter ${name}`);
+  return encodeURIComponent(value);
+}
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+function safeKey(key: string): string {
+  if (FORBIDDEN_KEYS.has(key)) throw fail(`Forbidden parameter name: ${key}`);
+  if (key.includes("\u0000") || /[\r\n]/.test(key)) throw fail(`Invalid control character in parameter name: ${key}`);
+  return key;
+}
+
+function safeValue(value: string, key: string): string {
+  if (value.includes("\u0000") || /[\r\n]/.test(value)) throw fail(`Invalid control character in parameter ${key}`);
   return value;
 }
 
@@ -478,7 +532,7 @@ function fillPath(template: string, ids: Record<string, string | undefined>): st
   return template.replace(/\{([^{}]+)\}/g, (_m: string, name: string): string => {
     const value = ids[name];
     if (value === undefined || value === "") throw fail(`Missing required path parameter: ${name}`);
-    return encodeURIComponent(value);
+    return pathSegment(value, name);
   });
 }
 
@@ -487,8 +541,9 @@ function encode(record: Record<string, unknown>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(record)) {
     if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) for (const item of value) search.append(key, String(item));
-    else search.append(key, String(value));
+    const name = safeKey(key);
+    if (Array.isArray(value)) for (const item of value) search.append(name, safeValue(String(item), name));
+    else search.append(name, safeValue(String(value), name));
   }
   return search.toString();
 }
@@ -506,7 +561,7 @@ function formBody(record: FormRecord | undefined): string | undefined {
 function form(params: object | undefined): FormRecord {
   const out: Record<string, FormValue> = {};
   for (const [key, value] of Object.entries(params ?? {})) {
-    out[key.charAt(0).toUpperCase() + key.slice(1)] = value as FormValue;
+    out[safeKey(key.charAt(0).toUpperCase() + key.slice(1))] = value as FormValue;
   }
   return out;
 }
@@ -531,9 +586,25 @@ interface RequestOptions {
 
 export class IpMessagingClient {
   private readonly cfg: SDKConfig;
+  private refresh: Promise<string> | undefined;
 
   constructor(config: SDKConfig = {}) {
     this.cfg = config;
+    rememberSecret(config.authToken);
+    rememberSecret(config.basicAuth);
+  }
+
+  /**
+   * Resolves the basic-auth credential once per client, so concurrent callers
+   * share a single refresh instead of racing (and never see a half-written value).
+   */
+  private credentials(): Promise<string | undefined> {
+    if (this.cfg.basicAuth !== undefined) return Promise.resolve(this.cfg.basicAuth);
+    if (this.cfg.accountSid === undefined || this.cfg.authToken === undefined) return Promise.resolve(undefined);
+    this.refresh ??= Promise.resolve(`${this.cfg.accountSid}:${this.cfg.authToken}`).finally(() => {
+      this.refresh = undefined;
+    });
+    return this.refresh;
   }
 
   private async request<T>(method: string, template: string, options: RequestOptions = {}): Promise<T> {
@@ -543,11 +614,7 @@ export class IpMessagingClient {
     const timeoutMs = this.cfg.timeoutMs ?? 15_000;
     const url = joinUrl(this.cfg.baseUrl ?? DEFAULT_BASE_URL, `${fillPath(template, options.pathParams ?? {})}${queryString(options.query)}`);
     const payload = formBody(options.form);
-    const credentials =
-      this.cfg.basicAuth ??
-      (this.cfg.accountSid !== undefined && this.cfg.authToken !== undefined
-        ? `${this.cfg.accountSid}:${this.cfg.authToken}`
-        : undefined);
+    const credentials = await this.credentials();
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -577,7 +644,7 @@ export class IpMessagingClient {
           await delay(retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new IpMessagingError(`HTTP ${response.status}`, response.status, parsed);
+        throw new IpMessagingError(`HTTP ${response.status}`, response.status, redactBody(parsed));
       } catch (error) {
         lastError = error;
         const status = error instanceof IpMessagingError ? error.status : 0;
@@ -850,6 +917,13 @@ export class IpMessagingClient {
   listUserChannels(serviceSid: string, userSid: string, query: PageQuery = {}): Promise<UserChannelList> {
     return this.call("GET", "/v1/Services/{ServiceSid}/Users/{UserSid}/Channels", { ServiceSid: serviceSid, UserSid: userSid }, pageQuery(query));
   }
+}
+
+/** Redacts secrets that an upstream error body may have echoed back. */
+function redactBody(body: unknown): unknown {
+  if (typeof body === "string") return redact(body);
+  if (body === null || typeof body !== "object") return body;
+  return JSON.parse(redact(JSON.stringify(body))) as unknown;
 }
 
 /** Twilio's service update form uses dotted field names, so it is mapped explicitly. */

@@ -2,8 +2,10 @@ export {
   DEFAULT_BASE_URL,
   IpMessagingClient,
   IpMessagingError,
+  REDACTED,
   SDK_ENDPOINTS,
   createClient,
+  redact,
 } from "./client";
 export type {
   Channel,
@@ -58,5 +60,5 @@ export type {
   UserChannelStatus,
   UserList,
 } from "./client";
-export { MCP_TOOLS, createMcpTools, findTool } from "./mcp";
+export { MCP_TOOLS, MAX_INPUT_DEPTH, MAX_INPUT_NODES, MAX_INPUT_STRING, UNSAFE_KEYS, assertBoundedInput, createMcpTools, findTool, sanitizeInput } from "./mcp";
 export type { MCPTool } from "./mcp";
