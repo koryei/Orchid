@@ -342,14 +342,24 @@ export interface ClientOptions {
   readonly baseUrl?: string;
   readonly apiVersion?: string;
   readonly token?: string;
-  readonly tokenProvider?: () => Promise<string>;
+  readonly tokenProvider?: (context: TokenContext) => Promise<string>;
   readonly headers?: Record<string, string>;
   readonly timeoutMs?: number;
   readonly maxRetries?: number;
   readonly baseDelayMs?: number;
+  readonly maxRetryDelayMs?: number;
   readonly maxResponseChars?: number;
   readonly maxRequestChars?: number;
   readonly fetch?: FetchLike;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/** Context handed to a {@link ClientOptions.tokenProvider} on every refresh. */
+export interface TokenContext {
+  /** How many times the provider has been invoked on this client. */
+  readonly attempt: number;
+  /** The token that was rejected with `401`, if the refresh was forced by one. */
+  readonly staleToken?: string;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -359,6 +369,7 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: unknown) {
     super(message);
+    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
@@ -371,6 +382,7 @@ const AVERSION = /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/;
 const BEARER = /^Bearer\s+/i;
 const CTRL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 const DEPTH = "JSON nesting depth exceeded";
+const ABORTED = "The operation was aborted";
 
 interface Raw {
   readonly status: number;
@@ -490,21 +502,55 @@ function outcome<T>(raw: Raw): OperationResult<T> {
   return { kind: "completed", status: raw.status, value: raw.data as T | undefined };
 }
 
+function retryDelayMs(headers: Headers, attempt: number, base: number, cap: number): number {
+  const raw = headers.get("Retry-After");
+  if (raw !== null) {
+    const seconds = Number(raw.trim());
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, cap);
+    }
+    const at = Date.parse(raw);
+    if (Number.isFinite(at)) {
+      return Math.min(Math.max(at - Date.now(), 0), cap);
+    }
+  }
+  return Math.min(base * 2 ** attempt, cap);
+}
+
+function abortReason(signal: AbortSignal, fallback: string): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  return new Error(fallback);
+}
+
+/** Raised when an attempt exceeds `timeoutMs`; retried like a transient outage. */
+export class RequestTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RequestTimeoutError";
+  }
+}
+
 /** Typed client for the Microsoft Storage Sync management API. */
 export class StorageSyncClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly t: string | undefined;
-  private readonly tp: (() => Promise<string>) | undefined;
+  private readonly tp: ((context: TokenContext) => Promise<string>) | undefined;
   private readonly h: Readonly<Record<string, string>>;
   private readonly tm: number;
   private readonly rt: number;
   private readonly bd: number;
+  private readonly rd: number;
   private readonly mc: number;
   private readonly xc: number;
   private readonly f: FetchLike;
+  private readonly sl: (ms: number) => Promise<void>;
   private ct: string | undefined;
   private ip: Promise<string> | undefined;
+  private refreshes = 0;
 
   constructor(o: ClientOptions = {}) {
     this.baseUrl = o.baseUrl ?? "https://management.azure.com";
@@ -518,9 +564,11 @@ export class StorageSyncClient {
     this.tm = o.timeoutMs ?? 15_000;
     this.rt = o.maxRetries ?? 2;
     this.bd = o.baseDelayMs ?? 50;
+    this.rd = o.maxRetryDelayMs ?? 2_000;
     this.mc = o.maxResponseChars ?? 8_000_000;
     this.xc = o.maxRequestChars ?? 2_000_000;
     this.f = o.fetch ?? globalThis.fetch;
+    this.sl = o.sleep ?? wait;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -547,15 +595,32 @@ export class StorageSyncClient {
     return url;
   }
 
-  private async tk(): Promise<string | undefined> {
-    if (this.ct !== undefined) {
+  /** Discard the cached token so the next request performs a refresh. */
+  invalidateToken(): void {
+    this.ct = undefined;
+  }
+
+  /** Number of token-provider invocations performed so far. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  /**
+   * Resolve the bearer token. Concurrent callers share one in-flight refresh
+   * (single flight), and a forced refresh (after `401`) joins that flight too.
+   */
+  private async tk(force: boolean, stale: string | undefined): Promise<string | undefined> {
+    if (!force && this.ct !== undefined) {
       return this.ct;
     }
     if (this.tp === undefined) {
       return this.t;
     }
     if (this.ip === undefined) {
-      this.ip = this.tp()
+      this.refreshes += 1;
+      const attempt = this.refreshes;
+      const provider = this.tp;
+      this.ip = provider({ attempt, staleToken: stale })
         .then((token) => {
           const cleaned = hval(token.replace(BEARER, ""));
           this.ct = cleaned;
@@ -918,67 +983,109 @@ export class StorageSyncClient {
     return outcome<T>(await this.q(method, fill(template, values), body, o?.signal));
   }
 
-  private async q(
+  /** One transport attempt with its own timeout and forwarded cancellation. */
+  private async attempt(
     method: string,
-    path: string,
-    body: unknown,
-    signal: AbortSignal | undefined
+    url: URL,
+    bodyText: string | undefined,
+    signal: AbortSignal | undefined,
+    force: boolean,
+    stale: string | undefined
   ): Promise<Raw> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new RequestTimeoutError(`Request timed out after ${this.tm}ms`));
+    }, this.tm);
+    const forward = (): void => {
+      controller.abort(signal === undefined ? new Error(ABORTED) : abortReason(signal, ABORTED));
+    };
+    if (signal !== undefined) {
+      if (signal.aborted) forward();
+      else signal.addEventListener("abort", forward, { once: true });
+    }
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.h)) {
+        headers.set(hname(key), hval(value));
+      }
+      headers.set("Accept", "application/json");
+      if (bodyText !== undefined) {
+        headers.set("Content-Type", "application/json");
+      }
+      const token = await this.tk(force, stale);
+      if (token !== undefined && token.length > 0) {
+        headers.set("Authorization", `Bearer ${hval(token)}`);
+      }
+      const response = await this.f(url, {
+        method,
+        headers,
+        body: bodyText,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (text.length > this.mc) {
+        throw new ApiError("Response body exceeds maximum allowed size", response.status, undefined);
+      }
+      return { status: response.status, headers: response.headers, data: decode(text, response.ok) };
+    } finally {
+      clearTimeout(timer);
+      if (signal !== undefined) signal.removeEventListener("abort", forward);
+    }
+  }
+
+  private async q(method: string, path: string, body: unknown, signal: AbortSignal | undefined): Promise<Raw> {
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
     const bodyText = encode(body, this.xc);
+    if (signal?.aborted) {
+      throw abortReason(signal, ABORTED);
+    }
 
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.tm);
-      const forward = (): void => controller.abort();
-      signal?.addEventListener("abort", forward, { once: true });
+    let attempt = 0;
+    let retries = 0;
+    let refreshed = false;
+    let force = false;
+    let stale: string | undefined;
+    for (;;) {
+      let raw: Raw;
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.h)) {
-          headers.set(hname(key), hval(value));
-        }
-        headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        const token = await this.tk();
-        if (token !== undefined && token.length > 0) {
-          headers.set("Authorization", `Bearer ${hval(token)}`);
-        }
-
-        const response = await this.f(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        if (text.length > this.mc) {
-          throw new ApiError("Response body exceeds maximum allowed size", response.status, undefined);
-        }
-        const parsed = decode(text, response.ok);
-
-        if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
-        }
-        if (!RETRY.has(response.status) || attempt >= this.rt) {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-        }
-        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-        await wait(
-          Number.isFinite(retryAfter) && retryAfter > 0
-            ? Math.min(retryAfter * 1000, 2_000)
-            : this.bd * (attempt + 1)
-        );
+        raw = await this.attempt(method, url, bodyText, signal, force, stale);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.rt) {
+        force = false;
+        stale = undefined;
+        if (signal?.aborted) {
           throw error;
         }
-        await wait(this.bd * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
+        const retryable =
+          error instanceof RequestTimeoutError || (error instanceof Error && error.name === "AbortError");
+        const terminal = error instanceof ApiError || (!retryable && retries >= this.rt);
+        if (terminal || retries >= this.rt) {
+          throw error;
+        }
+        retries += 1;
+        await this.sl(Math.min(this.bd * 2 ** attempt, this.rd));
+        attempt += 1;
+        continue;
       }
+      force = false;
+      stale = undefined;
+
+      if (raw.status === 401 && !refreshed && this.tp !== undefined) {
+        refreshed = true;
+        force = true;
+        stale = this.ct;
+        this.invalidateToken();
+        continue;
+      }
+      if (raw.status >= 200 && raw.status < 300) {
+        return raw;
+      }
+      const failure = new ApiError(`HTTP ${raw.status} for ${method} ${path}`, raw.status, raw.data);
+      if (!RETRY.has(raw.status) || retries >= this.rt) {
+        throw failure;
+      }
+      retries += 1;
+      await this.sl(retryDelayMs(raw.headers, attempt, this.bd, this.rd));
+      attempt += 1;
     }
   }
 }
