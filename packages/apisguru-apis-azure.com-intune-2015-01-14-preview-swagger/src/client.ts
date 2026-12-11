@@ -241,6 +241,14 @@ export interface SelectOptions extends ApiVersionOptions {
   select?: string;
 }
 
+/** Bearer-token provider consulted before every request attempt. */
+export interface TokenProvider {
+  /** Return a valid access token, refreshing it at most once per expiry. */
+  getToken(): Promise<string>;
+  /** Drop a cached token after the service rejected it. */
+  invalidate?(token: string): void;
+}
+
 /** Constructor options for {@link IntuneClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -255,8 +263,12 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to `Retry-After` driven delays (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Optional OAuth bearer-token provider (single-flight refresh). */
+  tokenProvider?: TokenProvider;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -283,15 +295,22 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+/**
+ * Parse a response body.
+ *
+ * An empty body (204, 205, 304 or a zero-length 2xx) is `undefined`; malformed
+ * JSON on a successful response is a hard error, and on an error response the raw
+ * text is preserved as the error body.
+ */
+function parseBody(text: string, ok: boolean, status: number): unknown {
+  if (text.length === 0 || status === 204 || status === 205 || status === 304) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -301,6 +320,14 @@ function fill(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_match: string, key: string): string =>
     encodeURIComponent(assertSafePathParam(key, params[key] ?? ""))
   );
+}
+
+/** Outcome of a single fetch attempt. */
+interface AttemptOutcome<T> {
+  readonly value?: T;
+  readonly error?: Error;
+  readonly retryable: boolean;
+  readonly retryAfterMs?: number;
 }
 
 /**
@@ -317,7 +344,9 @@ export class IntuneClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: TokenProvider | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -326,7 +355,9 @@ export class IntuneClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.tokenProvider;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -344,8 +375,7 @@ export class IntuneClient {
     if (/[\\\u0000-\u001f\u007f]/.test(path)) {
       throw new Error("Invalid request path: control or separator characters are not allowed");
     }
-    const segments = path.split("/");
-    for (const segment of segments) {
+    for (const segment of path.split("/")) {
       const normalized = segment.replace(/%[0-9a-f]{2}/gi, "").toLowerCase();
       if (normalized === "." || normalized === ".." || normalized === "%2e") {
         throw new Error("Path traversal blocked");
@@ -373,10 +403,7 @@ export class IntuneClient {
   }
 
   /** `GET /providers/Microsoft.Intune/locations/hostName` */
-  getLocationByHostName(
-    options: ApiVersionOptions = {},
-    call: RequestOptions = {}
-  ): Promise<LocationResource> {
+  getLocationByHostName(options: ApiVersionOptions = {}, call: RequestOptions = {}): Promise<LocationResource> {
     return this.request("GET", `${ROOT}/hostName`, this.versionQuery(options), undefined, call);
   }
 
@@ -387,13 +414,7 @@ export class IntuneClient {
     options: ListOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<Application>> {
-    return this.request(
-      "GET",
-      fill(`${ANDROID_APPS}/${POLICY}/apps`, { hostName, policyName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${ANDROID_APPS}/${POLICY}/apps`, { hostName, policyName }), this.listQuery(options), undefined, call);
   }
 
   /** `GET .../androidPolicies` */
@@ -412,13 +433,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${ANDROID}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
+    return this.request("DELETE", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), undefined, call);
   }
 
   /** `GET .../androidPolicies/{policyName}` */
@@ -428,13 +443,7 @@ export class IntuneClient {
     options: SelectOptions = {},
     call: RequestOptions = {}
   ): Promise<AndroidMamPolicy> {
-    return this.request(
-      "GET",
-      fill(`${ANDROID}/${POLICY}`, { hostName, policyName }),
-      this.selectQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.selectQuery(options), undefined, call);
   }
 
   /** `PATCH .../androidPolicies/{policyName}` */
@@ -445,13 +454,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<AndroidMamPolicy> {
-    return this.request(
-      "PATCH",
-      fill(`${ANDROID}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
+    return this.request("PATCH", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
   }
 
   /** `PUT .../androidPolicies/{policyName}` */
@@ -462,13 +465,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<AndroidMamPolicy> {
-    return this.request(
-      "PUT",
-      fill(`${ANDROID}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
+    return this.request("PUT", fill(`${ANDROID}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
   }
 
   /** `DELETE .../androidPolicies/{policyName}/apps/{appName}` */
@@ -513,13 +510,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<GroupItem>> {
-    return this.request(
-      "GET",
-      fill(`${ANDROID}/${POLICY}/groups`, { hostName, policyName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${ANDROID}/${POLICY}/groups`, { hostName, policyName }), this.versionQuery(options), undefined, call);
   }
 
   /** `DELETE .../androidPolicies/{policyName}/groups/{groupId}` */
@@ -568,13 +559,7 @@ export class IntuneClient {
     options: ListOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<FlaggedUser>> {
-    return this.request(
-      "GET",
-      fill(`${TENANT}/flaggedUsers`, { hostName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${TENANT}/flaggedUsers`, { hostName }), this.listQuery(options), undefined, call);
   }
 
   /** `GET .../flaggedUsers/{userName}` */
@@ -625,13 +610,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<void> {
-    return this.request(
-      "DELETE",
-      fill(`${IOS}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
+    return this.request("DELETE", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), undefined, call);
   }
 
   /** `GET .../iosPolicies/{policyName}` */
@@ -641,13 +620,7 @@ export class IntuneClient {
     options: SelectOptions = {},
     call: RequestOptions = {}
   ): Promise<IosMamPolicy> {
-    return this.request(
-      "GET",
-      fill(`${IOS}/${POLICY}`, { hostName, policyName }),
-      this.selectQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.selectQuery(options), undefined, call);
   }
 
   /** `PATCH .../iosPolicies/{policyName}` */
@@ -658,13 +631,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<IosMamPolicy> {
-    return this.request(
-      "PATCH",
-      fill(`${IOS}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
+    return this.request("PATCH", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
   }
 
   /** `PUT .../iosPolicies/{policyName}` */
@@ -675,13 +642,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<IosMamPolicy> {
-    return this.request(
-      "PUT",
-      fill(`${IOS}/${POLICY}`, { hostName, policyName }),
-      this.versionQuery(options),
-      body,
-      call
-    );
+    return this.request("PUT", fill(`${IOS}/${POLICY}`, { hostName, policyName }), this.versionQuery(options), body, call);
   }
 
   /** `GET .../iosPolicies/{policyName}/apps` */
@@ -691,13 +652,7 @@ export class IntuneClient {
     options: ListOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<Application>> {
-    return this.request(
-      "GET",
-      fill(`${IOS}/${POLICY}/apps`, { hostName, policyName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${IOS}/${POLICY}/apps`, { hostName, policyName }), this.listQuery(options), undefined, call);
   }
 
   /** `DELETE .../iosPolicies/{policyName}/apps/{appName}` */
@@ -742,13 +697,7 @@ export class IntuneClient {
     options: ApiVersionOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<GroupItem>> {
-    return this.request(
-      "GET",
-      fill(`${IOS}/${POLICY}/groups`, { hostName, policyName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${IOS}/${POLICY}/groups`, { hostName, policyName }), this.versionQuery(options), undefined, call);
   }
 
   /** `DELETE .../iosPolicies/{policyName}/groups/{groupId}` */
@@ -792,24 +741,12 @@ export class IntuneClient {
     options: ListOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<OperationResult>> {
-    return this.request(
-      "GET",
-      fill(`${TENANT}/operationResults`, { hostName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${TENANT}/operationResults`, { hostName }), this.listQuery(options), undefined, call);
   }
 
   /** `GET .../statuses/default` */
   getStatuses(hostName: string, options: ApiVersionOptions = {}, call: RequestOptions = {}): Promise<StatusesDefault> {
-    return this.request(
-      "GET",
-      fill(`${TENANT}/statuses/default`, { hostName }),
-      this.versionQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(`${TENANT}/statuses/default`, { hostName }), this.versionQuery(options), undefined, call);
   }
 
   /** `GET .../users/{userName}/devices` */
@@ -819,13 +756,7 @@ export class IntuneClient {
     options: ListOptions = {},
     call: RequestOptions = {}
   ): Promise<Collection<Device>> {
-    return this.request(
-      "GET",
-      fill(DEVICES, { hostName, userName }),
-      this.listQuery(options),
-      undefined,
-      call
-    );
+    return this.request("GET", fill(DEVICES, { hostName, userName }), this.listQuery(options), undefined, call);
   }
 
   /** `GET .../users/{userName}/devices/{deviceName}` */
@@ -890,65 +821,82 @@ export class IntuneClient {
       assertSafeJson(body, "request body");
     }
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(key, value));
-        }
-        headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (!RETRYABLE_STATUS.has(0) && attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
+    let outcome = await this.attempt<T>(method, path, url, body, options);
+    for (let attempt = 0; attempt < this.maxRetries && outcome.retryable; attempt += 1) {
+      await sleep(outcome.retryAfterMs ?? this.baseDelayMs * (attempt + 1));
+      outcome = await this.attempt<T>(method, path, url, body, options);
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
+    if (outcome.error) {
+      throw outcome.error;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    return outcome.value as T;
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  private async attempt<T>(
+    method: string,
+    path: string,
+    url: URL,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<AttemptOutcome<T>> {
+    if (options.signal?.aborted) {
+      return { error: new Error("The operation was aborted"), retryable: false };
     }
-    return this.baseDelayMs * (attempt + 1);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(key, value));
+      }
+      headers.set("Accept", "application/json");
+      if (this.tokenProvider) {
+        const token = await this.tokenProvider.getToken();
+        headers.set("Authorization", `Bearer ${assertSafeHeaderValue("Authorization", token)}`);
+      }
+      const init: RequestInit = { method, headers, signal: controller.signal };
+      if (body !== undefined) {
+        headers.set("Content-Type", "application/json");
+        init.body = JSON.stringify(body);
+      }
+
+      const response = await this.fetchFn(url, init);
+      const text = await response.text();
+      const parsed = parseBody(text, response.ok, response.status);
+      if (response.ok) {
+        return { value: parsed as T, retryable: false };
+      }
+      const error = new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+      if (response.status === 401 && this.tokenProvider) {
+        const sent = headers.get("Authorization")?.slice("Bearer ".length);
+        if (sent) {
+          this.tokenProvider.invalidate?.(sent);
+        }
+      }
+      const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+      return {
+        error,
+        retryable: RETRYABLE_STATUS.has(response.status),
+        retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, this.maxRetryAfterMs) : undefined,
+      };
+    } catch (error) {
+      if (timedOut) {
+        return { error: new Error(`Timeout of ${this.timeoutMs}ms exceeded for ${method} ${path}`), retryable: true };
+      }
+      if (options.signal?.aborted) {
+        return { error: new Error("The operation was aborted"), retryable: false };
+      }
+      return { error: error instanceof Error ? error : new Error(String(error)), retryable: true };
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", forwardAbort);
+    }
   }
 }
 

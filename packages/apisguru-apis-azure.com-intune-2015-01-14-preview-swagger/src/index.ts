@@ -26,8 +26,13 @@ export {
   type Resource,
   type SelectOptions,
   type StatusesDefault,
+  type TokenProvider,
   type WipeDeviceOperationResult,
 } from "./client";
+
+export { OAuthTokenProvider, type OAuthTokenProviderOptions, type TokenSet } from "./oauth";
+
+export { createOAuthClient, createStubFetch, type CallOptions, type OAuthClient, type OAuthClientOptions } from "./oauth-client";
 
 export {
   MCP_SERVER,
