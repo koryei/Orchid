@@ -4,9 +4,20 @@
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController`. No runtime npm dependencies.
  *
- * Endpoints are declared in {@link SDK_ENDPOINTS} with 100% parity against
- * `specs/valid/apisguru-apis-googleapis.com-artifactregistry-v1-openapi.json`.
+ * Every untrusted value that reaches a URL, a header or an error message is
+ * funnelled through the guards re-exported from `./security`: origin pinning,
+ * path-segment traversal rejection, header/query injection rejection,
+ * prototype-pollution stripping and credential redaction.
  */
+import {
+  assertHeaderName,
+  assertHeaderValue,
+  buildUrl,
+  encodeResourcePath,
+  redactSecret,
+  redactUrl,
+  sanitizeJson,
+} from "./security";
 import type {
   BatchDeleteVersionsRequest,
   ImportAptArtifactsRequest,
@@ -37,6 +48,8 @@ import type {
   UploadKfpArtifactRequest,
   UploadYumArtifactMediaResponse,
 } from "./types";
+
+export { buildUrl, encodeResourcePath };
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -198,105 +211,6 @@ export class ArtifactRegistryApiError extends Error {
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
-/**
- * Characters RFC 3986 allows unencoded inside a path segment: unreserved
- * characters plus sub-delims and `:`/`@` (Google resource names use `:` for
- * version qualifiers, e.g. `nginx@sha256:abc`).
- */
-const SAFE_SEGMENT_CHARS: Record<string, string> = {
-  "%3A": ":",
-  "%40": "@",
-  "%21": "!",
-  "%24": "$",
-  "%26": "&",
-  "%27": "'",
-  "%28": "(",
-  "%29": ")",
-  "%2A": "*",
-  "%2B": "+",
-  "%2C": ",",
-  "%3B": ";",
-  "%3D": "=",
-};
-
-function encodeSegment(segment: string): string {
-  let encoded = encodeURIComponent(segment);
-  for (const [escaped, literal] of Object.entries(SAFE_SEGMENT_CHARS)) {
-    encoded = encoded.split(escaped).join(literal);
-  }
-  return encoded;
-}
-
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-/**
- * Encodes a Google resource name for use inside a URL path. Slashes are kept
- * as path separators (resource names are hierarchical) while every segment is
- * percent-encoded and traversal segments are rejected.
- */
-export function encodeResourcePath(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  return raw
-    .split("/")
-    .map((segment) => {
-      if (segment === "" || segment === "." || segment === "..") {
-        throw new Error(`Unsafe path parameter segment: ${JSON.stringify(segment)}`);
-      }
-      if (segment.includes("\\")) {
-        throw new Error("Path parameter must not contain a backslash");
-      }
-      return encodeSegment(segment);
-    })
-    .join("/");
-}
-
-/**
- * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the origin (SSRF / path traversal).
- */
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams?: Record<string, string | number | boolean>,
-  query?: Record<string, string | number | boolean | undefined>
-): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const value = pathParams?.[name];
-    if (value === undefined) {
-      throw new Error(`Missing required path parameter: ${name}`);
-    }
-    return encodeResourcePath(String(value));
-  });
-  const basePath = base.pathname.replace(/\/+$/, "");
-  const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${basePath}${relative}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
-      }
-    }
-  }
-  return url.toString();
-}
-
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -316,7 +230,10 @@ function isRetryable(err: unknown): boolean {
   if (err instanceof ArtifactRegistryApiError) {
     return RETRYABLE_STATUS.has(err.status);
   }
-  return err instanceof Error;
+  if (err instanceof Error) {
+    return err.name === "AbortError" || /fetch failed|network|ECONN|timeout|aborted/i.test(err.message);
+  }
+  return false;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -333,6 +250,7 @@ export class ArtifactRegistryClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private inflightToken: Promise<string | undefined> | null = null;
 
   constructor(options: ArtifactRegistryClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -343,6 +261,30 @@ export class ArtifactRegistryClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+  }
+
+  /**
+   * Resolves the bearer token, serialising concurrent refreshes behind a
+   * single in-flight promise so a token is never refreshed twice at once.
+   */
+  private resolveToken(): Promise<string | undefined> | string | undefined {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return undefined;
+    }
+    if (this.inflightToken) {
+      return this.inflightToken;
+    }
+    const supplier = this.getToken;
+    const pending = Promise.resolve()
+      .then(() => supplier())
+      .finally(() => {
+        this.inflightToken = null;
+      });
+    this.inflightToken = pending;
+    return pending;
   }
 
   /** Low-level transport with JSON/binary bodies, retries, timeouts and abort support. */
@@ -367,30 +309,30 @@ export class ArtifactRegistryClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertHeaderName(key), assertHeaderValue(key, value));
     }
     for (const [key, value] of Object.entries(opts.headers ?? {})) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertHeaderName(key), assertHeaderValue(key, value));
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = this.token ?? (await this.resolveToken());
     if (bearer) {
-      headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
+      headers.set("Authorization", assertHeaderValue("Authorization", `Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
       if (typeof opts.body === "string") {
         payload = opts.body;
         if (opts.contentType) {
-          headers.set("Content-Type", opts.contentType);
+          headers.set("Content-Type", assertHeaderValue("Content-Type", opts.contentType));
         }
       } else if (isBinaryBody(opts.body)) {
         payload = opts.body;
         if (opts.contentType) {
-          headers.set("Content-Type", opts.contentType);
+          headers.set("Content-Type", assertHeaderValue("Content-Type", opts.contentType));
         }
       } else {
-        headers.set("Content-Type", opts.contentType ?? "application/json");
-        payload = JSON.stringify(opts.body);
+        headers.set("Content-Type", assertHeaderValue("Content-Type", opts.contentType ?? "application/json"));
+        payload = JSON.stringify(sanitizeJson(opts.body));
       }
     }
     const controller = new AbortController();
@@ -401,8 +343,9 @@ export class ArtifactRegistryClient {
       if (response.ok) {
         return parsed as T;
       }
+      const safeUrl = redactUrl(url);
       const error = new ArtifactRegistryApiError(
-        `HTTP ${response.status} for ${method} ${url}`,
+        redactSecret(`HTTP ${response.status} for ${method} ${safeUrl}`, bearer),
         response.status,
         parsed
       );
@@ -411,6 +354,12 @@ export class ArtifactRegistryClient {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
+    } catch (err) {
+      if (err instanceof ArtifactRegistryApiError) {
+        throw err;
+      }
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(redactSecret(`Request failed for ${method} ${redactUrl(url)}: ${reason}`, bearer));
     } finally {
       clearTimeout(timer);
     }

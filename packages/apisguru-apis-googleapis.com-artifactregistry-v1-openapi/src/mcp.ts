@@ -4,11 +4,14 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to
- * {@link ArtifactRegistryClient}.
+ * {@link ArtifactRegistryClient}. Untrusted arguments are bounded (depth, node
+ * count, string length), stripped of prototype-polluting keys and validated
+ * before they can reach the transport, and every handler error is scrubbed of
+ * bearer credentials before it is surfaced.
  */
 import { z } from "zod";
-import { ArtifactRegistryClient } from "./client";
-import type { UploadBody } from "./client";
+import type { ArtifactRegistryClient, RequestOptions } from "./client";
+import { MAX_STRING_LENGTH, assertBoundedTree, assertNoUnsafeKeys, sanitizeJson } from "./security";
 
 /** A single MCP tool exposing one Artifact Registry operation. */
 export interface McpTool {
@@ -20,28 +23,64 @@ export interface McpTool {
   readonly handler: (args: unknown, client: ArtifactRegistryClient) => Promise<unknown>;
 }
 
-interface ToolConfig<S extends z.ZodTypeAny> {
+interface ToolRow<S extends z.ZodTypeAny> {
   name: string;
   description: string;
   method: string;
   path: string;
   inputSchema: S;
-  handler: (input: z.infer<S>, client: ArtifactRegistryClient) => Promise<unknown>;
+  build: (input: z.infer<S>) => RequestOptions;
+}
+
+/** Longest accepted resource name; Google resource names are hierarchical and short. */
+const MAX_NAME_LENGTH = MAX_STRING_LENGTH;
+
+/** Keeps only primitive query values, dropping `undefined` and nested objects. */
+function queryOf(values: Record<string, unknown>): Record<string, string | number | boolean | undefined> {
+  const out: Record<string, string | number | boolean | undefined> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** Scrubs anything that looks like a bearer credential out of an error message. */
+function toSafeError(err: unknown): Error {
+  const message = err instanceof Error ? err.message : String(err);
+  const scrubbed = message.replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]");
+  const safe = new Error(scrubbed);
+  if (err instanceof Error) {
+    safe.name = err.name;
+  }
+  return safe;
 }
 
 /**
- * Builds a strongly typed {@link McpTool}: the handler receives the validated
- * schema output, while the exported tool re-validates untrusted input.
+ * Bounds and sanitises untrusted tool arguments before schema validation, so a
+ * hostile payload can never exhaust the validator or pollute a prototype.
  */
-function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
+function guardArgs(args: unknown): unknown {
+  assertBoundedTree(args);
+  assertNoUnsafeKeys(args);
+  return sanitizeJson(args);
+}
+
+/** Builds a strongly typed {@link McpTool} from a table row. */
+function defineTool<S extends z.ZodTypeAny>(row: ToolRow<S>): McpTool {
   return {
-    name: config.name,
-    description: config.description,
-    method: config.method,
-    path: config.path,
-    inputSchema: config.inputSchema,
-    handler: (args: unknown, client: ArtifactRegistryClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    name: row.name,
+    description: row.description,
+    method: row.method,
+    path: row.path,
+    inputSchema: row.inputSchema,
+    handler: (args: unknown, client: ArtifactRegistryClient): Promise<unknown> => {
+      const parsed = row.inputSchema.parse(guardArgs(args)) as z.infer<S>;
+      return client.request<unknown>(row.method, row.path, row.build(parsed)).catch((err: unknown) => {
+        throw toSafeError(err);
+      });
+    },
   };
 }
 
@@ -49,30 +88,38 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
 
 const googleCommon = {
   "$.xgafv": z.enum(["1", "2"]).optional().describe("V1 error format"),
-  access_token: z.string().optional().describe("OAuth access token"),
+  access_token: z.string().max(4096).optional().describe("OAuth access token"),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for the response"),
-  callback: z.string().optional().describe("JSONP callback name"),
-  fields: z.string().optional().describe("Selector specifying which fields to include in a partial response"),
-  key: z.string().optional().describe("API key"),
-  oauth_token: z.string().optional().describe("OAuth 2.0 token for the current user"),
+  callback: z.string().max(256).optional().describe("JSONP callback name"),
+  fields: z.string().max(4096).optional().describe("Selector specifying which fields to include in a partial response"),
+  key: z.string().max(256).optional().describe("API key"),
+  oauth_token: z.string().max(4096).optional().describe("OAuth 2.0 token for the current user"),
   prettyPrint: z.boolean().optional().describe("Returns response with indentations and line breaks"),
-  quotaUser: z.string().optional().describe("Opaque quota identifier for the caller"),
-  uploadType: z.string().optional().describe("Legacy upload protocol for media"),
-  upload_protocol: z.string().optional().describe("Upload protocol for media"),
+  quotaUser: z.string().max(256).optional().describe("Opaque quota identifier for the caller"),
+  uploadType: z.string().max(64).optional().describe("Legacy upload protocol for media"),
+  upload_protocol: z.string().max(64).optional().describe("Upload protocol for media"),
 };
 
 const commonSchema = z.object(googleCommon).strict();
 
 const pagination = {
-  pageSize: z.number().int().positive().optional().describe("Maximum number of results to return"),
-  pageToken: z.string().optional().describe("next_page_token from a previous list request"),
+  pageSize: z.number().int().positive().max(10_000).optional().describe("Maximum number of results to return"),
+  pageToken: z.string().max(4096).optional().describe("next_page_token from a previous list request"),
 };
 
-const nameParam = z.string().min(1).describe("Resource name, e.g. projects/p/locations/l/repositories/r/packages/p");
+const nameParam = z
+  .string()
+  .min(1)
+  .max(MAX_NAME_LENGTH)
+  .describe("Resource name, e.g. projects/p/locations/l/repositories/r/packages/p");
 
-const parentParam = z.string().min(1).describe("Parent resource name, e.g. projects/p/locations/l/repositories/r");
+const parentParam = z
+  .string()
+  .min(1)
+  .max(MAX_NAME_LENGTH)
+  .describe("Parent resource name, e.g. projects/p/locations/l/repositories/r");
 
-const resourceParam = z.string().min(1).describe("Resource whose IAM policy is addressed");
+const resourceParam = z.string().min(1).max(MAX_NAME_LENGTH).describe("Resource whose IAM policy is addressed");
 
 const versionView = z
   .enum(["VERSION_VIEW_UNSPECIFIED", "BASIC", "FULL"])
@@ -81,21 +128,21 @@ const versionView = z
 
 const tagSchema = z
   .object({
-    name: z.string().optional().describe("The tag name"),
-    version: z.string().optional().describe("The version the tag refers to"),
+    name: z.string().max(MAX_NAME_LENGTH).optional().describe("The tag name"),
+    version: z.string().max(MAX_NAME_LENGTH).optional().describe("The version the tag refers to"),
   })
   .strict();
 
 const repositorySchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
+    name: z.string().max(MAX_NAME_LENGTH).optional(),
+    description: z.string().max(MAX_STRING_LENGTH).optional(),
     format: z
       .enum(["FORMAT_UNSPECIFIED", "DOCKER", "MAVEN", "NPM", "APT", "YUM", "GOOGET", "PYTHON", "KFP", "GO"])
       .optional(),
     mode: z.enum(["MODE_UNSPECIFIED", "STANDARD_REPOSITORY", "VIRTUAL_REPOSITORY", "REMOTE_REPOSITORY"]).optional(),
-    kmsKeyName: z.string().optional(),
-    labels: z.record(z.string(), z.string()).optional(),
+    kmsKeyName: z.string().max(MAX_NAME_LENGTH).optional(),
+    labels: z.record(z.string().max(256), z.string().max(1024)).optional(),
     cleanupPolicyDryRun: z.boolean().optional(),
     disallowUnspecifiedMode: z.boolean().optional(),
     dockerConfig: z.object({ immutableTags: z.boolean().optional() }).strict().optional(),
@@ -108,7 +155,7 @@ const repositorySchema = z
       .optional(),
     remoteRepositoryConfig: z
       .object({
-        description: z.string().optional(),
+        description: z.string().max(MAX_STRING_LENGTH).optional(),
         dockerRepository: z
           .object({ publicRepository: z.enum(["PUBLIC_REPOSITORY_UNSPECIFIED", "DOCKER_HUB"]).optional() })
           .strict()
@@ -132,7 +179,7 @@ const repositorySchema = z
                 repositoryBase: z
                   .enum(["REPOSITORY_BASE_UNSPECIFIED", "DEBIAN", "UBUNTU", "DEBIAN_SNAPSHOT"])
                   .optional(),
-                repositoryPath: z.string().optional(),
+                repositoryPath: z.string().max(1024).optional(),
               })
               .strict()
               .optional(),
@@ -154,7 +201,7 @@ const repositorySchema = z
                     "EPEL",
                   ])
                   .optional(),
-                repositoryPath: z.string().optional(),
+                repositoryPath: z.string().max(1024).optional(),
               })
               .strict()
               .optional(),
@@ -164,7 +211,10 @@ const repositorySchema = z
         upstreamCredentials: z
           .object({
             usernamePasswordCredentials: z
-              .object({ passwordSecretVersion: z.string().optional(), username: z.string().optional() })
+              .object({
+                passwordSecretVersion: z.string().max(MAX_NAME_LENGTH).optional(),
+                username: z.string().max(256).optional(),
+              })
               .strict()
               .optional(),
           })
@@ -179,12 +229,13 @@ const repositorySchema = z
           .array(
             z
               .object({
-                id: z.string().optional(),
+                id: z.string().max(256).optional(),
                 priority: z.number().int().optional(),
-                repository: z.string().optional(),
+                repository: z.string().max(MAX_NAME_LENGTH).optional(),
               })
               .strict()
           )
+          .max(100)
           .optional(),
       })
       .strict()
@@ -195,31 +246,36 @@ const repositorySchema = z
 const artifactUploadBody = z
   .string()
   .min(1)
+  .max(MAX_STRING_LENGTH)
   .describe("Raw artifact bytes as a text payload, sent as application/octet-stream");
 
-const aptImportRequest = z
+const gcsImportRequest = z
   .object({
     gcsSource: z
-      .object({ uris: z.array(z.string()).optional(), useWildcards: z.boolean().optional() })
+      .object({
+        uris: z.array(z.string().max(MAX_STRING_LENGTH)).max(1_024).optional(),
+        useWildcards: z.boolean().optional(),
+      })
       .strict()
       .optional(),
   })
   .strict();
 
-const googetImportRequest = aptImportRequest;
-const yumImportRequest = aptImportRequest;
-
 const batchDeleteRequest = z
   .object({
-    names: z.array(z.string()).optional().describe("Required. The names of the versions to delete"),
+    names: z
+      .array(z.string().max(MAX_NAME_LENGTH))
+      .max(1_024)
+      .optional()
+      .describe("Required. The names of the versions to delete"),
     validateOnly: z.boolean().optional().describe("If true, the request is performed without deleting data"),
   })
   .strict();
 
 const kfpUploadRequest = z
   .object({
-    description: z.string().optional().describe("Description of the package version"),
-    tags: z.array(z.string()).optional().describe("Tags to be created with the version"),
+    description: z.string().max(MAX_STRING_LENGTH).optional().describe("Description of the package version"),
+    tags: z.array(z.string().max(256)).max(256).optional().describe("Tags to be created with the version"),
   })
   .strict();
 
@@ -227,26 +283,27 @@ const setIamPolicyRequest = z
   .object({
     policy: z
       .object({
-        etag: z.string().optional(),
+        etag: z.string().max(1024).optional(),
         version: z.number().int().optional(),
         bindings: z
           .array(
             z
               .object({
-                role: z.string().optional(),
-                members: z.array(z.string()).optional(),
+                role: z.string().max(256).optional(),
+                members: z.array(z.string().max(1024)).max(1_024).optional(),
                 condition: z
                   .object({
-                    title: z.string().optional(),
-                    description: z.string().optional(),
-                    expression: z.string().optional(),
-                    location: z.string().optional(),
+                    title: z.string().max(256).optional(),
+                    description: z.string().max(MAX_STRING_LENGTH).optional(),
+                    expression: z.string().max(MAX_STRING_LENGTH).optional(),
+                    location: z.string().max(256).optional(),
                   })
                   .strict()
                   .optional(),
               })
               .strict()
           )
+          .max(256)
           .optional(),
       })
       .strict()
@@ -255,16 +312,10 @@ const setIamPolicyRequest = z
   .strict();
 
 const testIamPermissionsRequest = z
-  .object({ permissions: z.array(z.string()).optional() })
+  .object({
+    permissions: z.array(z.string().max(256)).max(256).optional(),
+  })
   .strict();
-
-/** Converts a validated upload payload into the SDK's binary body type. */
-function toUploadBody(value: string): UploadBody {
-  const encoded = new TextEncoder().encode(value);
-  const buffer = new ArrayBuffer(encoded.byteLength);
-  new Uint8Array(buffer).set(encoded);
-  return buffer;
-}
 
 // ---- tools ---------------------------------------------------------------
 
@@ -276,10 +327,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/v1/{name}",
     inputSchema: z.object({ name: nameParam, force: z.boolean().optional(), ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { name, force, ...common } = input;
-      return client.deleteVersion(name, { force, ...common });
-    },
+    build: ({ name, force, ...common }) => ({ pathParams: { name }, query: queryOf({ force, ...common }) }),
   }),
   defineTool({
     name: "artifactregistry_pythonPackages_get",
@@ -287,10 +335,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{name}",
     inputSchema: z.object({ name: nameParam, view: versionView, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { name, view, ...common } = input;
-      return client.getPythonPackage(name, { view, ...common });
-    },
+    build: ({ name, view, ...common }) => ({ pathParams: { name }, query: queryOf({ view, ...common }) }),
   }),
   defineTool({
     name: "artifactregistry_tags_patch",
@@ -298,23 +343,23 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PATCH",
     path: "/v1/{name}",
     inputSchema: z
-      .object({ name: nameParam, updateMask: z.string().optional(), body: tagSchema, ...googleCommon })
+      .object({ name: nameParam, updateMask: z.string().max(1024).optional(), body: tagSchema, ...googleCommon })
       .strict(),
-    handler: (input, client) => {
-      const { name, updateMask, body, ...common } = input;
-      return client.updateTag(name, body, { updateMask, ...common });
-    },
+    build: ({ name, updateMask, body, ...common }) => ({
+      pathParams: { name },
+      query: queryOf({ updateMask, ...common }),
+      body,
+    }),
   }),
   defineTool({
     name: "artifactregistry_locations_list",
     description: "Lists information about the supported locations for this service.",
     method: "GET",
     path: "/v1/{name}/locations",
-    inputSchema: z.object({ name: nameParam, filter: z.string().optional(), ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { name, ...rest } = input;
-      return client.listLocations(name, rest);
-    },
+    inputSchema: z
+      .object({ name: nameParam, filter: z.string().max(1024).optional(), ...pagination, ...googleCommon })
+      .strict(),
+    build: ({ name, ...rest }) => ({ pathParams: { name }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_aptArtifacts_upload",
@@ -322,21 +367,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/aptArtifacts:create",
     inputSchema: z.object({ parent: parentParam, body: artifactUploadBody, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.uploadAptArtifact(parent, toUploadBody(body), common);
-    },
+    build: ({ parent, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf(common),
+      body,
+      contentType: "application/octet-stream",
+    }),
   }),
   defineTool({
     name: "artifactregistry_aptArtifacts_import",
     description: "Imports Apt artifacts from Google Cloud Storage.",
     method: "POST",
     path: "/v1/{parent}/aptArtifacts:import",
-    inputSchema: z.object({ parent: parentParam, body: aptImportRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.importAptArtifacts(parent, body, common);
-    },
+    inputSchema: z.object({ parent: parentParam, body: gcsImportRequest, ...googleCommon }).strict(),
+    build: ({ parent, body, ...common }) => ({ pathParams: { parent }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_dockerImages_list",
@@ -344,12 +388,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/dockerImages",
     inputSchema: z
-      .object({ parent: parentParam, orderBy: z.string().optional(), ...pagination, ...googleCommon })
+      .object({ parent: parentParam, orderBy: z.string().max(1024).optional(), ...pagination, ...googleCommon })
       .strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listDockerImages(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_files_list",
@@ -359,16 +400,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentParam,
-        filter: z.string().optional(),
-        orderBy: z.string().optional(),
+        filter: z.string().max(1024).optional(),
+        orderBy: z.string().max(1024).optional(),
         ...pagination,
         ...googleCommon,
       })
       .strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listFiles(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_goModules_upload",
@@ -376,10 +414,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/goModules:create",
     inputSchema: z.object({ parent: parentParam, body: artifactUploadBody, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.uploadGoModule(parent, toUploadBody(body), common);
-    },
+    build: ({ parent, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf(common),
+      body,
+      contentType: "application/octet-stream",
+    }),
   }),
   defineTool({
     name: "artifactregistry_googetArtifacts_upload",
@@ -387,21 +427,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/googetArtifacts:create",
     inputSchema: z.object({ parent: parentParam, body: artifactUploadBody, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.uploadGoogetArtifact(parent, toUploadBody(body), common);
-    },
+    build: ({ parent, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf(common),
+      body,
+      contentType: "application/octet-stream",
+    }),
   }),
   defineTool({
     name: "artifactregistry_googetArtifacts_import",
     description: "Imports GooGet artifacts from Google Cloud Storage.",
     method: "POST",
     path: "/v1/{parent}/googetArtifacts:import",
-    inputSchema: z.object({ parent: parentParam, body: googetImportRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.importGoogetArtifacts(parent, body, common);
-    },
+    inputSchema: z.object({ parent: parentParam, body: gcsImportRequest, ...googleCommon }).strict(),
+    build: ({ parent, body, ...common }) => ({ pathParams: { parent }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_kfpArtifacts_upload",
@@ -409,10 +448,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/kfpArtifacts:create",
     inputSchema: z.object({ parent: parentParam, body: kfpUploadRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.uploadKfpArtifact(parent, body, common);
-    },
+    build: ({ parent, body, ...common }) => ({ pathParams: { parent }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_mavenArtifacts_list",
@@ -420,10 +456,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/mavenArtifacts",
     inputSchema: z.object({ parent: parentParam, ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listMavenArtifacts(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_npmPackages_list",
@@ -431,10 +464,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/npmPackages",
     inputSchema: z.object({ parent: parentParam, ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listNpmPackages(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_packages_list",
@@ -442,10 +472,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/packages",
     inputSchema: z.object({ parent: parentParam, ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listPackages(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_pythonPackages_list",
@@ -453,10 +480,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/pythonPackages",
     inputSchema: z.object({ parent: parentParam, ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listPythonPackages(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_repositories_list",
@@ -464,10 +488,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/repositories",
     inputSchema: z.object({ parent: parentParam, ...pagination, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listRepositories(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_repositories_create",
@@ -477,15 +498,16 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentParam,
-        repositoryId: z.string().optional().describe("Required. The repository id to use for this repository"),
+        repositoryId: z.string().max(256).optional().describe("Required. The repository id to use for this repository"),
         body: repositorySchema,
         ...googleCommon,
       })
       .strict(),
-    handler: (input, client) => {
-      const { parent, repositoryId, body, ...common } = input;
-      return client.createRepository(parent, body, { repositoryId, ...common });
-    },
+    build: ({ parent, repositoryId, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf({ repositoryId, ...common }),
+      body,
+    }),
   }),
   defineTool({
     name: "artifactregistry_tags_list",
@@ -493,23 +515,23 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/tags",
     inputSchema: z
-      .object({ parent: parentParam, filter: z.string().optional(), ...pagination, ...googleCommon })
+      .object({ parent: parentParam, filter: z.string().max(1024).optional(), ...pagination, ...googleCommon })
       .strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listTags(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_tags_create",
     description: "Creates a tag.",
     method: "POST",
     path: "/v1/{parent}/tags",
-    inputSchema: z.object({ parent: parentParam, tagId: z.string().optional(), body: tagSchema, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, tagId, body, ...common } = input;
-      return client.createTag(parent, body, { tagId, ...common });
-    },
+    inputSchema: z
+      .object({ parent: parentParam, tagId: z.string().max(256).optional(), body: tagSchema, ...googleCommon })
+      .strict(),
+    build: ({ parent, tagId, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf({ tagId, ...common }),
+      body,
+    }),
   }),
   defineTool({
     name: "artifactregistry_versions_list",
@@ -519,16 +541,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         parent: parentParam,
-        orderBy: z.string().optional(),
+        orderBy: z.string().max(1024).optional(),
         view: versionView,
         ...pagination,
         ...googleCommon,
       })
       .strict(),
-    handler: (input, client) => {
-      const { parent, ...rest } = input;
-      return client.listVersions(parent, rest);
-    },
+    build: ({ parent, ...rest }) => ({ pathParams: { parent }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_versions_batchDelete",
@@ -536,10 +555,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/versions:batchDelete",
     inputSchema: z.object({ parent: parentParam, body: batchDeleteRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.batchDeleteVersions(parent, body, common);
-    },
+    build: ({ parent, body, ...common }) => ({ pathParams: { parent }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_yumArtifacts_upload",
@@ -547,21 +563,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{parent}/yumArtifacts:create",
     inputSchema: z.object({ parent: parentParam, body: artifactUploadBody, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.uploadYumArtifact(parent, toUploadBody(body), common);
-    },
+    build: ({ parent, body, ...common }) => ({
+      pathParams: { parent },
+      query: queryOf(common),
+      body,
+      contentType: "application/octet-stream",
+    }),
   }),
   defineTool({
     name: "artifactregistry_yumArtifacts_import",
     description: "Imports Yum (RPM) artifacts from Google Cloud Storage.",
     method: "POST",
     path: "/v1/{parent}/yumArtifacts:import",
-    inputSchema: z.object({ parent: parentParam, body: yumImportRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { parent, body, ...common } = input;
-      return client.importYumArtifacts(parent, body, common);
-    },
+    inputSchema: z.object({ parent: parentParam, body: gcsImportRequest, ...googleCommon }).strict(),
+    build: ({ parent, body, ...common }) => ({ pathParams: { parent }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_iamPolicy_get",
@@ -571,14 +586,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         resource: resourceParam,
-        "options.requestedPolicyVersion": z.number().int().optional(),
+        "options.requestedPolicyVersion": z.number().int().min(0).max(3).optional(),
         ...googleCommon,
       })
       .strict(),
-    handler: (input, client) => {
-      const { resource, ...rest } = input;
-      return client.getIamPolicy(resource, rest);
-    },
+    build: ({ resource, ...rest }) => ({ pathParams: { resource }, query: queryOf(rest) }),
   }),
   defineTool({
     name: "artifactregistry_iamPolicy_set",
@@ -586,10 +598,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{resource}:setIamPolicy",
     inputSchema: z.object({ resource: resourceParam, body: setIamPolicyRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { resource, body, ...common } = input;
-      return client.setIamPolicy(resource, body, common);
-    },
+    build: ({ resource, body, ...common }) => ({ pathParams: { resource }, query: queryOf(common), body }),
   }),
   defineTool({
     name: "artifactregistry_iamPermissions_test",
@@ -597,10 +606,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{resource}:testIamPermissions",
     inputSchema: z.object({ resource: resourceParam, body: testIamPermissionsRequest, ...googleCommon }).strict(),
-    handler: (input, client) => {
-      const { resource, body, ...common } = input;
-      return client.testIamPermissions(resource, body, common);
-    },
+    build: ({ resource, body, ...common }) => ({ pathParams: { resource }, query: queryOf(common), body }),
   }),
 ];
 
@@ -610,14 +616,20 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
 /** Strict schema for the common Google query parameters. */
 export const COMMON_PARAMS_SCHEMA = commonSchema;
 
+/** Longest accepted tool name, used to short-circuit absurd lookups. */
+const MAX_TOOL_NAME_LENGTH = 256;
+
 /**
  * Invokes an MCP tool by name with untrusted arguments.
  * Throws when the tool is unknown or the arguments fail schema validation.
  */
 export async function callMcpTool(name: string, args: unknown, client: ArtifactRegistryClient): Promise<unknown> {
+  if (typeof name !== "string" || name.length === 0 || name.length > MAX_TOOL_NAME_LENGTH) {
+    throw new Error("Invalid MCP tool name");
+  }
   const tool = MCP_TOOLS_BY_NAME.get(name);
   if (!tool) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${name.slice(0, 64)}`);
   }
   return tool.handler(args, client);
 }
