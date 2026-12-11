@@ -143,14 +143,18 @@ export function rejectUnsafeInput(input: unknown): string | null {
 /**
  * Collapse concurrent invocations of an async task into one in-flight
  * promise so a token refresh can never race with itself.
+ *
+ * The in-flight slot is released as soon as the task settles (success or
+ * failure): waiters that arrived during the flight share its result, while a
+ * later 401 starts a fresh refresh instead of being handed a stale token.
  */
 export function createSingleFlight<T>(task: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | null = null;
   return (): Promise<T> => {
     if (pending === null) {
-      pending = task().catch((error: unknown) => {
+      const started = Promise.resolve().then(task);
+      pending = started.finally(() => {
         pending = null;
-        throw error;
       });
     }
     return pending;

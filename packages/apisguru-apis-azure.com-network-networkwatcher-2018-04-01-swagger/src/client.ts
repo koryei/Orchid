@@ -100,7 +100,7 @@ const SECRET = /\b[\w-]{32,}\b/g;
 const CRLF = /[\r\n]/;
 const POLLUTING = /^(?:__proto__|constructor|prototype)$/;
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/** Error thrown for non-2xx responses, malformed payloads or exhausted transport retries. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -118,6 +118,8 @@ const API_VERSION = "2018-04-01";
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 /** POST routes without a request body (action endpoints). */
 const ACTION = /\/(?:query|queryStatus|start|stop)$/;
+/** Longest single retry wait, in milliseconds. */
+const MAX_RETRY_DELAY_MS = 2_000;
 
 /** `NetworkWatchers_ListAll` -> `networkWatchersListAll`. */
 function methodName(operationId: string): string {
@@ -147,6 +149,34 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** True for the status codes Azure asks clients to retry. */
+function retryable(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+/** Parse a Retry-After header (delta-seconds or HTTP-date) into milliseconds. */
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || header.trim().length === 0) {
+    return null;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return Math.min(Math.max(seconds, 0) * 1_000, MAX_RETRY_DELAY_MS);
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_DELAY_MS);
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message.length > 0 ? error.message : error.name;
+  }
+  return String(error);
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -250,6 +280,7 @@ export class NetworkWatcherClient {
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
     const payload = body === undefined ? undefined : bodyJson(body);
     const init: RequestInit = payload === undefined ? { method } : { method, body: payload };
+    const caller = options.signal;
     let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -268,8 +299,11 @@ export class NetworkWatcherClient {
       init.headers = headers;
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const caller = options.signal;
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       init.signal = caller === undefined ? controller.signal : AbortSignal.any([controller.signal, caller]);
       try {
         const response = await this.fetchFn(url, init);
@@ -284,22 +318,35 @@ export class NetworkWatcherClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (attempt < this.maxRetries && (status === 429 || (status > 501 && status < 505))) {
-          const after = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
+        if (attempt < this.maxRetries && retryable(status)) {
+          const after = retryAfterMs(response.headers.get("Retry-After"));
+          await sleep(after ?? this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        if (caller?.aborted === true) {
+          throw error;
+        }
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            await sleep(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
+          throw new ApiError(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`, 0, undefined);
+        }
+        if (attempt >= this.maxRetries) {
+          throw new ApiError(`Network request failed: ${describe(error)}`, 0, undefined);
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
       }
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new ApiError(`Request failed: ${method} ${path}`, 0, undefined);
   }
 }
 
