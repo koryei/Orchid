@@ -3,7 +3,11 @@
  * (`apisguru-apis-azure.com-policyinsights-policystates-2018-07-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once as a compact `METHOD path operationId` row and
+ * served by a single generic request path, which keeps the bundle tiny.
  */
+
+import { A, AP, M, MG, P, Q, S } from "./fragments";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -11,96 +15,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.PolicyInsights/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForSubscriptionLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForSubscriptionLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForPolicyDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForPolicyDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForPolicySetDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForPolicySetDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResourceGroupLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResourceGroupLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResource",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResource",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata",
-    operationId: "PolicyStates_GetMetadata",
-  },
-];
 
 /** Policy states virtual resource for `queryResults`: all states or latest only. */
 export type PolicyStatesResource = "default" | "latest";
@@ -306,18 +220,56 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-07-01-preview";
-const POLICY_STATES = "Microsoft.PolicyInsights/policyStates";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** One value of a `{placeholder}` path parameter. */
+type PathValue = string | number | boolean | null | undefined;
+
+/** Path parameter values of one operation, in template order. */
+type PathValues = readonly PathValue[];
+
+/** Every operation of the OpenAPI document: `[method, path, operationId]`. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", "/providers/Microsoft.PolicyInsights/operations", "Operations_List"],
+  ["POST", `${MG}${P}/${Q}`, "PolicyStates_ListQueryResultsForManagementGroup"],
+  ["POST", `${MG}${P}/${M}`, "PolicyStates_SummarizeForManagementGroup"],
+  ["POST", `${S}${P}/${Q}`, "PolicyStates_ListQueryResultsForSubscription"],
+  ["POST", `${S}${P}/${M}`, "PolicyStates_SummarizeForSubscription"],
+  ["POST", `${S}${AP}${P}/${Q}`, "PolicyStates_ListQueryResultsForSubscriptionLevelPolicyAssignment"],
+  ["POST", `${S}${AP}${P}/${M}`, "PolicyStates_SummarizeForSubscriptionLevelPolicyAssignment"],
+  ["POST", `${S}${A}/policyDefinitions/{policyDefinitionName}${P}/${Q}`, "PolicyStates_ListQueryResultsForPolicyDefinition"],
+  ["POST", `${S}${A}/policyDefinitions/{policyDefinitionName}${P}/${M}`, "PolicyStates_SummarizeForPolicyDefinition"],
+  ["POST", `${S}${A}/policySetDefinitions/{policySetDefinitionName}${P}/${Q}`, "PolicyStates_ListQueryResultsForPolicySetDefinition"],
+  ["POST", `${S}${A}/policySetDefinitions/{policySetDefinitionName}${P}/${M}`, "PolicyStates_SummarizeForPolicySetDefinition"],
+  ["POST", `${S}/resourceGroups/{resourceGroupName}${P}/${Q}`, "PolicyStates_ListQueryResultsForResourceGroup"],
+  ["POST", `${S}/resourceGroups/{resourceGroupName}${P}/${M}`, "PolicyStates_SummarizeForResourceGroup"],
+  ["POST", `${S}/resourcegroups/{resourceGroupName}${AP}${P}/${Q}`, "PolicyStates_ListQueryResultsForResourceGroupLevelPolicyAssignment"],
+  ["POST", `${S}/resourcegroups/{resourceGroupName}${AP}${P}/${M}`, "PolicyStates_SummarizeForResourceGroupLevelPolicyAssignment"],
+  ["POST", `/{resourceId}${P}/${Q}`, "PolicyStates_ListQueryResultsForResource"],
+  ["POST", `/{resourceId}${P}/${M}`, "PolicyStates_SummarizeForResource"],
+  ["GET", `/{scope}${P}/$metadata`, "PolicyStates_GetMetadata"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Status codes worth retrying. */
+const RETRYABLE = [429, 502, 503, 504];
+/** Keys that can pollute object prototypes. */
+const FORBIDDEN = ["__proto__", "constructor", "prototype"];
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const QUERY_KEY_PATTERN = /^[A-Za-z0-9$_.-]+$/;
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
+const CRLF_PATTERN = /[\r\n]/;
+const UNSAFE_VALUE_PATTERN = /[\r\n\0]/;
+/** Characters preserved verbatim inside an ARM scope. */
+const SCOPE_SAFE = "/:-_.~@()!$&'*+=";
 
 /** Reject keys that can pollute object prototypes. */
 function assertSafeKey(key: string): void {
-  if (FORBIDDEN_KEYS.has(key)) {
+  if (FORBIDDEN.includes(key)) {
     throw new Error(`Unsafe object key: ${key}`);
   }
 }
@@ -338,57 +290,40 @@ function sanitizeHeaderName(name: string): string {
 
 /** Reject CRLF and NUL sequences that enable header injection. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n\0]/.test(value)) {
+  if (UNSAFE_VALUE_PATTERN.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-/** Encode a single path segment, rejecting traversal and control characters. */
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  if (CONTROL_CHAR_PATTERN.test(raw)) {
-    throw new Error("Invalid control character in path parameter");
-  }
-  if (raw === "." || raw === ".." || raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-/** `x-ms-skip-url-encoding` parameters keep their slashes but are otherwise validated. */
-function encodeScope(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/**
+ * Encode one path parameter. `scope` keeps ARM separators (slashes, colons, ...)
+ * while a plain segment is fully percent-encoded.
+ */
+function encodePath(value: string, scope: boolean): string {
+  if (CRLF_PATTERN.test(value)) {
     throw new Error("Invalid CRLF sequence in path parameter");
   }
   if (CONTROL_CHAR_PATTERN.test(value)) {
     throw new Error("Invalid control character in path parameter");
   }
-  if (value.includes("..") || value.includes("\\")) {
+  if (value.includes("..") || value.includes("\\") || (!scope && value === ".")) {
     throw new Error(`Unsafe path parameter: ${value}`);
   }
-  const kept = new Set(["/", ":", "-", "_", ".", "~", "@", "(", ")", "!", "$", "&", "'", "*", "+", ",", "="]);
   let out = "";
   for (const char of value) {
-    out += kept.has(char) ? char : encodeURIComponent(char);
+    out += scope && SCOPE_SAFE.includes(char) ? char : encodeURIComponent(char);
   }
-  return out.replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
+  return scope ? out.replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "") : out;
 }
 
+/** Map the OData option bag onto `$`-prefixed query parameter names. */
 function queryParams(options: QueryOptions): Record<string, QueryValue> {
-  return {
-    "$top": options.top,
-    "$orderby": options.orderBy,
-    "$select": options.select,
-    "$from": options.from,
-    "$to": options.to,
-    "$filter": options.filter,
-    "$apply": options.apply,
-    "$expand": options.expand,
-  };
+  const out: Record<string, QueryValue> = {};
+  for (const [key, value] of Object.entries(options)) {
+    out[`$${key.toLowerCase()}`] = value as QueryValue;
+  }
+  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -414,6 +349,9 @@ function parseJson(text: string, ok: boolean): unknown {
 /**
  * Typed client for the Azure Policy Insights Policy States API.
  *
+ * Every method delegates to {@link OrchidClient.call} with the index of its row in
+ * the `ROWS` manifest, so the whole surface shares one request implementation.
+ *
  * @example
  * const client = new OrchidClient({ subscriptionId: process.env.AZURE_SUBSCRIPTION_ID });
  * const states = await client.listQueryResultsForSubscription("latest", { top: 10, filter: "IsCompliant eq false" });
@@ -431,8 +369,8 @@ export class OrchidClient {
   private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2018-07-01-preview";
     this.subscriptionId = options.subscriptionId;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -466,7 +404,7 @@ export class OrchidClient {
       }
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
-        if (/[\r\n\0]/.test(text)) {
+        if (UNSAFE_VALUE_PATTERN.test(text)) {
           throw new Error(`Invalid CRLF sequence in query parameter: ${key}`);
         }
         url.searchParams.set(key, text);
@@ -475,24 +413,35 @@ export class OrchidClient {
     return url;
   }
 
-  private subscriptionOf(subscriptionId: string | undefined): string {
-    const resolved = subscriptionId ?? this.subscriptionId;
-    if (!resolved) {
-      throw new Error("Missing required path parameter: subscriptionId");
+  /** Fill the `{placeholders}` of a manifest path with values given in order. */
+  private fill(path: string, values: PathValues): string {
+    let index = 0;
+    return path.replace(/\{(\w+)\}/g, (_match, name: string) => {
+      const raw = values[index];
+      index += 1;
+      if (raw === undefined || raw === null || raw === "") {
+        if (name === "subscriptionId" && this.subscriptionId) {
+          return encodePath(this.subscriptionId, false);
+        }
+        throw new Error(`Missing required path parameter: ${name}`);
+      }
+      return encodePath(String(raw), name === "resourceId" || name === "scope");
+    });
+  }
+
+  /** Dispatch the `ROWS[index]` operation. */
+  private async call<T>(
+    index: number,
+    values: PathValues = [],
+    query: QueryOptions = {},
+    options: RequestOptions = {}
+  ): Promise<T> {
+    const row = ROWS[index];
+    if (!row) {
+      throw new Error(`Unknown operation: ${index}`);
     }
-    return resolved;
-  }
-
-  private static queryPath(
-    resource: PolicyStatesResource,
-    action: "queryResults" | "summarize",
-    prefix: string
-  ): string {
-    return `${prefix}/providers/${POLICY_STATES}/${encodeSegment(resource)}/${action}`;
-  }
-
-  private static summarizePath(prefix: string, resource: PolicyStatesSummaryResource): string {
-    return `${prefix}/providers/${POLICY_STATES}/${encodeSegment(resource)}/summarize`;
+    const path = this.fill(row[1], values);
+    return this.request<T>(row[0], path, queryParams(query), options, path.endsWith("/$metadata"));
   }
 
   /** Shared single-flight token acquisition: concurrent callers reuse one refresh. */
@@ -510,12 +459,12 @@ export class OrchidClient {
     }
   }
 
-  /** `GET /providers/Microsoft.PolicyInsights/operations` — list available operations. */
+  /** Row 0: `GET /providers/Microsoft.PolicyInsights/operations` — list available operations. */
   async listOperations(options: RequestOptions = {}): Promise<OperationsListResults> {
-    return this.request<OperationsListResults>("GET", "/providers/Microsoft.PolicyInsights/operations", {}, options);
+    return this.call<OperationsListResults>(0, [], {}, options);
   }
 
-  /** `POST /providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 1: management group query results. */
   async listQueryResultsForManagementGroup(
     managementGroupsNamespace: string,
     managementGroupName: string,
@@ -523,18 +472,10 @@ export class OrchidClient {
     query: QueryOptions = {},
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/providers/${encodeSegment(managementGroupsNamespace)}/managementGroups/${encodeSegment(
-      managementGroupName
-    )}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
-      options
-    );
+    return this.call<PolicyStatesQueryResults>(1, [managementGroupsNamespace, managementGroupName, resource], query, options);
   }
 
-  /** `POST /providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 2: management group summarize. */
   async summarizeForManagementGroup(
     managementGroupsNamespace: string,
     managementGroupName: string,
@@ -542,50 +483,30 @@ export class OrchidClient {
     query: QueryOptions = {},
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/providers/${encodeSegment(managementGroupsNamespace)}/managementGroups/${encodeSegment(
-      managementGroupName
-    )}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
-      options
-    );
+    return this.call<SummarizeResults>(2, [managementGroupsNamespace, managementGroupName, resource], query, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 3: subscription query results. */
   async listQueryResultsForSubscription(
     resource: PolicyStatesResource,
     query: QueryOptions = {},
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
-      options
-    );
+    return this.call<PolicyStatesQueryResults>(3, [subscriptionId, resource], query, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 4: subscription summarize. */
   async summarizeForSubscription(
     resource: PolicyStatesSummaryResource,
     query: QueryOptions = {},
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
-      options
-    );
+    return this.call<SummarizeResults>(4, [subscriptionId, resource], query, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 5: subscription level policy assignment query results. */
   async listQueryResultsForSubscriptionLevelPolicyAssignment(
     authorizationNamespace: string,
     policyAssignmentName: string,
@@ -594,16 +515,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = this.assignmentPrefix(authorizationNamespace, policyAssignmentName, subscriptionId);
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
+    return this.call<PolicyStatesQueryResults>(
+      5,
+      [subscriptionId, authorizationNamespace, policyAssignmentName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 6: subscription level policy assignment summarize. */
   async summarizeForSubscriptionLevelPolicyAssignment(
     authorizationNamespace: string,
     policyAssignmentName: string,
@@ -612,16 +532,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = this.assignmentPrefix(authorizationNamespace, policyAssignmentName, subscriptionId);
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
+    return this.call<SummarizeResults>(
+      6,
+      [subscriptionId, authorizationNamespace, policyAssignmentName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 7: policy definition query results. */
   async listQueryResultsForPolicyDefinition(
     authorizationNamespace: string,
     policyDefinitionName: string,
@@ -630,18 +549,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/providers/${encodeSegment(
-      authorizationNamespace
-    )}/policyDefinitions/${encodeSegment(policyDefinitionName)}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
+    return this.call<PolicyStatesQueryResults>(
+      7,
+      [subscriptionId, authorizationNamespace, policyDefinitionName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 8: policy definition summarize. */
   async summarizeForPolicyDefinition(
     authorizationNamespace: string,
     policyDefinitionName: string,
@@ -650,18 +566,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/providers/${encodeSegment(
-      authorizationNamespace
-    )}/policyDefinitions/${encodeSegment(policyDefinitionName)}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
+    return this.call<SummarizeResults>(
+      8,
+      [subscriptionId, authorizationNamespace, policyDefinitionName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 9: policy set definition query results. */
   async listQueryResultsForPolicySetDefinition(
     authorizationNamespace: string,
     policySetDefinitionName: string,
@@ -670,18 +583,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/providers/${encodeSegment(
-      authorizationNamespace
-    )}/policySetDefinitions/${encodeSegment(policySetDefinitionName)}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
+    return this.call<PolicyStatesQueryResults>(
+      9,
+      [subscriptionId, authorizationNamespace, policySetDefinitionName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 10: policy set definition summarize. */
   async summarizeForPolicySetDefinition(
     authorizationNamespace: string,
     policySetDefinitionName: string,
@@ -690,18 +600,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/providers/${encodeSegment(
-      authorizationNamespace
-    )}/policySetDefinitions/${encodeSegment(policySetDefinitionName)}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
+    return this.call<SummarizeResults>(
+      10,
+      [subscriptionId, authorizationNamespace, policySetDefinitionName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 11: resource group query results. */
   async listQueryResultsForResourceGroup(
     resourceGroupName: string,
     resource: PolicyStatesResource,
@@ -709,18 +616,10 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/resourceGroups/${encodeSegment(
-      resourceGroupName
-    )}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
-      options
-    );
+    return this.call<PolicyStatesQueryResults>(11, [subscriptionId, resourceGroupName, resource], query, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 12: resource group summarize. */
   async summarizeForResourceGroup(
     resourceGroupName: string,
     resource: PolicyStatesSummaryResource,
@@ -728,18 +627,10 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/resourceGroups/${encodeSegment(
-      resourceGroupName
-    )}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
-      options
-    );
+    return this.call<SummarizeResults>(12, [subscriptionId, resourceGroupName, resource], query, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 13: resource group level policy assignment query results. */
   async listQueryResultsForResourceGroupLevelPolicyAssignment(
     resourceGroupName: string,
     authorizationNamespace: string,
@@ -749,21 +640,15 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = this.resourceGroupAssignmentPrefix(
-      resourceGroupName,
-      authorizationNamespace,
-      policyAssignmentName,
-      subscriptionId
-    );
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
+    return this.call<PolicyStatesQueryResults>(
+      13,
+      [subscriptionId, resourceGroupName, authorizationNamespace, policyAssignmentName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 14: resource group level policy assignment summarize. */
   async summarizeForResourceGroupLevelPolicyAssignment(
     resourceGroupName: string,
     authorizationNamespace: string,
@@ -773,82 +658,37 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = this.resourceGroupAssignmentPrefix(
-      resourceGroupName,
-      authorizationNamespace,
-      policyAssignmentName,
-      subscriptionId
-    );
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
+    return this.call<SummarizeResults>(
+      14,
+      [subscriptionId, resourceGroupName, authorizationNamespace, policyAssignmentName, resource],
+      query,
       options
     );
   }
 
-  /** `POST /{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
+  /** Row 15: single resource query results. */
   async listQueryResultsForResource(
     resourceId: string,
     resource: PolicyStatesResource,
     query: QueryOptions = {},
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const prefix = `/${encodeScope(resourceId)}`;
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      OrchidClient.queryPath(resource, "queryResults", prefix),
-      queryParams(query),
-      options
-    );
+    return this.call<PolicyStatesQueryResults>(15, [resourceId, resource], query, options);
   }
 
-  /** `POST /{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
+  /** Row 16: single resource summarize. */
   async summarizeForResource(
     resourceId: string,
     resource: PolicyStatesSummaryResource,
     query: QueryOptions = {},
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const prefix = `/${encodeScope(resourceId)}`;
-    return this.request<SummarizeResults>(
-      "POST",
-      OrchidClient.summarizePath(prefix, resource),
-      queryParams(query),
-      options
-    );
+    return this.call<SummarizeResults>(16, [resourceId, resource], query, options);
   }
 
-  /** `GET /{scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata` — OData metadata XML. */
+  /** Row 17: `GET /{scope}/.../policyStates/$metadata` — OData metadata XML. */
   async getMetadata(scope: string, options: RequestOptions = {}): Promise<MetadataDocument> {
-    return this.request<MetadataDocument>(
-      "GET",
-      `/${encodeScope(scope)}/providers/${POLICY_STATES}/$metadata`,
-      {},
-      options,
-      "text"
-    );
-  }
-
-  private assignmentPrefix(
-    authorizationNamespace: string,
-    policyAssignmentName: string,
-    subscriptionId: string | undefined
-  ): string {
-    return `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/providers/${encodeSegment(
-      authorizationNamespace
-    )}/policyAssignments/${encodeSegment(policyAssignmentName)}`;
-  }
-
-  private resourceGroupAssignmentPrefix(
-    resourceGroupName: string,
-    authorizationNamespace: string,
-    policyAssignmentName: string,
-    subscriptionId: string | undefined
-  ): string {
-    return `/subscriptions/${encodeSegment(this.subscriptionOf(subscriptionId))}/resourcegroups/${encodeSegment(
-      resourceGroupName
-    )}/providers/${encodeSegment(authorizationNamespace)}/policyAssignments/${encodeSegment(policyAssignmentName)}`;
+    return this.call<MetadataDocument>(17, [scope], {}, options);
   }
 
   private async request<T>(
@@ -856,7 +696,7 @@ export class OrchidClient {
     path: string,
     query: Record<string, QueryValue>,
     options: RequestOptions,
-    parse: "json" | "text" = "json"
+    text: boolean
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
     let lastError: unknown = null;
@@ -875,24 +715,20 @@ export class OrchidClient {
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
-        headers.set("Accept", parse === "text" ? "application/xml, text/xml" : "application/json");
+        headers.set("Accept", text ? "application/xml, text/xml" : "application/json");
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          signal: controller.signal,
-        });
-        const text = await response.text();
+        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
+        const body = await response.text();
 
         if (response.ok) {
-          return (parse === "text" ? text : parseJson(text, true)) as T;
+          return (text ? body : parseJson(body, true)) as T;
         }
-        const body = parse === "text" ? text : parseJson(text, false);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const payload = text ? body : parseJson(body, false);
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, body);
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, payload);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -917,10 +753,9 @@ export class OrchidClient {
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 2_000)
+      : this.baseDelayMs * (attempt + 1);
   }
 }
 
