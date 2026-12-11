@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { payloadText } from "./auth";
 import { ApiError, DriveClient, ENDPOINT_QUERY_PARAMS, SDK_ENDPOINTS } from "./client";
 import {
   MAX_JSON_DEPTH,
@@ -161,9 +162,7 @@ function buildSchema(method: string, template: string): z.ZodTypeAny {
 }
 
 function textResult(data: unknown): McpToolResult {
-  return {
-    content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }],
-  };
+  return { content: [{ type: "text", text: payloadText(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {

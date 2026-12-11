@@ -5,6 +5,7 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import type { AccessTokenProvider } from "./auth";
 import {
   assertSafeHeaderValue,
   assertSafeJson,
@@ -394,6 +395,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** OAuth 2.0 access token sent as a bearer credential. */
   accessToken?: string;
+  /** Lazy OAuth token source refreshed on demand (takes precedence over `accessToken`). */
+  tokenProvider?: AccessTokenProvider;
   /** API key sent as the `key` query parameter. */
   apiKey?: string;
   /** Extra headers merged into every request. */
@@ -425,6 +428,8 @@ const DEFAULT_BASE_URL = "https://www.googleapis.com/drive/v3";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const HTTP_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const DEFAULT_MAX_RETRIES = 2;
+const MAX_RETRY_DELAY_MS = 2_000;
 
 /**
  * Space-separated query parameter names per operation key (`METHOD /path`),
@@ -552,6 +557,7 @@ export class DriveClient {
   readonly baseUrl: string;
   private readonly origin: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: AccessTokenProvider | undefined;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -564,10 +570,11 @@ export class DriveClient {
     this.baseUrl = normalizeBaseUrl(rawBase);
     this.origin = new URL(this.baseUrl).origin;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
+    this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
@@ -653,11 +660,10 @@ export class DriveClient {
           payload = typeof body === "string" ? body : JSON.stringify(body);
           headers.set("Content-Type", "application/json");
         }
-        if (this.accessToken !== undefined) {
-          headers.set(
-            "Authorization",
-            `Bearer ${assertSafeHeaderValue("Authorization", this.accessToken)}`
-          );
+        const provider = this.tokenProvider;
+        const token = provider === undefined ? this.accessToken : await provider.getToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${assertSafeHeaderValue("Authorization", token)}`);
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -669,6 +675,9 @@ export class DriveClient {
 
         if (response.ok) {
           return parsed as T;
+        }
+        if (response.status === 401) {
+          this.tokenProvider?.invalidate?.();
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -700,7 +709,7 @@ export class DriveClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

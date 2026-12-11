@@ -1,3 +1,5 @@
+export { payloadText, type AccessTokenProvider } from "./auth";
+
 export {
   ApiError,
   DriveClient,
@@ -69,3 +71,9 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  OAuthError,
+  OAuthTokenManager,
+  type OAuthOptions,
+} from "./oauth";
