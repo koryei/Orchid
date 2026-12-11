@@ -25,124 +25,108 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/admin/artifactTypes", operationId: "listArtifactTypes" },
-  { method: "GET", path: "/admin/config/properties", operationId: "listConfigProperties" },
-  { method: "DELETE", path: "/admin/config/properties/{propertyName}", operationId: "resetConfigProperty" },
-  { method: "GET", path: "/admin/config/properties/{propertyName}", operationId: "getConfigProperty" },
-  { method: "PUT", path: "/admin/config/properties/{propertyName}", operationId: "updateConfigProperty" },
-  { method: "GET", path: "/admin/export", operationId: "exportData" },
-  { method: "POST", path: "/admin/import", operationId: "importData" },
-  { method: "GET", path: "/admin/loggers", operationId: "listLogConfigurations" },
-  { method: "DELETE", path: "/admin/loggers/{logger}", operationId: "removeLogConfiguration" },
-  { method: "GET", path: "/admin/loggers/{logger}", operationId: "getLogConfiguration" },
-  { method: "PUT", path: "/admin/loggers/{logger}", operationId: "setLogConfiguration" },
-  { method: "GET", path: "/admin/roleMappings", operationId: "listRoleMappings" },
-  { method: "POST", path: "/admin/roleMappings", operationId: "createRoleMapping" },
-  { method: "DELETE", path: "/admin/roleMappings/{principalId}", operationId: "deleteRoleMapping" },
-  { method: "GET", path: "/admin/roleMappings/{principalId}", operationId: "getRoleMapping" },
-  { method: "PUT", path: "/admin/roleMappings/{principalId}", operationId: "updateRoleMapping" },
-  { method: "DELETE", path: "/admin/rules", operationId: "deleteAllGlobalRules" },
-  { method: "GET", path: "/admin/rules", operationId: "listGlobalRules" },
-  { method: "POST", path: "/admin/rules", operationId: "createGlobalRule" },
-  { method: "DELETE", path: "/admin/rules/{rule}", operationId: "deleteGlobalRule" },
-  { method: "GET", path: "/admin/rules/{rule}", operationId: "getGlobalRuleConfig" },
-  { method: "PUT", path: "/admin/rules/{rule}", operationId: "updateGlobalRuleConfig" },
-  { method: "GET", path: "/groups", operationId: "listGroups" },
-  { method: "POST", path: "/groups", operationId: "createGroup" },
-  { method: "DELETE", path: "/groups/{groupId}", operationId: "deleteGroupById" },
-  { method: "GET", path: "/groups/{groupId}", operationId: "getGroupById" },
-  { method: "DELETE", path: "/groups/{groupId}/artifacts", operationId: "deleteArtifactsInGroup" },
-  { method: "GET", path: "/groups/{groupId}/artifacts", operationId: "listArtifactsInGroup" },
-  { method: "POST", path: "/groups/{groupId}/artifacts", operationId: "createArtifact" },
-  { method: "DELETE", path: "/groups/{groupId}/artifacts/{artifactId}", operationId: "deleteArtifact" },
-  { method: "GET", path: "/groups/{groupId}/artifacts/{artifactId}", operationId: "getLatestArtifact" },
-  { method: "PUT", path: "/groups/{groupId}/artifacts/{artifactId}", operationId: "updateArtifact" },
-  { method: "GET", path: "/groups/{groupId}/artifacts/{artifactId}/meta", operationId: "getArtifactMetaData" },
-  {
-    method: "POST",
-    path: "/groups/{groupId}/artifacts/{artifactId}/meta",
-    operationId: "getArtifactVersionMetaDataByContent",
-  },
-  { method: "PUT", path: "/groups/{groupId}/artifacts/{artifactId}/meta", operationId: "updateArtifactMetaData" },
-  { method: "GET", path: "/groups/{groupId}/artifacts/{artifactId}/owner", operationId: "getArtifactOwner" },
-  { method: "PUT", path: "/groups/{groupId}/artifacts/{artifactId}/owner", operationId: "updateArtifactOwner" },
-  { method: "DELETE", path: "/groups/{groupId}/artifacts/{artifactId}/rules", operationId: "deleteArtifactRules" },
-  { method: "GET", path: "/groups/{groupId}/artifacts/{artifactId}/rules", operationId: "listArtifactRules" },
-  { method: "POST", path: "/groups/{groupId}/artifacts/{artifactId}/rules", operationId: "createArtifactRule" },
-  {
-    method: "DELETE",
-    path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-    operationId: "deleteArtifactRule",
-  },
-  {
-    method: "GET",
-    path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-    operationId: "getArtifactRuleConfig",
-  },
-  {
-    method: "PUT",
-    path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-    operationId: "updateArtifactRuleConfig",
-  },
-  { method: "PUT", path: "/groups/{groupId}/artifacts/{artifactId}/state", operationId: "updateArtifactState" },
-  { method: "PUT", path: "/groups/{groupId}/artifacts/{artifactId}/test", operationId: "testUpdateArtifact" },
-  { method: "GET", path: "/groups/{groupId}/artifacts/{artifactId}/versions", operationId: "listArtifactVersions" },
-  { method: "POST", path: "/groups/{groupId}/artifacts/{artifactId}/versions", operationId: "createArtifactVersion" },
-  {
-    method: "DELETE",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}",
-    operationId: "deleteArtifactVersion",
-  },
-  {
-    method: "GET",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}",
-    operationId: "getArtifactVersion",
-  },
-  {
-    method: "DELETE",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-    operationId: "deleteArtifactVersionMetaData",
-  },
-  {
-    method: "GET",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-    operationId: "getArtifactVersionMetaData",
-  },
-  {
-    method: "PUT",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-    operationId: "updateArtifactVersionMetaData",
-  },
-  {
-    method: "GET",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/references",
-    operationId: "getArtifactVersionReferences",
-  },
-  {
-    method: "PUT",
-    path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/state",
-    operationId: "updateArtifactVersionState",
-  },
-  { method: "GET", path: "/ids/contentHashes/{contentHash}/", operationId: "getContentByHash" },
-  { method: "GET", path: "/ids/contentHashes/{contentHash}/references", operationId: "referencesByContentHash" },
-  { method: "GET", path: "/ids/contentIds/{contentId}/", operationId: "getContentById" },
-  { method: "GET", path: "/ids/contentIds/{contentId}/references", operationId: "referencesByContentId" },
-  { method: "GET", path: "/ids/globalIds/{globalId}", operationId: "getContentByGlobalId" },
-  { method: "GET", path: "/ids/globalIds/{globalId}/references", operationId: "referencesByGlobalId" },
-  { method: "GET", path: "/search/artifacts", operationId: "searchArtifacts" },
-  { method: "POST", path: "/search/artifacts", operationId: "searchArtifactsByContent" },
-  { method: "GET", path: "/system/info", operationId: "getSystemInfo" },
-  { method: "GET", path: "/system/limits", operationId: "getResourceLimits" },
-  { method: "GET", path: "/users/me", operationId: "getCurrentUserInfo" },
+// Shared path prefixes: every route is composed from these so each literal
+// appears exactly once in the bundle.
+const ADMIN = "/admin";
+const CFG = `${ADMIN}/config/properties/{propertyName}`;
+const LOG = `${ADMIN}/loggers/{logger}`;
+const ROLE = `${ADMIN}/roleMappings/{principalId}`;
+const RULE = `${ADMIN}/rules/{rule}`;
+const GROUP = "/groups/{groupId}";
+const ART = `${GROUP}/artifacts/{artifactId}`;
+const RULES = `${ART}/rules`;
+const ART_RULE = `${RULES}/{rule}`;
+const VERSIONS = `${ART}/versions`;
+const VERSION = `${VERSIONS}/{version}`;
+const VERSION_META = `${VERSION}/meta`;
+const HASH = "/ids/contentHashes/{contentHash}";
+const CID = "/ids/contentIds/{contentId}";
+const GID = "/ids/globalIds/{globalId}";
+const SEARCH = "/search/artifacts";
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${ADMIN}/artifactTypes`, "listArtifactTypes"],
+  ["GET", `${ADMIN}/config/properties`, "listConfigProperties"],
+  ["DELETE", CFG, "resetConfigProperty"],
+  ["GET", CFG, "getConfigProperty"],
+  ["PUT", CFG, "updateConfigProperty"],
+  ["GET", `${ADMIN}/export`, "exportData"],
+  ["POST", `${ADMIN}/import`, "importData"],
+  ["GET", `${ADMIN}/loggers`, "listLogConfigurations"],
+  ["DELETE", LOG, "removeLogConfiguration"],
+  ["GET", LOG, "getLogConfiguration"],
+  ["PUT", LOG, "setLogConfiguration"],
+  ["GET", `${ADMIN}/roleMappings`, "listRoleMappings"],
+  ["POST", `${ADMIN}/roleMappings`, "createRoleMapping"],
+  ["DELETE", ROLE, "deleteRoleMapping"],
+  ["GET", ROLE, "getRoleMapping"],
+  ["PUT", ROLE, "updateRoleMapping"],
+  ["DELETE", `${ADMIN}/rules`, "deleteAllGlobalRules"],
+  ["GET", `${ADMIN}/rules`, "listGlobalRules"],
+  ["POST", `${ADMIN}/rules`, "createGlobalRule"],
+  ["DELETE", RULE, "deleteGlobalRule"],
+  ["GET", RULE, "getGlobalRuleConfig"],
+  ["PUT", RULE, "updateGlobalRuleConfig"],
+  ["GET", "/groups", "listGroups"],
+  ["POST", "/groups", "createGroup"],
+  ["DELETE", GROUP, "deleteGroupById"],
+  ["GET", GROUP, "getGroupById"],
+  ["DELETE", `${GROUP}/artifacts`, "deleteArtifactsInGroup"],
+  ["GET", `${GROUP}/artifacts`, "listArtifactsInGroup"],
+  ["POST", `${GROUP}/artifacts`, "createArtifact"],
+  ["DELETE", ART, "deleteArtifact"],
+  ["GET", ART, "getLatestArtifact"],
+  ["PUT", ART, "updateArtifact"],
+  ["GET", `${ART}/meta`, "getArtifactMetaData"],
+  ["POST", `${ART}/meta`, "getArtifactVersionMetaDataByContent"],
+  ["PUT", `${ART}/meta`, "updateArtifactMetaData"],
+  ["GET", `${ART}/owner`, "getArtifactOwner"],
+  ["PUT", `${ART}/owner`, "updateArtifactOwner"],
+  ["DELETE", RULES, "deleteArtifactRules"],
+  ["GET", RULES, "listArtifactRules"],
+  ["POST", RULES, "createArtifactRule"],
+  ["DELETE", ART_RULE, "deleteArtifactRule"],
+  ["GET", ART_RULE, "getArtifactRuleConfig"],
+  ["PUT", ART_RULE, "updateArtifactRuleConfig"],
+  ["PUT", `${ART}/state`, "updateArtifactState"],
+  ["PUT", `${ART}/test`, "testUpdateArtifact"],
+  ["GET", VERSIONS, "listArtifactVersions"],
+  ["POST", VERSIONS, "createArtifactVersion"],
+  ["DELETE", VERSION, "deleteArtifactVersion"],
+  ["GET", VERSION, "getArtifactVersion"],
+  ["DELETE", VERSION_META, "deleteArtifactVersionMetaData"],
+  ["GET", VERSION_META, "getArtifactVersionMetaData"],
+  ["PUT", VERSION_META, "updateArtifactVersionMetaData"],
+  ["GET", `${VERSION}/references`, "getArtifactVersionReferences"],
+  ["PUT", `${VERSION}/state`, "updateArtifactVersionState"],
+  ["GET", `${HASH}/`, "getContentByHash"],
+  ["GET", `${HASH}/references`, "referencesByContentHash"],
+  ["GET", `${CID}/`, "getContentById"],
+  ["GET", `${CID}/references`, "referencesByContentId"],
+  ["GET", GID, "getContentByGlobalId"],
+  ["GET", `${GID}/references`, "referencesByGlobalId"],
+  ["GET", SEARCH, "searchArtifacts"],
+  ["POST", SEARCH, "searchArtifactsByContent"],
+  ["GET", "/system/info", "getSystemInfo"],
+  ["GET", "/system/limits", "getResourceLimits"],
+  ["GET", "/users/me", "getCurrentUserInfo"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
+
+/** Query-string parameters keyed by name. */
+export type QueryParams = Record<string, QueryValue>;
 
 /** Artifact type name (for example `AVRO` or `OPENAPI`). */
 export type ArtifactType = string;
@@ -482,16 +466,14 @@ export interface SearchArtifactsByContentParams {
   orderby?: SortBy;
 }
 
-/** Internal request description shared by every SDK method. */
-interface RequestConfig {
-  method: string;
-  path: string;
-  pathParams?: Record<string, string | number>;
-  query?: Record<string, QueryValue>;
-  headers?: Record<string, string>;
-  body?: unknown;
-  options?: RequestOptions;
-}
+/** Positional values for `{placeholder}` path segments, in template order. */
+export type PathParams = readonly (string | number)[];
+
+/** Header parameters keyed by header name. */
+export type HeaderParams = Record<string, string>;
+
+/** Any object usable as a query-string parameter bag. */
+export type QueryInput = object;
 
 /** Error thrown for non-2xx responses (message is redacted of credentials). */
 export class ApiError extends Error {
@@ -506,10 +488,12 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://registry.apicurio.io/apis/registry/v2";
-const DEFAULT_MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_RETRY_AFTER_MS = 2_000;
+const BASE_URL = "https://registry.apicurio.io/apis/registry/v2";
+const MAX_RESPONSE = 8388608;
+const MAX_RETRY_AFTER_MS = 2000;
+const SSRF = " (SSRF blocked)";
+const X_REGISTRY = "X-Registry-";
+const JSON_TYPE = "application/json";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -517,12 +501,14 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function fillPath(template: string, params: Record<string, string | number> | undefined): string {
-  if (!params) {
+function fillPath(template: string, values: PathParams | undefined): string {
+  if (!values) {
     return template;
   }
+  let index = 0;
   return template.replace(/\{([^}]+)\}/g, (match, key: string) => {
-    const value = params[key];
+    const value = values[index];
+    index += 1;
     if (value === undefined) {
       return match;
     }
@@ -553,22 +539,25 @@ function serializeBody(body: unknown): string {
   return assertBodySize(JSON.stringify(body));
 }
 
-function toHeaders(values: ArtifactHeaders): Record<string, string> {
-  const pairs: readonly (readonly [string, string | undefined])[] = [
-    ["X-Registry-ArtifactType", values.artifactType],
-    ["X-Registry-ArtifactId", values.artifactId],
-    ["X-Registry-Version", values.version],
-    ["X-Registry-Name", values.name],
-    ["X-Registry-Name-Encoded", values.nameEncoded],
-    ["X-Registry-Description", values.description],
-    ["X-Registry-Description-Encoded", values.descriptionEncoded],
-    ["X-Registry-Content-Hash", values.contentHash],
-    ["X-Registry-Hash-Algorithm", values.hashAlgorithm],
-  ];
-  const headers: Record<string, string> = {};
-  for (const [key, value] of pairs) {
-    if (value !== undefined) {
-      headers[key] = value;
+/** Header names of the artifact metadata headers, keyed by SDK option. */
+const HEADER_NAMES: Record<string, string> = {
+  artifactType: "ArtifactType",
+  artifactId: "ArtifactId",
+  version: "Version",
+  name: "Name",
+  nameEncoded: "Name-Encoded",
+  description: "Description",
+  descriptionEncoded: "Description-Encoded",
+  contentHash: "Content-Hash",
+  hashAlgorithm: "Hash-Algorithm",
+};
+
+function toHeaders(values: ArtifactHeaders): HeaderParams {
+  const headers: HeaderParams = {};
+  for (const [key, value] of Object.entries(values)) {
+    const header = HEADER_NAMES[key];
+    if (value !== undefined && header !== undefined) {
+      headers[X_REGISTRY + header] = String(value);
     }
   }
   return headers;
@@ -576,12 +565,8 @@ function toHeaders(values: ArtifactHeaders): Record<string, string> {
 
 /** True when `child` is `parent` or nested below it, segment by segment. */
 function isWithinPath(parent: string, child: string): boolean {
-  const base = parent.endsWith("/") ? parent.slice(0, -1) : parent;
-  if (base === "") {
-    return true;
-  }
-  const normalized = child.endsWith("/") ? child.slice(0, -1) : child;
-  return normalized === base || normalized.startsWith(`${base}/`);
+  const base = parent.replace(/\/$/, "");
+  return base === "" || child === base || child.startsWith(`${base}/`);
 }
 
 /**
@@ -593,7 +578,7 @@ function isWithinPath(parent: string, child: string): boolean {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headers: HeaderParams;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -601,12 +586,12 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.timeoutMs = options.timeoutMs ?? 15000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
+    this.maxResponseChars = options.maxResponseChars ?? MAX_RESPONSE;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -617,39 +602,34 @@ export class OrchidClient {
    * dot-segment escapes out of the configured base path and unsafe
    * path/query values.
    */
-  buildUrl(
-    path: string,
-    pathParams?: Record<string, string | number>,
-    query?: Record<string, QueryValue>
-  ): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const baseUrl = new URL(base);
-    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
-      throw new SecurityError(`Unsupported protocol: ${baseUrl.protocol}`);
+  buildUrl(path: string, pathParams?: PathParams, query?: QueryInput): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const root = new URL(base);
+    if (root.protocol !== "https:" && root.protocol !== "http:") {
+      throw new SecurityError(`Unsupported protocol: ${root.protocol}`);
     }
-    if (baseUrl.username !== "" || baseUrl.password !== "") {
+    if (root.username || root.password) {
       throw new SecurityError("Credentials embedded in baseUrl are not allowed");
     }
     if (!path.startsWith("/")) {
       throw new SecurityError(`Endpoint path must be absolute: ${JSON.stringify(path.slice(0, 32))}`);
     }
-    const resolved = fillPath(path, pathParams);
     let url: URL;
     try {
-      url = new URL(`${base}${resolved}`);
+      url = new URL(base + fillPath(path, pathParams));
     } catch {
       throw new SecurityError("Malformed request URL");
     }
-    if (url.origin !== baseUrl.origin) {
-      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== root.origin) {
+      throw new SecurityError(`URL origin mismatch${SSRF}`);
     }
-    if (url.username !== "" || url.password !== "") {
-      throw new SecurityError("URL userinfo is not allowed (SSRF blocked)");
+    if (url.username || url.password) {
+      throw new SecurityError(`URL userinfo is not allowed${SSRF}`);
     }
-    if (!isWithinPath(baseUrl.pathname, url.pathname)) {
-      throw new SecurityError("URL escaped the configured base path (SSRF blocked)");
+    if (!isWithinPath(root.pathname, url.pathname)) {
+      throw new SecurityError(`URL escaped the configured base path${SSRF}`);
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query ?? {}) as [string, QueryValue][]) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
@@ -668,746 +648,469 @@ export class OrchidClient {
   // ---------------------------------------------------------------- admin
 
   /** `GET /admin/artifactTypes` */
-  async listArtifactTypes(options: RequestOptions = {}): Promise<ArtifactTypeInfo[]> {
-    return this.send({ method: "GET", path: "/admin/artifactTypes", options });
+  listArtifactTypes(o?: RequestOptions): Promise<ArtifactTypeInfo[]> {
+    return this.call("GET", `${ADMIN}/artifactTypes`, o);
   }
 
   /** `GET /admin/config/properties` */
-  async listConfigProperties(options: RequestOptions = {}): Promise<ConfigurationProperty[]> {
-    return this.send({ method: "GET", path: "/admin/config/properties", options });
+  listConfigProperties(o?: RequestOptions): Promise<ConfigurationProperty[]> {
+    return this.call("GET", `${ADMIN}/config/properties`, o);
   }
 
   /** `DELETE /admin/config/properties/{propertyName}` */
-  async resetConfigProperty(propertyName: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/admin/config/properties/{propertyName}",
-      pathParams: { propertyName },
-      options,
-    });
+  resetConfigProperty(propertyName: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", CFG, o, [propertyName]);
   }
 
   /** `GET /admin/config/properties/{propertyName}` */
-  async getConfigProperty(propertyName: string, options: RequestOptions = {}): Promise<ConfigurationProperty> {
-    return this.send({
-      method: "GET",
-      path: "/admin/config/properties/{propertyName}",
-      pathParams: { propertyName },
-      options,
-    });
+  getConfigProperty(propertyName: string, o?: RequestOptions): Promise<ConfigurationProperty> {
+    return this.call("GET", CFG, o, [propertyName]);
   }
 
   /** `PUT /admin/config/properties/{propertyName}` */
-  async updateConfigProperty(
+  updateConfigProperty(
     propertyName: string,
     body: UpdateConfigurationProperty,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/admin/config/properties/{propertyName}",
-      pathParams: { propertyName },
-      body,
-      options,
-    });
+    return this.call("PUT", CFG, o, [propertyName], undefined, undefined, body);
   }
 
   /** `GET /admin/export` */
-  async exportData(params: { forBrowser?: boolean } = {}, options: RequestOptions = {}): Promise<DownloadRef | string> {
-    return this.send({
-      method: "GET",
-      path: "/admin/export",
-      query: { forBrowser: params.forBrowser },
-      options,
-    });
+  exportData(params: { forBrowser?: boolean } = {}, o?: RequestOptions): Promise<DownloadRef | string> {
+    return this.call("GET", `${ADMIN}/export`, o, undefined, params);
   }
 
   /** `POST /admin/import` */
-  async importData(
+  importData(
     body: unknown,
     params: { preserveGlobalId?: boolean; preserveContentId?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "POST",
-      path: "/admin/import",
-      headers: {
-        "X-Registry-Preserve-GlobalId": params.preserveGlobalId === undefined ? "" : String(params.preserveGlobalId),
-        "X-Registry-Preserve-ContentId": params.preserveContentId === undefined ? "" : String(params.preserveContentId),
-      },
-      body,
-      options,
-    });
+    const h: HeaderParams = {};
+    if (params.preserveGlobalId !== undefined) {
+      h[`${X_REGISTRY}Preserve-GlobalId`] = String(params.preserveGlobalId);
+    }
+    if (params.preserveContentId !== undefined) {
+      h[`${X_REGISTRY}Preserve-ContentId`] = String(params.preserveContentId);
+    }
+    return this.call("POST", `${ADMIN}/import`, o, undefined, undefined, h, body);
   }
 
   /** `GET /admin/loggers` */
-  async listLogConfigurations(options: RequestOptions = {}): Promise<NamedLogConfiguration[]> {
-    return this.send({ method: "GET", path: "/admin/loggers", options });
+  listLogConfigurations(o?: RequestOptions): Promise<NamedLogConfiguration[]> {
+    return this.call("GET", `${ADMIN}/loggers`, o);
   }
 
   /** `DELETE /admin/loggers/{logger}` */
-  async removeLogConfiguration(logger: string, options: RequestOptions = {}): Promise<NamedLogConfiguration> {
-    return this.send({ method: "DELETE", path: "/admin/loggers/{logger}", pathParams: { logger }, options });
+  removeLogConfiguration(logger: string, o?: RequestOptions): Promise<NamedLogConfiguration> {
+    return this.call("DELETE", LOG, o, [logger]);
   }
 
   /** `GET /admin/loggers/{logger}` */
-  async getLogConfiguration(logger: string, options: RequestOptions = {}): Promise<NamedLogConfiguration> {
-    return this.send({ method: "GET", path: "/admin/loggers/{logger}", pathParams: { logger }, options });
+  getLogConfiguration(logger: string, o?: RequestOptions): Promise<NamedLogConfiguration> {
+    return this.call("GET", LOG, o, [logger]);
   }
 
   /** `PUT /admin/loggers/{logger}` */
-  async setLogConfiguration(
-    logger: string,
-    body: LogConfiguration,
-    options: RequestOptions = {}
-  ): Promise<NamedLogConfiguration> {
-    return this.send({ method: "PUT", path: "/admin/loggers/{logger}", pathParams: { logger }, body, options });
+  setLogConfiguration(logger: string, body: LogConfiguration, o?: RequestOptions): Promise<NamedLogConfiguration> {
+    return this.call("PUT", LOG, o, [logger], undefined, undefined, body);
   }
 
   /** `GET /admin/roleMappings` */
-  async listRoleMappings(options: RequestOptions = {}): Promise<RoleMapping[]> {
-    return this.send({ method: "GET", path: "/admin/roleMappings", options });
+  listRoleMappings(o?: RequestOptions): Promise<RoleMapping[]> {
+    return this.call("GET", `${ADMIN}/roleMappings`, o);
   }
 
   /** `POST /admin/roleMappings` */
-  async createRoleMapping(body: RoleMapping, options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "POST", path: "/admin/roleMappings", body, options });
+  createRoleMapping(body: RoleMapping, o?: RequestOptions): Promise<void> {
+    return this.call("POST", `${ADMIN}/roleMappings`, o, undefined, undefined, undefined, body);
   }
 
   /** `DELETE /admin/roleMappings/{principalId}` */
-  async deleteRoleMapping(principalId: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/admin/roleMappings/{principalId}",
-      pathParams: { principalId },
-      options,
-    });
+  deleteRoleMapping(principalId: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", ROLE, o, [principalId]);
   }
 
   /** `GET /admin/roleMappings/{principalId}` */
-  async getRoleMapping(principalId: string, options: RequestOptions = {}): Promise<RoleMapping> {
-    return this.send({
-      method: "GET",
-      path: "/admin/roleMappings/{principalId}",
-      pathParams: { principalId },
-      options,
-    });
+  getRoleMapping(principalId: string, o?: RequestOptions): Promise<RoleMapping> {
+    return this.call("GET", ROLE, o, [principalId]);
   }
 
   /** `PUT /admin/roleMappings/{principalId}` */
-  async updateRoleMapping(principalId: string, body: UpdateRole, options: RequestOptions = {}): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/admin/roleMappings/{principalId}",
-      pathParams: { principalId },
-      body,
-      options,
-    });
+  updateRoleMapping(principalId: string, body: UpdateRole, o?: RequestOptions): Promise<void> {
+    return this.call("PUT", ROLE, o, [principalId], undefined, undefined, body);
   }
 
   /** `DELETE /admin/rules` */
-  async deleteAllGlobalRules(options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "DELETE", path: "/admin/rules", options });
+  deleteAllGlobalRules(o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", `${ADMIN}/rules`, o);
   }
 
   /** `GET /admin/rules` */
-  async listGlobalRules(options: RequestOptions = {}): Promise<RuleType[]> {
-    return this.send({ method: "GET", path: "/admin/rules", options });
+  listGlobalRules(o?: RequestOptions): Promise<RuleType[]> {
+    return this.call("GET", `${ADMIN}/rules`, o);
   }
 
   /** `POST /admin/rules` */
-  async createGlobalRule(body: Rule, options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "POST", path: "/admin/rules", body, options });
+  createGlobalRule(body: Rule, o?: RequestOptions): Promise<void> {
+    return this.call("POST", `${ADMIN}/rules`, o, undefined, undefined, undefined, body);
   }
 
   /** `DELETE /admin/rules/{rule}` */
-  async deleteGlobalRule(rule: RuleType, options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "DELETE", path: "/admin/rules/{rule}", pathParams: { rule }, options });
+  deleteGlobalRule(rule: RuleType, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", RULE, o, [rule]);
   }
 
   /** `GET /admin/rules/{rule}` */
-  async getGlobalRuleConfig(rule: RuleType, options: RequestOptions = {}): Promise<Rule> {
-    return this.send({ method: "GET", path: "/admin/rules/{rule}", pathParams: { rule }, options });
+  getGlobalRuleConfig(rule: RuleType, o?: RequestOptions): Promise<Rule> {
+    return this.call("GET", RULE, o, [rule]);
   }
 
   /** `PUT /admin/rules/{rule}` */
-  async updateGlobalRuleConfig(rule: RuleType, body: Rule, options: RequestOptions = {}): Promise<Rule> {
-    return this.send({ method: "PUT", path: "/admin/rules/{rule}", pathParams: { rule }, body, options });
+  updateGlobalRuleConfig(rule: RuleType, body: Rule, o?: RequestOptions): Promise<Rule> {
+    return this.call("PUT", RULE, o, [rule], undefined, undefined, body);
   }
 
   // --------------------------------------------------------------- groups
 
   /** `GET /groups` */
-  async listGroups(params: PageParams = {}, options: RequestOptions = {}): Promise<GroupSearchResults> {
-    return this.send({
-      method: "GET",
-      path: "/groups",
-      query: { limit: params.limit, offset: params.offset, order: params.order, orderby: params.orderby },
-      options,
-    });
+  listGroups(params: PageParams = {}, o?: RequestOptions): Promise<GroupSearchResults> {
+    return this.call("GET", "/groups", o, undefined, params);
   }
 
   /** `POST /groups` */
-  async createGroup(body: CreateGroupMetaData, options: RequestOptions = {}): Promise<GroupMetaData> {
-    return this.send({ method: "POST", path: "/groups", body, options });
+  createGroup(body: CreateGroupMetaData, o?: RequestOptions): Promise<GroupMetaData> {
+    return this.call("POST", "/groups", o, undefined, undefined, undefined, body);
   }
 
   /** `DELETE /groups/{groupId}` */
-  async deleteGroupById(groupId: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "DELETE", path: "/groups/{groupId}", pathParams: { groupId }, options });
+  deleteGroupById(groupId: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", GROUP, o, [groupId]);
   }
 
   /** `GET /groups/{groupId}` */
-  async getGroupById(groupId: string, options: RequestOptions = {}): Promise<GroupMetaData> {
-    return this.send({ method: "GET", path: "/groups/{groupId}", pathParams: { groupId }, options });
+  getGroupById(groupId: string, o?: RequestOptions): Promise<GroupMetaData> {
+    return this.call("GET", GROUP, o, [groupId]);
   }
 
   /** `DELETE /groups/{groupId}/artifacts` */
-  async deleteArtifactsInGroup(groupId: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({ method: "DELETE", path: "/groups/{groupId}/artifacts", pathParams: { groupId }, options });
+  deleteArtifactsInGroup(groupId: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", `${GROUP}/artifacts`, o, [groupId]);
   }
 
   /** `GET /groups/{groupId}/artifacts` */
-  async listArtifactsInGroup(
+  listArtifactsInGroup(
     groupId: string,
     params: PageParams = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<ArtifactSearchResults> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts",
-      pathParams: { groupId },
-      query: { limit: params.limit, offset: params.offset, order: params.order, orderby: params.orderby },
-      options,
-    });
+    return this.call("GET", `${GROUP}/artifacts`, o, [groupId], params);
   }
 
   /** `POST /groups/{groupId}/artifacts` */
-  async createArtifact(
+  createArtifact(
     groupId: string,
     body: unknown,
     params: ArtifactHeaders & { ifExists?: IfExists; canonical?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<ArtifactMetaData> {
-    return this.send({
-      method: "POST",
-      path: "/groups/{groupId}/artifacts",
-      pathParams: { groupId },
-      query: { ifExists: params.ifExists, canonical: params.canonical },
-      headers: toHeaders(params),
-      body,
-      options,
-    });
+    return this.call(
+      "POST",
+      `${GROUP}/artifacts`,
+      o,
+      [groupId],
+      { ifExists: params.ifExists, canonical: params.canonical },
+      toHeaders(params),
+      body
+    );
   }
 
   // ------------------------------------------------------ single artifact
 
   /** `DELETE /groups/{groupId}/artifacts/{artifactId}` */
-  async deleteArtifact(groupId: string, artifactId: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/groups/{groupId}/artifacts/{artifactId}",
-      pathParams: { groupId, artifactId },
-      options,
-    });
+  deleteArtifact(groupId: string, artifactId: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", ART, o, [groupId, artifactId]);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}` */
-  async getLatestArtifact(
+  getLatestArtifact(
     groupId: string,
     artifactId: string,
     params: { dereference?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}",
-      pathParams: { groupId, artifactId },
-      query: { dereference: params.dereference },
-      options,
-    });
+    return this.call("GET", ART, o, [groupId, artifactId], { dereference: params.dereference });
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}` */
-  async updateArtifact(
+  updateArtifact(
     groupId: string,
     artifactId: string,
     body: unknown,
     params: ArtifactHeaders = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<ArtifactMetaData> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}",
-      pathParams: { groupId, artifactId },
-      headers: toHeaders(params),
-      body,
-      options,
-    });
+    return this.call("PUT", ART, o, [groupId, artifactId], undefined, toHeaders(params), body);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/meta` */
-  async getArtifactMetaData(
-    groupId: string,
-    artifactId: string,
-    options: RequestOptions = {}
-  ): Promise<ArtifactMetaData> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/meta",
-      pathParams: { groupId, artifactId },
-      options,
-    });
+  getArtifactMetaData(groupId: string, artifactId: string, o?: RequestOptions): Promise<ArtifactMetaData> {
+    return this.call("GET", `${ART}/meta`, o, [groupId, artifactId]);
   }
 
   /** `POST /groups/{groupId}/artifacts/{artifactId}/meta` */
-  async getArtifactVersionMetaDataByContent(
+  getArtifactVersionMetaDataByContent(
     groupId: string,
     artifactId: string,
     body: unknown,
     params: { canonical?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<VersionMetaData> {
-    return this.send({
-      method: "POST",
-      path: "/groups/{groupId}/artifacts/{artifactId}/meta",
-      pathParams: { groupId, artifactId },
-      query: { canonical: params.canonical },
-      body,
-      options,
-    });
+    return this.call("POST", `${ART}/meta`, o, [groupId, artifactId], { canonical: params.canonical }, undefined, body);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/meta` */
-  async updateArtifactMetaData(
+  updateArtifactMetaData(
     groupId: string,
     artifactId: string,
     body: EditableMetaData,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/meta",
-      pathParams: { groupId, artifactId },
-      body,
-      options,
-    });
+    return this.call("PUT", `${ART}/meta`, o, [groupId, artifactId], undefined, undefined, body);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/owner` */
-  async getArtifactOwner(groupId: string, artifactId: string, options: RequestOptions = {}): Promise<ArtifactOwner> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/owner",
-      pathParams: { groupId, artifactId },
-      options,
-    });
+  getArtifactOwner(groupId: string, artifactId: string, o?: RequestOptions): Promise<ArtifactOwner> {
+    return this.call("GET", `${ART}/owner`, o, [groupId, artifactId]);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/owner` */
-  async updateArtifactOwner(
+  updateArtifactOwner(
     groupId: string,
     artifactId: string,
     body: ArtifactOwner,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/owner",
-      pathParams: { groupId, artifactId },
-      body,
-      options,
-    });
+    return this.call("PUT", `${ART}/owner`, o, [groupId, artifactId], undefined, undefined, body);
   }
 
   /** `DELETE /groups/{groupId}/artifacts/{artifactId}/rules` */
-  async deleteArtifactRules(groupId: string, artifactId: string, options: RequestOptions = {}): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules",
-      pathParams: { groupId, artifactId },
-      options,
-    });
+  deleteArtifactRules(groupId: string, artifactId: string, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", RULES, o, [groupId, artifactId]);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/rules` */
-  async listArtifactRules(groupId: string, artifactId: string, options: RequestOptions = {}): Promise<RuleType[]> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules",
-      pathParams: { groupId, artifactId },
-      options,
-    });
+  listArtifactRules(groupId: string, artifactId: string, o?: RequestOptions): Promise<RuleType[]> {
+    return this.call("GET", RULES, o, [groupId, artifactId]);
   }
 
   /** `POST /groups/{groupId}/artifacts/{artifactId}/rules` */
-  async createArtifactRule(
-    groupId: string,
-    artifactId: string,
-    body: Rule,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send({
-      method: "POST",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules",
-      pathParams: { groupId, artifactId },
-      body,
-      options,
-    });
+  createArtifactRule(groupId: string, artifactId: string, body: Rule, o?: RequestOptions): Promise<void> {
+    return this.call("POST", RULES, o, [groupId, artifactId], undefined, undefined, body);
   }
 
   /** `DELETE /groups/{groupId}/artifacts/{artifactId}/rules/{rule}` */
-  async deleteArtifactRule(
-    groupId: string,
-    artifactId: string,
-    rule: RuleType,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-      pathParams: { groupId, artifactId, rule },
-      options,
-    });
+  deleteArtifactRule(groupId: string, artifactId: string, rule: RuleType, o?: RequestOptions): Promise<void> {
+    return this.call("DELETE", ART_RULE, o, [groupId, artifactId, rule]);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/rules/{rule}` */
-  async getArtifactRuleConfig(
+  getArtifactRuleConfig(
     groupId: string,
     artifactId: string,
     rule: RuleType,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<Rule> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-      pathParams: { groupId, artifactId, rule },
-      options,
-    });
+    return this.call("GET", ART_RULE, o, [groupId, artifactId, rule]);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/rules/{rule}` */
-  async updateArtifactRuleConfig(
+  updateArtifactRuleConfig(
     groupId: string,
     artifactId: string,
     rule: RuleType,
     body: Rule,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<Rule> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/rules/{rule}",
-      pathParams: { groupId, artifactId, rule },
-      body,
-      options,
-    });
+    return this.call("PUT", ART_RULE, o, [groupId, artifactId, rule], undefined, undefined, body);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/state` */
-  async updateArtifactState(
-    groupId: string,
-    artifactId: string,
-    body: UpdateState,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/state",
-      pathParams: { groupId, artifactId },
-      body,
-      options,
-    });
+  updateArtifactState(groupId: string, artifactId: string, body: UpdateState, o?: RequestOptions): Promise<void> {
+    return this.call("PUT", `${ART}/state`, o, [groupId, artifactId], undefined, undefined, body);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/test` */
-  async testUpdateArtifact(
-    groupId: string,
-    artifactId: string,
-    body: unknown,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/test",
-      pathParams: { groupId, artifactId },
-      body,
-      options,
-    });
+  testUpdateArtifact(groupId: string, artifactId: string, body: unknown, o?: RequestOptions): Promise<void> {
+    return this.call("PUT", `${ART}/test`, o, [groupId, artifactId], undefined, undefined, body);
   }
 
   // ------------------------------------------------------------- versions
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/versions` */
-  async listArtifactVersions(
+  listArtifactVersions(
     groupId: string,
     artifactId: string,
     params: { offset?: number; limit?: number } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<VersionSearchResults> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions",
-      pathParams: { groupId, artifactId },
-      query: { offset: params.offset, limit: params.limit },
-      options,
-    });
+    return this.call("GET", VERSIONS, o, [groupId, artifactId], params);
   }
 
   /** `POST /groups/{groupId}/artifacts/{artifactId}/versions` */
-  async createArtifactVersion(
+  createArtifactVersion(
     groupId: string,
     artifactId: string,
     body: unknown,
     params: ArtifactHeaders = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<VersionMetaData> {
-    return this.send({
-      method: "POST",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions",
-      pathParams: { groupId, artifactId },
-      headers: toHeaders(params),
-      body,
-      options,
-    });
+    return this.call("POST", VERSIONS, o, [groupId, artifactId], undefined, toHeaders(params), body);
   }
 
   /** `DELETE /groups/{groupId}/artifacts/{artifactId}/versions/{version}` */
-  async deleteArtifactVersion(
+  deleteArtifactVersion(
     groupId: string,
     artifactId: string,
     version: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}",
-      pathParams: { groupId, artifactId, version },
-      options,
-    });
+    return this.call("DELETE", VERSION, o, [groupId, artifactId, version]);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/versions/{version}` */
-  async getArtifactVersion(
+  getArtifactVersion(
     groupId: string,
     artifactId: string,
     version: string,
     params: { dereference?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}",
-      pathParams: { groupId, artifactId, version },
-      query: { dereference: params.dereference },
-      options,
+    return this.call("GET", VERSION, o, [groupId, artifactId, version], {
+      dereference: params.dereference,
     });
   }
 
   /** `DELETE /groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta` */
-  async deleteArtifactVersionMetaData(
+  deleteArtifactVersionMetaData(
     groupId: string,
     artifactId: string,
     version: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "DELETE",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-      pathParams: { groupId, artifactId, version },
-      options,
-    });
+    return this.call("DELETE", VERSION_META, o, [groupId, artifactId, version]);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta` */
-  async getArtifactVersionMetaData(
+  getArtifactVersionMetaData(
     groupId: string,
     artifactId: string,
     version: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<VersionMetaData> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-      pathParams: { groupId, artifactId, version },
-      options,
-    });
+    return this.call("GET", VERSION_META, o, [groupId, artifactId, version]);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta` */
-  async updateArtifactVersionMetaData(
+  updateArtifactVersionMetaData(
     groupId: string,
     artifactId: string,
     version: string,
     body: EditableMetaData,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/meta",
-      pathParams: { groupId, artifactId, version },
-      body,
-      options,
-    });
+    return this.call("PUT", VERSION_META, o, [groupId, artifactId, version], undefined, undefined, body);
   }
 
   /** `GET /groups/{groupId}/artifacts/{artifactId}/versions/{version}/references` */
-  async getArtifactVersionReferences(
+  getArtifactVersionReferences(
     groupId: string,
     artifactId: string,
     version: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<ArtifactReference[]> {
-    return this.send({
-      method: "GET",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/references",
-      pathParams: { groupId, artifactId, version },
-      options,
-    });
+    return this.call("GET", `${VERSION}/references`, o, [groupId, artifactId, version]);
   }
 
   /** `PUT /groups/{groupId}/artifacts/{artifactId}/versions/{version}/state` */
-  async updateArtifactVersionState(
+  updateArtifactVersionState(
     groupId: string,
     artifactId: string,
     version: string,
     body: UpdateState,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<void> {
-    return this.send({
-      method: "PUT",
-      path: "/groups/{groupId}/artifacts/{artifactId}/versions/{version}/state",
-      pathParams: { groupId, artifactId, version },
-      body,
-      options,
-    });
+    return this.call("PUT", `${VERSION}/state`, o, [groupId, artifactId, version], undefined, undefined, body);
   }
 
   // ------------------------------------------------------- content by id
 
   /** `GET /ids/contentHashes/{contentHash}/` */
-  async getContentByHash(contentHash: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/ids/contentHashes/{contentHash}/",
-      pathParams: { contentHash },
-      options,
-    });
+  getContentByHash(contentHash: string, o?: RequestOptions): Promise<unknown> {
+    return this.call("GET", `${HASH}/`, o, [contentHash]);
   }
 
   /** `GET /ids/contentHashes/{contentHash}/references` */
-  async referencesByContentHash(contentHash: string, options: RequestOptions = {}): Promise<ArtifactReference[]> {
-    return this.send({
-      method: "GET",
-      path: "/ids/contentHashes/{contentHash}/references",
-      pathParams: { contentHash },
-      options,
-    });
+  referencesByContentHash(contentHash: string, o?: RequestOptions): Promise<ArtifactReference[]> {
+    return this.call("GET", `${HASH}/references`, o, [contentHash]);
   }
 
   /** `GET /ids/contentIds/{contentId}/` */
-  async getContentById(contentId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({ method: "GET", path: "/ids/contentIds/{contentId}/", pathParams: { contentId }, options });
+  getContentById(contentId: number, o?: RequestOptions): Promise<unknown> {
+    return this.call("GET", `${CID}/`, o, [contentId]);
   }
 
   /** `GET /ids/contentIds/{contentId}/references` */
-  async referencesByContentId(contentId: number, options: RequestOptions = {}): Promise<ArtifactReference[]> {
-    return this.send({
-      method: "GET",
-      path: "/ids/contentIds/{contentId}/references",
-      pathParams: { contentId },
-      options,
-    });
+  referencesByContentId(contentId: number, o?: RequestOptions): Promise<ArtifactReference[]> {
+    return this.call("GET", `${CID}/references`, o, [contentId]);
   }
 
   /** `GET /ids/globalIds/{globalId}` */
-  async getContentByGlobalId(
+  getContentByGlobalId(
     globalId: number,
     params: { dereference?: boolean } = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/ids/globalIds/{globalId}",
-      pathParams: { globalId },
-      query: { dereference: params.dereference },
-      options,
-    });
+    return this.call("GET", GID, o, [globalId], { dereference: params.dereference });
   }
 
   /** `GET /ids/globalIds/{globalId}/references` */
-  async referencesByGlobalId(globalId: number, options: RequestOptions = {}): Promise<ArtifactReference[]> {
-    return this.send({
-      method: "GET",
-      path: "/ids/globalIds/{globalId}/references",
-      pathParams: { globalId },
-      options,
-    });
+  referencesByGlobalId(globalId: number, o?: RequestOptions): Promise<ArtifactReference[]> {
+    return this.call("GET", `${GID}/references`, o, [globalId]);
   }
 
   // --------------------------------------------------------------- search
 
   /** `GET /search/artifacts` */
-  async searchArtifacts(
-    params: SearchArtifactsParams = {},
-    options: RequestOptions = {}
-  ): Promise<ArtifactSearchResults> {
-    return this.send({
-      method: "GET",
-      path: "/search/artifacts",
-      query: {
-        name: params.name,
-        offset: params.offset,
-        limit: params.limit,
-        order: params.order,
-        orderby: params.orderby,
-        labels: params.labels,
-        properties: params.properties,
-        description: params.description,
-        group: params.group,
-        globalId: params.globalId,
-        contentId: params.contentId,
-      },
-      options,
-    });
+  searchArtifacts(params: SearchArtifactsParams = {}, o?: RequestOptions): Promise<ArtifactSearchResults> {
+    return this.call("GET", SEARCH, o, undefined, params);
   }
 
   /** `POST /search/artifacts` */
-  async searchArtifactsByContent(
+  searchArtifactsByContent(
     body: unknown,
     params: SearchArtifactsByContentParams = {},
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<ArtifactSearchResults> {
-    return this.send({
-      method: "POST",
-      path: "/search/artifacts",
-      query: {
-        canonical: params.canonical,
-        artifactType: params.artifactType,
-        offset: params.offset,
-        limit: params.limit,
-        order: params.order,
-        orderby: params.orderby,
-      },
-      body,
-      options,
-    });
+    return this.call("POST", SEARCH, o, undefined, params, undefined, body);
   }
 
   // --------------------------------------------------------------- system
 
   /** `GET /system/info` */
-  async getSystemInfo(options: RequestOptions = {}): Promise<SystemInfo> {
-    return this.send({ method: "GET", path: "/system/info", options });
+  getSystemInfo(o?: RequestOptions): Promise<SystemInfo> {
+    return this.call("GET", "/system/info", o);
   }
 
   /** `GET /system/limits` */
-  async getResourceLimits(options: RequestOptions = {}): Promise<Limits> {
-    return this.send({ method: "GET", path: "/system/limits", options });
+  getResourceLimits(o?: RequestOptions): Promise<Limits> {
+    return this.call("GET", "/system/limits", o);
   }
 
   /** `GET /users/me` */
-  async getCurrentUserInfo(options: RequestOptions = {}): Promise<UserInfo> {
-    return this.send({ method: "GET", path: "/users/me", options });
+  getCurrentUserInfo(o?: RequestOptions): Promise<UserInfo> {
+    return this.call("GET", "/users/me", o);
   }
 
   /**
@@ -1416,94 +1119,82 @@ export class OrchidClient {
    * Security violations are never retried and never echoed back with
    * credential material: error messages are redacted before leaving the SDK.
    */
-  private async send<T>(cfg: RequestConfig): Promise<T> {
-    const url = this.buildUrl(cfg.path, cfg.pathParams, cfg.query);
+  private async call<T>(
+    method: string,
+    path: string,
+    o?: RequestOptions,
+    pp?: PathParams,
+    q?: QueryInput,
+    h?: HeaderParams,
+    b?: unknown
+  ): Promise<T> {
+    const url = this.buildUrl(path, pp, q);
     const secrets = sensitiveHeaderValues(this.headers);
     const redact = (text: string): string => redactSecrets(text, secrets);
+    const label = `${method} ${path}`;
+    let attempt = 0;
 
-    try {
-      for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        const forwardAbort = (): void => controller.abort();
-        cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
-        try {
-          const headers = new Headers();
-          for (const [key, value] of Object.entries(this.headers)) {
+    for (;;) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      o?.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries({ ...this.headers, ...h })) {
+          if (value !== "") {
             headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
           }
-          for (const [key, value] of Object.entries(cfg.headers ?? {})) {
-            if (value !== "") {
-              headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
-            }
-          }
-          headers.set("Accept", "application/json");
-
-          let payload: string | undefined;
-          if (cfg.body !== undefined) {
-            payload = serializeBody(cfg.body);
-            headers.set("Content-Type", "application/json");
-          }
-
-          const response = await this.fetchFn(url, {
-            method: cfg.method,
-            headers,
-            body: payload,
-            signal: controller.signal,
-          });
-          const rawText = await response.text();
-          if (rawText.length > this.maxResponseChars) {
-            throw new SecurityError(
-              `Response body is ${rawText.length} characters, exceeds limit of ${this.maxResponseChars}`
-            );
-          }
-          const parsed = parseText(rawText);
-
-          if (response.ok) {
-            return parsed as T;
-          }
-          if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-            await sleep(this.retryDelay(response, attempt));
-            continue;
-          }
-          throw new ApiError(
-            redact(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`),
-            response.status,
-            parsed
-          );
-        } catch (error) {
-          if (error instanceof ApiError || error instanceof SecurityError) {
-            throw error;
-          }
-          if (attempt < this.maxRetries) {
-            await sleep(this.baseDelayMs * (attempt + 1));
-            continue;
-          }
-          if (error instanceof Error) {
-            throw new Error(redact(error.message));
-          }
-          throw new Error(redact(`Request failed: ${cfg.method} ${cfg.path}`));
-        } finally {
-          clearTimeout(timer);
-          cfg.options?.signal?.removeEventListener("abort", forwardAbort);
         }
-      }
-    } catch (error) {
-      if (error instanceof Error && !(error instanceof SecurityError)) {
-        error.message = redact(error.message);
-      }
-      throw error;
-    }
+        headers.set("Accept", JSON_TYPE);
 
-    throw new Error(redact(`Request failed: ${cfg.method} ${cfg.path}`));
-  }
+        let payload: string | undefined;
+        if (b !== undefined) {
+          payload = serializeBody(b);
+          headers.set("Content-Type", JSON_TYPE);
+        }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
+        const res = await this.fetchFn(url, {
+          method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const text = await res.text();
+        if (text.length > this.maxResponseChars) {
+          throw new SecurityError(
+            `Response body is ${text.length} characters, exceeds limit of ${this.maxResponseChars}`
+          );
+        }
+        const parsed = parseText(text);
+
+        if (res.ok) {
+          return parsed as T;
+        }
+        const retryable = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
+        if (retryable && attempt < this.maxRetries) {
+          const after = Number(res.headers.get("Retry-After") ?? "0");
+          const delay = after > 0 ? Math.min(after * 1000, MAX_RETRY_AFTER_MS) : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
+          attempt += 1;
+          continue;
+        }
+        throw new ApiError(redact(`HTTP ${res.status} for ${label}`), res.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
+          throw error;
+        }
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          attempt += 1;
+          continue;
+        }
+        throw new Error(redact(error instanceof Error ? error.message : `Request failed: ${label}`));
+      } finally {
+        clearTimeout(timer);
+        o?.signal?.removeEventListener("abort", forwardAbort);
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
