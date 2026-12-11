@@ -10,6 +10,11 @@
  * an operation is its decapitalised id (`CreateFleet` -> `/createFleet`) and
  * only the tagging operations deviate from that rule.
  */
+import {
+  assertSafeHeaders,
+  assertSafeInput,
+  redactSecrets,
+} from "./security";
 import { appendQuery, fillPath, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -67,6 +72,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://robomaker.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 30_000;
 
 /** Amazon Resource Name of a RoboMaker resource. */
 export type Arn = string;
@@ -317,7 +323,7 @@ function sleep(ms: number): Promise<void> {
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
   }
   return baseDelayMs * (attempt + 1);
 }
@@ -345,6 +351,7 @@ export class RoboMakerClient {
       Accept: "application/json",
       ...config.headers,
     };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -397,8 +404,15 @@ export class RoboMakerClient {
     return this.invoke(operationId, descriptor);
   }
 
+  /** Every configured header value, used to scrub secrets from errors. */
+  private secrets(): string[] {
+    return Object.values(this.defaultHeaders);
+  }
+
   private async invoke<T>(operationId: string, spec: RequestDescriptor): Promise<T> {
     const endpoint = route(operationId);
+    assertSafeInput(spec.body);
+    assertSafeInput(spec.query);
     const url = this.buildRequestUrl({
       path: endpoint.path,
       pathParams: spec.pathParams,
@@ -406,6 +420,8 @@ export class RoboMakerClient {
     });
     const payload = spec.body === undefined ? undefined : JSON.stringify(spec.body);
     const external = spec.options?.signal ?? this.signal;
+    const extraHeaders = spec.options?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -415,7 +431,7 @@ export class RoboMakerClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(spec.options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         if (payload === undefined) {
@@ -449,7 +465,8 @@ export class RoboMakerClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`${operationId} request failed: ${message}`, this.secrets()));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

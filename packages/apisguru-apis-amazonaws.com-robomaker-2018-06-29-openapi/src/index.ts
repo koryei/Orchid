@@ -9,6 +9,18 @@ export {
 
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url";
 
+export {
+  MAX_INPUT_DEPTH,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeInput,
+  assertSafePathParam,
+  createTokenSource,
+  redactSecrets,
+} from "./security";
+
+export type { TokenSource } from "./security";
+
 export type {
   ApiTypes,
   Arn,

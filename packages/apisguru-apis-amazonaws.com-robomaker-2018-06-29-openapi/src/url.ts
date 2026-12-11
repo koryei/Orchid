@@ -4,14 +4,17 @@
  * Every request URL is derived from a configured base origin so a malicious
  * path can never redirect a request to a foreign host (SSRF guard).
  */
+import { assertSafePathParam } from "./security";
 
 const UNSAFE_PATH_CHARS = /[\u0000-\u001f\u007f\\]/;
+const MAX_PATH_PARAM_LENGTH = 4096;
 
 /**
  * Encodes one path parameter.
  *
  * `/` and `:` stay literal because AWS ARNs legitimately contain both, while
- * traversal sequences, backslashes and control characters are rejected.
+ * traversal sequences, percent-encoded separators, backslashes and control
+ * characters are rejected.
  *
  * @throws Error when the value could escape its path segment.
  */
@@ -19,9 +22,13 @@ export function encodePathParam(value: string): string {
   if (value.length === 0) {
     throw new Error("Path parameter must not be empty");
   }
-  if (UNSAFE_PATH_CHARS.test(value) || value.includes("..")) {
-    throw new Error(`Unsafe path parameter: ${value}`);
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter is too long");
   }
+  if (UNSAFE_PATH_CHARS.test(value) || value.includes("..")) {
+    throw new Error("Unsafe path parameter");
+  }
+  assertSafePathParam(value);
   return encodeURIComponent(value).replace(/%2F/gi, "/").replace(/%3A/gi, ":");
 }
 
@@ -44,13 +51,17 @@ export function fillPath(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing non-HTTP bases and
+ * protocol-relative, absolute or backslash-smuggled paths that would escape
+ * the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
