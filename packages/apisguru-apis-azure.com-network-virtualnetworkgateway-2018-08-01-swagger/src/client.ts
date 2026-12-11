@@ -400,11 +400,10 @@ function assertSafeKey(key: string): void {
   }
 }
 
-function headerName(name: string): string {
+function headerName(name: string): void {
   if (!HEADER_NAME.test(name)) {
     throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
-  return name;
 }
 
 function headerValue(value: string): string {
@@ -667,7 +666,8 @@ export class VirtualNetworkGatewayClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.hdr)) {
-          headers.set(headerName(key), headerValue(value));
+          headerName(key);
+          headers.set(key, headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (body !== undefined) {
@@ -707,6 +707,10 @@ export class VirtualNetworkGatewayClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        // A caller-initiated abort is final: retrying would ignore the signal.
+        if (options.signal?.aborted === true) {
+          throw new Error(redact("Request aborted by caller", secrets));
+        }
         if (attempt < this.retries) {
           await sleep(this.delay * (attempt + 1));
           continue;
@@ -720,9 +724,19 @@ export class VirtualNetworkGatewayClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1_000, 2_000);
+    const header = response.headers.get("Retry-After");
+    if (header !== null) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.min(seconds * 1_000, 2_000);
+      }
+      const date = Date.parse(header);
+      if (Number.isFinite(date)) {
+        const delta = date - Date.now();
+        if (delta > 0) {
+          return Math.min(delta, 2_000);
+        }
+      }
     }
     return this.delay * (attempt + 1);
   }
