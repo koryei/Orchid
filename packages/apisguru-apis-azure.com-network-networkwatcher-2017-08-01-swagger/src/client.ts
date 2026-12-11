@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-network-networkwatcher-2017-08-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound request is hardened against SSRF/origin override, path
+ * traversal, prototype pollution, CRLF header injection, unbounded payloads and
+ * credential leakage, and concurrent token refreshes are single-flighted.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -521,6 +524,14 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-08-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CREDENTIAL_RE = /(bearer\s+)[^\s"',}]+/gi;
+const TOKEN_QUERY_RE = /([?&](?:access_token|api[-_]?key|token|sig|signature|password|secret)=)[^&#\s"']+/gi;
+const MAX_PAYLOAD_BYTES = 1_048_576;
+const MAX_NESTING_DEPTH = 64;
+const MAX_NODES = 10_000;
+const REDACTED = "[REDACTED]";
 
 const SUB_BASE = "/subscriptions/{subscriptionId}";
 const WATCHERS = `${SUB_BASE}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers`;
@@ -528,19 +539,137 @@ const WATCHER = `${WATCHERS}/{networkWatcherName}`;
 const CAPTURES = `${WATCHER}/packetCaptures`;
 const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
 
+/** Remove bearer tokens and credential query values from free-form text. */
+export function redactSecrets(text: string): string {
+  return text.replace(CREDENTIAL_RE, `$1${REDACTED}`).replace(TOKEN_QUERY_RE, `$1${REDACTED}`);
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_RE.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  for (const segment of name.toLowerCase().split("-")) {
+    if (FORBIDDEN_KEYS.has(segment)) {
+      throw new Error(`Unsafe header name: ${name}`);
+    }
+  }
+  return name;
+}
+
 function sanitizePathParam(value: PathValue): string {
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+    throw new Error("Unsafe path parameter type");
+  }
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  for (const candidate of [raw, decoded]) {
+    const normalized = candidate.replace(/\\/g, "/").toLowerCase();
+    if (
+      normalized.includes("..") ||
+      normalized.includes("/") ||
+      normalized.includes("\u0000") ||
+      /[\r\n]/.test(normalized)
+    ) {
+      throw new Error(`Unsafe path parameter: ${redactSecrets(raw)}`);
+    }
   }
   return encodeURIComponent(raw);
+}
+
+function sanitizeQueryKey(key: string): string {
+  if (FORBIDDEN_KEYS.has(key) || !/^[A-Za-z0-9_.-]+$/.test(key)) {
+    throw new Error(`Unsafe query parameter name: ${key}`);
+  }
+  return key;
+}
+
+function sanitizeQueryValue(key: string, value: QueryValue): string {
+  const text = String(value);
+  if (/[\r\n\u0000]/.test(text)) {
+    throw new Error(`Unsafe query parameter value for ${key}`);
+  }
+  return text;
+}
+
+/** Assert a document carries no prototype-pollution keys. */
+export function assertNoPrototypePollution(value: unknown): void {
+  const stack: unknown[] = [value];
+  const seen = new Set<object>();
+  let visited = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    visited += 1;
+    if (visited > MAX_NODES) {
+      throw new Error("Payload rejected: structure too large");
+    }
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    if (seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    for (const key of Object.keys(current)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt detected on key "${key}"`);
+      }
+      stack.push((current as Record<string, unknown>)[key]);
+    }
+  }
+}
+
+function measureNesting(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  let visited = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    visited += 1;
+    if (visited > MAX_NODES) {
+      throw new Error("Payload rejected: structure too large");
+    }
+    if (entry.depth > MAX_NESTING_DEPTH) {
+      throw new Error(`Payload rejected: nesting deeper than ${MAX_NESTING_DEPTH}`);
+    }
+    const node = entry.node;
+    if (node !== null && typeof node === "object") {
+      for (const child of Object.values(node)) {
+        stack.push({ node: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+}
+
+/** Serialize a request body, rejecting cyclic, overly nested or oversized payloads. */
+export function serializeBody(body: unknown): string {
+  measureNesting(body);
+  let payload: string;
+  try {
+    payload = JSON.stringify(body);
+  } catch {
+    throw new Error("Payload rejected: not JSON serializable");
+  }
+  if (typeof payload !== "string") {
+    throw new Error("Payload rejected: not JSON serializable");
+  }
+  if (Buffer.byteLength(payload, "utf8") > MAX_PAYLOAD_BYTES) {
+    throw new Error(`Payload rejected: larger than ${MAX_PAYLOAD_BYTES} bytes`);
+  }
+  return payload;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -554,10 +683,13 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
-  } catch {
+    const parsed: unknown = JSON.parse(text);
+    assertNoPrototypePollution(parsed);
+    return parsed;
+  } catch (error) {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      const reason = error instanceof Error ? redactSecrets(error.message) : "invalid JSON";
+      throw new ApiError(`Malformed JSON response: ${reason}`, status, text);
     }
     return text;
   }
@@ -579,6 +711,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private inflightToken: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -601,7 +734,15 @@ export class OrchidClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username || base.password) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
+    assertNoPrototypePollution(pathParams);
+    assertNoPrototypePollution(query);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      if (!Object.hasOwn(pathParams, key)) {
+        throw new Error(`Missing required path parameter: ${key}`);
+      }
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
@@ -614,9 +755,14 @@ export class OrchidClient {
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    const baseSegments = basePath.split("/").filter(Boolean).length;
+    const expectedSegments = baseSegments + relative.split("/").filter(Boolean).length;
+    if (url.pathname.split("/").filter(Boolean).length !== expectedSegments) {
+      throw new Error("URL path traversal detected (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(key, value));
       }
     }
     return url;
@@ -874,11 +1020,23 @@ export class OrchidClient {
     };
   }
 
+  /** Resolve the bearer token once per in-flight refresh (mutex against token races). */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    const source = this.accessToken;
+    if (typeof source !== "function") {
+      return source;
     }
-    return this.accessToken;
+    if (this.inflightToken === null) {
+      const pending = (async (): Promise<string | undefined> => {
+        try {
+          return await source();
+        } finally {
+          this.inflightToken = null;
+        }
+      })();
+      this.inflightToken = pending;
+    }
+    return this.inflightToken;
   }
 
   private async request<T>(
@@ -903,7 +1061,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         const token = await this.resolveToken();
@@ -913,7 +1071,7 @@ export class OrchidClient {
         let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = serializeBody(body);
         }
 
         const response = await this.fetchFn(url, {
@@ -942,7 +1100,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error ? new Error(redactSecrets(error.message)) : error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -950,7 +1108,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }

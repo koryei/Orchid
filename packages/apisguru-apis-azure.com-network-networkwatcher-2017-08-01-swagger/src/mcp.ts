@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  assertNoPrototypePollution,
+  redactSecrets,
   type ClientOptions,
   type ConnectivityInformation,
   type ConnectivityParameters,
@@ -61,10 +63,44 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-networkwatcher-2017-08-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Hard limits that keep hostile MCP inputs from exhausting memory or the stack. */
+export const MCP_LIMITS = {
+  text: 2048,
+  id: 512,
+  segment: 128,
+  tags: 32,
+  tagValue: 256,
+  filters: 16,
+  inputBytes: 65_536,
+  inputDepth: 32,
+  inputNodes: 2_000,
+  errorText: 500,
+} as const;
+
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\r\n]/;
+
 const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
 const WATCHER = `${WATCHERS}/{networkWatcherName}`;
 const CAPTURES = `${WATCHER}/packetCaptures`;
 const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
+
+/** Reject control characters (CRLF injection) and anything longer than `max`. */
+function text(max: number = MCP_LIMITS.text) {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), "Control characters are not allowed");
+}
+
+/** A single URL path segment: no separators, no traversal, no control characters. */
+function pathSegment(max: number) {
+  return text(max).refine(
+    (value) => !value.includes("..") && !/[/\\]/.test(value),
+    "Unsafe path segment"
+  );
+}
 
 const subscriptionIdSchema = z
   .string()
@@ -80,31 +116,33 @@ const resourceGroupNameSchema = z
   .regex(/^[-\w.()]+$/)
   .describe("The name of the resource group.");
 
-const networkWatcherNameSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .describe("The name of the network watcher.");
+const networkWatcherNameSchema = pathSegment(80).describe("The name of the network watcher.");
 
-const packetCaptureNameSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .describe("The name of the packet capture session.");
+const packetCaptureNameSchema = pathSegment(80).describe("The name of the packet capture session.");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2017-08-01).");
 
-const resourceIdSchema = z.string().min(1).describe("The Azure resource identifier.");
+const resourceIdSchema = text(MCP_LIMITS.id).describe("The Azure resource identifier.");
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags.");
+const tagsSchema = z
+  .record(z.string().max(MCP_LIMITS.tagValue))
+  .refine(
+    (tags) =>
+      Object.keys(tags).length <= MCP_LIMITS.tags && !Object.keys(tags).some((key) => POLLUTION_KEYS.has(key)),
+    "Unsafe or too many tags"
+  )
+  .optional()
+  .describe("Resource tags.");
 
 const networkWatcherBodySchema = z
   .object({
-    location: z.string().optional().describe("Resource location."),
+    location: z.string().max(64).optional().describe("Resource location."),
     tags: tagsSchema,
     properties: z
       .object({
@@ -117,7 +155,7 @@ const networkWatcherBodySchema = z
 
 const retentionPolicySchema = z
   .object({
-    days: z.number().int().min(0).optional(),
+    days: z.number().int().min(0).max(365).optional(),
     enabled: z.boolean().optional(),
   })
   .strict();
@@ -143,18 +181,20 @@ const flowLogStatusSchema = z
   })
   .strict();
 
+const portSchema = z.number().int().min(0).max(65535);
+
 const connectivitySourceSchema = z
   .object({
     resourceId: resourceIdSchema.describe("The ID of the resource from which connectivity is initiated."),
-    port: z.number().int().min(0).max(65535).optional(),
+    port: portSchema.optional(),
   })
   .strict();
 
 const connectivityDestinationSchema = z
   .object({
-    address: z.string().optional().describe("The IP address or URI of the connection target."),
-    port: z.number().int().min(0).max(65535).optional(),
-    resourceId: z.string().optional().describe("The ID of the resource to connect to."),
+    address: text(MCP_LIMITS.segment).optional().describe("The IP address or URI of the connection target."),
+    port: portSchema.optional(),
+    resourceId: text(MCP_LIMITS.id).optional().describe("The ID of the resource to connect to."),
   })
   .strict();
 
@@ -170,38 +210,38 @@ const verificationIPFlowSchema = z
     targetResourceId: resourceIdSchema,
     direction: z.enum(["Inbound", "Outbound"]),
     protocol: z.enum(["TCP", "UDP"]),
-    localPort: z.string().min(1),
-    remotePort: z.string().min(1),
-    localIPAddress: z.string().min(1),
-    remoteIPAddress: z.string().min(1),
-    targetNicResourceId: z.string().optional(),
+    localPort: text(16),
+    remotePort: text(16),
+    localIPAddress: text(64),
+    remoteIPAddress: text(64),
+    targetNicResourceId: text(MCP_LIMITS.id).optional(),
   })
   .strict();
 
 const nextHopSchema = z
   .object({
     targetResourceId: resourceIdSchema,
-    sourceIPAddress: z.string().min(1),
-    destinationIPAddress: z.string().min(1),
-    targetNicResourceId: z.string().optional(),
+    sourceIPAddress: text(64),
+    destinationIPAddress: text(64),
+    targetNicResourceId: text(MCP_LIMITS.id).optional(),
   })
   .strict();
 
 const packetCaptureFilterSchema = z
   .object({
     protocol: z.enum(["TCP", "UDP", "Any"]).optional(),
-    localIPAddress: z.string().optional(),
-    localPort: z.string().optional(),
-    remoteIPAddress: z.string().optional(),
-    remotePort: z.string().optional(),
+    localIPAddress: text(64).optional(),
+    localPort: text(16).optional(),
+    remoteIPAddress: text(64).optional(),
+    remotePort: text(16).optional(),
   })
   .strict();
 
 const storageLocationSchema = z
   .object({
-    storageId: z.string().optional(),
-    storagePath: z.string().optional(),
-    filePath: z.string().optional(),
+    storageId: text(MCP_LIMITS.id).optional(),
+    storagePath: text(MCP_LIMITS.text).optional(),
+    filePath: text(MCP_LIMITS.text).optional(),
   })
   .strict();
 
@@ -212,7 +252,7 @@ const packetCaptureParametersSchema = z
     totalBytesPerSession: z.number().int().min(0).optional(),
     timeLimitInSeconds: z.number().int().min(0).optional(),
     storageLocation: storageLocationSchema,
-    filters: z.array(packetCaptureFilterSchema).optional(),
+    filters: z.array(packetCaptureFilterSchema).max(MCP_LIMITS.filters).optional(),
   })
   .strict();
 
@@ -236,7 +276,7 @@ const securityGroupViewSchema = z
 
 const topologySchema = z
   .object({
-    targetResourceGroupName: z.string().min(1).describe("Resource group to perform topology on."),
+    targetResourceGroupName: pathSegment(90).describe("Resource group to perform topology on."),
   })
   .strict();
 
@@ -246,7 +286,7 @@ const troubleshootingSchema = z
     properties: z
       .object({
         storageId: resourceIdSchema,
-        storagePath: z.string().min(1),
+        storagePath: text(MCP_LIMITS.text),
       })
       .strict(),
   })
@@ -290,13 +330,43 @@ function withBody<Schema extends z.ZodTypeAny>(base: z.ZodObject<z.ZodRawShape>,
   return base.extend({ body });
 }
 
+/**
+ * Bound the shape of hostile input before Zod ever walks it: rejects
+ * prototype-pollution keys, pathological nesting and oversized payloads.
+ */
+export function guardInput(input: unknown): void {
+  assertNoPrototypePollution(input);
+  const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 1 }];
+  let visited = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    visited += 1;
+    if (visited > MCP_LIMITS.inputNodes || entry.depth > MCP_LIMITS.inputDepth) {
+      throw new Error("Input rejected: too large or too deeply nested");
+    }
+    if (entry.node !== null && typeof entry.node === "object") {
+      for (const child of Object.values(entry.node)) {
+        stack.push({ node: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+  const serialized = JSON.stringify(input);
+  if (typeof serialized === "string" && serialized.length > MCP_LIMITS.inputBytes) {
+    throw new Error("Input rejected: payload too large");
+  }
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw).slice(0, MCP_LIMITS.errorText);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -311,6 +381,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    guardInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -725,7 +796,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name).slice(0, 64)}` }], isError: true };
       }
       return tool.handler(input);
     },
