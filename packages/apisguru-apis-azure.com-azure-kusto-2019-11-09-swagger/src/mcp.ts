@@ -1,3 +1,11 @@
+/**
+ * Semantic MCP server for the Kusto Management API.
+ *
+ * Every tool is built from one compact row: a strict Zod schema derived from
+ * the path parameters plus a handler bound to the SDK client. Schemas cap
+ * string lengths and reject traversal payloads, and every input is checked for
+ * prototype-pollution keys and denormalised JSON before it is parsed.
+ */
 import { z } from "zod";
 import {
   ApiError,
@@ -12,6 +20,7 @@ import {
   type DatabasePrincipalList,
   type JsonObject,
 } from "./client";
+import { assertSafeJson, redact, segmentSafetyError } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -47,6 +56,7 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-azure-kusto-2019-11-09-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_NAME_LENGTH = 128;
 
 const CLUSTERS_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters";
@@ -62,19 +72,23 @@ const DB_PRINCIPAL_ASSIGNMENT_PATH = `${DB_PRINCIPAL_ASSIGNMENTS_PATH}/{principa
 const CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH = `${CLUSTER_PATH}/principalAssignments`;
 const CLUSTER_PRINCIPAL_ASSIGNMENT_PATH = `${CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH}/{principalAssignmentName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Gets subscription credentials which uniquely identify Microsoft Azure subscription.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group containing the Kusto cluster.");
-const clusterNameSchema = z.string().min(1).describe("The name of the Kusto cluster.");
-const databaseNameSchema = z.string().min(1).describe("The name of the database in the Kusto cluster.");
-const dataConnectionNameSchema = z.string().min(1).describe("The name of the data connection.");
-const attachedDatabaseConfigurationNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the attached database configuration.");
-const principalAssignmentNameSchema = z.string().min(1).describe("The name of the Kusto principalAssignment.");
+/** A single URL path segment: bounded, and free of traversal/CRLF payloads. */
+const segment = (description: string) =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => segmentSafetyError(value) === null, { message: "Unsafe path parameter" })
+    .describe(description);
+
+const subscriptionIdSchema = segment("Gets subscription credentials which uniquely identify Microsoft Azure subscription.");
+const resourceGroupNameSchema = segment("The name of the resource group containing the Kusto cluster.");
+const clusterNameSchema = segment("The name of the Kusto cluster.");
+const databaseNameSchema = segment("The name of the database in the Kusto cluster.");
+const dataConnectionNameSchema = segment("The name of the data connection.");
+const attachedDatabaseConfigurationNameSchema = segment("The name of the attached database configuration.");
+const principalAssignmentNameSchema = segment("The name of the Kusto principalAssignment.");
+const locationSchema = segment("Azure location.");
 const bodySchema = z.record(z.unknown()).describe("ARM resource payload sent as the JSON request body.");
 
 const subscriptionScopeSchema = z.object({ subscriptionId: subscriptionIdSchema }).strict();
@@ -131,80 +145,29 @@ const databasePrincipalAssignmentScopeSchema = z
   })
   .strict();
 
-const subscriptionBodySchema = z.object({ subscriptionId: subscriptionIdSchema, body: bodySchema }).strict();
 const locationBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    location: z.string().min(1).describe("Azure location."),
-    body: bodySchema,
-  })
+  .object({ subscriptionId: subscriptionIdSchema, location: locationSchema, body: bodySchema })
   .strict();
-const clusterBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    body: bodySchema,
-  })
+const clusterBodySchema = clusterScopeSchema.extend({ body: bodySchema }).strict();
+const attachedDatabaseConfigurationBodySchema = attachedDatabaseConfigurationScopeSchema
+  .extend({ body: bodySchema })
   .strict();
-const attachedDatabaseConfigurationBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    attachedDatabaseConfigurationName: attachedDatabaseConfigurationNameSchema,
-    body: bodySchema,
-  })
+const databaseBodySchema = databaseScopeSchema.extend({ body: bodySchema }).strict();
+const dataConnectionBodySchema = dataConnectionScopeSchema.extend({ body: bodySchema }).strict();
+const clusterPrincipalAssignmentBodySchema = clusterPrincipalAssignmentScopeSchema
+  .extend({ body: bodySchema })
   .strict();
-const databaseBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    databaseName: databaseNameSchema,
-    body: bodySchema,
-  })
-  .strict();
-const dataConnectionBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    databaseName: databaseNameSchema,
-    dataConnectionName: dataConnectionNameSchema,
-    body: bodySchema,
-  })
-  .strict();
-const clusterPrincipalAssignmentBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    principalAssignmentName: principalAssignmentNameSchema,
-    body: bodySchema,
-  })
-  .strict();
-const databasePrincipalAssignmentBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    clusterName: clusterNameSchema,
-    databaseName: databaseNameSchema,
-    principalAssignmentName: principalAssignmentNameSchema,
-    body: bodySchema,
-  })
+const databasePrincipalAssignmentBodySchema = databasePrincipalAssignmentScopeSchema
+  .extend({ body: bodySchema })
   .strict();
 const followerDatabaseSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     clusterName: clusterNameSchema,
-    clusterResourceId: z.string().min(1).describe("Resource id of the cluster that follows a database owned by this cluster."),
-    attachedDatabaseConfigurationName: z
-      .string()
-      .min(1)
-      .describe("Resource name of the attached database configuration in the follower cluster."),
-    databaseName: z.string().min(1).optional().describe("The database name owned by this cluster that was followed."),
+    clusterResourceId: z.string().min(1).max(2048).describe("Resource id of the follower cluster."),
+    attachedDatabaseConfigurationName: segment("Attached database configuration in the follower cluster."),
+    databaseName: segment("The database name owned by this cluster that was followed.").optional(),
   })
   .strict();
 const emptySchema = z.object({}).strict();
@@ -215,7 +178,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -223,11 +187,16 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
+async function run<Schema extends z.ZodTypeAny>(
   schema: Schema,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: z.infer<Schema>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJson(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -241,6 +210,26 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
+function define<Schema extends z.ZodTypeAny>(
+  name: string,
+  description: string,
+  method: string,
+  path: string,
+  operationId: string,
+  inputSchema: Schema,
+  execute: (parsed: z.infer<Schema>) => Promise<unknown>
+): McpTool<Schema> {
+  return {
+    name,
+    description,
+    method,
+    path,
+    operationId,
+    inputSchema,
+    handler: (input) => run(inputSchema, input, execute),
+  };
+}
+
 function asBody<T>(value: JsonObject): T {
   return value as unknown as T;
 }
@@ -248,475 +237,62 @@ function asBody<T>(value: JsonObject): T {
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   return [
-    {
-      name: "operations_list",
-      description: "Lists available operations for the Microsoft.Kusto provider.",
-      method: "GET",
-      path: "/providers/Microsoft.Kusto/operations",
-      operationId: "Operations_List",
-      inputSchema: emptySchema,
-      handler: (input) => run(emptySchema, input, () => client.operationsList()),
-    },
-    {
-      name: "clusters_list",
-      description: "Lists all Kusto clusters within a subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters",
-      operationId: "Clusters_List",
-      inputSchema: subscriptionScopeSchema,
-      handler: (input) => run(subscriptionScopeSchema, input, (p) => client.clustersList(p)),
-    },
-    {
-      name: "clusters_check_name_availability",
-      description: "Checks that the cluster name is valid and is not already in use.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
-      operationId: "Clusters_CheckNameAvailability",
-      inputSchema: locationBodySchema,
-      handler: (input) => run(locationBodySchema, input, (p) => client.clustersCheckNameAvailability(p)),
-    },
-    {
-      name: "clusters_list_skus",
-      description: "Lists eligible SKUs for the Kusto resource provider.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus",
-      operationId: "Clusters_ListSkus",
-      inputSchema: subscriptionScopeSchema,
-      handler: (input) => run(subscriptionScopeSchema, input, (p) => client.clustersListSkus(p)),
-    },
-    {
-      name: "clusters_list_by_resource_group",
-      description: "Lists all Kusto clusters within a resource group.",
-      method: "GET",
-      path: CLUSTERS_PATH,
-      operationId: "Clusters_ListByResourceGroup",
-      inputSchema: resourceGroupScopeSchema,
-      handler: (input) => run(resourceGroupScopeSchema, input, (p) => client.clustersListByResourceGroup(p)),
-    },
-    {
-      name: "clusters_delete",
-      description: "Deletes a Kusto cluster.",
-      method: "DELETE",
-      path: CLUSTER_PATH,
-      operationId: "Clusters_Delete",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersDelete(p)),
-    },
-    {
-      name: "clusters_get",
-      description: "Gets a Kusto cluster.",
-      method: "GET",
-      path: CLUSTER_PATH,
-      operationId: "Clusters_Get",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersGet(p)),
-    },
-    {
-      name: "clusters_update",
-      description: "Updates a Kusto cluster with the supplied ARM resource payload.",
-      method: "PATCH",
-      path: CLUSTER_PATH,
-      operationId: "Clusters_Update",
-      inputSchema: clusterBodySchema,
-      handler: (input) =>
-        run(clusterBodySchema, input, (p) => client.clustersUpdate({ ...p, body: asBody<Cluster>(p.body) })),
-    },
-    {
-      name: "clusters_create_or_update",
-      description: "Creates or updates a Kusto cluster.",
-      method: "PUT",
-      path: CLUSTER_PATH,
-      operationId: "Clusters_CreateOrUpdate",
-      inputSchema: clusterBodySchema,
-      handler: (input) =>
-        run(clusterBodySchema, input, (p) => client.clustersCreateOrUpdate({ ...p, body: asBody<Cluster>(p.body) })),
-    },
-    {
-      name: "attached_database_configurations_list_by_cluster",
-      description: "Returns the list of attached database configurations of the given Kusto cluster.",
-      method: "GET",
-      path: ATTACHED_CONFIGS_PATH,
-      operationId: "AttachedDatabaseConfigurations_ListByCluster",
-      inputSchema: clusterScopeSchema,
-      handler: (input) =>
-        run(clusterScopeSchema, input, (p) => client.attachedDatabaseConfigurationsListByCluster(p)),
-    },
-    {
-      name: "attached_database_configurations_delete",
-      description: "Deletes the attached database configuration with the given name.",
-      method: "DELETE",
-      path: ATTACHED_CONFIG_PATH,
-      operationId: "AttachedDatabaseConfigurations_Delete",
-      inputSchema: attachedDatabaseConfigurationScopeSchema,
-      handler: (input) =>
-        run(attachedDatabaseConfigurationScopeSchema, input, (p) =>
-          client.attachedDatabaseConfigurationsDelete(p)
-        ),
-    },
-    {
-      name: "attached_database_configurations_get",
-      description: "Returns an attached database configuration.",
-      method: "GET",
-      path: ATTACHED_CONFIG_PATH,
-      operationId: "AttachedDatabaseConfigurations_Get",
-      inputSchema: attachedDatabaseConfigurationScopeSchema,
-      handler: (input) =>
-        run(attachedDatabaseConfigurationScopeSchema, input, (p) => client.attachedDatabaseConfigurationsGet(p)),
-    },
-    {
-      name: "attached_database_configurations_create_or_update",
-      description: "Creates or updates an attached database configuration.",
-      method: "PUT",
-      path: ATTACHED_CONFIG_PATH,
-      operationId: "AttachedDatabaseConfigurations_CreateOrUpdate",
-      inputSchema: attachedDatabaseConfigurationBodySchema,
-      handler: (input) =>
-        run(attachedDatabaseConfigurationBodySchema, input, (p) =>
-          client.attachedDatabaseConfigurationsCreateOrUpdate({
-            ...p,
-            body: asBody<AttachedDatabaseConfiguration>(p.body),
-          })
-        ),
-    },
-    {
-      name: "databases_check_name_availability",
-      description: "Checks that the database name is valid and is not already in use.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/checkNameAvailability`,
-      operationId: "Databases_CheckNameAvailability",
-      inputSchema: clusterBodySchema,
-      handler: (input) => run(clusterBodySchema, input, (p) => client.databasesCheckNameAvailability(p)),
-    },
-    {
-      name: "cluster_principal_assignments_check_name_availability",
-      description: "Checks that the principal assignment name is valid and is not already in use.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/checkPrincipalAssignmentNameAvailability`,
-      operationId: "ClusterPrincipalAssignments_CheckNameAvailability",
-      inputSchema: clusterBodySchema,
-      handler: (input) =>
-        run(clusterBodySchema, input, (p) => client.clusterPrincipalAssignmentsCheckNameAvailability(p)),
-    },
-    {
-      name: "databases_list_by_cluster",
-      description: "Returns the list of databases of the given Kusto cluster.",
-      method: "GET",
-      path: DATABASES_PATH,
-      operationId: "Databases_ListByCluster",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.databasesListByCluster(p)),
-    },
-    {
-      name: "databases_delete",
-      description: "Deletes the database with the given name.",
-      method: "DELETE",
-      path: DATABASE_PATH,
-      operationId: "Databases_Delete",
-      inputSchema: databaseScopeSchema,
-      handler: (input) => run(databaseScopeSchema, input, (p) => client.databasesDelete(p)),
-    },
-    {
-      name: "databases_get",
-      description: "Returns a database.",
-      method: "GET",
-      path: DATABASE_PATH,
-      operationId: "Databases_Get",
-      inputSchema: databaseScopeSchema,
-      handler: (input) => run(databaseScopeSchema, input, (p) => client.databasesGet(p)),
-    },
-    {
-      name: "databases_update",
-      description: "Updates a database.",
-      method: "PATCH",
-      path: DATABASE_PATH,
-      operationId: "Databases_Update",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) => client.databasesUpdate({ ...p, body: asBody<Database>(p.body) })),
-    },
-    {
-      name: "databases_create_or_update",
-      description: "Creates or updates a database.",
-      method: "PUT",
-      path: DATABASE_PATH,
-      operationId: "Databases_CreateOrUpdate",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) =>
-          client.databasesCreateOrUpdate({ ...p, body: asBody<Database>(p.body) })
-        ),
-    },
-    {
-      name: "databases_add_principals",
-      description: "Add Database principals permissions.",
-      method: "POST",
-      path: `${DATABASE_PATH}/addPrincipals`,
-      operationId: "Databases_AddPrincipals",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) =>
-          client.databasesAddPrincipals({ ...p, body: asBody<DatabasePrincipalList>(p.body) })
-        ),
-    },
-    {
-      name: "data_connections_check_name_availability",
-      description: "Checks that the data connection name is valid and is not already in use.",
-      method: "POST",
-      path: `${DATABASE_PATH}/checkNameAvailability`,
-      operationId: "DataConnections_CheckNameAvailability",
-      inputSchema: databaseBodySchema,
-      handler: (input) => run(databaseBodySchema, input, (p) => client.dataConnectionsCheckNameAvailability(p)),
-    },
-    {
-      name: "database_principal_assignments_check_name_availability",
-      description: "Checks that the database principal assignment is valid and is not already in use.",
-      method: "POST",
-      path: `${DATABASE_PATH}/checkPrincipalAssignmentNameAvailability`,
-      operationId: "DatabasePrincipalAssignments_CheckNameAvailability",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) =>
-          client.databasePrincipalAssignmentsCheckNameAvailability(p)
-        ),
-    },
-    {
-      name: "data_connections_data_connection_validation",
-      description: "Checks that the data connection parameters are valid.",
-      method: "POST",
-      path: `${DATABASE_PATH}/dataConnectionValidation`,
-      operationId: "DataConnections_dataConnectionValidation",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) => client.dataConnectionsDataConnectionValidation(p)),
-    },
-    {
-      name: "data_connections_list_by_database",
-      description: "Returns the list of data connections of the given Kusto database.",
-      method: "GET",
-      path: DATA_CONNECTIONS_PATH,
-      operationId: "DataConnections_ListByDatabase",
-      inputSchema: databaseScopeSchema,
-      handler: (input) => run(databaseScopeSchema, input, (p) => client.dataConnectionsListByDatabase(p)),
-    },
-    {
-      name: "data_connections_delete",
-      description: "Deletes the data connection with the given name.",
-      method: "DELETE",
-      path: DATA_CONNECTION_PATH,
-      operationId: "DataConnections_Delete",
-      inputSchema: dataConnectionScopeSchema,
-      handler: (input) => run(dataConnectionScopeSchema, input, (p) => client.dataConnectionsDelete(p)),
-    },
-    {
-      name: "data_connections_get",
-      description: "Returns a data connection.",
-      method: "GET",
-      path: DATA_CONNECTION_PATH,
-      operationId: "DataConnections_Get",
-      inputSchema: dataConnectionScopeSchema,
-      handler: (input) => run(dataConnectionScopeSchema, input, (p) => client.dataConnectionsGet(p)),
-    },
-    {
-      name: "data_connections_update",
-      description: "Updates a data connection.",
-      method: "PATCH",
-      path: DATA_CONNECTION_PATH,
-      operationId: "DataConnections_Update",
-      inputSchema: dataConnectionBodySchema,
-      handler: (input) =>
-        run(dataConnectionBodySchema, input, (p) =>
-          client.dataConnectionsUpdate({ ...p, body: asBody<DataConnection>(p.body) })
-        ),
-    },
-    {
-      name: "data_connections_create_or_update",
-      description: "Creates or updates a data connection.",
-      method: "PUT",
-      path: DATA_CONNECTION_PATH,
-      operationId: "DataConnections_CreateOrUpdate",
-      inputSchema: dataConnectionBodySchema,
-      handler: (input) =>
-        run(dataConnectionBodySchema, input, (p) =>
-          client.dataConnectionsCreateOrUpdate({ ...p, body: asBody<DataConnection>(p.body) })
-        ),
-    },
-    {
-      name: "databases_list_principals",
-      description: "Returns a list of database principals of the given Kusto cluster and database.",
-      method: "POST",
-      path: `${DATABASE_PATH}/listPrincipals`,
-      operationId: "Databases_ListPrincipals",
-      inputSchema: databaseScopeSchema,
-      handler: (input) => run(databaseScopeSchema, input, (p) => client.databasesListPrincipals(p)),
-    },
-    {
-      name: "database_principal_assignments_list",
-      description: "Lists all Kusto cluster database principalAssignments.",
-      method: "GET",
-      path: DB_PRINCIPAL_ASSIGNMENTS_PATH,
-      operationId: "DatabasePrincipalAssignments_List",
-      inputSchema: databaseScopeSchema,
-      handler: (input) => run(databaseScopeSchema, input, (p) => client.databasePrincipalAssignmentsList(p)),
-    },
-    {
-      name: "database_principal_assignments_delete",
-      description: "Deletes a Kusto principalAssignment.",
-      method: "DELETE",
-      path: DB_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "DatabasePrincipalAssignments_Delete",
-      inputSchema: databasePrincipalAssignmentScopeSchema,
-      handler: (input) =>
-        run(databasePrincipalAssignmentScopeSchema, input, (p) =>
-          client.databasePrincipalAssignmentsDelete(p)
-        ),
-    },
-    {
-      name: "database_principal_assignments_get",
-      description: "Gets a Kusto cluster database principalAssignment.",
-      method: "GET",
-      path: DB_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "DatabasePrincipalAssignments_Get",
-      inputSchema: databasePrincipalAssignmentScopeSchema,
-      handler: (input) =>
-        run(databasePrincipalAssignmentScopeSchema, input, (p) => client.databasePrincipalAssignmentsGet(p)),
-    },
-    {
-      name: "database_principal_assignments_create_or_update",
-      description: "Creates a Kusto cluster database principalAssignment.",
-      method: "PUT",
-      path: DB_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "DatabasePrincipalAssignments_CreateOrUpdate",
-      inputSchema: databasePrincipalAssignmentBodySchema,
-      handler: (input) =>
-        run(databasePrincipalAssignmentBodySchema, input, (p) =>
-          client.databasePrincipalAssignmentsCreateOrUpdate({
-            ...p,
-            body: asBody<DatabasePrincipalAssignment>(p.body),
-          })
-        ),
-    },
-    {
-      name: "databases_remove_principals",
-      description: "Remove Database principals permissions.",
-      method: "POST",
-      path: `${DATABASE_PATH}/removePrincipals`,
-      operationId: "Databases_RemovePrincipals",
-      inputSchema: databaseBodySchema,
-      handler: (input) =>
-        run(databaseBodySchema, input, (p) =>
-          client.databasesRemovePrincipals({ ...p, body: asBody<DatabasePrincipalList>(p.body) })
-        ),
-    },
-    {
-      name: "clusters_detach_follower_databases",
-      description: "Detaches all followers of a database owned by this cluster.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/detachFollowerDatabases`,
-      operationId: "Clusters_DetachFollowerDatabases",
-      inputSchema: followerDatabaseSchema,
-      handler: (input) =>
-        run(followerDatabaseSchema, input, (p) =>
-          client.clustersDetachFollowerDatabases({
-            subscriptionId: p.subscriptionId,
-            resourceGroupName: p.resourceGroupName,
-            clusterName: p.clusterName,
-            body: {
-              clusterResourceId: p.clusterResourceId,
-              attachedDatabaseConfigurationName: p.attachedDatabaseConfigurationName,
-              databaseName: p.databaseName,
-            },
-          })
-        ),
-    },
-    {
-      name: "clusters_diagnose_virtual_network",
-      description: "Diagnoses network connectivity status for external resources the service depends on.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/diagnoseVirtualNetwork`,
-      operationId: "Clusters_DiagnoseVirtualNetwork",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersDiagnoseVirtualNetwork(p)),
-    },
-    {
-      name: "clusters_list_follower_databases",
-      description: "Returns databases owned by this cluster that were followed by another cluster.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/listFollowerDatabases`,
-      operationId: "Clusters_ListFollowerDatabases",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersListFollowerDatabases(p)),
-    },
-    {
-      name: "cluster_principal_assignments_list",
-      description: "Lists all Kusto cluster principalAssignments.",
-      method: "GET",
-      path: CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH,
-      operationId: "ClusterPrincipalAssignments_List",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clusterPrincipalAssignmentsList(p)),
-    },
-    {
-      name: "cluster_principal_assignments_delete",
-      description: "Deletes a Kusto cluster principalAssignment.",
-      method: "DELETE",
-      path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "ClusterPrincipalAssignments_Delete",
-      inputSchema: clusterPrincipalAssignmentScopeSchema,
-      handler: (input) =>
-        run(clusterPrincipalAssignmentScopeSchema, input, (p) => client.clusterPrincipalAssignmentsDelete(p)),
-    },
-    {
-      name: "cluster_principal_assignments_get",
-      description: "Gets a Kusto cluster principalAssignment.",
-      method: "GET",
-      path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "ClusterPrincipalAssignments_Get",
-      inputSchema: clusterPrincipalAssignmentScopeSchema,
-      handler: (input) =>
-        run(clusterPrincipalAssignmentScopeSchema, input, (p) => client.clusterPrincipalAssignmentsGet(p)),
-    },
-    {
-      name: "cluster_principal_assignments_create_or_update",
-      description: "Creates a Kusto cluster principalAssignment.",
-      method: "PUT",
-      path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH,
-      operationId: "ClusterPrincipalAssignments_CreateOrUpdate",
-      inputSchema: clusterPrincipalAssignmentBodySchema,
-      handler: (input) =>
-        run(clusterPrincipalAssignmentBodySchema, input, (p) =>
-          client.clusterPrincipalAssignmentsCreateOrUpdate({
-            ...p,
-            body: asBody<ClusterPrincipalAssignment>(p.body),
-          })
-        ),
-    },
-    {
-      name: "clusters_list_skus_by_resource",
-      description: "Returns the SKUs available for the provided resource.",
-      method: "GET",
-      path: `${CLUSTER_PATH}/skus`,
-      operationId: "Clusters_ListSkusByResource",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersListSkusByResource(p)),
-    },
-    {
-      name: "clusters_start",
-      description: "Starts a Kusto cluster.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/start`,
-      operationId: "Clusters_Start",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersStart(p)),
-    },
-    {
-      name: "clusters_stop",
-      description: "Stops a Kusto cluster.",
-      method: "POST",
-      path: `${CLUSTER_PATH}/stop`,
-      operationId: "Clusters_Stop",
-      inputSchema: clusterScopeSchema,
-      handler: (input) => run(clusterScopeSchema, input, (p) => client.clustersStop(p)),
-    },
+    define("operations_list", "Lists available operations for the Microsoft.Kusto provider.", "GET", "/providers/Microsoft.Kusto/operations", "Operations_List", emptySchema, () => client.operationsList()),
+    define("clusters_list", "Lists all Kusto clusters within a subscription.", "GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters", "Clusters_List", subscriptionScopeSchema, (p) => client.clustersList(p)),
+    define("clusters_check_name_availability", "Checks that the cluster name is valid and is not already in use.", "POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability", "Clusters_CheckNameAvailability", locationBodySchema, (p) => client.clustersCheckNameAvailability(p)),
+    define("clusters_list_skus", "Lists eligible SKUs for the Kusto resource provider.", "GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus", "Clusters_ListSkus", subscriptionScopeSchema, (p) => client.clustersListSkus(p)),
+    define("clusters_list_by_resource_group", "Lists all Kusto clusters within a resource group.", "GET", CLUSTERS_PATH, "Clusters_ListByResourceGroup", resourceGroupScopeSchema, (p) => client.clustersListByResourceGroup(p)),
+    define("clusters_delete", "Deletes a Kusto cluster.", "DELETE", CLUSTER_PATH, "Clusters_Delete", clusterScopeSchema, (p) => client.clustersDelete(p)),
+    define("clusters_get", "Gets a Kusto cluster.", "GET", CLUSTER_PATH, "Clusters_Get", clusterScopeSchema, (p) => client.clustersGet(p)),
+    define("clusters_update", "Updates a Kusto cluster with the supplied ARM resource payload.", "PATCH", CLUSTER_PATH, "Clusters_Update", clusterBodySchema, (p) => client.clustersUpdate({ ...p, body: asBody<Cluster>(p.body) })),
+    define("clusters_create_or_update", "Creates or updates a Kusto cluster.", "PUT", CLUSTER_PATH, "Clusters_CreateOrUpdate", clusterBodySchema, (p) => client.clustersCreateOrUpdate({ ...p, body: asBody<Cluster>(p.body) })),
+    define("attached_database_configurations_list_by_cluster", "Returns the list of attached database configurations of the given Kusto cluster.", "GET", ATTACHED_CONFIGS_PATH, "AttachedDatabaseConfigurations_ListByCluster", clusterScopeSchema, (p) => client.attachedDatabaseConfigurationsListByCluster(p)),
+    define("attached_database_configurations_delete", "Deletes the attached database configuration with the given name.", "DELETE", ATTACHED_CONFIG_PATH, "AttachedDatabaseConfigurations_Delete", attachedDatabaseConfigurationScopeSchema, (p) => client.attachedDatabaseConfigurationsDelete(p)),
+    define("attached_database_configurations_get", "Returns an attached database configuration.", "GET", ATTACHED_CONFIG_PATH, "AttachedDatabaseConfigurations_Get", attachedDatabaseConfigurationScopeSchema, (p) => client.attachedDatabaseConfigurationsGet(p)),
+    define("attached_database_configurations_create_or_update", "Creates or updates an attached database configuration.", "PUT", ATTACHED_CONFIG_PATH, "AttachedDatabaseConfigurations_CreateOrUpdate", attachedDatabaseConfigurationBodySchema, (p) => client.attachedDatabaseConfigurationsCreateOrUpdate({ ...p, body: asBody<AttachedDatabaseConfiguration>(p.body) })),
+    define("databases_check_name_availability", "Checks that the database name is valid and is not already in use.", "POST", `${CLUSTER_PATH}/checkNameAvailability`, "Databases_CheckNameAvailability", clusterBodySchema, (p) => client.databasesCheckNameAvailability(p)),
+    define("cluster_principal_assignments_check_name_availability", "Checks that the principal assignment name is valid and is not already in use.", "POST", `${CLUSTER_PATH}/checkPrincipalAssignmentNameAvailability`, "ClusterPrincipalAssignments_CheckNameAvailability", clusterBodySchema, (p) => client.clusterPrincipalAssignmentsCheckNameAvailability(p)),
+    define("databases_list_by_cluster", "Returns the list of databases of the given Kusto cluster.", "GET", DATABASES_PATH, "Databases_ListByCluster", clusterScopeSchema, (p) => client.databasesListByCluster(p)),
+    define("databases_delete", "Deletes the database with the given name.", "DELETE", DATABASE_PATH, "Databases_Delete", databaseScopeSchema, (p) => client.databasesDelete(p)),
+    define("databases_get", "Returns a database.", "GET", DATABASE_PATH, "Databases_Get", databaseScopeSchema, (p) => client.databasesGet(p)),
+    define("databases_update", "Updates a database.", "PATCH", DATABASE_PATH, "Databases_Update", databaseBodySchema, (p) => client.databasesUpdate({ ...p, body: asBody<Database>(p.body) })),
+    define("databases_create_or_update", "Creates or updates a database.", "PUT", DATABASE_PATH, "Databases_CreateOrUpdate", databaseBodySchema, (p) => client.databasesCreateOrUpdate({ ...p, body: asBody<Database>(p.body) })),
+    define("databases_add_principals", "Add Database principals permissions.", "POST", `${DATABASE_PATH}/addPrincipals`, "Databases_AddPrincipals", databaseBodySchema, (p) => client.databasesAddPrincipals({ ...p, body: asBody<DatabasePrincipalList>(p.body) })),
+    define("data_connections_check_name_availability", "Checks that the data connection name is valid and is not already in use.", "POST", `${DATABASE_PATH}/checkNameAvailability`, "DataConnections_CheckNameAvailability", databaseBodySchema, (p) => client.dataConnectionsCheckNameAvailability(p)),
+    define("database_principal_assignments_check_name_availability", "Checks that the database principal assignment is valid and is not already in use.", "POST", `${DATABASE_PATH}/checkPrincipalAssignmentNameAvailability`, "DatabasePrincipalAssignments_CheckNameAvailability", databaseBodySchema, (p) => client.databasePrincipalAssignmentsCheckNameAvailability(p)),
+    define("data_connections_data_connection_validation", "Checks that the data connection parameters are valid.", "POST", `${DATABASE_PATH}/dataConnectionValidation`, "DataConnections_dataConnectionValidation", databaseBodySchema, (p) => client.dataConnectionsDataConnectionValidation(p)),
+    define("data_connections_list_by_database", "Returns the list of data connections of the given Kusto database.", "GET", DATA_CONNECTIONS_PATH, "DataConnections_ListByDatabase", databaseScopeSchema, (p) => client.dataConnectionsListByDatabase(p)),
+    define("data_connections_delete", "Deletes the data connection with the given name.", "DELETE", DATA_CONNECTION_PATH, "DataConnections_Delete", dataConnectionScopeSchema, (p) => client.dataConnectionsDelete(p)),
+    define("data_connections_get", "Returns a data connection.", "GET", DATA_CONNECTION_PATH, "DataConnections_Get", dataConnectionScopeSchema, (p) => client.dataConnectionsGet(p)),
+    define("data_connections_update", "Updates a data connection.", "PATCH", DATA_CONNECTION_PATH, "DataConnections_Update", dataConnectionBodySchema, (p) => client.dataConnectionsUpdate({ ...p, body: asBody<DataConnection>(p.body) })),
+    define("data_connections_create_or_update", "Creates or updates a data connection.", "PUT", DATA_CONNECTION_PATH, "DataConnections_CreateOrUpdate", dataConnectionBodySchema, (p) => client.dataConnectionsCreateOrUpdate({ ...p, body: asBody<DataConnection>(p.body) })),
+    define("databases_list_principals", "Returns a list of database principals of the given Kusto cluster and database.", "POST", `${DATABASE_PATH}/listPrincipals`, "Databases_ListPrincipals", databaseScopeSchema, (p) => client.databasesListPrincipals(p)),
+    define("database_principal_assignments_list", "Lists all Kusto cluster database principalAssignments.", "GET", DB_PRINCIPAL_ASSIGNMENTS_PATH, "DatabasePrincipalAssignments_List", databaseScopeSchema, (p) => client.databasePrincipalAssignmentsList(p)),
+    define("database_principal_assignments_delete", "Deletes a Kusto principalAssignment.", "DELETE", DB_PRINCIPAL_ASSIGNMENT_PATH, "DatabasePrincipalAssignments_Delete", databasePrincipalAssignmentScopeSchema, (p) => client.databasePrincipalAssignmentsDelete(p)),
+    define("database_principal_assignments_get", "Gets a Kusto cluster database principalAssignment.", "GET", DB_PRINCIPAL_ASSIGNMENT_PATH, "DatabasePrincipalAssignments_Get", databasePrincipalAssignmentScopeSchema, (p) => client.databasePrincipalAssignmentsGet(p)),
+    define("database_principal_assignments_create_or_update", "Creates a Kusto cluster database principalAssignment.", "PUT", DB_PRINCIPAL_ASSIGNMENT_PATH, "DatabasePrincipalAssignments_CreateOrUpdate", databasePrincipalAssignmentBodySchema, (p) => client.databasePrincipalAssignmentsCreateOrUpdate({ ...p, body: asBody<DatabasePrincipalAssignment>(p.body) })),
+    define("databases_remove_principals", "Remove Database principals permissions.", "POST", `${DATABASE_PATH}/removePrincipals`, "Databases_RemovePrincipals", databaseBodySchema, (p) => client.databasesRemovePrincipals({ ...p, body: asBody<DatabasePrincipalList>(p.body) })),
+    define("clusters_detach_follower_databases", "Detaches all followers of a database owned by this cluster.", "POST", `${CLUSTER_PATH}/detachFollowerDatabases`, "Clusters_DetachFollowerDatabases", followerDatabaseSchema, (p) =>
+      client.clustersDetachFollowerDatabases({
+        subscriptionId: p.subscriptionId,
+        resourceGroupName: p.resourceGroupName,
+        clusterName: p.clusterName,
+        body: {
+          clusterResourceId: p.clusterResourceId,
+          attachedDatabaseConfigurationName: p.attachedDatabaseConfigurationName,
+          databaseName: p.databaseName,
+        },
+      })
+    ),
+    define("clusters_diagnose_virtual_network", "Diagnoses network connectivity status for external resources the service depends on.", "POST", `${CLUSTER_PATH}/diagnoseVirtualNetwork`, "Clusters_DiagnoseVirtualNetwork", clusterScopeSchema, (p) => client.clustersDiagnoseVirtualNetwork(p)),
+    define("clusters_list_follower_databases", "Returns databases owned by this cluster that were followed by another cluster.", "POST", `${CLUSTER_PATH}/listFollowerDatabases`, "Clusters_ListFollowerDatabases", clusterScopeSchema, (p) => client.clustersListFollowerDatabases(p)),
+    define("cluster_principal_assignments_list", "Lists all Kusto cluster principalAssignments.", "GET", CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH, "ClusterPrincipalAssignments_List", clusterScopeSchema, (p) => client.clusterPrincipalAssignmentsList(p)),
+    define("cluster_principal_assignments_delete", "Deletes a Kusto cluster principalAssignment.", "DELETE", CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, "ClusterPrincipalAssignments_Delete", clusterPrincipalAssignmentScopeSchema, (p) => client.clusterPrincipalAssignmentsDelete(p)),
+    define("cluster_principal_assignments_get", "Gets a Kusto cluster principalAssignment.", "GET", CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, "ClusterPrincipalAssignments_Get", clusterPrincipalAssignmentScopeSchema, (p) => client.clusterPrincipalAssignmentsGet(p)),
+    define("cluster_principal_assignments_create_or_update", "Creates a Kusto cluster principalAssignment.", "PUT", CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, "ClusterPrincipalAssignments_CreateOrUpdate", clusterPrincipalAssignmentBodySchema, (p) => client.clusterPrincipalAssignmentsCreateOrUpdate({ ...p, body: asBody<ClusterPrincipalAssignment>(p.body) })),
+    define("clusters_list_skus_by_resource", "Returns the SKUs available for the provided resource.", "GET", `${CLUSTER_PATH}/skus`, "Clusters_ListSkusByResource", clusterScopeSchema, (p) => client.clustersListSkusByResource(p)),
+    define("clusters_start", "Starts a Kusto cluster.", "POST", `${CLUSTER_PATH}/start`, "Clusters_Start", clusterScopeSchema, (p) => client.clustersStart(p)),
+    define("clusters_stop", "Stops a Kusto cluster.", "POST", `${CLUSTER_PATH}/stop`, "Clusters_Stop", clusterScopeSchema, (p) => client.clustersStop(p)),
   ];
 }
 
@@ -736,7 +312,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

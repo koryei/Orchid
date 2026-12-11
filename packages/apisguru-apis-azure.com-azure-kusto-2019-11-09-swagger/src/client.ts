@@ -5,6 +5,18 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertApiVersion,
+  assertHeaderName,
+  assertHeaderValue,
+  assertSafeJson,
+  encodePathSegment,
+  parseBaseUrl,
+  pinToOrigin,
+  redact,
+  sanitizeJson,
+} from "./guard";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -128,7 +140,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -399,24 +411,6 @@ export interface DatabasePrincipalAssignmentScope extends DatabaseScope {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-11-09";
 
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function pathParam(value: string | number | boolean): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -461,27 +455,119 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The base URL is parsed and pinned, every path parameter is validated as a
+   * single segment, and the resolved URL is checked against the configured
+   * origin and base path, so neither an origin override nor a traversal
+   * payload can redirect the request.
+   */
   buildUrl(template: string, params: object = {}): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = parseBaseUrl(this.baseUrl);
     const entries = params as Record<string, string | number | boolean | undefined>;
     const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = entries[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return pathParam(value);
+      return encodePathSegment(value);
     });
     const prefix = base.origin + base.pathname.replace(/\/+$/, "");
-    const url = new URL(prefix + (resolved.startsWith("/") ? resolved : `/${resolved}`));
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    url.searchParams.set("api-version", this.apiVersion);
+    const url = pinToOrigin(new URL(prefix + (resolved.startsWith("/") ? resolved : `/${resolved}`)), base);
+    url.searchParams.set("api-version", assertApiVersion(this.apiVersion));
     return url;
+  }
+
+  private async request<T>(
+    method: string,
+    template: string,
+    pathParams: object,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    const url = this.buildUrl(template, pathParams);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+      payload = JSON.stringify(body);
+    }
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(assertHeaderName(key), assertHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        const auth = this.getAuthHeader ? await this.getAuthHeader() : this.authToken;
+        if (auth) {
+          headers.set("Authorization", assertHeaderValue(auth));
+        }
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+        }
+
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const text = await response.text();
+        let parsed: unknown = text;
+        if (text.length === 0) {
+          parsed = undefined;
+        } else {
+          try {
+            parsed = sanitizeJson(JSON.parse(text) as unknown);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        }
+
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (isRetryable(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
+          continue;
+        }
+        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        lastError = error;
+        if (options.signal?.aborted) {
+          throw error;
+        }
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+
+    if (lastError instanceof Error) {
+      throw lastError;
+    }
+    throw new Error(`Request failed: ${method} ${template}`);
+  }
+
+  private call<T>(method: string, template: string, params: RequestOptions, body?: unknown): Promise<T> {
+    return this.request<T>(method, template, params, body, params);
   }
 
   /** `GET /providers/Microsoft.Kusto/operations` */
@@ -721,94 +807,6 @@ export class OrchidClient {
   /** `POST .../clusters/{clusterName}/stop` */
   clustersStop(params: ClusterScope): Promise<void> {
     return this.call("POST", `${CLUSTER}/stop`, params);
-  }
-
-  private call<T>(method: string, template: string, params: RequestOptions, body?: unknown): Promise<T> {
-    return this.request<T>(method, template, params, body, params);
-  }
-
-  private async request<T>(
-    method: string,
-    template: string,
-    pathParams: object,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(template, pathParams);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (options.signal?.aborted) {
-        throw abortError();
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, headerValue(value));
-        }
-        headers.set("Accept", "application/json");
-        const auth = this.getAuthHeader ? await this.getAuthHeader() : this.authToken;
-        if (auth) {
-          headers.set("Authorization", headerValue(auth));
-        }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        let parsed: unknown = text;
-        if (text.length === 0) {
-          parsed = undefined;
-        } else {
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            if (response.ok) {
-              throw new ApiError("Malformed JSON response", 200, text);
-            }
-          }
-        }
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (isRetryable(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (options.signal?.aborted) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${template}`);
   }
 }
 

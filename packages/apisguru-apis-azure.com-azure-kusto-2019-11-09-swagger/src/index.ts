@@ -70,3 +70,20 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  assertApiVersion,
+  assertHeaderName,
+  assertHeaderValue,
+  assertSafeJson,
+  encodePathSegment,
+  jsonSafetyError,
+  parseBaseUrl,
+  pinToOrigin,
+  printable,
+  redact,
+  redactWith,
+  sanitizeJson,
+  scrubError,
+  segmentSafetyError,
+} from "./guard";
