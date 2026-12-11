@@ -22,6 +22,7 @@ export type {
   ExportRecommendationsRequest,
   ExportRecommendationsResponse,
   ExternalMetricsPreference,
+  ExternalMetricsSource,
   FileFormat,
   GetAutoScalingGroupRecommendationsRequest,
   GetAutoScalingGroupRecommendationsResponse,
@@ -47,8 +48,8 @@ export type {
   GetRecommendationPreferencesResponse,
   GetRecommendationSummariesRequest,
   GetRecommendationSummariesResponse,
-  JsonObject,
   JobStatus,
+  JsonObject,
   MetricStatistic,
   PreferenceMutationResponse,
   PreferenceStatus,
@@ -61,17 +62,41 @@ export type {
   ResourceType,
   S3Destination,
   S3DestinationConfig,
-  SdkEndpoint,
   Scope,
   ScopeName,
+  SdkEndpoint,
   Status,
   TargetParts,
   Timestamp,
   UpdateEnrollmentStatusRequest,
   UpdateEnrollmentStatusResponse,
-  ExternalMetricsSource,
 } from "./client";
+
+export { MAX_BODY_BYTES, createGuardedFetch } from "./guarded-fetch";
+
+export type { FetchLike, GuardedFetchOptions } from "./guarded-fetch";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool } from "./mcp";
+
+export { MAX_TOOL_INPUT_CHARS, assertToolInputBounds, parseToolInput } from "./mcp-guard";
+
+export {
+  MAX_DEPTH,
+  MAX_ENTRIES,
+  MAX_STRING_LENGTH,
+  MAX_URL_VALUE_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeRegion,
+  checkBounds,
+  createTokenRefresher,
+  hasTraversal,
+  redactSecrets,
+  sanitizeHeader,
+  sanitizeHeaders,
+  sanitizePathValue,
+  sanitizePayload,
+} from "./security";
+
+export type { TokenRefresher } from "./security";

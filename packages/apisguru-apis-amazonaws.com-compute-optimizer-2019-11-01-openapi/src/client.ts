@@ -6,7 +6,21 @@
  * AbortController. The service speaks the AWS JSON 1.1 protocol, so every
  * operation posts to the service root with an `X-Amz-Target` header naming the
  * operation and a JSON body carrying the request members.
+ *
+ * Every outbound request is origin-locked and sanitised: path traversal in
+ * path/query values, CRLF header injection, prototype-polluted JSON bodies and
+ * oversized or deeply nested payloads are refused before the network is hit.
  */
+import { createGuardedFetch } from "./guarded-fetch";
+import {
+  assertSafeBaseUrl,
+  assertSafeRegion,
+  hasTraversal,
+  redactSecrets,
+  sanitizeHeaders,
+  sanitizePathValue,
+  sanitizePayload,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -44,7 +58,7 @@ export class ComputeOptimizerApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ComputeOptimizerApiError";
     this.status = status;
     this.body = body;
@@ -63,6 +77,9 @@ const TARGET_PREFIX = "ComputeOptimizerService.";
 const PATH_PREFIX = `/${TARGET_MARKER}${TARGET_PREFIX}`;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
+const TRAVERSAL = "Refusing to resolve a path traversal sequence";
+/** Keys that would pollute an object prototype if they reached a JSON body. */
+const PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /** ISO-8601 timestamp. */
 export type Timestamp = string;
@@ -382,7 +399,13 @@ export interface UpdateEnrollmentStatusRequest {
 }
 
 /** Query value types accepted by {@link appendQuery}. */
-export type QueryValue = string | number | boolean | undefined | null | ReadonlyArray<string | number>;
+export type QueryValue =
+  | string
+  | number
+  | boolean
+  | undefined
+  | null
+  | ReadonlyArray<string | number>;
 
 /** Query parameter bag accepted by {@link appendQuery}. */
 export type QueryParams = Record<string, QueryValue>;
@@ -407,20 +430,26 @@ export function splitTarget(template: string): TargetParts {
     return { path: template, target: undefined };
   }
   const path = template.slice(0, at);
-  return { path: path.length === 0 ? "/" : path, target: template.slice(at + TARGET_MARKER.length) };
+  return {
+    path: path.length === 0 ? "/" : path,
+    target: template.slice(at + TARGET_MARKER.length),
+  };
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or traversal paths that would escape the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const base = assertSafeBaseUrl(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error(FOREIGN_ORIGIN);
+  }
+  if (hasTraversal(relative)) {
+    throw new Error(TRAVERSAL);
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
@@ -431,7 +460,8 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 
 /**
  * Appends query parameters to `path`. `undefined`, `null` and empty string
- * values are dropped; array values are appended once per element.
+ * values are dropped; array values are appended once per element. Every value
+ * is sanitised against traversal and CRLF injection.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
@@ -439,13 +469,14 @@ export function appendQuery(path: string, params: QueryParams): string {
     if (value === undefined || value === null || value === "") {
       continue;
     }
+    sanitizePathValue(key, key);
     if (Array.isArray(value)) {
       for (const item of value) {
-        search.append(key, String(item));
+        search.append(key, sanitizePathValue(key, String(item)));
       }
       continue;
     }
-    search.append(key, String(value));
+    search.append(key, sanitizePathValue(key, String(value)));
   }
   const qs = search.toString();
   if (qs.length === 0) {
@@ -540,9 +571,9 @@ function backoffMs(attempt: number, retryAfter: string | null): number {
 /**
  * Client for the AWS Compute Optimizer API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * Transport concerns (origin locking, header sanitisation, payload
+ * sanitisation, timeouts, abort signals, retry with backoff) live in one place
+ * so each endpoint method stays a thin, typed wrapper.
  */
 export class ComputeOptimizerClient {
   private readonly baseUrl: string;
@@ -553,10 +584,17 @@ export class ComputeOptimizerClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: ComputeOptimizerClientConfig = {}) {
+    assertSafeRegion(config.region);
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = config.baseUrl ?? `https://${SERVICE_HOST}.${region}${AWS_DOMAIN}`;
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
+    const origin = assertSafeBaseUrl(this.baseUrl).origin;
+    this.defaultHeaders = {
+      Accept: "application/json",
+      ...sanitizeHeaders(config.headers),
+    };
+    this.fetchImpl = createGuardedFetch(config.fetch ?? globalThis.fetch, {
+      allowedOrigin: origin,
+    });
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
@@ -575,13 +613,24 @@ export class ComputeOptimizerClient {
 
   /** Dispatches one operation, moving pagination members into the query. */
   private call<T>(operationId: string, input: object, options?: RequestOptions): Promise<T> {
-    const body: Record<string, unknown> = { ...input };
+    const raw: Record<string, unknown> = { ...input };
+    for (const key of Object.keys(raw)) {
+      if (PROTO_KEYS.has(key)) {
+        delete raw[key];
+      }
+    }
+    const body: Record<string, unknown> = sanitizePayload(raw);
     const query: QueryParams = {};
     for (const key of QUERY_KEYS[operationId] ?? []) {
       query[key] = body[key] as QueryValue;
       delete body[key];
     }
-    return this.request<T>("POST", operationId, pathOf(operationId), { query, body, ...options });
+    return this.request<T>("POST", operationId, pathOf(operationId), {
+      query,
+      body,
+      headers: options?.headers,
+      signal: options?.signal,
+    });
   }
 
   private async request<T>(
@@ -602,9 +651,12 @@ export class ComputeOptimizerClient {
       external?.addEventListener("abort", onAbort);
       let retryAfter: string | null = null;
       try {
-        const headers = new Headers({ ...this.defaultHeaders, ...options.headers });
+        const headers = new Headers({
+          ...this.defaultHeaders,
+          ...sanitizeHeaders(options.headers),
+        });
         if (target !== undefined) {
-          headers.set("X-Amz-Target", target);
+          headers.set("X-Amz-Target", sanitizePathValue("X-Amz-Target", target));
         }
         if (payload !== undefined) {
           headers.set("Content-Type", CONTENT_TYPE);
@@ -630,8 +682,12 @@ export class ComputeOptimizerClient {
           );
         }
       } catch (error) {
-        if (error instanceof ComputeOptimizerApiError || attempt >= this.maxRetries) {
+        if (error instanceof ComputeOptimizerApiError) {
           throw error;
+        }
+        if (attempt >= this.maxRetries) {
+          const detail = error instanceof Error ? error.message : "request failed";
+          throw new Error(redactSecrets(`${operationId}: ${detail}`));
         }
       } finally {
         clearTimeout(timer);
@@ -686,7 +742,11 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.call<ExportRecommendationsResponse>("ExportEC2InstanceRecommendations", input, options);
+    return this.call<ExportRecommendationsResponse>(
+      "ExportEC2InstanceRecommendations",
+      input,
+      options
+    );
   }
 
   /** Exports Amazon ECS service recommendations to an Amazon S3 bucket. */
@@ -694,7 +754,11 @@ export class ComputeOptimizerClient {
     input: ExportRecommendationsRequest,
     options?: RequestOptions
   ): Promise<ExportRecommendationsResponse> {
-    return this.call<ExportRecommendationsResponse>("ExportECSServiceRecommendations", input, options);
+    return this.call<ExportRecommendationsResponse>(
+      "ExportECSServiceRecommendations",
+      input,
+      options
+    );
   }
 
   /** Exports Lambda function recommendations to an Amazon S3 bucket. */
@@ -867,8 +931,6 @@ export class ComputeOptimizerClient {
 }
 
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: ComputeOptimizerClientConfig = {}
-): ComputeOptimizerClient {
+export function createClient(config: ComputeOptimizerClientConfig = {}): ComputeOptimizerClient {
   return new ComputeOptimizerClient(config);
 }

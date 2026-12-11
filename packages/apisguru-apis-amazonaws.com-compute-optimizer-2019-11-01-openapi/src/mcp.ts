@@ -3,7 +3,9 @@
  *
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
- * client.
+ * client. Tool input is bounded and prototype-safe before it reaches a schema
+ * (see {@link parseToolInput}), so oversized, deeply nested or polluting
+ * payloads are refused without any backtracking work.
  */
 import { z } from "zod";
 import {
@@ -26,9 +28,22 @@ import {
   type PutRecommendationPreferencesRequest,
   type UpdateEnrollmentStatusRequest,
 } from "./client";
+import { parseToolInput } from "./mcp-guard";
+
+const TARGET_PREFIX = "/#X-Amz-Target=ComputeOptimizerService.";
+
+/** Maximum length of a free-form identifier accepted by a schema. */
+const MAX_ID = 2048;
 
 const resourceTypeSchema = z
-  .enum(["Ec2Instance", "AutoScalingGroup", "EbsVolume", "LambdaFunction", "NotApplicable", "EcsService"])
+  .enum([
+    "Ec2Instance",
+    "AutoScalingGroup",
+    "EbsVolume",
+    "LambdaFunction",
+    "NotApplicable",
+    "EcsService",
+  ])
   .describe("Target resource type of the recommendation preference.");
 
 const scopeSchema = z
@@ -39,19 +54,22 @@ const scopeSchema = z
     value: z
       .string()
       .min(1)
+      .max(MAX_ID)
       .describe("Scope value: ALL_ACCOUNTS, a 12 digit account ID, or a resource ARN."),
   })
   .describe("Scope of a recommendation preference.");
 
 const accountIdsSchema = z
   .array(z.string().regex(/^\d{12}$/))
+  .max(100)
   .describe("12 digit Amazon Web Services account IDs.");
 
 const arnsSchema = (what: string): z.ZodArray<z.ZodString> =>
-  z.array(z.string().min(1)).describe(`Amazon Resource Names of the ${what}.`);
+  z.array(z.string().min(1).max(MAX_ID)).max(100).describe(`Amazon Resource Names of the ${what}.`);
 
 const nextTokenSchema = z
   .string()
+  .max(MAX_ID)
   .describe("Opaque pagination token returned by a previous truncated response.");
 
 const maxResultsSchema = z
@@ -64,20 +82,24 @@ const maxResultsSchema = z
 const timestampSchema = z
   .string()
   .min(1)
+  .max(64)
   .describe("ISO-8601 timestamp, e.g. 2024-01-01T00:00:00Z.");
 
-const statisticSchema = z
-  .enum(["Maximum", "Average"])
-  .describe("Statistic of the projected metrics.");
+const statisticSchema = z.enum(["Maximum", "Average"]).describe("Statistic of the projected metrics.");
 
 const filtersSchema = z
-  .array(z.record(z.string(), z.unknown()))
+  .array(z.record(z.string().max(256), z.unknown()))
+  .max(100)
   .describe("Filters narrowing the returned recommendations.");
+
+const preferencesSchema = z
+  .record(z.string().max(256), z.unknown())
+  .describe("Recommendation preferences applied to the request.");
 
 const s3DestinationConfigSchema = z
   .object({
-    bucket: z.string().min(1).describe("Name of the destination Amazon S3 bucket."),
-    keyPrefix: z.string().describe("Object key prefix for the export.").optional(),
+    bucket: z.string().min(1).max(256).describe("Name of the destination Amazon S3 bucket."),
+    keyPrefix: z.string().max(MAX_ID).describe("Object key prefix for the export.").optional(),
   })
   .describe("Destination Amazon S3 bucket and key prefix for the export job.");
 
@@ -85,7 +107,8 @@ const exportRequestSchema = z.object({
   accountIds: accountIdsSchema.optional(),
   filters: filtersSchema.optional(),
   fieldsToExport: z
-    .array(z.string())
+    .array(z.string().max(256))
+    .max(100)
     .optional()
     .describe("Recommendation fields to include in the export file."),
   s3DestinationConfig: s3DestinationConfigSchema,
@@ -94,26 +117,57 @@ const exportRequestSchema = z.object({
     .boolean()
     .optional()
     .describe("Whether to include organization member account recommendations."),
-  recommendationPreferences: z
-    .record(z.string(), z.unknown())
-    .optional()
-    .describe("Preferences applied to the exported recommendations."),
+  recommendationPreferences: preferencesSchema.optional(),
 });
 
 const preferenceNamesSchema = z
-  .array(z.enum(["EnhancedInfrastructureMetrics", "InferredWorkloadTypes", "ExternalMetricsPreference"]))
+  .array(
+    z.enum(["EnhancedInfrastructureMetrics", "InferredWorkloadTypes", "ExternalMetricsPreference"])
+  )
   .min(1)
+  .max(3)
   .describe("Names of the recommendation preferences to delete.");
 
 const externalMetricsPreferenceSchema = z
   .object({
-    source: z.enum(["Datadog", "Dynatrace", "NewRelic", "Instana"]).describe("Provider of external metrics."),
+    source: z
+      .enum(["Datadog", "Dynatrace", "NewRelic", "Instana"])
+      .describe("Provider of external metrics."),
   })
   .describe("External metrics provider preference.");
 
 const preferenceStatusSchema = z
   .enum(["Active", "Inactive"])
   .describe("Activation status of the preference.");
+
+const periodSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(2_592_000)
+  .describe("Granularity in seconds of the data points.");
+
+const emptySchema = z.object({});
+
+const instanceArnSchema = z.string().min(1).max(MAX_ID).describe("ARN of the instance.");
+
+const serviceArnSchema = z
+  .string()
+  .min(1)
+  .max(MAX_ID)
+  .describe(
+    "ARN identifying the Amazon ECS service, e.g. arn:aws:ecs:region:account:service/cluster/service."
+  );
+
+const resourceArnSchema = z
+  .string()
+  .min(1)
+  .max(MAX_ID)
+  .describe("ARN of the resource; only EC2 instance and Auto Scaling group ARNs are supported.");
+
+const enrollmentStatusSchema = z
+  .enum(["Active", "Inactive", "Pending", "Failed"])
+  .describe("New enrollment status.");
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -125,13 +179,11 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: ComputeOptimizerClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
+interface ToolDef {
   readonly name: string;
   readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: ComputeOptimizerClient) => Promise<unknown>;
+  readonly inputSchema: z.ZodTypeAny;
+  readonly invoke: (client: ComputeOptimizerClient, input: unknown) => Promise<unknown>;
 }
 
 let sharedClient: ComputeOptimizerClient | null = null;
@@ -144,115 +196,86 @@ export function getSharedClient(): ComputeOptimizerClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: ComputeOptimizerClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
-    },
-  };
-}
-
-/** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
+const TOOL_DEFS: readonly ToolDef[] = [
+  {
     name: "DeleteRecommendationPreferences",
     description: "Deletes a recommendation preference, such as enhanced infrastructure metrics.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.DeleteRecommendationPreferences",
     inputSchema: z.object({
       resourceType: resourceTypeSchema,
       scope: scopeSchema.optional(),
       recommendationPreferenceNames: preferenceNamesSchema,
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.deleteRecommendationPreferences(input as DeleteRecommendationPreferencesRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "DescribeRecommendationExportJobs",
     description: "Describes recommendation export jobs created in the last seven days.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.DescribeRecommendationExportJobs",
     inputSchema: z.object({
-      jobIds: z.array(z.string()).optional().describe("Identification numbers of the export jobs to return."),
+      jobIds: z
+        .array(z.string().max(256))
+        .max(100)
+        .optional()
+        .describe("Identification numbers of the export jobs to return."),
       filters: filtersSchema.optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.describeRecommendationExportJobs(input as DescribeRecommendationExportJobsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "ExportAutoScalingGroupRecommendations",
     description: "Exports Auto Scaling group recommendations to an Amazon S3 bucket.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportAutoScalingGroupRecommendations",
     inputSchema: exportRequestSchema,
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.exportAutoScalingGroupRecommendations(input as ExportRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "ExportEBSVolumeRecommendations",
     description: "Exports Amazon EBS volume recommendations to an Amazon S3 bucket.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportEBSVolumeRecommendations",
     inputSchema: exportRequestSchema,
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.exportEBSVolumeRecommendations(input as ExportRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "ExportEC2InstanceRecommendations",
     description: "Exports Amazon EC2 instance recommendations to an Amazon S3 bucket.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportEC2InstanceRecommendations",
     inputSchema: exportRequestSchema,
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.exportEC2InstanceRecommendations(input as ExportRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "ExportECSServiceRecommendations",
     description: "Exports Amazon ECS service recommendations to an Amazon S3 bucket.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportECSServiceRecommendations",
     inputSchema: exportRequestSchema,
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.exportECSServiceRecommendations(input as ExportRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "ExportLambdaFunctionRecommendations",
     description: "Exports Lambda function recommendations to an Amazon S3 bucket.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.ExportLambdaFunctionRecommendations",
     inputSchema: exportRequestSchema,
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.exportLambdaFunctionRecommendations(input as ExportRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetAutoScalingGroupRecommendations",
     description: "Returns Auto Scaling group recommendations for the account or a member account.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetAutoScalingGroupRecommendations",
     inputSchema: z.object({
       accountIds: accountIdsSchema.optional(),
       autoScalingGroupArns: arnsSchema("Auto Scaling groups").optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
       filters: filtersSchema.optional(),
-      recommendationPreferences: z.record(z.string(), z.unknown()).optional(),
+      recommendationPreferences: preferencesSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getAutoScalingGroupRecommendations(input as GetAutoScalingGroupRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetEBSVolumeRecommendations",
     description: "Returns Amazon Elastic Block Store volume recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEBSVolumeRecommendations",
     inputSchema: z.object({
       volumeArns: arnsSchema("volumes").optional(),
       nextToken: nextTokenSchema.optional(),
@@ -260,68 +283,57 @@ export const MCP_TOOLS: McpTool[] = [
       filters: filtersSchema.optional(),
       accountIds: accountIdsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getEBSVolumeRecommendations(input as GetEBSVolumeRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetEC2InstanceRecommendations",
     description: "Returns Amazon EC2 instance recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEC2InstanceRecommendations",
     inputSchema: z.object({
       instanceArns: arnsSchema("instances").optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
       filters: filtersSchema.optional(),
       accountIds: accountIdsSchema.optional(),
-      recommendationPreferences: z.record(z.string(), z.unknown()).optional(),
+      recommendationPreferences: preferencesSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getEC2InstanceRecommendations(input as GetEC2InstanceRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetEC2RecommendationProjectedMetrics",
     description: "Returns the projected utilization metrics of Amazon EC2 instance recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEC2RecommendationProjectedMetrics",
     inputSchema: z.object({
-      instanceArn: z.string().min(1).describe("ARN of the instance."),
+      instanceArn: instanceArnSchema,
       stat: statisticSchema,
-      period: z.number().int().positive().describe("Granularity in seconds of the data points."),
+      period: periodSchema,
       startTime: timestampSchema,
       endTime: timestampSchema,
-      recommendationPreferences: z.record(z.string(), z.unknown()).optional(),
+      recommendationPreferences: preferencesSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getEC2RecommendationProjectedMetrics(
         input as GetEC2RecommendationProjectedMetricsRequest
       ),
-  }),
-  defineTool({
+  },
+  {
     name: "GetECSServiceRecommendationProjectedMetrics",
     description: "Returns the projected metrics of Amazon ECS service recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendationProjectedMetrics",
     inputSchema: z.object({
-      serviceArn: z
-        .string()
-        .min(1)
-        .describe("ARN identifying the Amazon ECS service, e.g. arn:aws:ecs:region:account:service/cluster/service."),
+      serviceArn: serviceArnSchema,
       stat: statisticSchema,
-      period: z.number().int().positive().describe("Granularity in seconds of the data points."),
+      period: periodSchema,
       startTime: timestampSchema,
       endTime: timestampSchema,
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getECSServiceRecommendationProjectedMetrics(
         input as GetECSServiceRecommendationProjectedMetricsRequest
       ),
-  }),
-  defineTool({
+  },
+  {
     name: "GetECSServiceRecommendations",
     description: "Returns Amazon ECS service recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetECSServiceRecommendations",
     inputSchema: z.object({
       serviceArns: arnsSchema("Amazon ECS services").optional(),
       nextToken: nextTokenSchema.optional(),
@@ -329,51 +341,40 @@ export const MCP_TOOLS: McpTool[] = [
       filters: filtersSchema.optional(),
       accountIds: accountIdsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getECSServiceRecommendations(input as GetECSServiceRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetEffectiveRecommendationPreferences",
     description: "Returns the recommendation preferences in effect for a given resource.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEffectiveRecommendationPreferences",
-    inputSchema: z.object({
-      resourceArn: z
-        .string()
-        .min(1)
-        .describe("ARN of the resource; only EC2 instance and Auto Scaling group ARNs are supported."),
-    }),
-    handler: (input, client) =>
-      client.getEffectiveRecommendationPreferences(input as GetEffectiveRecommendationPreferencesRequest),
-  }),
-  defineTool({
+    inputSchema: z.object({ resourceArn: resourceArnSchema }),
+    invoke: (client, input) =>
+      client.getEffectiveRecommendationPreferences(
+        input as GetEffectiveRecommendationPreferencesRequest
+      ),
+  },
+  {
     name: "GetEnrollmentStatus",
     description: "Returns the enrollment (opt in) status of an account to the Compute Optimizer service.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatus",
-    inputSchema: z.object({}),
-    handler: (_input, client) => client.getEnrollmentStatus({}),
-  }),
-  defineTool({
+    inputSchema: emptySchema,
+    invoke: (client) => client.getEnrollmentStatus({}),
+  },
+  {
     name: "GetEnrollmentStatusesForOrganization",
     description: "Returns the enrollment statuses of organization member accounts.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetEnrollmentStatusesForOrganization",
     inputSchema: z.object({
       filters: filtersSchema.optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getEnrollmentStatusesForOrganization(
         input as GetEnrollmentStatusesForOrganizationRequest
       ),
-  }),
-  defineTool({
+  },
+  {
     name: "GetLambdaFunctionRecommendations",
     description: "Returns Lambda function recommendations.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetLambdaFunctionRecommendations",
     inputSchema: z.object({
       functionArns: arnsSchema("functions").optional(),
       accountIds: accountIdsSchema.optional(),
@@ -381,41 +382,35 @@ export const MCP_TOOLS: McpTool[] = [
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getLambdaFunctionRecommendations(input as GetLambdaFunctionRecommendationsRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetRecommendationPreferences",
     description: "Returns existing recommendation preferences, such as enhanced infrastructure metrics.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationPreferences",
     inputSchema: z.object({
       resourceType: resourceTypeSchema,
       scope: scopeSchema.optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getRecommendationPreferences(input as GetRecommendationPreferencesRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "GetRecommendationSummaries",
     description: "Returns the optimization findings for an account.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.GetRecommendationSummaries",
     inputSchema: z.object({
       accountIds: accountIdsSchema.optional(),
       nextToken: nextTokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.getRecommendationSummaries(input as GetRecommendationSummariesRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "PutRecommendationPreferences",
     description: "Creates a new recommendation preference or updates an existing one.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.PutRecommendationPreferences",
     inputSchema: z.object({
       resourceType: resourceTypeSchema,
       scope: scopeSchema.optional(),
@@ -423,24 +418,35 @@ export const MCP_TOOLS: McpTool[] = [
       inferredWorkloadTypes: preferenceStatusSchema.optional(),
       externalMetricsPreference: externalMetricsPreferenceSchema.optional(),
     }),
-    handler: (input, client) =>
+    invoke: (client, input) =>
       client.putRecommendationPreferences(input as PutRecommendationPreferencesRequest),
-  }),
-  defineTool({
+  },
+  {
     name: "UpdateEnrollmentStatus",
     description: "Updates the enrollment (opt in and opt out) status of an account.",
-    method: "POST",
-    path: "/#X-Amz-Target=ComputeOptimizerService.UpdateEnrollmentStatus",
     inputSchema: z.object({
-      status: z.enum(["Active", "Inactive", "Pending", "Failed"]).describe("New enrollment status."),
+      status: enrollmentStatusSchema,
       includeMemberAccounts: z
         .boolean()
         .optional()
         .describe("Whether to enroll member accounts of the organization."),
     }),
-    handler: (input, client) => client.updateEnrollmentStatus(input as UpdateEnrollmentStatusRequest),
-  }),
+    invoke: (client, input) => client.updateEnrollmentStatus(input as UpdateEnrollmentStatusRequest),
+  },
 ];
+
+/** Every MCP tool exposed by this server, one per OpenAPI operation. */
+export const MCP_TOOLS: McpTool[] = TOOL_DEFS.map((def) => ({
+  name: def.name,
+  description: def.description,
+  method: "POST",
+  path: TARGET_PREFIX + def.name,
+  inputSchema: def.inputSchema,
+  handler: async (input: unknown, client?: ComputeOptimizerClient): Promise<unknown> => {
+    const parsed = parseToolInput(def.inputSchema, input);
+    return def.invoke(client ?? getSharedClient(), parsed);
+  },
+}));
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
