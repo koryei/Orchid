@@ -1,0 +1,35 @@
+import type { EndpointRow } from "./types";
+
+const BASE = "/walletobjects/v1";
+
+export const part3: EndpointRow[] = [
+  { method: "GET", path: `${BASE}/offerClass`, operationId: "walletobjects.offerclass.list" },
+  { method: "POST", path: `${BASE}/offerClass`, operationId: "walletobjects.offerclass.insert" },
+  { method: "GET", path: `${BASE}/offerClass/{resourceId}`, operationId: "walletobjects.offerclass.get" },
+  { method: "PATCH", path: `${BASE}/offerClass/{resourceId}`, operationId: "walletobjects.offerclass.patch" },
+  { method: "PUT", path: `${BASE}/offerClass/{resourceId}`, operationId: "walletobjects.offerclass.update" },
+  { method: "POST", path: `${BASE}/offerClass/{resourceId}/addMessage`, operationId: "walletobjects.offerclass.addmessage" },
+  { method: "GET", path: `${BASE}/offerObject`, operationId: "walletobjects.offerobject.list" },
+  { method: "POST", path: `${BASE}/offerObject`, operationId: "walletobjects.offerobject.insert" },
+  { method: "GET", path: `${BASE}/offerObject/{resourceId}`, operationId: "walletobjects.offerobject.get" },
+  { method: "PATCH", path: `${BASE}/offerObject/{resourceId}`, operationId: "walletobjects.offerobject.patch" },
+  { method: "PUT", path: `${BASE}/offerObject/{resourceId}`, operationId: "walletobjects.offerobject.update" },
+  { method: "POST", path: `${BASE}/offerObject/{resourceId}/addMessage`, operationId: "walletobjects.offerobject.addmessage" },
+  { method: "GET", path: `${BASE}/permissions/{resourceId}`, operationId: "walletobjects.permissions.get" },
+  { method: "PUT", path: `${BASE}/permissions/{resourceId}`, operationId: "walletobjects.permissions.update" },
+  { method: "POST", path: `${BASE}/privateContent/uploadPrivateData`, operationId: "walletobjects.walletobjects.v1.privateContent.uploadPrivateData" },
+  { method: "POST", path: `${BASE}/privateContent/{issuerId}/uploadPrivateImage`, operationId: "walletobjects.media.upload" },
+  { method: "POST", path: `${BASE}/smartTap`, operationId: "walletobjects.smarttap.insert" },
+  { method: "GET", path: `${BASE}/transitClass`, operationId: "walletobjects.transitclass.list" },
+  { method: "POST", path: `${BASE}/transitClass`, operationId: "walletobjects.transitclass.insert" },
+  { method: "GET", path: `${BASE}/transitClass/{resourceId}`, operationId: "walletobjects.transitclass.get" },
+  { method: "PATCH", path: `${BASE}/transitClass/{resourceId}`, operationId: "walletobjects.transitclass.patch" },
+  { method: "PUT", path: `${BASE}/transitClass/{resourceId}`, operationId: "walletobjects.transitclass.update" },
+  { method: "POST", path: `${BASE}/transitClass/{resourceId}/addMessage`, operationId: "walletobjects.transitclass.addmessage" },
+  { method: "GET", path: `${BASE}/transitObject`, operationId: "walletobjects.transitobject.list" },
+  { method: "POST", path: `${BASE}/transitObject`, operationId: "walletobjects.transitobject.insert" },
+  { method: "GET", path: `${BASE}/transitObject/{resourceId}`, operationId: "walletobjects.transitobject.get" },
+  { method: "PATCH", path: `${BASE}/transitObject/{resourceId}`, operationId: "walletobjects.transitobject.patch" },
+  { method: "PUT", path: `${BASE}/transitObject/{resourceId}`, operationId: "walletobjects.transitobject.update" },
+  { method: "POST", path: `${BASE}/transitObject/{resourceId}/addMessage`, operationId: "walletobjects.transitobject.addmessage" },
+];
