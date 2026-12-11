@@ -3,6 +3,7 @@ import {
   ApiError,
   GraphClient,
   SDK_ENDPOINTS,
+  redactSecrets,
   type ClientOptions,
   type OperationId,
   type QueryValue,
@@ -43,54 +44,102 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-windows.net-graphrbac-1.6-openapi";
 const SERVER_VERSION = "1.6.0";
 
+const MAX_TEXT = 2048;
+const MAX_SHORT_TEXT = 512;
+const MAX_ARRAY = 256;
+const MAX_DEPTH = 16;
+const UNSAFE_PATH_VALUE = /[/\\\0]|\.\.|%2e|%2f|%5c/i;
+
+/** Upper bound on strings accepted by MCP schemas (oversized payload defence). */
+function boundedText(description: string, max = MAX_TEXT): z.ZodString {
+  return z.string().min(1).max(max).describe(description);
+}
+
+/** Schema for one path placeholder: bounded and free of traversal payloads. */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_TEXT)
+    .refine((value) => !UNSAFE_PATH_VALUE.test(value), {
+      message: `Unsafe path parameter ${name}: separators, traversal and encoded slashes are rejected`,
+    })
+    .describe(`Path parameter ${name}`);
+}
+
+/** Iterative depth check so hostile nesting cannot exhaust the stack. */
+export function exceedsMaxDepth(value: unknown, limit = MAX_DEPTH): boolean {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const current = entry.value;
+    if (current !== null && typeof current === "object") {
+      if (entry.depth >= limit) {
+        return true;
+      }
+      for (const child of Object.values(current)) {
+        stack.push({ value: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return false;
+}
+
 const ownerSchema = z
   .object({
-    url: z.string().min(1).describe("Object URL of the owner, e.g. https://graph.windows.net/<tenant>/directoryObjects/<id>"),
+    url: boundedText(
+      "Object URL of the owner, e.g. https://graph.windows.net/<tenant>/directoryObjects/<id>"
+    ),
   })
   .strict();
 
 const keyCredentialSchema = z
   .object({
-    customKeyIdentifier: z.string().optional(),
-    endDate: z.string().optional(),
-    keyId: z.string().optional(),
-    startDate: z.string().optional(),
-    type: z.string().optional(),
-    usage: z.string().optional(),
-    value: z.string().optional(),
+    customKeyIdentifier: z.string().max(MAX_TEXT).optional(),
+    endDate: z.string().max(MAX_SHORT_TEXT).optional(),
+    keyId: z.string().max(MAX_SHORT_TEXT).optional(),
+    startDate: z.string().max(MAX_SHORT_TEXT).optional(),
+    type: z.string().max(MAX_SHORT_TEXT).optional(),
+    usage: z.string().max(MAX_SHORT_TEXT).optional(),
+    value: z.string().max(MAX_TEXT).optional(),
   })
   .strict();
 
 const passwordCredentialSchema = z
   .object({
-    customKeyIdentifier: z.string().optional(),
-    endDate: z.string().optional(),
-    keyId: z.string().optional(),
-    startDate: z.string().optional(),
-    value: z.string().optional(),
+    customKeyIdentifier: z.string().max(MAX_TEXT).optional(),
+    endDate: z.string().max(MAX_SHORT_TEXT).optional(),
+    keyId: z.string().max(MAX_SHORT_TEXT).optional(),
+    startDate: z.string().max(MAX_SHORT_TEXT).optional(),
+    value: z.string().max(MAX_TEXT).optional(),
   })
   .strict();
 
 const passwordProfileSchema = z
   .object({
-    password: z.string().min(1).describe("Password value"),
+    password: boundedText("Password value", MAX_SHORT_TEXT),
     forceChangePasswordNextLogin: z.boolean().optional(),
   })
   .strict();
 
 /** Query parameter schemas keyed by operation. */
 const QUERY_SCHEMAS: Partial<Record<OperationId, Record<string, z.ZodTypeAny>>> = {
-  Applications_List: { "$filter": z.string().min(1).optional().describe("OData filter expression") },
-  DeletedApplications_List: { "$filter": z.string().min(1).optional().describe("OData filter expression") },
-  Domains_List: { "$filter": z.string().min(1).optional().describe("OData filter expression") },
-  Groups_List: { "$filter": z.string().min(1).optional().describe("OData filter expression") },
-  ServicePrincipals_List: { "$filter": z.string().min(1).optional().describe("OData filter expression") },
+  Applications_List: { "$filter": boundedText("OData filter expression").optional() },
+  DeletedApplications_List: { "$filter": boundedText("OData filter expression").optional() },
+  Domains_List: { "$filter": boundedText("OData filter expression").optional() },
+  Groups_List: { "$filter": boundedText("OData filter expression").optional() },
+  ServicePrincipals_List: { "$filter": boundedText("OData filter expression").optional() },
   OAuth2PermissionGrant_List: {
-    "$filter": z.string().min(1).optional().describe("OData filter, e.g. clientId eq '<service principal object id>'"),
+    "$filter": boundedText(
+      "OData filter, e.g. clientId eq '<service principal object id>'"
+    ).optional(),
   },
   Users_List: {
-    "$filter": z.string().min(1).optional().describe("OData filter expression"),
-    "$expand": z.string().min(1).optional().describe("Expand value for the operation result"),
+    "$filter": boundedText("OData filter expression").optional(),
+    "$expand": boundedText("Expand value for the operation result").optional(),
     "$top": z.number().int().min(1).max(999).optional().describe("Maximum number of results per response"),
   },
 };
@@ -99,93 +148,103 @@ const QUERY_SCHEMAS: Partial<Record<OperationId, Record<string, z.ZodTypeAny>>> 
 const BODY_SCHEMAS: Partial<Record<OperationId, z.ZodTypeAny>> = {
   Applications_Create: z
     .object({
-      displayName: z.string().min(1).describe("The display name of the application"),
-      identifierUris: z.array(z.string().min(1)).optional().describe("A collection of URIs for the application"),
+      displayName: boundedText("The display name of the application"),
+      identifierUris: z.array(boundedText("An identifier URI")).max(MAX_ARRAY).optional(),
     })
     .strict(),
   Applications_Patch: z
     .object({
-      displayName: z.string().min(1).optional(),
-      identifierUris: z.array(z.string().min(1)).optional(),
+      displayName: boundedText("The display name of the application").optional(),
+      identifierUris: z.array(boundedText("An identifier URI")).max(MAX_ARRAY).optional(),
     })
     .strict(),
   Applications_AddOwner: ownerSchema,
   Groups_AddOwner: ownerSchema,
   ServicePrincipals_AddOwner: ownerSchema,
-  Applications_UpdateKeyCredentials: z.object({ value: z.array(keyCredentialSchema) }).strict(),
-  ServicePrincipals_UpdateKeyCredentials: z.object({ value: z.array(keyCredentialSchema) }).strict(),
-  Applications_UpdatePasswordCredentials: z.object({ value: z.array(passwordCredentialSchema) }).strict(),
-  ServicePrincipals_UpdatePasswordCredentials: z.object({ value: z.array(passwordCredentialSchema) }).strict(),
+  Applications_UpdateKeyCredentials: z
+    .object({ value: z.array(keyCredentialSchema).max(MAX_ARRAY) })
+    .strict(),
+  ServicePrincipals_UpdateKeyCredentials: z
+    .object({ value: z.array(keyCredentialSchema).max(MAX_ARRAY) })
+    .strict(),
+  Applications_UpdatePasswordCredentials: z
+    .object({ value: z.array(passwordCredentialSchema).max(MAX_ARRAY) })
+    .strict(),
+  ServicePrincipals_UpdatePasswordCredentials: z
+    .object({ value: z.array(passwordCredentialSchema).max(MAX_ARRAY) })
+    .strict(),
   Groups_Create: z
     .object({
-      displayName: z.string().min(1).describe("Group display name"),
+      displayName: boundedText("Group display name"),
       mailEnabled: z.boolean().describe("Must be false: only pure security groups can be created"),
-      mailNickname: z.string().min(1).describe("Mail nickname"),
+      mailNickname: boundedText("Mail nickname"),
       securityEnabled: z.boolean().describe("Must be true: only pure security groups can be created"),
     })
     .strict(),
   Groups_AddMember: z
     .object({
-      url: z.string().min(1).describe("Member object URL inside the tenant directory"),
+      url: boundedText("Member object URL inside the tenant directory"),
     })
     .strict(),
   Groups_GetMemberGroups: z.object({ securityEnabledOnly: z.boolean() }).strict(),
   Users_GetMemberGroups: z.object({ securityEnabledOnly: z.boolean() }).strict(),
-  Groups_IsMemberOf: z.object({ groupId: z.string().min(1), memberId: z.string().min(1) }).strict(),
+  Groups_IsMemberOf: z
+    .object({ groupId: boundedText("Group object id"), memberId: boundedText("Member object id") })
+    .strict(),
   Objects_GetObjectsByObjectIds: z
     .object({
-      objectIds: z.array(z.string().min(1)).optional(),
-      types: z.array(z.string().min(1)).optional(),
+      objectIds: z.array(boundedText("Directory object id")).max(MAX_ARRAY).optional(),
+      types: z.array(boundedText("Object type")).max(MAX_ARRAY).optional(),
       includeDirectoryObjectReferences: z.boolean().optional(),
     })
     .strict(),
   OAuth2PermissionGrant_Create: z
     .object({
-      clientId: z.string().min(1).describe("Service principal object id of the client app"),
+      clientId: boundedText("Service principal object id of the client app"),
       consentType: z.enum(["AllPrincipals", "Principal"]).optional(),
-      expiryTime: z.string().optional(),
-      objectId: z.string().optional(),
-      principalId: z.string().nullable().optional(),
-      resourceId: z.string().optional(),
-      scope: z.string().optional(),
-      startTime: z.string().optional(),
-      "odata.type": z.string().optional(),
+      expiryTime: z.string().max(MAX_SHORT_TEXT).optional(),
+      objectId: z.string().max(MAX_SHORT_TEXT).optional(),
+      principalId: z.string().max(MAX_SHORT_TEXT).nullable().optional(),
+      resourceId: z.string().max(MAX_SHORT_TEXT).optional(),
+      scope: z.string().max(MAX_TEXT).optional(),
+      startTime: z.string().max(MAX_SHORT_TEXT).optional(),
+      "odata.type": z.string().max(MAX_SHORT_TEXT).optional(),
     })
     .strict(),
   ServicePrincipals_Create: z
     .object({
-      appId: z.string().min(1).describe("The application ID"),
+      appId: boundedText("The application ID"),
       accountEnabled: z.boolean().optional(),
       appRoleAssignmentRequired: z.boolean().optional(),
-      servicePrincipalType: z.string().optional(),
-      tags: z.array(z.string()).optional(),
+      servicePrincipalType: z.string().max(MAX_SHORT_TEXT).optional(),
+      tags: z.array(z.string().max(MAX_SHORT_TEXT)).max(MAX_ARRAY).optional(),
     })
     .strict(),
   ServicePrincipals_Update: z
     .object({
       accountEnabled: z.boolean().optional(),
       appRoleAssignmentRequired: z.boolean().optional(),
-      servicePrincipalType: z.string().optional(),
-      tags: z.array(z.string()).optional(),
+      servicePrincipalType: z.string().max(MAX_SHORT_TEXT).optional(),
+      tags: z.array(z.string().max(MAX_SHORT_TEXT)).max(MAX_ARRAY).optional(),
     })
     .strict(),
   Users_Create: z
     .object({
       accountEnabled: z.boolean(),
-      displayName: z.string().min(1),
-      mailNickname: z.string().min(1),
-      userPrincipalName: z.string().min(1),
+      displayName: boundedText("Display name"),
+      mailNickname: boundedText("Mail nickname"),
+      userPrincipalName: boundedText("User principal name"),
       passwordProfile: passwordProfileSchema,
-      mail: z.string().optional(),
+      mail: z.string().max(MAX_TEXT).optional(),
     })
     .strict(),
   Users_Update: z
     .object({
       accountEnabled: z.boolean().optional(),
-      displayName: z.string().min(1).optional(),
-      mail: z.string().optional(),
-      mailNickname: z.string().min(1).optional(),
-      userPrincipalName: z.string().min(1).optional(),
+      displayName: boundedText("Display name").optional(),
+      mail: z.string().max(MAX_TEXT).optional(),
+      mailNickname: boundedText("Mail nickname").optional(),
+      userPrincipalName: boundedText("User principal name").optional(),
       passwordProfile: passwordProfileSchema.optional(),
     })
     .strict(),
@@ -277,8 +336,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -286,7 +346,7 @@ function errorResult(error: unknown): McpToolResult {
 function buildSchema(operationId: OperationId, path: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema(name);
   }
   for (const [key, schema] of Object.entries(QUERY_SCHEMAS[operationId] ?? {})) {
     shape[key] = schema;
@@ -314,9 +374,12 @@ export function createMcpTools(client: GraphClient): readonly McpTool[] {
       operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        if (exceedsMaxDepth(input)) {
+          return errorResult(new Error("Input nesting too deep"));
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(parsed.error);
+          return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
         }
         const data = parsed.data as Record<string, unknown>;
         const pathParams: Record<string, string> = {};

@@ -435,6 +435,17 @@ export type UsersListParams = { "$filter"?: string; "$expand"?: string; "$top"?:
 /** Query parameters of `GET /{tenantID}/oauth2PermissionGrants`. */
 export type OAuth2PermissionGrantListParams = { "$filter"?: string };
 
+/**
+ * Acquires (and caches) a bearer token.
+ *
+ * Concurrent callers share a single in-flight acquisition so a token refresh
+ * can never race itself or leak a stale token.
+ */
+export interface TokenProvider {
+  getToken(signal?: AbortSignal): Promise<string>;
+  invalidate(): void;
+}
+
 /** Constructor options for {@link GraphClient}. */
 export interface ClientOptions {
   /** API root, defaults to `https://graph.windows.net`. */
@@ -443,6 +454,8 @@ export interface ClientOptions {
   tenantId?: string;
   /** OAuth2 bearer token sent in the `Authorization` header. */
   accessToken?: string;
+  /** Optional async token source used instead of `accessToken`. */
+  tokenProvider?: TokenProvider;
   /** Graph API version sent as `api-version` (default `1.6`). */
   apiVersion?: string;
   /** Extra headers merged into every request. */
@@ -487,6 +500,9 @@ export class ApiError extends Error {
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const UNSAFE_PARAM = /[/\\\0]|\.\.|%2e|%2f|%5c/i;
 const PLACEHOLDER = /\{([^}]+)\}/g;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_QUERY_LENGTH = 8192;
+const MAX_DEPTH = 32;
 
 /** Path placeholders of one operation, excluding the tenant identifier. */
 function pathParamNames(path: string): string[] {
@@ -508,6 +524,14 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
+/** Reject header names that could smuggle a second header. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  return name;
+}
+
 /** Encode one path parameter, rejecting traversal and separator payloads. */
 function encodePathParam(value: string | number): string {
   const raw = String(value);
@@ -515,6 +539,57 @@ function encodePathParam(value: string | number): string {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+/** True when the key is a prototype-polluting property name. */
+function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key);
+}
+
+/**
+ * Deep-copy JSON input while dropping `__proto__`, `constructor` and
+ * `prototype` keys, so untrusted payloads cannot pollute object prototypes.
+ */
+export function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const copy: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isForbiddenKey(key)) {
+        continue;
+      }
+      copy[key] = sanitizeJson(source[key], depth + 1);
+    }
+    return copy;
+  }
+  return value;
+}
+
+/** Reject oversized query values before they reach the URL. */
+function encodeQueryValue(value: QueryValue): string {
+  const text = String(value);
+  if (text.length > MAX_QUERY_LENGTH) {
+    throw new Error("Query parameter too long");
+  }
+  return text;
+}
+
+/** Remove credentials from a message before it is surfaced to callers. */
+export function redactSecrets(message: string, secrets: readonly string[] = []): string {
+  let result = message.replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[redacted]");
+  result = result.replace(/((?:access_token|refresh_token|id_token|client_secret|password)=)[^&\s"']+/gi, "$1[redacted]");
+  for (const secret of secrets) {
+    if (secret.length > 0) {
+      result = result.split(secret).join("[redacted]");
+    }
+  }
+  return result;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -806,6 +881,7 @@ export class GraphClient {
   readonly tenantId: string | undefined;
   readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -817,6 +893,7 @@ export class GraphClient {
     this.tenantId = options.tenantId;
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -835,7 +912,16 @@ export class GraphClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const params: Record<string, string | number | undefined> = { ...pathParams };
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
+    const params: Record<string, string | number | undefined> = Object.create(null);
+    for (const [key, value] of Object.entries(pathParams ?? {})) {
+      if (isForbiddenKey(key)) {
+        throw new Error(`Unsafe path parameter name: ${key}`);
+      }
+      params[key] = value;
+    }
     if (params.tenantID === undefined && this.tenantId !== undefined) {
       params.tenantID = this.tenantId;
     }
@@ -847,13 +933,16 @@ export class GraphClient {
       return encodePathParam(value);
     });
     const url = new URL(`${base.origin}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isForbiddenKey(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, encodeQueryValue(value));
       }
     }
     return url;
@@ -868,10 +957,18 @@ export class GraphClient {
     return (await this.call({ ...options, method: endpoint.method, path: endpoint.path })) as TOut;
   }
 
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider !== undefined) {
+      return this.tokenProvider.getToken();
+    }
+    return this.accessToken;
+  }
+
   private async call(args: CallArgs): Promise<unknown> {
     const url = this.buildUrl(args.path, args.pathParams, args.query);
-    const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
+    const payload = args.body === undefined ? undefined : JSON.stringify(sanitizeJson(args.body));
     const extraHeaders = args.headers ?? {};
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -882,11 +979,11 @@ export class GraphClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -907,7 +1004,11 @@ export class GraphClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${args.method} ${args.path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${args.method} ${args.path}`, [token ?? ""]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -917,6 +1018,9 @@ export class GraphClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, [token ?? ""]));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -925,7 +1029,7 @@ export class GraphClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, [token ?? ""]));
     }
     throw new Error(`Request failed: ${args.method} ${args.path}`);
   }
@@ -937,6 +1041,42 @@ export class GraphClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/**
+ * Create a single-flight token provider around an async token source.
+ *
+ * Concurrent callers await the same promise, so a burst of 429 responses can
+ * never trigger parallel refreshes that invalidate each other's tokens.
+ */
+export function createTokenProvider(acquire: (signal?: AbortSignal) => Promise<string>): TokenProvider {
+  let cached: string | undefined;
+  let pending: Promise<string> | undefined;
+  return {
+    getToken(signal?: AbortSignal): Promise<string> {
+      if (cached !== undefined) {
+        return Promise.resolve(cached);
+      }
+      if (pending === undefined) {
+        pending = acquire(signal).then(
+          (token) => {
+            cached = token;
+            pending = undefined;
+            return token;
+          },
+          (error: unknown) => {
+            pending = undefined;
+            throw error;
+          }
+        );
+      }
+      return pending;
+    },
+    invalidate(): void {
+      cached = undefined;
+      pending = undefined;
+    },
+  };
 }
 
 const prototype = GraphClient.prototype as unknown as Record<string, Wrapper>;
