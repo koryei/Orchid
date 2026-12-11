@@ -8,6 +8,7 @@ import {
   type ApiResponse,
   type OperationMeta,
 } from "./client";
+import { redactSecrets } from "./redact";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,7 +45,75 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-compute-2016-04-30-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+/** Maximum accepted length of any single string input (ReDoS / payload guard). */
+const MAX_STRING = 2048;
+/** Maximum accepted JSON nesting depth of a tool body. */
+const MAX_DEPTH = 16;
+/** Maximum number of nodes accepted in a tool body. */
+const MAX_NODES = 2000;
+
+/** A bounded string that cannot carry control characters or traversal segments. */
+const safeString = z
+  .string()
+  .min(1)
+  .max(MAX_STRING)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), { message: "Control characters are not allowed" })
+  .refine((value) => !/(^|[\\/])\.\.?([\\/]|$)/.test(value), { message: "Path traversal segment rejected" });
+
+/** A bounded scalar query parameter. */
+const boundedQuery = z
+  .union([z.string().max(MAX_STRING), z.number().finite(), z.boolean()])
+  .refine((value) => typeof value !== "string" || !/[\u0000-\u001f\u007f]/.test(value), {
+    message: "Control characters are not allowed",
+  });
+
+/** Walk a parsed JSON value, enforcing depth and node budgets without recursion. */
+function withinBudget(value: unknown): boolean {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_NODES || entry.depth > MAX_DEPTH) {
+      return false;
+    }
+    const node = entry.node;
+    if (typeof node === "string" && node.length > MAX_STRING) {
+      return false;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        stack.push({ node: child, depth: entry.depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") {
+          return false;
+        }
+        stack.push({ node: record[key], depth: entry.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
+const bodySchema = z
+  .unknown()
+  .refine(withinBudget, { message: "Payload exceeds depth or size limits" })
+  .refine(
+    (value) => {
+      try {
+        return JSON.stringify(value) !== undefined;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Body must be JSON serialisable" }
+  );
 
 /** Build the strict Zod input schema of one operation from its path template. */
 export function buildInputSchema(
@@ -52,14 +121,14 @@ export function buildInputSchema(
 ): z.ZodObject<Record<string, z.ZodTypeAny>, "strict"> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(operation.path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter \`${name}\`.`);
+    shape[name] = safeString.describe(`Path parameter \`${name}\`.`);
   }
   for (const name of operation.query ?? []) {
-    shape[name] = queryValueSchema.optional().describe(`Optional query parameter \`${name}\`.`);
+    shape[name] = boundedQuery.optional().describe(`Optional query parameter \`${name}\`.`);
   }
   if (operation.body !== undefined) {
-    const bodySchema = z.unknown().describe("JSON request body.");
-    shape.body = operation.body === "required" ? bodySchema : bodySchema.optional();
+    const schema = bodySchema.describe("JSON request body.");
+    shape.body = operation.body === "required" ? schema : schema.optional();
   }
   return z.object(shape).strict();
 }
@@ -72,8 +141,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const text = redactSecrets(message, []);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${text}` : text }],
     isError: true,
   };
 }

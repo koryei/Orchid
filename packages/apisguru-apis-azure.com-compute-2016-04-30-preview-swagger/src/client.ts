@@ -4,6 +4,7 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import { OPERATIONS, OPERATION_INDEX } from "./endpoints";
+import { redactError, redactSecrets } from "./redact";
 import type { OperationId } from "./types";
 
 export { OPERATIONS, OPERATION_INDEX, pathParamNames, toolName } from "./endpoints";
@@ -82,6 +83,8 @@ export interface ClientOptions {
 const BASE = "https://management.azure.com";
 const VER = "2016-04-30-preview";
 const RETRY = [429, 502, 503, 504];
+const MAX_SEGMENT = 1024;
+const QUERY_KEY = /^(?:[A-Za-z0-9_$.-]|\[|\])+$/;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -108,6 +111,13 @@ export class AbortError extends Error {
   }
 }
 
+/** Build a non-retryable security error (injection attempts are never retried). */
+function security(message: string): Error {
+  const error = new Error(message);
+  error.name = "SecurityError";
+  return error;
+}
+
 /** Resolve after `ms`, rejecting as soon as `signal` aborts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((done, fail) => {
@@ -126,24 +136,59 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /** Reject CRLF sequences so header values cannot be injected. */
 function hdr(value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw security("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Reject header names that are not RFC 7230 tokens. */
+function hname(value: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(value)) {
+    throw security("Invalid header name");
+  }
+  return value;
+}
+
+/** Decode percent-encoding a few layers deep so double encoding cannot hide `..`. */
+function decodeLayers(value: string): string {
+  let out = value;
+  for (let i = 0; i < 3; i += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(out);
+    } catch {
+      break;
+    }
+    if (next === out) {
+      break;
+    }
+    out = next;
+  }
+  return out;
+}
+
+/** Validate and encode one path parameter, blocking traversal and encoded slashes. */
+function segment(key: string, raw: string | undefined): string {
+  if (raw === undefined || raw.length === 0) {
+    throw new Error(`Missing path parameter: ${key}`);
+  }
+  const value: string = raw;
+  if (value.length > MAX_SEGMENT) {
+    throw security(`Path parameter too long: ${key}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw security(`Control character in path parameter: ${key}`);
+  }
+  const decoded = decodeLayers(value);
+  if (/[\u0000-\u001f\u007f\\/]/.test(decoded) || decoded === "." || decoded === "..") {
+    throw security("Path traversal segment rejected");
+  }
+  return encodeURIComponent(value);
+}
+
 /** Substitute `{placeholders}` with encoded path values. */
 function fill(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    const encoded = encodeURIComponent(value);
-    if (encoded === "." || encoded === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
-    return encoded;
-  });
+  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => segment(key, params[key]));
 }
 
 /**
@@ -180,19 +225,29 @@ export class ComputeClient {
     this.fx = o.fetch ?? globalThis.fetch;
   }
 
-  /** Build a URL for a known endpoint path, rejecting foreign origins. */
+  /** Build a URL for a known endpoint path, rejecting foreign origins and pollution. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
+    if (/[\u0000-\u001f\u007f\\]/.test(path)) {
+      throw security("Invalid character in request path");
+    }
     const base = this.baseUrl.replace(/\/$/, "");
+    const root = new URL(base);
+    if (root.username !== "" || root.password !== "") {
+      throw security("Credentials in base URL rejected");
+    }
     const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw security(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== root.origin || url.hostname !== root.hostname) {
+      throw security("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw security("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (key in Object.prototype || key === "prototype") {
-        throw new Error(`Forbidden query parameter: ${key}`);
+      if (!QUERY_KEY.test(key) || Object.prototype.hasOwnProperty.call(Object.prototype, key)) {
+        throw security(`Forbidden query parameter: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -234,6 +289,7 @@ export class ComputeClient {
       }
       const ctl = new AbortController();
       let late = false;
+      let bearer: string | undefined;
       const timer = setTimeout(() => {
         late = true;
         ctl.abort();
@@ -243,13 +299,13 @@ export class ComputeClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.hs)) {
-          headers.set(key, hdr(value));
+          headers.set(hname(key), hdr(value));
         }
         headers.set("Accept", "application/json");
         if (text !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const bearer = this.tp !== undefined ? await this.tp() : this.tok;
+        bearer = this.tp !== undefined ? await this.tp() : this.tok;
         if (bearer !== undefined) {
           headers.set("Authorization", `Bearer ${hdr(bearer)}`);
         }
@@ -277,10 +333,13 @@ export class ComputeClient {
         if (error instanceof ApiError || error instanceof AbortError) {
           throw error;
         }
+        if (error instanceof Error && error.name === "SecurityError") {
+          throw error;
+        }
         if (signal?.aborted) {
           throw new AbortError();
         }
-        last = late ? new TimeoutError(this.tm) : error;
+        last = late ? new TimeoutError(this.tm) : redactError(error, [bearer, this.tok]);
         if (i < this.mr) {
           await sleep(this.bd * (i + 1), signal);
           continue;
@@ -312,4 +371,10 @@ export class ComputeClient {
 /** Convenience factory mirroring `new ComputeClient(options)`. */
 export function createClient(options: ClientOptions = {}): ComputeClient {
   return new ComputeClient(options);
+}
+
+/** Redacted rendering of a failure, safe to log or return from a tool. */
+export function describeError(error: unknown, token?: string): string {
+  const redacted = redactError(error, [token]);
+  return redacted instanceof Error ? redacted.message : "Unknown error";
 }

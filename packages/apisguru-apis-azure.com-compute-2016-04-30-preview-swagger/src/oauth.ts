@@ -38,6 +38,7 @@ export interface OAuthTokenManagerOptions {
 }
 
 const DEFAULT_SKEW_MS = 60_000;
+const MAX_EXPIRES_IN = 86_400;
 
 /** Error raised when the token endpoint fails or returns no access token. */
 export class OAuthError extends Error {
@@ -54,6 +55,31 @@ function isExpired(token: OAuthToken, now: number, skewMs: number): boolean {
   return token.expiresAt - skewMs <= now;
 }
 
+/** Reject token endpoints that are not plain http(s) URLs without embedded credentials. */
+function assertTokenUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new OAuthError("Token endpoint URL is invalid", 0);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new OAuthError(`Unsupported token endpoint protocol: ${url.protocol}`, 0);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new OAuthError("Token endpoint URL must not embed credentials", 0);
+  }
+  return url.toString();
+}
+
+/** A token is only usable as a bearer value if it is a single, control-free line. */
+function assertToken(value: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new OAuthError("Token endpoint returned an unsafe access_token", 200);
+  }
+  return value;
+}
+
 /** Single-flight, cache-aware OAuth2 token manager. */
 export class OAuthTokenManager {
   private readonly tokenUrl: string;
@@ -66,9 +92,10 @@ export class OAuthTokenManager {
   private cached: OAuthToken | null = null;
   private inFlight: Promise<OAuthToken> | null = null;
   private refreshes = 0;
+  private generation = 0;
 
   constructor(options: OAuthTokenManagerOptions) {
-    this.tokenUrl = options.tokenUrl;
+    this.tokenUrl = assertTokenUrl(options.tokenUrl);
     this.clientId = options.clientId;
     this.clientSecret = options.clientSecret;
     this.scope = options.scope;
@@ -97,8 +124,11 @@ export class OAuthTokenManager {
     if (pending !== null) {
       return (await pending).accessToken;
     }
-    const refresh = this.refresh().finally(() => {
-      this.inFlight = null;
+    const generation = this.generation;
+    const refresh = this.refresh(generation).finally(() => {
+      if (this.generation === generation) {
+        this.inFlight = null;
+      }
     });
     this.inFlight = refresh;
     return (await refresh).accessToken;
@@ -107,9 +137,11 @@ export class OAuthTokenManager {
   /** Drop the cached token so the next call refreshes. */
   invalidate(): void {
     this.cached = null;
+    this.generation += 1;
+    this.inFlight = null;
   }
 
-  private async refresh(): Promise<OAuthToken> {
+  private async refresh(generation: number): Promise<OAuthToken> {
     this.refreshes += 1;
     const params = new URLSearchParams();
     params.set("grant_type", "client_credentials");
@@ -139,16 +171,17 @@ export class OAuthTokenManager {
     if (typeof payload.access_token !== "string" || payload.access_token.length === 0) {
       throw new OAuthError("Token endpoint returned no access_token", response.status);
     }
-    const expiresIn =
-      typeof payload.expires_in === "number"
-        ? payload.expires_in
-        : Number(payload.expires_in ?? 3600);
+    const accessToken = assertToken(payload.access_token);
+    const rawExpires = typeof payload.expires_in === "number" ? payload.expires_in : Number(payload.expires_in ?? 3600);
+    const expiresIn = Number.isFinite(rawExpires) && rawExpires > 0 ? Math.min(rawExpires, MAX_EXPIRES_IN) : 3600;
     const token: OAuthToken = {
-      accessToken: payload.access_token,
+      accessToken,
       tokenType: typeof payload.token_type === "string" ? payload.token_type : "Bearer",
-      expiresAt: this.now() + (Number.isFinite(expiresIn) ? expiresIn : 3600) * 1000,
+      expiresAt: this.now() + expiresIn * 1000,
     };
-    this.cached = token;
+    if (this.generation === generation) {
+      this.cached = token;
+    }
     return token;
   }
 }
