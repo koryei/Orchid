@@ -4,6 +4,8 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { ValidationError } from "./errors";
+import { RETRYABLE_STATUS, retryDelay } from "./retry";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -161,7 +163,6 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://market.openchannel.io/v2";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
@@ -176,28 +177,28 @@ export function redact(text: string): string {
 
 function sanitizeHeaderName(value: string): string {
   if (!HEADER_NAME_RE.test(value)) {
-    throw new Error("Invalid header name");
+    throw new ValidationError("Invalid header name");
   }
   return value;
 }
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value) || value.includes("\u0000")) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new ValidationError("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
 function sanitizeCredential(value: string, label: string): string {
   if (CONTROL_CHARS_RE.test(value)) {
-    throw new Error(`Invalid control character in ${label}`);
+    throw new ValidationError(`Invalid control character in ${label}`);
   }
   return value;
 }
 
 function sanitizeToken(token: string): string {
   if (token.length === 0 || CONTROL_CHARS_RE.test(token) || /\s/.test(token)) {
-    throw new Error("Invalid bearer token");
+    throw new ValidationError("Invalid bearer token");
   }
   return token;
 }
@@ -231,16 +232,16 @@ function assertSafeSegment(key: string, value: string): void {
     decoded = value;
   }
   if (CONTROL_CHARS_RE.test(decoded)) {
-    throw new Error(`Control characters in path parameter: ${key}`);
+    throw new ValidationError(`Control characters in path parameter: ${key}`);
   }
   if (decoded.includes("\\")) {
-    throw new Error(`Backslash in path parameter: ${key}`);
+    throw new ValidationError(`Backslash in path parameter: ${key}`);
   }
   if (SCHEME_RE.test(decoded.trim()) || decoded.trim().startsWith("//")) {
-    throw new Error(`Absolute URL in path parameter (SSRF blocked): ${key}`);
+    throw new ValidationError(`Absolute URL in path parameter (SSRF blocked): ${key}`);
   }
   if (decoded.split("/").some((segment) => segment === ".." || segment === ".")) {
-    throw new Error(`Path traversal in path parameter: ${key}`);
+    throw new ValidationError(`Path traversal in path parameter: ${key}`);
   }
 }
 
@@ -248,7 +249,7 @@ function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined || String(value).length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
+      throw new ValidationError(`Missing path parameter: ${key}`);
     }
     const raw = String(value);
     assertSafeSegment(key, raw);
@@ -260,7 +261,7 @@ function compactQuery(params: object): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const [key, value] of Object.entries(params)) {
     if (UNSAFE_KEYS.has(key)) {
-      throw new Error(`Unsafe query parameter name: ${key}`);
+      throw new ValidationError(`Unsafe query parameter name: ${key}`);
     }
     if (value !== undefined && value !== null && value !== "") {
       out[key] = String(value);
@@ -316,24 +317,24 @@ export class OrchidClient {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.includes("//") || relative.includes("\\")) {
-      throw new Error("Suspicious path (SSRF blocked)");
+      throw new ValidationError("Suspicious path (SSRF blocked)");
     }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new ValidationError(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.username !== "" || url.password !== "") {
-      throw new Error("Credentials in URL are not allowed");
+      throw new ValidationError("Credentials in URL are not allowed");
     }
     if (url.origin !== this.origin || url.host !== new URL(this.baseUrl).host) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new ValidationError("URL origin mismatch (SSRF blocked)");
     }
     if (!url.pathname.startsWith(this.apiRoot)) {
-      throw new Error("URL path escapes the API root (SSRF blocked)");
+      throw new ValidationError("URL path escapes the API root (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (UNSAFE_KEYS.has(key)) {
-        throw new Error(`Unsafe query parameter name: ${key}`);
+        throw new ValidationError(`Unsafe query parameter name: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -353,18 +354,20 @@ export class OrchidClient {
     return this.request<T>(method, pathTemplate, pathParams, query, options);
   }
 
-  /** Resolve the bearer token, sharing one in-flight refresh between callers. */
+  /**
+   * Resolve the bearer token. A forced refresh invalidates the cached token but
+   * still joins the in-flight refresh promise, so N concurrent 401s trigger one
+   * call to the token provider (single flight).
+   */
   private async currentToken(force: boolean): Promise<string | undefined> {
     if (this.tokenProvider === undefined) {
       return this.staticToken;
     }
-    if (force) {
-      this.cachedToken = undefined;
-    }
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
-    }
     if (this.refresh === undefined) {
+      if (!force && this.cachedToken !== undefined) {
+        return this.cachedToken;
+      }
+      this.cachedToken = undefined;
       this.refresh = this.tokenProvider()
         .then((token) => {
           const valid = sanitizeToken(token);
@@ -1090,7 +1093,7 @@ export class OrchidClient {
           continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
           continue;
         }
         const detail = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? null);
@@ -1100,7 +1103,7 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof ValidationError) {
           throw error;
         }
         lastError = error;
@@ -1119,14 +1122,6 @@ export class OrchidClient {
       throw new Error(redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
