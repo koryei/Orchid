@@ -8,16 +8,38 @@ export {
   type FetchLike,
   type JsonObject,
   type JsonValue,
+  type PathParams,
   type QueryValue,
   type RequestOptions,
 } from "./client";
 
 export {
+  FORBIDDEN_KEYS,
+  MAX_BODY_BYTES,
+  MAX_DEPTH,
+  RefreshLock,
+  SecurityError,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeParamValue,
+  assertSafePath,
+  cloneJsonSafe,
+  fillPathParams,
+  redactSecrets,
+  serializeBody,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
+  SafeBodySchema,
   ToolInputSchema,
+  buildInputSchema,
   createMcpServer,
   createMcpTools,
+  pathParams,
   toolName,
   type McpServer,
   type McpTextContent,
