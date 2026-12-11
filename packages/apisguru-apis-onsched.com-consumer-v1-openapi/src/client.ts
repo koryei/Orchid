@@ -290,6 +290,13 @@ const DEFAULT_BASE_URL = "https://sandbox-api.onsched.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([^}]+)\}/g;
 const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const MAX_RETRY_DELAY_MS = 2_000;
+const ABORTED_MESSAGE = "Request aborted";
+
+/** True when the caller signal has already fired (kept out of narrowing scopes). */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
 
 /**
  * Validate a base URL: http(s) only, no embedded credentials, no control
@@ -349,9 +356,25 @@ function fillPath(template: string, params?: Record<string, PathValue>): string 
   });
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Abortable backoff: rejects with `Request aborted` as soon as the signal fires. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isAborted(signal)) {
+      reject(new Error(ABORTED_MESSAGE));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      reject(new Error(ABORTED_MESSAGE));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -1036,13 +1059,17 @@ export class OrchidClient {
   ): Promise<T> {
     const path = fillPath(pathTemplate, opts.pathParams);
     const url = this.buildUrl(path, opts.query);
+    const callerSignal = opts.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(callerSignal)) {
+        throw new Error(ABORTED_MESSAGE);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      opts.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1075,7 +1102,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), callerSignal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1083,15 +1110,18 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(callerSignal)) {
+          throw new Error(ABORTED_MESSAGE);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), callerSignal);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        opts.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -1102,10 +1132,21 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const raw = Number(response.headers.get("Retry-After") ?? "0");
-    const retryAfter = Number.isFinite(raw) ? raw : 0;
-    if (retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    let retryAfterSeconds = 0;
+    if (header !== null) {
+      const numeric = Number(header);
+      if (header.trim() !== "" && Number.isFinite(numeric) && numeric >= 0) {
+        retryAfterSeconds = numeric;
+      } else {
+        const timestamp = Date.parse(header);
+        if (Number.isFinite(timestamp)) {
+          retryAfterSeconds = Math.max(0, (timestamp - Date.now()) / 1000);
+        }
+      }
+    }
+    if (retryAfterSeconds > 0) {
+      return Math.min(retryAfterSeconds * 1000, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
