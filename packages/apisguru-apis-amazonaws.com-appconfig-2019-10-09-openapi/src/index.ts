@@ -2,7 +2,14 @@ export {
   ApiError,
   AppConfigClient,
   SDK_ENDPOINTS,
+  assertPollutionFree,
   createClient,
+  encodePathParam,
+  redactDeep,
+  redactSecrets,
+  safeHeader,
+  safeHeaderName,
+  serializeBody,
   type CallOptions,
   type ClientOptions,
   type Configuration,
@@ -24,6 +31,8 @@ export {
   type Query,
   type QueryValue,
   type ResourceTags,
+  type TokenProvider,
+  type TokenRefresher,
   type Validator,
 } from "./client";
 export {

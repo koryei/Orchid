@@ -1,7 +1,16 @@
+/**
+ * Semantic MCP server for Amazon AppConfig
+ * (`apisguru-apis-amazonaws.com-appconfig-2019-10-09-openapi`).
+ *
+ * Every OpenAPI operation becomes one MCP tool with a strict Zod input schema.
+ * Schemas are bounded (lengths, key counts, nesting depth) so hostile input is
+ * rejected in constant-ish time instead of being walked unbounded.
+ */
 import { z } from "zod";
 import {
   ApiError,
   AppConfigClient,
+  redactSecrets,
   type ClientOptions,
   type JsonValue,
   type PathParams,
@@ -59,6 +68,14 @@ const INTEGER_QUERY_PARAMS = new Set([
   "version_number",
   "extension_version_number",
 ]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PATH_PARAM_LENGTH = 2_048;
+const MAX_QUERY_PARAM_LENGTH = 8_192;
+const MAX_BODY_KEYS = 256;
+const MAX_BODY_DEPTH = 16;
+const MAX_BODY_NODES = 10_000;
+const MAX_TAG_KEYS = 50;
+const MAX_WALK_DEPTH = 100;
 
 const SERVER_NAME = "apisguru-apis-amazonaws.com-appconfig-2019-10-09-openapi";
 const SERVER_VERSION = "2019-10-09";
@@ -413,19 +430,107 @@ function snakeCase(value: string): string {
 
 function pathParamSchema(name: string): z.ZodTypeAny {
   return NUMERIC_PATH_PARAMS.has(name)
-    ? z.number().int().describe(`Path parameter ${name}`)
-    : z.string().min(1).describe(`Path parameter ${name}`);
+    ? z.number().int().min(0).describe(`Path parameter ${name}`)
+    : z
+        .string()
+        .min(1)
+        .max(MAX_PATH_PARAM_LENGTH)
+        .describe(`Path parameter ${name}`);
 }
 
 function queryParamSchema(name: string): z.ZodTypeAny {
   if (name === "tagKeys") {
-    return z.array(z.string().min(1).max(128)).max(50).optional().describe("Tag keys to delete");
+    return z
+      .array(z.string().min(1).max(128))
+      .max(MAX_TAG_KEYS)
+      .optional()
+      .describe("Tag keys to delete");
   }
   if (INTEGER_QUERY_PARAMS.has(name)) {
     return z.number().int().min(0).optional().describe(`Query parameter ${name}`);
   }
-  return z.string().optional().describe(`Query parameter ${name}`);
+  return z
+    .string()
+    .max(MAX_QUERY_PARAM_LENGTH)
+    .optional()
+    .describe(`Query parameter ${name}`);
 }
+
+/** Find a prototype-polluting key anywhere in a value (iterative, bounded). */
+function findForbiddenKey(value: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  const seen = new Set<unknown>();
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) break;
+    const node = item.value;
+    if (node === null || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const entry of node) stack.push({ value: entry, depth: item.depth + 1 });
+      continue;
+    }
+    for (const [key, entry] of Object.entries(node as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) return key;
+      if (item.depth < MAX_WALK_DEPTH) stack.push({ value: entry, depth: item.depth + 1 });
+    }
+  }
+  return null;
+}
+
+/**
+ * Bounded JSON body schema.
+ *
+ * `z.record` alone accepts unbounded key counts and arbitrary nesting, so the
+ * depth, node-count and key-name checks are enforced here to keep hostile
+ * payloads from turning validation into a denial of service.
+ */
+const bodySchema: z.ZodTypeAny = z
+  .record(z.unknown())
+  .superRefine((value, ctx) => {
+    const keys = Object.keys(value);
+    if (keys.length > MAX_BODY_KEYS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `body must have at most ${MAX_BODY_KEYS} top-level keys`,
+      });
+      return;
+    }
+    let nodes = 0;
+    const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+    while (stack.length > 0) {
+      const next = stack.pop();
+      if (!next) break;
+      nodes += 1;
+      if (nodes > MAX_BODY_NODES) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "body too large" });
+        return;
+      }
+      if (next.depth > MAX_BODY_DEPTH) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "body nested too deeply" });
+        return;
+      }
+      if (Array.isArray(next.value)) {
+        for (const entry of next.value) stack.push({ value: entry, depth: next.depth + 1 });
+        continue;
+      }
+      if (next.value !== null && typeof next.value === "object") {
+        for (const [key, entry] of Object.entries(next.value as Record<string, unknown>)) {
+          if (FORBIDDEN_KEYS.has(key)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `forbidden key: ${key}`,
+              path: [key],
+            });
+            return;
+          }
+          stack.push({ value: entry, depth: next.depth + 1 });
+        }
+      }
+    }
+  })
+  .optional()
+  .describe("JSON request body");
 
 function buildSchema(op: OpDef): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
@@ -436,7 +541,7 @@ function buildSchema(op: OpDef): z.ZodTypeAny {
     shape[name] = queryParamSchema(name);
   }
   if (op.body) {
-    shape.body = z.record(z.unknown()).optional().describe("JSON request body");
+    shape.body = bodySchema;
   }
   return z.object(shape).strict();
 }
@@ -454,9 +559,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input - ${issues.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input - ${issues.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = error instanceof Error ? redactSecrets(error.message) : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -471,7 +579,7 @@ function isStringArray(value: unknown): value is string[] {
 function toPathParams(op: OpDef, data: Record<string, unknown>): PathParams {
   const out: Record<string, string | number> = {};
   for (const name of op.pathParams ?? []) {
-    const value = data[name];
+    const value = Object.hasOwn(data, name) ? data[name] : undefined;
     if (typeof value === "string" || typeof value === "number") {
       out[name] = value;
     }
@@ -482,7 +590,7 @@ function toPathParams(op: OpDef, data: Record<string, unknown>): PathParams {
 function toQuery(op: OpDef, data: Record<string, unknown>): Query {
   const out: Record<string, QueryValue> = {};
   for (const name of op.queryParams ?? []) {
-    const value = data[name];
+    const value = Object.hasOwn(data, name) ? data[name] : undefined;
     if (typeof value === "string" || typeof value === "number") {
       out[name] = value;
     } else if (isStringArray(value)) {
@@ -493,10 +601,11 @@ function toQuery(op: OpDef, data: Record<string, unknown>): Query {
 }
 
 function toBody(op: OpDef, data: Record<string, unknown>): JsonValue | undefined {
-  if (!op.body || data.body === undefined) {
+  if (!op.body || !Object.hasOwn(data, "body")) {
     return undefined;
   }
-  return data.body as JsonValue;
+  const body = data.body;
+  return body === undefined ? undefined : (body as JsonValue);
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -511,6 +620,15 @@ export function createMcpTools(client: AppConfigClient): readonly McpTool[] {
       operationId: op.operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        const forbidden = findForbiddenKey(input);
+        if (forbidden !== null) {
+          return {
+            content: [
+              { type: "text", text: `Invalid input - forbidden key: ${forbidden}` },
+            ],
+            isError: true,
+          };
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
           return errorResult(parsed.error);

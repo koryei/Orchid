@@ -3,6 +3,11 @@
  * (`apisguru-apis-amazonaws.com-appconfig-2019-10-09-openapi`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hostile input is treated as hostile: path parameters are fully encoded and
+ * dot-segment checked, origins are pinned to the configured base URL, header
+ * values are CRLF checked, credential-bearing keys are redacted from errors,
+ * and concurrent token refreshes are collapsed into a single flight.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -88,6 +93,12 @@ export type PathParams = Readonly<Record<string, string | number>>;
 /** Extra headers supplied per call. */
 export type HeadersInput = Readonly<Record<string, string>>;
 
+/** Resolves the current bearer token (may be async, e.g. OAuth refresh). */
+export type TokenProvider = () => string | Promise<string>;
+
+/** Invoked after a credential-bearing 401 so the provider can refresh. */
+export type TokenRefresher = () => void | Promise<void>;
+
 /** Per-call options shared by every operation. */
 export interface CallOptions {
   /** Query-string parameters. */
@@ -98,6 +109,8 @@ export interface CallOptions {
   readonly headers?: HeadersInput;
   /** Caller abort signal. */
   readonly signal?: AbortSignal;
+  /** Skip the automatic token refresh retry for this call. */
+  readonly skipAuthRefresh?: boolean;
 }
 
 /** Constructor options for {@link AppConfigClient}. */
@@ -116,6 +129,10 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /** Bearer token source; its value is sent as `Authorization: Bearer <token>`. */
+  readonly tokenProvider?: TokenProvider;
+  /** Called once per credential-bearing 401 (shared by concurrent callers). */
+  readonly tokenRefresher?: TokenRefresher;
 }
 
 /** A paginated collection response. */
@@ -257,6 +274,12 @@ export class ApiError extends Error {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE = new Set<number>([429, 500, 502, 503, 504]);
+const REDACTED = "[REDACTED]";
+const SENSITIVE_KEY = /token|secret|password|passwd|credential|authorization|cookie|api[-_]?key|signature|session/i;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_DEPTH = 32;
+const MAX_NODES = 50_000;
+const MAX_QUERY_VALUE_LENGTH = 8_192;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -275,15 +298,161 @@ function parseBody(text: string): unknown {
   }
 }
 
-function safeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Redact credential-bearing values from free-form text. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`)
+    .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g, REDACTED)
+    .replace(/((?:token|secret|password|api[-_]?key|authorization)["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, `$1${REDACTED}`);
+}
+
+/** Deep-redact a parsed response body before it is attached to an error. */
+export function redactDeep(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (depth > 8) {
+    return REDACTED;
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    return REDACTED;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((entry) => redactDeep(entry, depth + 1, seen));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactDeep(entry, depth + 1, seen);
+  }
+  return out;
+}
+
+/** Reject CR/LF (and NUL) in header values. */
+export function safeHeader(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Validate a header name against the RFC 7230 token grammar. */
+export function safeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${redactSecrets(name).slice(0, 32)}`);
+  }
+  return name;
+}
+
+/**
+ * Reject dot segments in a path parameter, in every encoding.
+ *
+ * Each round normalises `%2e`/`%2f`/`%5c` and then decodes once, so `..`,
+ * `%2e%2e`, `..%2f`, `%252e%252e` and mixed forms are all caught.
+ */
+function assertNoTraversal(name: string, raw: string): void {
+  let current = raw;
+  for (let round = 0; round < 3; round += 1) {
+    const normalized = current
+      .replace(/%2e/gi, ".")
+      .replace(/%2f/gi, "/")
+      .replace(/%5c/gi, "\\");
+    for (const segment of normalized.split(/[\\/]/)) {
+      if (segment === "." || segment === "..") {
+        throw new Error(`Path traversal blocked in path parameter: ${name}`);
+      }
+    }
+    let next = current;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return;
+    }
+    if (next === current) {
+      return;
+    }
+    current = next;
+  }
+}
+
+/**
+ * Encode one path parameter.
+ *
+ * `encodeURIComponent` already escapes `/`, `\`, `%` and `#`, so hostile
+ * values collapse into inert literals; dot segments are rejected outright.
+ */
+export function encodePathParam(name: string, value: string | number): string {
+  const raw = String(value);
+  if (raw.length === 0) {
+    throw new Error(`Missing path parameter: ${name}`);
+  }
+  if (raw.length > 2_048) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error(`Invalid control character in path parameter: ${name}`);
+  }
+  assertNoTraversal(name, raw);
+  return encodeURIComponent(raw);
+}
+
+function assertSafeKey(key: string): void {
+  if (DANGEROUS_KEYS.has(key)) {
+    throw new Error(`Prototype pollution key blocked: ${key}`);
+  }
+}
+
+/** Reject `__proto__` / `constructor` / `prototype` keys in request bodies. */
+export function assertPollutionFree(value: unknown): void {
+  let nodes = 0;
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (!next) break;
+    const { value: node, depth } = next;
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error("Payload too large (node limit exceeded)");
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error("Payload too deeply nested");
+    }
+    if (Array.isArray(node)) {
+      for (const entry of node) stack.push({ value: entry, depth: depth + 1 });
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const [key, entry] of Object.entries(node as Record<string, unknown>)) {
+        assertSafeKey(key);
+        stack.push({ value: entry, depth: depth + 1 });
+      }
+    }
+  }
+}
+
+/** Serialize a JSON body after rejecting pollution and unbounded nesting. */
+export function serializeBody(body: JsonValue): string {
+  assertPollutionFree(body);
+  return JSON.stringify(body);
+}
+
 function isList(value: QueryValue): value is readonly (string | number)[] {
   return typeof value === "object" && value !== null;
+}
+
+function queryScalar(key: string, value: string | number | boolean): string {
+  assertSafeKey(key);
+  const text = String(value);
+  if (text.length > MAX_QUERY_VALUE_LENGTH) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(text)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+  return text;
 }
 
 /**
@@ -301,6 +470,9 @@ export class AppConfigClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private readonly tokenRefresher: TokenRefresher | undefined;
+  private refreshInFlight: Promise<void> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
@@ -310,6 +482,8 @@ export class AppConfigClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.tokenProvider;
+    this.tokenRefresher = options.tokenRefresher;
   }
 
   /**
@@ -320,11 +494,15 @@ export class AppConfigClient {
    * because those parameters travel in the query string or headers.
    */
   buildUrl(path: string, pathParams: PathParams = {}, query?: Query): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const origin = new URL(base);
+    const origin = new URL(this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
+    if (origin.username !== "" || origin.password !== "") {
+      throw new Error("Embedded credentials in base URL are not allowed");
+    }
+    const basePath = origin.pathname.replace(/\/+$/, "");
+    const base = `${origin.origin}${basePath}`;
     const template = (path.split("#")[0] ?? path).replace(
       /\{([^}]+)\}/g,
       (_match: string, key: string) => {
@@ -332,22 +510,56 @@ export class AppConfigClient {
         if (value === undefined || value === "") {
           throw new Error(`Missing path parameter: ${key}`);
         }
-        return encodeURIComponent(String(value));
+        return encodePathParam(key, value);
       }
     );
-    const url = new URL(`${base}${template.startsWith("/") ? template : `/${template}`}`);
-    if (url.origin !== origin.origin) {
+    if (template.includes("//") || template.includes("\\")) {
+      throw new Error("Invalid path template (double slash or backslash)");
+    }
+    const resolved = new URL(`${base}${template.startsWith("/") ? template : `/${template}`}`);
+    if (resolved.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (basePath.length > 0 && !resolved.pathname.startsWith(basePath)) {
+      throw new Error("URL path escaped the configured base path (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null) continue;
       if (isList(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+        for (const item of value) resolved.searchParams.append(key, queryScalar(key, item));
       } else {
-        url.searchParams.set(key, String(value));
+        resolved.searchParams.set(key, queryScalar(key, value));
       }
     }
-    return url;
+    return resolved;
+  }
+
+  /** Collapse concurrent refreshes into one in-flight operation. */
+  private refreshToken(): Promise<void> {
+    if (!this.tokenRefresher) {
+      return Promise.resolve();
+    }
+    if (!this.refreshInFlight) {
+      const refresher = this.tokenRefresher;
+      this.refreshInFlight = Promise.resolve()
+        .then(() => refresher())
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  private async authHeader(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return undefined;
+    }
+    const token = await this.tokenProvider();
+    if (typeof token !== "string" || token.length === 0) {
+      throw new Error("Token provider returned an empty token");
+    }
+    safeHeader(token);
+    return `Bearer ${token}`;
   }
 
   /** Execute any operation by method/path, used by generated and MCP callers. */
@@ -358,8 +570,11 @@ export class AppConfigClient {
     options: CallOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, options.query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = options.body === undefined ? undefined : serializeBody(options.body);
     const upper = method.toUpperCase();
+    if (!/^[A-Z]+$/.test(upper)) {
+      throw new Error(`Invalid HTTP method: ${redactSecrets(upper).slice(0, 16)}`);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -368,10 +583,15 @@ export class AppConfigClient {
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...options.headers })) {
-          headers.set(key, safeHeader(value));
+        const merged: Record<string, string> = { ...this.headers, ...options.headers };
+        for (const [key, value] of Object.entries(merged)) {
+          headers.set(safeHeaderName(key), safeHeader(value));
         }
         headers.set("Accept", "application/json");
+        const authorization = await this.authHeader();
+        if (authorization !== undefined && !headers.has("Authorization")) {
+          headers.set("Authorization", authorization);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
@@ -384,6 +604,10 @@ export class AppConfigClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && options.skipAuthRefresh !== true && this.tokenRefresher) {
+          await this.refreshToken();
+          return this.invoke<T>(method, path, pathParams, { ...options, skipAuthRefresh: true });
+        }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
           await sleep(
@@ -393,7 +617,11 @@ export class AppConfigClient {
           );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${upper} ${path}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${upper} ${path}`,
+          response.status,
+          redactDeep(parsed)
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -402,7 +630,12 @@ export class AppConfigClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        if (error instanceof Error) {
+          const safe = new Error(redactSecrets(error.message));
+          safe.name = error.name;
+          throw safe;
+        }
+        throw new Error("Request failed");
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
