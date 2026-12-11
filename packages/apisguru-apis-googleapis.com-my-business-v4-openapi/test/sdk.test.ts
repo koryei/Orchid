@@ -164,8 +164,7 @@ describe("OrchidClient", () => {
   });
 
   test("rejects unsupported base URL protocols", () => {
-    const client = new OrchidClient({ baseUrl: "ftp://example.test" });
-    expect(() => client.buildUrl("/v4/accounts")).toThrow("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" })).toThrow("Unsupported protocol");
   });
 });
 

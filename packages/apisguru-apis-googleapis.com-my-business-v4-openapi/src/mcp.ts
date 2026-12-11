@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { ApiError, OrchidClient, assertSafePayload, redactSecrets, type ClientOptions } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,18 +36,108 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-my-business-v4-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const nameParam = z
-  .string()
-  .min(1)
-  .describe("Resource name, e.g. accounts/123/locations/456 or chains/789");
-const parentParam = z
-  .string()
-  .min(1)
-  .describe("Parent resource name, e.g. accounts/123 or accounts/123/locations/456");
-const pageSize = z.number().int().positive().optional().describe("Maximum number of results per page");
-const pageToken = z.string().min(1).optional().describe("Token for the next page of results");
-const updateMask = z.string().min(1).optional().describe("Field mask of the fields to update");
-const jsonBody = z.unknown().optional().describe("JSON request body matching the OpenAPI schema of the operation");
+/**
+ * Hard limits keeping every MCP schema linear-time and memory-bounded: no
+ * unbounded strings (ReDoS / oversized payload), no unbounded depth (stack
+ * exhaustion), no prototype-pollution keys.
+ */
+const MAX_TEXT_LENGTH = 4096;
+const MAX_NAME_LENGTH = 512;
+const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_DEPTH = 32;
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\r\n]/;
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00|%0d|%0a/i;
+
+function safeText(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_TEXT_LENGTH)
+    .refine((value) => !CONTROL_CHARS.test(value), `${label} must not contain control characters`);
+}
+
+function resourceName(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => !CONTROL_CHARS.test(value), `${label} must not contain control characters`)
+    .refine((value) => !value.includes("..") && !ENCODED_TRAVERSAL.test(value), `${label} must not contain traversal`);
+}
+
+function measureDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_BODY_DEPTH) {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const entry of value) {
+      max = Math.max(max, measureDepth(entry, depth + 1));
+    }
+    return max;
+  }
+  if (value !== null && typeof value === "object") {
+    let max = depth;
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      max = Math.max(max, measureDepth((value as Record<string, unknown>)[key], depth + 1));
+    }
+    return max;
+  }
+  return depth;
+}
+
+const nameParam = resourceName("Resource name").describe("Resource name, e.g. accounts/123/locations/456 or chains/789");
+const parentParam = resourceName("Parent resource name").describe(
+  "Parent resource name, e.g. accounts/123 or accounts/123/locations/456"
+);
+const pageSize = z
+  .number()
+  .int()
+  .positive()
+  .max(1_000_000)
+  .optional()
+  .describe("Maximum number of results per page");
+const pageToken = safeText("Page token").optional().describe("Token for the next page of results");
+const updateMask = safeText("Update mask").optional().describe("Field mask of the fields to update");
+
+const jsonBody = z
+  .unknown()
+  .optional()
+  .superRefine((value, ctx) => {
+    if (value === undefined) {
+      return;
+    }
+    try {
+      assertSafePayload(value, MAX_BODY_DEPTH);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Unsafe payload",
+      });
+      return;
+    }
+    if (measureDepth(value) > MAX_BODY_DEPTH) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Payload exceeds maximum nesting depth of ${MAX_BODY_DEPTH}`,
+      });
+      return;
+    }
+    let serialized: string;
+    try {
+      serialized = JSON.stringify(value) ?? "";
+    } catch {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload is not JSON-serializable" });
+      return;
+    }
+    if (Buffer.byteLength(serialized, "utf8") > MAX_BODY_BYTES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Payload exceeds maximum size of ${MAX_BODY_BYTES} bytes`,
+      });
+    }
+  })
+  .describe("JSON request body matching the OpenAPI schema of the operation");
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -57,8 +147,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -104,8 +195,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.accounts.list",
       inputSchema: z
         .object({
-          filter: z.string().optional().describe("Filter constraining the accounts returned"),
-          name: z.string().optional().describe("Account resource name whose accessible accounts are listed"),
+          filter: safeText("Filter").optional().describe("Filter constraining the accounts returned"),
+          name: safeText("Account name").optional().describe("Account resource name whose accessible accounts are listed"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -126,7 +217,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.accounts.create",
       inputSchema: z
         .object({
-          primaryOwner: z.string().optional().describe("Resource name of the primary owner account"),
+          primaryOwner: safeText("Primary owner").optional().describe("Resource name of the primary owner account"),
           body: jsonBody,
         })
         .strict(),
@@ -140,10 +231,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.attributes.list",
       inputSchema: z
         .object({
-          categoryId: z.string().optional().describe("Primary category stable ID"),
-          country: z.string().optional().describe("ISO 3166-1 alpha-2 country code"),
-          languageCode: z.string().optional().describe("BCP 47 language code"),
-          name: z.string().optional().describe("Resource name of the location to look up"),
+          categoryId: safeText("Category id").optional().describe("Primary category stable ID"),
+          country: safeText("Country").optional().describe("ISO 3166-1 alpha-2 country code"),
+          languageCode: safeText("Language code").optional().describe("BCP 47 language code"),
+          name: safeText("Location name").optional().describe("Resource name of the location to look up"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -166,11 +257,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.categories.list",
       inputSchema: z
         .object({
-          languageCode: z.string().optional().describe("BCP 47 language code"),
+          languageCode: safeText("Language code").optional().describe("BCP 47 language code"),
           pageSize: pageSize,
           pageToken: pageToken,
-          regionCode: z.string().optional().describe("ISO 3166-1 alpha-2 country code"),
-          searchTerm: z.string().optional().describe("Optional filter string from the user"),
+          regionCode: safeText("Region code").optional().describe("ISO 3166-1 alpha-2 country code"),
+          searchTerm: safeText("Search term").optional().describe("Optional filter string from the user"),
           view: z.enum(["CATEGORY_VIEW_UNSPECIFIED", "BASIC", "FULL"]).optional().describe("Category view"),
         })
         .strict(),
@@ -192,9 +283,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.categories.batchGet",
       inputSchema: z
         .object({
-          categoryIds: z.array(z.string().min(1)).min(1).describe("GConcept ids to localize"),
-          languageCode: z.string().min(1).describe("BCP 47 language code"),
-          regionCode: z.string().optional().describe("ISO 3166-1 alpha-2 country code"),
+          categoryIds: z.array(safeText("Category id")).min(1).max(100).describe("GConcept ids to localize"),
+          languageCode: safeText("Language code").describe("BCP 47 language code"),
+          regionCode: safeText("Region code").optional().describe("ISO 3166-1 alpha-2 country code"),
           view: z.enum(["CATEGORY_VIEW_UNSPECIFIED", "BASIC", "FULL"]).optional().describe("Category view"),
         })
         .strict(),
@@ -214,8 +305,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "mybusiness.chains.search",
       inputSchema: z
         .object({
-          chainDisplayName: z.string().optional().describe("Chain name to search for"),
-          resultCount: z.number().int().positive().optional().describe("Maximum number of matched chains"),
+          chainDisplayName: safeText("Chain display name").optional().describe("Chain name to search for"),
+          resultCount: z
+            .number()
+            .int()
+            .positive()
+            .max(10_000)
+            .optional()
+            .describe("Maximum number of matched chains"),
         })
         .strict(),
       execute: (input) =>
@@ -239,8 +336,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/v4/{name}",
       operationId: "mybusiness.accounts.locations.questions.delete",
-      inputSchema: z.object({ name: nameParam }).strict(),
-      execute: (input) => client.mybusinessAccountsLocationsQuestionsDelete({ name: input.name }),
+      inputSchema: z.object({ name: nameParam, updateMask: updateMask }).strict(),
+      execute: (input) =>
+        client.mybusinessAccountsLocationsQuestionsDelete({ name: input.name, updateMask: input.updateMask }),
     }),
     defineTool({
       name: "mybusiness_chains_get",
@@ -407,7 +505,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/v4/{name}:getGoogleUpdated",
       operationId: "mybusiness.accounts.locations.lodging.getGoogleUpdated",
-      inputSchema: z.object({ name: nameParam, readMask: z.string().optional().describe("Fields to return") }).strict(),
+      inputSchema: z
+        .object({ name: nameParam, readMask: safeText("Read mask").optional().describe("Fields to return") })
+        .strict(),
       execute: (input) =>
         client.mybusinessAccountsLocationsLodgingGetGoogleUpdated({ name: input.name, readMask: input.readMask }),
     }),
@@ -488,7 +588,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          orderBy: z.string().optional().describe("Sort order, e.g. 'update_time desc'"),
+          orderBy: safeText("Sort order").optional().describe("Sort order, e.g. 'update_time desc'"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -528,7 +628,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          languageCode: z.string().optional().describe("BCP 47 language code"),
+          languageCode: safeText("Language code").optional().describe("BCP 47 language code"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -588,9 +688,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          filter: z.string().optional().describe("Filter constraining the locations returned"),
-          languageCode: z.string().optional().describe("BCP 47 language code"),
-          orderBy: z.string().optional().describe("Sorting order, e.g. 'location_name, store_code desc'"),
+          filter: safeText("Filter").optional().describe("Filter constraining the locations returned"),
+          languageCode: safeText("Language code").optional().describe("BCP 47 language code"),
+          orderBy: safeText("Sort order").optional().describe("Sorting order, e.g. 'location_name, store_code desc'"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -614,7 +714,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          requestId: z.string().max(50).optional().describe("Unique request ID to detect duplicates"),
+          requestId: safeText("Request id").optional().describe("Unique request ID to detect duplicates"),
           validateOnly: z.boolean().optional().describe("Validate without creating the location"),
           body: jsonBody,
         })
@@ -680,9 +780,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          answersPerQuestion: z.number().int().positive().optional().describe("Answers per question"),
-          filter: z.string().optional().describe("Filter, e.g. 'ignore_answered=true'"),
-          orderBy: z.string().optional().describe("Sort order, e.g. 'update_time desc'"),
+          answersPerQuestion: z
+            .number()
+            .int()
+            .positive()
+            .max(10_000)
+            .optional()
+            .describe("Answers per question"),
+          filter: safeText("Filter").optional().describe("Filter, e.g. 'ignore_answered=true'"),
+          orderBy: safeText("Sort order").optional().describe("Sort order, e.g. 'update_time desc'"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -715,7 +821,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: z
         .object({
           parent: parentParam,
-          orderBy: z.string().optional().describe("Sort order, e.g. 'update_time desc'"),
+          orderBy: safeText("Sort order").optional().describe("Sort order, e.g. 'update_time desc'"),
           pageSize: pageSize,
           pageToken: pageToken,
         })
@@ -761,7 +867,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name).slice(0, 128)}` }], isError: true };
       }
       return tool.handler(input);
     },
