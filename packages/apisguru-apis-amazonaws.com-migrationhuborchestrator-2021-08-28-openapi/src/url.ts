@@ -7,10 +7,12 @@
 
 /** A path segment that the URL parser would treat as a dot segment. */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+/** Control characters that could split a header or a request line. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /** Rejects control characters that could split a header or a request line. */
 export function assertNoControlChars(value: string, label: string): void {
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error(`${label} contains control characters`);
   }
 }
@@ -71,29 +73,22 @@ export type QueryValue = string | number | readonly string[] | undefined;
  * Appends query parameters to `path`, preserving any fragment. `undefined`
  * and empty values are dropped; array values are repeated per item.
  */
-export function appendQuery(path: string, params: Record<string, QueryValue>): string {
+export function appendQuery<T extends object>(path: string, params: T): string {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
+  for (const [key, value] of Object.entries(params) as Array<[string, QueryValue]>) {
+    if (value === undefined || value === "") continue;
+    if (typeof value === "object") {
+      for (const item of value) search.append(key, item);
+    } else {
+      search.append(key, String(value));
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, item);
-      }
-      continue;
-    }
-    search.append(key, String(value));
   }
   const qs = search.toString();
-  if (qs.length === 0) {
-    return path;
-  }
+  if (qs.length === 0) return path;
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
 /** Drops any `#fragment` marker from a templated spec path. */

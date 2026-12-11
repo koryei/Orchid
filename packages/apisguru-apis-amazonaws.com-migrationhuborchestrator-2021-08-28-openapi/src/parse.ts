@@ -16,9 +16,7 @@ export const MAX_RESPONSE_CHARS = 4_194_304;
  * @returns the sanitized value, or the raw text when it is not valid JSON.
  */
 export function parseJsonSafely(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
+  if (text.length === 0) return undefined;
   if (text.length > MAX_RESPONSE_CHARS) {
     throw new Error("Response body exceeds the maximum accepted size");
   }

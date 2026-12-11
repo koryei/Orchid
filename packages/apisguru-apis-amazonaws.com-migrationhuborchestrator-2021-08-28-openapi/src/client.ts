@@ -63,7 +63,13 @@ export class MigrationHubOrchestratorApiError extends Error {
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://migrationhub-orchestrator.${DEFAULT_REGION}.amazonaws.com`;
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
+
+/** Templated paths shared by the route table and the typed methods. */
+const WF = "/migrationworkflow/{id}";
+const STEP = "/workflowstep/{id}";
+const SG = "/workflowstepgroup/{id}";
+const TAGS = "/tags/{resourceArn}";
 
 /** The ID of a migration workflow, step group or step. */
 export type EntityId = string;
@@ -122,28 +128,20 @@ export type StepStatus =
 
 /** The action type of a step. */
 export type StepActionType = "MANUAL" | "AUTOMATED";
-
 /** The data type of a step or template input. */
 export type DataType = "STRING" | "INTEGER" | "STRINGLIST" | "STRINGMAP";
-
 /** The owner of a step or step group. */
 export type Owner = "AWS_MANAGED" | "CUSTOM";
-
 /** The source or target environment of a script. */
 export type RunEnvironment = "AWS" | "ONPREMISE";
-
 /** The servers on which to run a script. */
 export type TargetType = "SINGLE" | "ALL" | "NONE";
-
 /** The health of a plugin. */
 export type PluginHealth = "HEALTHY" | "UNHEALTHY";
-
 /** The status of a template. */
 export type TemplateStatus = "CREATED";
-
 /** A map of string keys to string values. */
 export type StringMap = Record<string, StringValue>;
-
 /** A list of string members. */
 export type StringList = StringValue[];
 
@@ -184,11 +182,7 @@ export interface WorkflowStepOutput {
   name?: string;
   dataType?: DataType;
   required?: boolean;
-  value?: {
-    integerValue?: number;
-    stringValue?: StringValue;
-    listOfStringValue?: StringList;
-  };
+  value?: { integerValue?: number; stringValue?: StringValue; listOfStringValue?: StringList };
 }
 
 /** An AWS service used by a migration workflow. */
@@ -655,107 +649,76 @@ export interface ListWorkflowsResponse extends JsonObject {
 /** Response of the operations that return an empty body. */
 export type EmptyResponse = undefined;
 
+/** Compact `[method, path, operationId]` route table. */
+const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
+  ["POST", "/migrationworkflow/", "CreateWorkflow"],
+  ["POST", "/workflowstep", "CreateWorkflowStep"],
+  ["POST", "/workflowstepgroups", "CreateWorkflowStepGroup"],
+  ["DELETE", WF, "DeleteWorkflow"],
+  ["GET", WF, "GetWorkflow"],
+  ["POST", WF, "UpdateWorkflow"],
+  ["DELETE", `${STEP}#stepGroupId&workflowId`, "DeleteWorkflowStep"],
+  ["DELETE", `${SG}#workflowId`, "DeleteWorkflowStepGroup"],
+  ["GET", `${SG}#workflowId`, "GetWorkflowStepGroup"],
+  ["POST", `${SG}#workflowId`, "UpdateWorkflowStepGroup"],
+  ["GET", "/migrationworkflowtemplate/{id}", "GetTemplate"],
+  ["GET", "/templatestep/{id}#templateId&stepGroupId", "GetTemplateStep"],
+  ["GET", "/templates/{templateId}/stepgroups/{id}", "GetTemplateStepGroup"],
+  ["GET", `${STEP}#workflowId&stepGroupId`, "GetWorkflowStep"],
+  ["GET", "/plugins", "ListPlugins"],
+  ["GET", TAGS, "ListTagsForResource"],
+  ["POST", TAGS, "TagResource"],
+  ["GET", "/templatestepgroups/{templateId}", "ListTemplateStepGroups"],
+  ["GET", "/templatesteps#templateId&stepGroupId", "ListTemplateSteps"],
+  ["GET", "/migrationworkflowtemplates", "ListTemplates"],
+  ["GET", "/workflowstepgroups#workflowId", "ListWorkflowStepGroups"],
+  [
+    "GET",
+    "/workflow/{workflowId}/workflowstepgroups/{stepGroupId}/workflowsteps",
+    "ListWorkflowSteps",
+  ],
+  ["GET", "/migrationworkflows", "ListWorkflows"],
+  ["POST", "/retryworkflowstep/{id}#workflowId&stepGroupId", "RetryWorkflowStep"],
+  ["POST", "/migrationworkflow/{id}/start", "StartWorkflow"],
+  ["POST", "/migrationworkflow/{id}/stop", "StopWorkflow"],
+  ["DELETE", `${TAGS}#tagKeys`, "UntagResource"],
+  ["POST", STEP, "UpdateWorkflowStep"],
+];
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/migrationworkflow/", operationId: "CreateWorkflow" },
-  { method: "POST", path: "/workflowstep", operationId: "CreateWorkflowStep" },
-  { method: "POST", path: "/workflowstepgroups", operationId: "CreateWorkflowStepGroup" },
-  { method: "DELETE", path: "/migrationworkflow/{id}", operationId: "DeleteWorkflow" },
-  { method: "GET", path: "/migrationworkflow/{id}", operationId: "GetWorkflow" },
-  { method: "POST", path: "/migrationworkflow/{id}", operationId: "UpdateWorkflow" },
-  {
-    method: "DELETE",
-    path: "/workflowstep/{id}#stepGroupId&workflowId",
-    operationId: "DeleteWorkflowStep",
-  },
-  {
-    method: "DELETE",
-    path: "/workflowstepgroup/{id}#workflowId",
-    operationId: "DeleteWorkflowStepGroup",
-  },
-  {
-    method: "GET",
-    path: "/workflowstepgroup/{id}#workflowId",
-    operationId: "GetWorkflowStepGroup",
-  },
-  {
-    method: "POST",
-    path: "/workflowstepgroup/{id}#workflowId",
-    operationId: "UpdateWorkflowStepGroup",
-  },
-  { method: "GET", path: "/migrationworkflowtemplate/{id}", operationId: "GetTemplate" },
-  {
-    method: "GET",
-    path: "/templatestep/{id}#templateId&stepGroupId",
-    operationId: "GetTemplateStep",
-  },
-  {
-    method: "GET",
-    path: "/templates/{templateId}/stepgroups/{id}",
-    operationId: "GetTemplateStepGroup",
-  },
-  {
-    method: "GET",
-    path: "/workflowstep/{id}#workflowId&stepGroupId",
-    operationId: "GetWorkflowStep",
-  },
-  { method: "GET", path: "/plugins", operationId: "ListPlugins" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "GET",
-    path: "/templatestepgroups/{templateId}",
-    operationId: "ListTemplateStepGroups",
-  },
-  {
-    method: "GET",
-    path: "/templatesteps#templateId&stepGroupId",
-    operationId: "ListTemplateSteps",
-  },
-  { method: "GET", path: "/migrationworkflowtemplates", operationId: "ListTemplates" },
-  {
-    method: "GET",
-    path: "/workflowstepgroups#workflowId",
-    operationId: "ListWorkflowStepGroups",
-  },
-  {
-    method: "GET",
-    path: "/workflow/{workflowId}/workflowstepgroups/{stepGroupId}/workflowsteps",
-    operationId: "ListWorkflowSteps",
-  },
-  { method: "GET", path: "/migrationworkflows", operationId: "ListWorkflows" },
-  {
-    method: "POST",
-    path: "/retryworkflowstep/{id}#workflowId&stepGroupId",
-    operationId: "RetryWorkflowStep",
-  },
-  { method: "POST", path: "/migrationworkflow/{id}/start", operationId: "StartWorkflow" },
-  { method: "POST", path: "/migrationworkflow/{id}/stop", operationId: "StopWorkflow" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/workflowstep/{id}", operationId: "UpdateWorkflowStep" },
-] as const satisfies readonly EndpointSpec[];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+
+const UNSAFE_CHARS = /[!'()*]/g;
 
 /**
  * Encodes a single path segment so it can never escape its slot: `..`, `/`,
  * `\`, `%2e%2e`, `%2f` and control characters all become inert text.
  */
 function segment(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (char) => {
-    return `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
-  });
+  return encodeURIComponent(value).replace(
+    UNSAFE_CHARS,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  );
 }
 
 /** Fills `{name}` placeholders of a templated path with encoded values. */
 function template(path: string, params: Record<string, string>): string {
   return stripFragment(path).replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
+    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
     return segment(value);
   });
+}
+
+/** Fills path placeholders and appends query parameters. */
+function pq<T extends object>(path: string, params: Record<string, string>, query: T): string {
+  return appendQuery(template(path, params), query);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -764,12 +727,11 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
 /** Validates and copies caller supplied headers. @throws Error on injection. */
@@ -826,8 +788,8 @@ export class MigrationHubOrchestratorClient {
     operationId: string,
     method: string,
     path: string,
-    body: JsonObject | undefined,
-    options?: RequestOptions
+    options?: RequestOptions,
+    body?: JsonObject
   ): Promise<T> {
     const url = this.buildUrl(path);
     let payload: string | undefined;
@@ -837,31 +799,27 @@ export class MigrationHubOrchestratorClient {
     }
     const extraHeaders = safeHeaders(options?.headers);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
+      const timer = setTimeout(() => {
+        controller.abort();
+      }, this.timeoutMs);
+      const onAbort = (): void => {
+        controller.abort();
+      };
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `MigrationHubOrchestrator.${operationId}`);
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, value);
-        }
+        for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          init.body = payload;
-        }
+        if (payload !== undefined) init.body = payload;
         const response = await this.fetchImpl(url, init);
-        const text = await response.text();
-        const parsed = parseJsonSafely(text);
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        const parsed = parseJsonSafely(await response.text());
+        if (response.ok) return parsed as T;
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new MigrationHubOrchestratorApiError(
@@ -870,23 +828,16 @@ export class MigrationHubOrchestratorClient {
           parsed
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof MigrationHubOrchestratorApiError) {
-          throw error;
+        if (error instanceof MigrationHubOrchestratorApiError) throw error;
+        if (attempt >= this.maxRetries) {
+          throw new Error(redactMessage(error instanceof Error ? error.message : String(error)));
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(redactMessage(message));
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    const fallback = lastError instanceof Error ? lastError.message : String(lastError);
-    throw new Error(redactMessage(fallback));
   }
 
   /** Create a workflow to orchestrate your migrations. */
@@ -894,13 +845,7 @@ export class MigrationHubOrchestratorClient {
     body: CreateWorkflowRequest,
     options?: RequestOptions
   ): Promise<CreateWorkflowResponse> {
-    return this.request<CreateWorkflowResponse>(
-      "CreateWorkflow",
-      "POST",
-      "/migrationworkflow/",
-      body,
-      options
-    );
+    return this.request("CreateWorkflow", "POST", "/migrationworkflow/", options, body);
   }
 
   /** Create a step in the migration workflow. */
@@ -908,13 +853,7 @@ export class MigrationHubOrchestratorClient {
     body: CreateWorkflowStepRequest,
     options?: RequestOptions
   ): Promise<CreateWorkflowStepResponse> {
-    return this.request<CreateWorkflowStepResponse>(
-      "CreateWorkflowStep",
-      "POST",
-      "/workflowstep",
-      body,
-      options
-    );
+    return this.request("CreateWorkflowStep", "POST", "/workflowstep", options, body);
   }
 
   /** Create a step group in a migration workflow. */
@@ -922,35 +861,17 @@ export class MigrationHubOrchestratorClient {
     body: CreateWorkflowStepGroupRequest,
     options?: RequestOptions
   ): Promise<CreateWorkflowStepGroupResponse> {
-    return this.request<CreateWorkflowStepGroupResponse>(
-      "CreateWorkflowStepGroup",
-      "POST",
-      "/workflowstepgroups",
-      body,
-      options
-    );
+    return this.request("CreateWorkflowStepGroup", "POST", "/workflowstepgroups", options, body);
   }
 
   /** Delete a migration workflow. */
   deleteWorkflow(id: EntityId, options?: RequestOptions): Promise<DeleteWorkflowResponse> {
-    return this.request<DeleteWorkflowResponse>(
-      "DeleteWorkflow",
-      "DELETE",
-      template("/migrationworkflow/{id}", { id }),
-      undefined,
-      options
-    );
+    return this.request("DeleteWorkflow", "DELETE", template(WF, { id }), options);
   }
 
   /** Get a migration workflow. */
   getWorkflow(id: EntityId, options?: RequestOptions): Promise<GetWorkflowResponse> {
-    return this.request<GetWorkflowResponse>(
-      "GetWorkflow",
-      "GET",
-      template("/migrationworkflow/{id}", { id }),
-      undefined,
-      options
-    );
+    return this.request("GetWorkflow", "GET", template(WF, { id }), options);
   }
 
   /** Update a migration workflow. */
@@ -959,13 +880,7 @@ export class MigrationHubOrchestratorClient {
     body: UpdateWorkflowRequest,
     options?: RequestOptions
   ): Promise<UpdateWorkflowResponse> {
-    return this.request<UpdateWorkflowResponse>(
-      "UpdateWorkflow",
-      "POST",
-      template("/migrationworkflow/{id}", { id }),
-      body,
-      options
-    );
+    return this.request("UpdateWorkflow", "POST", template(WF, { id }), options, body);
   }
 
   /** Delete a step in a migration workflow. */
@@ -974,11 +889,7 @@ export class MigrationHubOrchestratorClient {
     query: { stepGroupId: EntityId; workflowId: EntityId },
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    const path = appendQuery(template("/workflowstep/{id}", { id }), {
-      stepGroupId: query.stepGroupId,
-      workflowId: query.workflowId,
-    });
-    return this.request<EmptyResponse>("DeleteWorkflowStep", "DELETE", path, undefined, options);
+    return this.request("DeleteWorkflowStep", "DELETE", pq(STEP, { id }, query), options);
   }
 
   /** Delete a step group in a migration workflow. */
@@ -987,16 +898,7 @@ export class MigrationHubOrchestratorClient {
     query: { workflowId: EntityId },
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    const path = appendQuery(template("/workflowstepgroup/{id}", { id }), {
-      workflowId: query.workflowId,
-    });
-    return this.request<EmptyResponse>(
-      "DeleteWorkflowStepGroup",
-      "DELETE",
-      path,
-      undefined,
-      options
-    );
+    return this.request("DeleteWorkflowStepGroup", "DELETE", pq(SG, { id }, query), options);
   }
 
   /** Get the step group of a migration workflow. */
@@ -1005,16 +907,7 @@ export class MigrationHubOrchestratorClient {
     query: { workflowId: EntityId },
     options?: RequestOptions
   ): Promise<GetWorkflowStepGroupResponse> {
-    const path = appendQuery(template("/workflowstepgroup/{id}", { id }), {
-      workflowId: query.workflowId,
-    });
-    return this.request<GetWorkflowStepGroupResponse>(
-      "GetWorkflowStepGroup",
-      "GET",
-      path,
-      undefined,
-      options
-    );
+    return this.request("GetWorkflowStepGroup", "GET", pq(SG, { id }, query), options);
   }
 
   /** Update the step group in a migration workflow. */
@@ -1024,25 +917,15 @@ export class MigrationHubOrchestratorClient {
     body: UpdateWorkflowStepGroupRequest,
     options?: RequestOptions
   ): Promise<UpdateWorkflowStepGroupResponse> {
-    const path = appendQuery(template("/workflowstepgroup/{id}", { id }), {
-      workflowId: query.workflowId,
-    });
-    return this.request<UpdateWorkflowStepGroupResponse>(
-      "UpdateWorkflowStepGroup",
-      "POST",
-      path,
-      body,
-      options
-    );
+    return this.request("UpdateWorkflowStepGroup", "POST", pq(SG, { id }, query), options, body);
   }
 
   /** Get the template you want to use for creating a migration workflow. */
   getTemplate(id: string, options?: RequestOptions): Promise<GetTemplateResponse> {
-    return this.request<GetTemplateResponse>(
+    return this.request(
       "GetTemplate",
       "GET",
       template("/migrationworkflowtemplate/{id}", { id }),
-      undefined,
       options
     );
   }
@@ -1053,11 +936,12 @@ export class MigrationHubOrchestratorClient {
     query: { templateId: string; stepGroupId: EntityId },
     options?: RequestOptions
   ): Promise<GetTemplateStepResponse> {
-    const path = appendQuery(template("/templatestep/{id}", { id }), {
-      templateId: query.templateId,
-      stepGroupId: query.stepGroupId,
-    });
-    return this.request<GetTemplateStepResponse>("GetTemplateStep", "GET", path, undefined, options);
+    return this.request(
+      "GetTemplateStep",
+      "GET",
+      pq("/templatestep/{id}", { id }, query),
+      options
+    );
   }
 
   /** Get a step group in a template. */
@@ -1066,11 +950,10 @@ export class MigrationHubOrchestratorClient {
     id: EntityId,
     options?: RequestOptions
   ): Promise<GetTemplateStepGroupResponse> {
-    return this.request<GetTemplateStepGroupResponse>(
+    return this.request(
       "GetTemplateStepGroup",
       "GET",
       template("/templates/{templateId}/stepgroups/{id}", { templateId, id }),
-      undefined,
       options
     );
   }
@@ -1081,26 +964,12 @@ export class MigrationHubOrchestratorClient {
     query: { workflowId: EntityId; stepGroupId: EntityId },
     options?: RequestOptions
   ): Promise<GetWorkflowStepResponse> {
-    const path = appendQuery(template("/workflowstep/{id}", { id }), {
-      workflowId: query.workflowId,
-      stepGroupId: query.stepGroupId,
-    });
-    return this.request<GetWorkflowStepResponse>(
-      "GetWorkflowStep",
-      "GET",
-      path,
-      undefined,
-      options
-    );
+    return this.request("GetWorkflowStep", "GET", pq(STEP, { id }, query), options);
   }
 
   /** List AWS Migration Hub Orchestrator plugins. */
   listPlugins(query: PaginatedQuery = {}, options?: RequestOptions): Promise<ListPluginsResponse> {
-    const path = appendQuery("/plugins", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request<ListPluginsResponse>("ListPlugins", "GET", path, undefined, options);
+    return this.request("ListPlugins", "GET", appendQuery("/plugins", query), options);
   }
 
   /** List the tags added to a resource. */
@@ -1108,11 +977,10 @@ export class MigrationHubOrchestratorClient {
     resourceArn: ResourceArn,
     options?: RequestOptions
   ): Promise<ListTagsForResourceResponse> {
-    return this.request<ListTagsForResourceResponse>(
+    return this.request(
       "ListTagsForResource",
       "GET",
-      template("/tags/{resourceArn}", { resourceArn }),
-      undefined,
+      template(TAGS, { resourceArn }),
       options
     );
   }
@@ -1123,13 +991,7 @@ export class MigrationHubOrchestratorClient {
     body: TagResourceRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
-      "TagResource",
-      "POST",
-      template("/tags/{resourceArn}", { resourceArn }),
-      body,
-      options
-    );
+    return this.request("TagResource", "POST", template(TAGS, { resourceArn }), options, body);
   }
 
   /** List the step groups in a template. */
@@ -1138,15 +1000,10 @@ export class MigrationHubOrchestratorClient {
     query: PaginatedQuery = {},
     options?: RequestOptions
   ): Promise<ListTemplateStepGroupsResponse> {
-    const path = appendQuery(template("/templatestepgroups/{templateId}", { templateId }), {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request<ListTemplateStepGroupsResponse>(
+    return this.request(
       "ListTemplateStepGroups",
       "GET",
-      path,
-      undefined,
+      pq("/templatestepgroups/{templateId}", { templateId }, query),
       options
     );
   }
@@ -1161,17 +1018,10 @@ export class MigrationHubOrchestratorClient {
     },
     options?: RequestOptions
   ): Promise<ListTemplateStepsResponse> {
-    const path = appendQuery("/templatesteps", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-      templateId: query.templateId,
-      stepGroupId: query.stepGroupId,
-    });
-    return this.request<ListTemplateStepsResponse>(
+    return this.request(
       "ListTemplateSteps",
       "GET",
-      path,
-      undefined,
+      appendQuery("/templatesteps", query),
       options
     );
   }
@@ -1181,12 +1031,12 @@ export class MigrationHubOrchestratorClient {
     query: ListTemplatesQuery = {},
     options?: RequestOptions
   ): Promise<ListTemplatesResponse> {
-    const path = appendQuery("/migrationworkflowtemplates", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-      name: query.name,
-    });
-    return this.request<ListTemplatesResponse>("ListTemplates", "GET", path, undefined, options);
+    return this.request(
+      "ListTemplates",
+      "GET",
+      appendQuery("/migrationworkflowtemplates", query),
+      options
+    );
   }
 
   /** List the step groups in a migration workflow. */
@@ -1194,16 +1044,10 @@ export class MigrationHubOrchestratorClient {
     query: { nextToken?: NextToken; maxResults?: MaxResults; workflowId: EntityId },
     options?: RequestOptions
   ): Promise<ListWorkflowStepGroupsResponse> {
-    const path = appendQuery("/workflowstepgroups", {
-      nextToken: query.nextToken,
-      maxResults: query.maxResults,
-      workflowId: query.workflowId,
-    });
-    return this.request<ListWorkflowStepGroupsResponse>(
+    return this.request(
       "ListWorkflowStepGroups",
       "GET",
-      path,
-      undefined,
+      appendQuery("/workflowstepgroups", query),
       options
     );
   }
@@ -1215,18 +1059,14 @@ export class MigrationHubOrchestratorClient {
     query: PaginatedQuery = {},
     options?: RequestOptions
   ): Promise<ListWorkflowStepsResponse> {
-    const path = appendQuery(
-      template("/workflow/{workflowId}/workflowstepgroups/{stepGroupId}/workflowsteps", {
-        workflowId,
-        stepGroupId,
-      }),
-      { nextToken: query.nextToken, maxResults: query.maxResults }
-    );
-    return this.request<ListWorkflowStepsResponse>(
+    return this.request(
       "ListWorkflowSteps",
       "GET",
-      path,
-      undefined,
+      pq(
+        "/workflow/{workflowId}/workflowstepgroups/{stepGroupId}/workflowsteps",
+        { workflowId, stepGroupId },
+        query
+      ),
       options
     );
   }
@@ -1236,15 +1076,12 @@ export class MigrationHubOrchestratorClient {
     query: ListWorkflowsQuery = {},
     options?: RequestOptions
   ): Promise<ListWorkflowsResponse> {
-    const path = appendQuery("/migrationworkflows", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-      templateId: query.templateId,
-      adsApplicationConfigurationName: query.adsApplicationConfigurationName,
-      status: query.status,
-      name: query.name,
-    });
-    return this.request<ListWorkflowsResponse>("ListWorkflows", "GET", path, undefined, options);
+    return this.request(
+      "ListWorkflows",
+      "GET",
+      appendQuery("/migrationworkflows", query),
+      options
+    );
   }
 
   /** Retry a failed step in a migration workflow. */
@@ -1253,37 +1090,30 @@ export class MigrationHubOrchestratorClient {
     query: { workflowId: EntityId; stepGroupId: EntityId },
     options?: RequestOptions
   ): Promise<RetryWorkflowStepResponse> {
-    const path = appendQuery(template("/retryworkflowstep/{id}", { id }), {
-      workflowId: query.workflowId,
-      stepGroupId: query.stepGroupId,
-    });
-    return this.request<RetryWorkflowStepResponse>(
+    return this.request(
       "RetryWorkflowStep",
       "POST",
-      path,
-      undefined,
+      pq("/retryworkflowstep/{id}", { id }, query),
       options
     );
   }
 
   /** Start a migration workflow. */
   startWorkflow(id: EntityId, options?: RequestOptions): Promise<StartWorkflowResponse> {
-    return this.request<StartWorkflowResponse>(
+    return this.request(
       "StartWorkflow",
       "POST",
       template("/migrationworkflow/{id}/start", { id }),
-      undefined,
       options
     );
   }
 
   /** Stop an ongoing migration workflow. */
   stopWorkflow(id: EntityId, options?: RequestOptions): Promise<StopWorkflowResponse> {
-    return this.request<StopWorkflowResponse>(
+    return this.request(
       "StopWorkflow",
       "POST",
       template("/migrationworkflow/{id}/stop", { id }),
-      undefined,
       options
     );
   }
@@ -1294,10 +1124,7 @@ export class MigrationHubOrchestratorClient {
     query: UntagResourceQuery,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    const path = appendQuery(template("/tags/{resourceArn}", { resourceArn }), {
-      tagKeys: query.tagKeys,
-    });
-    return this.request<EmptyResponse>("UntagResource", "DELETE", path, undefined, options);
+    return this.request("UntagResource", "DELETE", pq(TAGS, { resourceArn }, query), options);
   }
 
   /** Update a step in a migration workflow. */
@@ -1306,13 +1133,7 @@ export class MigrationHubOrchestratorClient {
     body: UpdateWorkflowStepRequest,
     options?: RequestOptions
   ): Promise<UpdateWorkflowStepResponse> {
-    return this.request<UpdateWorkflowStepResponse>(
-      "UpdateWorkflowStep",
-      "POST",
-      template("/workflowstep/{id}", { id }),
-      body,
-      options
-    );
+    return this.request("UpdateWorkflowStep", "POST", template(STEP, { id }), options, body);
   }
 }
 
