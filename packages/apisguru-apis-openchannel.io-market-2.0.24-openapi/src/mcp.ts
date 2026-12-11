@@ -42,13 +42,45 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-openchannel.io-market-2.0.24-openapi";
 const SERVER_VERSION = "2.0.24";
 
-const str = (description: string): z.ZodString => z.string().min(1).describe(description);
-const optStr = (description: string): z.ZodOptional<z.ZodString> =>
-  z.string().describe(description).optional();
+/** Maximum characters accepted in a single MCP string field. */
+export const MAX_INPUT_LENGTH = 4096;
+/** Maximum nesting depth accepted in an MCP payload. */
+export const MAX_INPUT_DEPTH = 8;
+
+const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+/** Walk a payload rejecting dangerous keys, excessive depth and cyclic structures. */
+function assertSafePayload(value: unknown, depth = 0, seen: Set<object> = new Set()): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "string" && value.length > MAX_INPUT_LENGTH) {
+      throw new Error("Payload value too long");
+    }
+    return;
+  }
+  if (seen.has(value)) {
+    throw new Error("Cyclic payload rejected");
+  }
+  seen.add(value);
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe key rejected: ${key}`);
+    }
+    assertSafePayload((value as Record<string, unknown>)[key], depth + 1, seen);
+  }
+  seen.delete(value);
+}
+
+/** Bounded string schema: rejects oversized input before any regex or parsing work. */
+const bounded = z.string().max(MAX_INPUT_LENGTH);
+
+const str = (description: string): z.ZodString => bounded.min(1).describe(description);
+const optStr = (description: string): z.ZodOptional<z.ZodString> => bounded.describe(description).optional();
 const optInt = (description: string): z.ZodOptional<z.ZodNumber> =>
   z.number().int().describe(description).optional();
-const optNum = (description: string): z.ZodOptional<z.ZodNumber> =>
-  z.number().describe(description).optional();
+const optNum = (description: string): z.ZodOptional<z.ZodNumber> => z.number().describe(description).optional();
 const optBool = (description: string): z.ZodOptional<z.ZodBoolean> =>
   z.boolean().describe(description).optional();
 
@@ -769,18 +801,23 @@ const OPERATIONS: readonly OperationDef[] = [
   },
 ];
 
+/** Strip credentials that a hostile server could echo back into a tool result. */
+function redact(text: string): string {
+  return text
+    .replace(/(https?:\/\/)[^\s/@]+@/gi, "$1[REDACTED]@")
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._~-]+/gi, "$1 [REDACTED]");
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redact(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text: redact(text) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -790,6 +827,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafePayload(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -831,10 +869,10 @@ function buildTool(client: OrchidClient, op: OperationDef): McpTool {
 
 const uploadFileSchema = z
   .object({
-    fileContent: z.string().min(1).describe("Text content of the file to upload"),
-    fileName: z.string().min(1).optional().describe("Name of the uploaded file"),
+    fileContent: bounded.min(1).describe("Text content of the file to upload"),
+    fileName: bounded.min(1).optional().describe("Name of the uploaded file"),
     isPrivate: z.boolean().optional().describe("Protect this file behind signed URLs"),
-    hash: z.string().optional().describe("Comma separated list of hashes to return"),
+    hash: bounded.optional().describe("Comma separated list of hashes to return"),
   })
   .strict();
 

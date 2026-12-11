@@ -14,11 +14,14 @@ export {
   type QueryValue,
   type RequestOptions,
   type StatSeries,
+  type TokenProvider,
 } from "./client";
 
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_LENGTH,
   createMcpServer,
   createMcpTools,
   type McpServer,
