@@ -7,6 +7,12 @@
  * Every operation is declared once in `ROWS`. That single table feeds the
  * exported `SDK_ENDPOINTS` manifest, the typed convenience methods and the
  * request dispatch, so verbs, paths and operation ids never repeat.
+ *
+ * All path parameters, query values, header values and JSON bodies pass
+ * through the hardening helpers below before they reach the wire: origin
+ * pinning blocks SSRF, encoded dot segments are rejected (path traversal),
+ * dangerous keys are stripped from payloads (prototype pollution), CR/LF are
+ * rejected in headers (header injection) and response bodies are sanitized.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -484,6 +490,12 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Largest JSON request body the client will serialize (1 MiB). */
+export const MAX_BODY_CHARS = 1_048_576;
+
+/** Deepest JSON request body the client will serialize. */
+export const MAX_BODY_DEPTH = 64;
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -588,16 +600,76 @@ const DEFAULT_BASE_URL = "https://ioe2api.ijenko.net";
 const RETRYABLE = [429, 502, 503, 504];
 const PATH_PARAM = /\{([^}]+)\}/g;
 const MAX_RETRY_DELAY_MS = 2_000;
+const ALLOWED_PROTOCOLS = ["https:", "http:"];
+const DANGEROUS_KEYS = ["__proto__", "constructor", "prototype"];
 
 /** Path parameter names of an endpoint path, in order of appearance. */
 const pathKeysOf = (path: string): readonly string[] =>
   [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? "");
 
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/**
+ * Reject CR/LF (and NUL) in a header value so a caller-controlled token or
+ * header can never inject extra header lines.
+ */
+export function headerValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/**
+ * Interpolate one path parameter: values are fully percent-encoded, so
+ * `../`, `%2e%2e`, encoded slashes and CRLF can never escape the segment.
+ * Dot segments, control characters and NUL bytes are rejected outright
+ * because a URL parser would collapse them after decoding.
+ */
+export function pathValue(key: string, value: string): string {
+  const encoded = encodeURIComponent(value);
+  if (encoded === "." || encoded === ".." || encoded.includes("%00") || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+  return encoded;
+}
+
+/** True when a JSON key could pollute an object prototype. */
+export function isDangerousKey(key: string): boolean {
+  return DANGEROUS_KEYS.includes(key);
+}
+
+/**
+ * Deep-copy a JSON value while dropping `__proto__`, `constructor` and
+ * `prototype` keys, so no caller or server payload can reach an object
+ * prototype. Throws when the value is deeper than `MAX_BODY_DEPTH`.
+ */
+export function sanitizePayload(value: unknown, depth: number = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isDangerousKey(key)) {
+        continue;
+      }
+      out[key] = sanitizePayload(source[key], depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Serialize a request body: sanitized, size-limited, prototype-safe JSON. */
+export function serializeBody(body: unknown): string {
+  const text = JSON.stringify(sanitizePayload(body));
+  if (text.length > MAX_BODY_CHARS) {
+    throw new Error("Request body too large");
+  }
+  return text;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -610,14 +682,16 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  return sanitizePayload(parsed);
 }
 
 function queryValue(value: string | number | boolean | readonly string[]): string {
@@ -675,25 +749,39 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams?: Record<string, string>, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/$/, "");
-    const origin = new URL(base).origin;
+    const parsedBase = new URL(base);
+    if (!ALLOWED_PROTOCOLS.includes(parsedBase.protocol)) {
+      throw new Error(`Unsupported protocol: ${parsedBase.protocol}`);
+    }
+    const origin = parsedBase.origin;
     const filled = path.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return pathValue(key, value);
     });
-    if (filled.startsWith("//")) {
+    if (filled.includes("?") || filled.includes("#")) {
+      throw new Error("Invalid characters in endpoint path");
+    }
+    if (filled.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(filled)) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     const url = new URL(base + (filled.startsWith("/") ? filled : `/${filled}`));
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!ALLOWED_PROTOCOLS.includes(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    const segments = url.pathname.split("/");
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      throw new Error("Path traversal detected");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isDangerousKey(key)) {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, queryValue(value));
       }
@@ -708,6 +796,7 @@ export class OrchidClient {
   async request<T>(method: string, path: string, params: RequestParams = {}): Promise<T> {
     const url = this.buildUrl(path, params.path, params.query);
     const { body, signal } = params;
+    const payload = body === undefined ? undefined : serializeBody(body);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -717,6 +806,9 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (isDangerousKey(key)) {
+            continue;
+          }
           headers.set(key, headerValue(value));
         }
         headers.set("Accept", "application/json");
@@ -724,9 +816,9 @@ export class OrchidClient {
           headers.set("Access-Token", headerValue(this.accessToken));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);

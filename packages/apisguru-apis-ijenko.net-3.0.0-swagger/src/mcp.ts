@@ -37,28 +37,57 @@ const SERVER_NAME = "apisguru-apis-ijenko.net-3.0.0-swagger";
 const SERVER_VERSION = "0.0.1";
 const PATH_PARAM = /\{([^}]+)\}/g;
 
+/** Largest string accepted by any MCP schema (denial-of-service guard). */
+export const MAX_STRING_CHARS = 4_096;
+
+/** Largest array or record accepted by any MCP schema (denial-of-service guard). */
+export const MAX_ARRAY_ITEMS = 256;
+
+/** Deepest object/array accepted by any MCP schema. */
+export const MAX_INPUT_DEPTH = 32;
+
+/** Largest serialized tool input accepted by the MCP server. */
+export const MAX_INPUT_CHARS = 1_048_576;
+
+/** Keys that could pollute an object prototype. */
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+
 // --- reusable schemas ------------------------------------------------------
 
-const metadataSchema = z
+/** Bounded string: length-limited, no backtracking-prone pattern. */
+const boundedString = z.string().max(MAX_STRING_CHARS);
+
+/** Bounded identifier: non-empty and length-limited. */
+const idSchema = z.string().min(1).max(MAX_STRING_CHARS);
+
+/** Bounded free-form JSON object. */
+const jsonObjectSchema = z
   .record(z.unknown())
-  .describe("Free-form metadata object; keys are tag-like names, values any JSON value");
+  .refine((record) => Object.keys(record).length <= MAX_ARRAY_ITEMS, {
+    message: `at most ${MAX_ARRAY_ITEMS} keys`,
+  });
+
+const metadataSchema = jsonObjectSchema.describe(
+  "Free-form metadata object; keys are tag-like names, values any JSON value"
+);
 
 const metadataPatchSchema = z
   .object({
     add: metadataSchema.optional().describe("Key/value pairs to add or replace"),
-    remove: z.array(z.string().min(1)).optional().describe("Keys to remove"),
+    remove: z.array(idSchema).max(MAX_ARRAY_ITEMS).optional().describe("Keys to remove"),
   })
   .strict();
 
 const tagsPatchSchema = z
   .object({
-    add: z.array(z.string().min(1)).optional().describe("Tags to add"),
-    remove: z.array(z.string().min(1)).optional().describe("Tags to remove"),
+    add: z.array(idSchema).max(MAX_ARRAY_ITEMS).optional().describe("Tags to add"),
+    remove: z.array(idSchema).max(MAX_ARRAY_ITEMS).optional().describe("Tags to remove"),
   })
   .strict();
 
 const actionArgsSchema = z
   .array(z.unknown())
+  .max(MAX_ARRAY_ITEMS)
   .describe("Positional arguments passed to the action, e.g. [true, 1, \"hello\"]");
 
 const spanSchema = z
@@ -80,13 +109,13 @@ const electricityFlowSchema = z.enum([
 ]);
 
 const embedMetadataSchema = z
-  .array(z.string().min(1))
+  .array(idSchema)
+  .max(MAX_ARRAY_ITEMS)
   .describe("Metadata keys to embed in the response; unknown keys are ignored");
 
-const selectorSchema = z
-  .string()
-  .min(1)
-  .describe("Tags, classes or 22-character ids separated by '|' and combined with OR; '*' matches any");
+const selectorSchema = idSchema.describe(
+  "Tags, classes or 22-character ids separated by '|' and combined with OR; '*' matches any"
+);
 
 // --- helpers ---------------------------------------------------------------
 
@@ -104,11 +133,85 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Measure the nesting depth of a JSON value iteratively (no recursion, so a
+ * hostile input can never blow the stack).
+ */
+function depthOf(value: unknown): number {
+  let deepest = 0;
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 1 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    deepest = Math.max(deepest, entry.depth);
+    const current = entry.value;
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+    } else if (current !== null && typeof current === "object") {
+      for (const item of Object.values(current as Record<string, unknown>)) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return deepest;
+}
+
+/** Collect every object key of a JSON value iteratively. */
+function allKeys(value: unknown): string[] {
+  const found: string[] = [];
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      stack.push(...current);
+    } else if (current !== null && typeof current === "object") {
+      for (const [key, item] of Object.entries(current as Record<string, unknown>)) {
+        found.push(key);
+        stack.push(item);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Validate a tool input before any schema runs: bounded size, bounded depth
+ * and no prototype-polluting keys. Linear in the size of the input.
+ */
+export function assertSafeInput(input: unknown): void {
+  if (depthOf(input) > MAX_INPUT_DEPTH) {
+    throw new Error("Invalid input: nesting too deep");
+  }
+  if (allKeys(input).some((key) => UNSAFE_KEYS.includes(key))) {
+    throw new Error("Invalid input: unsafe key");
+  }
+  if (JSON.stringify(input ?? null).length > MAX_INPUT_CHARS) {
+    throw new Error("Invalid input: too large");
+  }
+}
+
+/** Path parameters must stay a single, non-traversing URL segment. */
+export function assertSafePathValue(key: string, value: string): string {
+  if (value === "." || value === ".." || /[/\\\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+  return value;
+}
+
 async function run(
   schema: z.ZodTypeAny,
   input: unknown,
   execute: (parsed: unknown) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const detail = parsed.error.issues
@@ -135,7 +238,7 @@ function asPath(value: unknown, keys: readonly string[]): Record<string, string>
     if (typeof raw !== "string" || raw.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    out[key] = raw;
+    out[key] = assertSafePathValue(key, raw);
   }
   return out;
 }
@@ -146,6 +249,9 @@ function asQuery(value: unknown, rename: Record<string, string>): Record<string,
     return out;
   }
   for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (UNSAFE_KEYS.includes(key)) {
+      continue;
+    }
     const wireName = rename[key] ?? key;
     if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
       out[wireName] = raw;
@@ -213,7 +319,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/account/change-password",
       operationId: "Account.changePassword",
       body: z
-        .object({ oldPassword: z.string().min(5), newPassword: z.string().min(5) })
+        .object({ oldPassword: z.string().min(5).max(MAX_STRING_CHARS), newPassword: z.string().min(5).max(MAX_STRING_CHARS) })
         .strict()
         .describe("Old and new password"),
     }),
@@ -233,10 +339,10 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       operationId: "Account.newPlace",
       body: z
         .object({
-          name: z.string().min(1),
-          zipCode: z.string(),
+          name: idSchema,
+          zipCode: boundedString,
           country: z.string().length(2),
-          timeZone: z.string().min(2),
+          timeZone: z.string().min(2).max(MAX_STRING_CHARS),
           metadata: metadataSchema.optional(),
         })
         .strict(),
@@ -254,7 +360,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/account/tokens/{tokenId}",
       operationId: "Account.revokeToken",
-      pathShape: { tokenId: z.string().min(1).describe("Identifier of the token") },
+      pathShape: { tokenId: idSchema.describe("Identifier of the token") },
     }),
     operation(client, {
       name: "account_list_users",
@@ -273,11 +379,11 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       operationId: "Account.newUser",
       body: z
         .object({
-          email: z.string().min(6),
-          name: z.string().min(1),
-          locale: z.string().min(2),
+          email: z.string().min(6).max(MAX_STRING_CHARS),
+          name: idSchema,
+          locale: z.string().min(2).max(MAX_STRING_CHARS),
           metadata: metadataSchema.optional(),
-          phoneNumber: z.string().min(6).optional(),
+          phoneNumber: z.string().min(6).max(MAX_STRING_CHARS).optional(),
         })
         .strict(),
     }),
@@ -287,7 +393,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/account/users/{userId}",
       operationId: "Account.deleteUser",
-      pathShape: { userId: z.string().min(1).describe("Unique identifier of a User") },
+      pathShape: { userId: idSchema.describe("Unique identifier of a User") },
     }),
     operation(client, {
       name: "account_get_user",
@@ -295,7 +401,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/account/users/{userId}",
       operationId: "Account.getUser",
-      pathShape: { userId: z.string().min(1).describe("Unique identifier of a User") },
+      pathShape: { userId: idSchema.describe("Unique identifier of a User") },
     }),
     operation(client, {
       name: "account_patch_user",
@@ -303,13 +409,13 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/account/users/{userId}",
       operationId: "Account.patchUser",
-      pathShape: { userId: z.string().min(1).describe("Unique identifier of a User") },
+      pathShape: { userId: idSchema.describe("Unique identifier of a User") },
       body: z
         .object({
-          email: z.string().min(6).optional(),
-          locale: z.string().min(2).optional(),
-          name: z.string().min(1).optional(),
-          phoneNumber: z.string().min(6).optional(),
+          email: z.string().min(6).max(MAX_STRING_CHARS).optional(),
+          locale: z.string().min(2).max(MAX_STRING_CHARS).optional(),
+          name: idSchema.optional(),
+          phoneNumber: z.string().min(6).max(MAX_STRING_CHARS).optional(),
         })
         .strict(),
     }),
@@ -319,7 +425,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/account/users/{userId}/metadata",
       operationId: "User.getMetadata",
-      pathShape: { userId: z.string().min(1).describe("Unique identifier of a User") },
+      pathShape: { userId: idSchema.describe("Unique identifier of a User") },
     }),
     operation(client, {
       name: "user_patch_metadata",
@@ -327,7 +433,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/account/users/{userId}/metadata",
       operationId: "User.patchMetadata",
-      pathShape: { userId: z.string().min(1).describe("Unique identifier of a User") },
+      pathShape: { userId: idSchema.describe("Unique identifier of a User") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -339,9 +445,9 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       operationId: "AuthAccountLogin",
       body: z
         .object({
-          login: z.string().min(1),
-          password: z.string().min(5),
-          appId: z.string().min(1),
+          login: idSchema,
+          password: z.string().min(5).max(MAX_STRING_CHARS),
+          appId: idSchema,
           ttl: z.number().int().min(0).optional().describe("Desired maximum lifetime in seconds of the refresh token"),
         })
         .strict(),
@@ -352,7 +458,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/auth/refresh",
       operationId: "AuthRefreshToken",
-      body: z.object({ refreshToken: z.string().min(1), appId: z.string().min(1) }).strict(),
+      body: z.object({ refreshToken: idSchema, appId: idSchema }).strict(),
     }),
     operation(client, {
       name: "auth_reset_password",
@@ -362,9 +468,9 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       operationId: "AuthResetPassword",
       body: z
         .object({
-          appId: z.string().min(1),
-          email: z.string().min(6).optional(),
-          login: z.string().min(1).optional(),
+          appId: idSchema,
+          email: z.string().min(6).max(MAX_STRING_CHARS).optional(),
+          login: idSchema.optional(),
         })
         .strict(),
     }),
@@ -381,7 +487,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/devices/{deviceId}",
       operationId: "Devices.get",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
     }),
     operation(client, {
       name: "devices_patch",
@@ -389,8 +495,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/devices/{deviceId}",
       operationId: "Devices.patch",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
-      body: z.object({ name: z.string().min(2).optional() }).strict(),
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
+      body: z.object({ name: z.string().min(2).max(MAX_STRING_CHARS).optional() }).strict(),
     }),
     operation(client, {
       name: "device_add_functionality",
@@ -399,14 +505,14 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/devices/{deviceId}/functionalities",
       operationId: "Device.addFunctionality",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
       body: z
         .object({
-          class: z.string().min(2).describe("Functionality class, e.g. CurrentPeriod or ElectricityRates"),
+          class: z.string().min(2).max(MAX_STRING_CHARS).describe("Functionality class, e.g. CurrentPeriod or ElectricityRates"),
           endpoint: z.number().int().min(0).max(255),
           metadata: metadataSchema.optional(),
-          name: z.string().optional(),
-          tags: z.array(z.string().min(1)).optional(),
+          name: boundedString.optional(),
+          tags: z.array(idSchema).max(MAX_ARRAY_ITEMS).optional(),
         })
         .strict(),
     }),
@@ -416,7 +522,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/devices/{deviceId}/metadata",
       operationId: "Device.getMetadata",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
     }),
     operation(client, {
       name: "device_patch_metadata",
@@ -424,7 +530,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/devices/{deviceId}/metadata",
       operationId: "Device.patchMetadata",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -435,8 +541,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/devices/{deviceId}/run/{action}",
       operationId: "Device.run",
       pathShape: {
-        deviceId: z.string().min(1).describe("Unique identifier of a Device"),
-        action: z.string().min(1).describe("Identifier of an Action inside a Functionality"),
+        deviceId: idSchema.describe("Unique identifier of a Device"),
+        action: idSchema.describe("Identifier of an Action inside a Functionality"),
       },
       queryShape: { functionalities: selectorSchema },
       body: actionArgsSchema,
@@ -447,7 +553,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/devices/{deviceId}/tags",
       operationId: "Device.getTags",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
     }),
     operation(client, {
       name: "device_patch_tags",
@@ -455,7 +561,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/devices/{deviceId}/tags",
       operationId: "Device.patchTags",
-      pathShape: { deviceId: z.string().min(1).describe("Unique identifier of a Device") },
+      pathShape: { deviceId: idSchema.describe("Unique identifier of a Device") },
       body: tagsPatchSchema,
     }),
     operation(client, {
@@ -464,7 +570,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/functionalities/{functionalityId}",
       operationId: "Functionalities.get",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
     }),
     operation(client, {
       name: "functionality_patch",
@@ -472,8 +578,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/functionalities/{functionalityId}",
       operationId: "Functionality.patch",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
-      body: z.object({ name: z.string().optional() }).strict(),
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
+      body: z.object({ name: boundedString.optional() }).strict(),
     }),
     operation(client, {
       name: "functionality_values",
@@ -481,11 +587,11 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/functionalities/{functionalityId}/attributes",
       operationId: "Functionality.values",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
       queryShape: {
-        names: z.array(z.string().min(1)).optional().describe("Attribute names, comma separated on the wire"),
-        from: z.string().optional().describe("Beginning of the time interval (ISO date-time)"),
-        to: z.string().optional().describe("End of the interval (ISO date-time); requires from"),
+        names: z.array(idSchema).max(MAX_ARRAY_ITEMS).optional().describe("Attribute names, comma separated on the wire"),
+        from: boundedString.optional().describe("Beginning of the time interval (ISO date-time)"),
+        to: boundedString.optional().describe("End of the interval (ISO date-time); requires from"),
         surround: z.boolean().optional().describe("Also return one value before from and one after to"),
       },
     }),
@@ -496,8 +602,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/functionalities/{functionalityId}/attributes/{attributeName}",
       operationId: "Functionality.value",
       pathShape: {
-        functionalityId: z.string().min(1).describe("Unique identifier of a Functionality"),
-        attributeName: z.string().min(1).describe("Identifier of an Attribute inside a Functionality"),
+        functionalityId: idSchema.describe("Unique identifier of a Functionality"),
+        attributeName: idSchema.describe("Identifier of an Attribute inside a Functionality"),
       },
     }),
     operation(client, {
@@ -507,8 +613,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/functionalities/{functionalityId}/attributes/{attributeName}",
       operationId: "Functionality.set",
       pathShape: {
-        functionalityId: z.string().min(1).describe("Unique identifier of a Functionality"),
-        attributeName: z.string().min(1).describe("Identifier of an Attribute inside a Functionality"),
+        functionalityId: idSchema.describe("Unique identifier of a Functionality"),
+        attributeName: idSchema.describe("Identifier of an Attribute inside a Functionality"),
       },
       body: z.unknown().describe("New JSON value for the Attribute"),
     }),
@@ -518,7 +624,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/functionalities/{functionalityId}/metadata",
       operationId: "Functionality.getMetadata",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
     }),
     operation(client, {
       name: "functionality_patch_metadata",
@@ -526,7 +632,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/functionalities/{functionalityId}/metadata",
       operationId: "Functionality.patchMetadata",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -536,8 +642,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/functionalities/{functionalityId}/run/{action}",
       operationId: "Functionality.run",
       pathShape: {
-        functionalityId: z.string().min(1).describe("Unique identifier of a Functionality"),
-        action: z.string().min(1).describe("Identifier of an Action inside a Functionality"),
+        functionalityId: idSchema.describe("Unique identifier of a Functionality"),
+        action: idSchema.describe("Identifier of an Action inside a Functionality"),
       },
       body: actionArgsSchema,
     }),
@@ -547,7 +653,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/functionalities/{functionalityId}/tags",
       operationId: "Functionality.getTags",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
     }),
     operation(client, {
       name: "functionality_patch_tags",
@@ -555,7 +661,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/functionalities/{functionalityId}/tags",
       operationId: "Functionality.patchTags",
-      pathShape: { functionalityId: z.string().min(1).describe("Unique identifier of a Functionality") },
+      pathShape: { functionalityId: idSchema.describe("Unique identifier of a Functionality") },
       body: tagsPatchSchema,
     }),
     operation(client, {
@@ -571,7 +677,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/me",
       operationId: "Me.patch",
-      body: z.object({ locale: z.string().min(2).optional() }).strict(),
+      body: z.object({ locale: z.string().min(2).max(MAX_STRING_CHARS).optional() }).strict(),
     }),
     operation(client, {
       name: "notification_delete",
@@ -579,7 +685,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/notifications/{notificationId}",
       operationId: "Notification.delete",
-      pathShape: { notificationId: z.string().min(1).describe("Unique identifier of a Notification") },
+      pathShape: { notificationId: idSchema.describe("Unique identifier of a Notification") },
     }),
     operation(client, {
       name: "notifications_get",
@@ -587,7 +693,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/notifications/{notificationId}",
       operationId: "Notifications.get",
-      pathShape: { notificationId: z.string().min(1).describe("Unique identifier of a Notification") },
+      pathShape: { notificationId: idSchema.describe("Unique identifier of a Notification") },
     }),
     operation(client, {
       name: "notification_patch",
@@ -595,12 +701,12 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/notifications/{notificationId}",
       operationId: "Notification.patch",
-      pathShape: { notificationId: z.string().min(1).describe("Unique identifier of a Notification") },
+      pathShape: { notificationId: idSchema.describe("Unique identifier of a Notification") },
       body: z
         .object({
-          data: z.record(z.unknown()).optional(),
-          name: z.string().min(1).optional(),
-          routing: z.string().optional().describe("Routing URI"),
+          data: jsonObjectSchema.optional(),
+          name: idSchema.optional(),
+          routing: boundedString.optional().describe("Routing URI"),
         })
         .strict(),
     }),
@@ -610,7 +716,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/notifications/{notificationId}/metadata",
       operationId: "Notification.getMetadata",
-      pathShape: { notificationId: z.string().min(1).describe("Unique identifier of a Notification") },
+      pathShape: { notificationId: idSchema.describe("Unique identifier of a Notification") },
     }),
     operation(client, {
       name: "notification_patch_metadata",
@@ -618,7 +724,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/notifications/{notificationId}/metadata",
       operationId: "Notification.patchMetadata",
-      pathShape: { notificationId: z.string().min(1).describe("Unique identifier of a Notification") },
+      pathShape: { notificationId: idSchema.describe("Unique identifier of a Notification") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -636,7 +742,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}",
       operationId: "Places.get",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
     }),
     operation(client, {
       name: "place_patch",
@@ -644,13 +750,13 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/places/{placeId}",
       operationId: "Place.patch",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       body: z
         .object({
           country: z.string().length(2).optional(),
-          name: z.string().min(1).optional(),
-          timeZone: z.string().min(2).optional(),
-          zipCode: z.string().optional(),
+          name: idSchema.optional(),
+          timeZone: z.string().min(2).max(MAX_STRING_CHARS).optional(),
+          zipCode: boundedString.optional(),
         })
         .strict(),
     }),
@@ -660,7 +766,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/buses",
       operationId: "Place.buses",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: { withPairing: z.boolean().optional().describe("Filter out buses without pairing window") },
     }),
     operation(client, {
@@ -670,8 +776,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/places/{placeId}/buses/{busId}/pairing",
       operationId: "Place.pairing",
       pathShape: {
-        placeId: z.string().min(1).describe("Unique identifier of a Place"),
-        busId: z.string().min(3).describe("Unique identifier of a Bus"),
+        placeId: idSchema.describe("Unique identifier of a Place"),
+        busId: z.string().min(3).max(MAX_STRING_CHARS).describe("Unique identifier of a Bus"),
       },
     }),
     operation(client, {
@@ -681,8 +787,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/places/{placeId}/buses/{busId}/pairing",
       operationId: "Place.openPairing",
       pathShape: {
-        placeId: z.string().min(1).describe("Unique identifier of a Place"),
-        busId: z.string().min(3).describe("Unique identifier of a Bus"),
+        placeId: idSchema.describe("Unique identifier of a Place"),
+        busId: z.string().min(3).max(MAX_STRING_CHARS).describe("Unique identifier of a Bus"),
       },
       body: z
         .object({ enabled: z.boolean(), duration: z.number().int().optional().describe("Pairing window duration") })
@@ -694,7 +800,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/devices",
       operationId: "Place.devices",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: {
         devices: selectorSchema.optional(),
         embedMetadata: embedMetadataSchema.optional(),
@@ -707,9 +813,9 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/electricity/autonomy",
       operationId: "Place.Electricity.autonomy",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: {
-        when: z.string().min(1).describe("A time part of the time span (ISO date-time)"),
+        when: idSchema.describe("A time part of the time span (ISO date-time)"),
         span: spanSchema,
       },
     }),
@@ -719,8 +825,10 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/electricity/flows",
       operationId: "Place.Electricity.getFlows",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
-      queryShape: { flows: z.array(electricityFlowSchema).min(1).describe("Names of the flows requested") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
+      queryShape: {
+        flows: z.array(electricityFlowSchema).min(1).max(MAX_ARRAY_ITEMS).describe("Names of the flows requested"),
+      },
     }),
     operation(client, {
       name: "place_electricity_flows_setup",
@@ -728,7 +836,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/electricity/flows/setup",
       operationId: "Place.Electricity.getFlowsSetup",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
     }),
     operation(client, {
       name: "place_electricity_self_consumption",
@@ -737,9 +845,9 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/electricity/self-consumption",
       operationId: "Place.Electricity.selfConsumption",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: {
-        when: z.string().min(1).describe("A time part of the time span (ISO date-time)"),
+        when: idSchema.describe("A time part of the time span (ISO date-time)"),
         span: spanSchema,
       },
     }),
@@ -749,7 +857,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/functionalities",
       operationId: "Place.functionalities",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: {
         devices: selectorSchema.optional(),
         functionalities: selectorSchema.optional(),
@@ -763,7 +871,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/metadata",
       operationId: "Place.getMetadata",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
     }),
     operation(client, {
       name: "place_patch_metadata",
@@ -771,7 +879,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/places/{placeId}/metadata",
       operationId: "Place.patchMetadata",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -780,7 +888,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/notifications",
       operationId: "Place.notifications",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: { embedMetadata: embedMetadataSchema.optional() },
       queryRename: { embedMetadata: "embed-metadata" },
     }),
@@ -790,13 +898,13 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/places/{placeId}/notifications",
       operationId: "Place.newNotification",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       body: z
         .object({
-          name: z.string().min(1),
-          data: z.record(z.unknown()).optional(),
+          name: idSchema,
+          data: jsonObjectSchema.optional(),
           metadata: metadataSchema.optional(),
-          routing: z.string().optional().describe("Routing URI"),
+          routing: boundedString.optional().describe("Routing URI"),
         })
         .strict(),
     }),
@@ -806,7 +914,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/places/{placeId}/programs",
       operationId: "Place.programs",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       queryShape: { embedMetadata: embedMetadataSchema.optional() },
       queryRename: { embedMetadata: "embed-metadata" },
     }),
@@ -816,10 +924,10 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/places/{placeId}/programs",
       operationId: "Place.newProgram",
-      pathShape: { placeId: z.string().min(1).describe("Unique identifier of a Place") },
+      pathShape: { placeId: idSchema.describe("Unique identifier of a Place") },
       body: z
         .object({
-          name: z.string().min(1),
+          name: idSchema,
           code: z.unknown().describe("Program code (any JSON value)"),
           enabled: z.boolean().optional(),
           metadata: metadataSchema.optional(),
@@ -834,8 +942,8 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       path: "/places/{placeId}/run/{action}",
       operationId: "Place.run",
       pathShape: {
-        placeId: z.string().min(1).describe("Unique identifier of a Place"),
-        action: z.string().min(1).describe("Identifier of an Action inside a Functionality"),
+        placeId: idSchema.describe("Unique identifier of a Place"),
+        action: idSchema.describe("Identifier of an Action inside a Functionality"),
       },
       queryShape: { devices: selectorSchema, functionalities: selectorSchema },
       body: actionArgsSchema,
@@ -846,7 +954,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/programs/{programId}",
       operationId: "Program.delete",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
     }),
     operation(client, {
       name: "programs_get",
@@ -854,7 +962,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/programs/{programId}",
       operationId: "Programs.get",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
     }),
     operation(client, {
       name: "program_patch",
@@ -862,12 +970,12 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/programs/{programId}",
       operationId: "Program.patch",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
       body: z
         .object({
           code: z.unknown().optional(),
           enabled: z.boolean().optional(),
-          name: z.string().min(1).optional(),
+          name: idSchema.optional(),
         })
         .strict(),
     }),
@@ -877,10 +985,10 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/programs/{programId}/log",
       operationId: "Program.log",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
       queryShape: {
-        from: z.string().min(1).describe("Beginning of the time interval (ISO date-time)"),
-        to: z.string().optional().describe("End of the interval (ISO date-time)"),
+        from: idSchema.describe("Beginning of the time interval (ISO date-time)"),
+        to: boundedString.optional().describe("End of the interval (ISO date-time)"),
       },
     }),
     operation(client, {
@@ -889,7 +997,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/programs/{programId}/metadata",
       operationId: "Program.getMetadata",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
     }),
     operation(client, {
       name: "program_patch_metadata",
@@ -897,7 +1005,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/programs/{programId}/metadata",
       operationId: "Program.patchMetadata",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
       body: metadataPatchSchema,
     }),
     operation(client, {
@@ -906,7 +1014,7 @@ function catalogue(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/programs/{programId}/run",
       operationId: "Program.run",
-      pathShape: { programId: z.string().min(1).describe("Unique identifier of a Program") },
+      pathShape: { programId: idSchema.describe("Unique identifier of a Program") },
     }),
   ];
 }
