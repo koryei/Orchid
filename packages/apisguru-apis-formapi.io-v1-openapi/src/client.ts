@@ -9,6 +9,10 @@
  * SSRF origin overrides, path traversal, prototype-pollution keys, CRLF header
  * injection, oversized/deeply nested payloads and credential leakage.
  */
+import { AbortedError, RETRYABLE_STATUS, backoffDelay, parseRetryAfter } from "./retry-policy";
+
+export { MAX_BACKOFF_MS, MAX_RETRY_AFTER_MS, parseRetryAfter } from "./retry-policy";
+export { AbortedError };
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -225,8 +229,6 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://api.docspring.com/api/v1";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_BACKOFF_MS = 2000;
 const MAX_PATH_PARAM_LENGTH = 512;
 const MAX_JSON_DEPTH = 32;
 const MAX_JSON_NODES = 20_000;
@@ -372,6 +374,11 @@ async function readBounded(response: Response): Promise<string> {
   return text;
 }
 
+/** True when the caller's own signal has been aborted (never retryable). */
+function callerAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 /**
  * Typed client for the DocSpring API v1.
  *
@@ -459,27 +466,39 @@ export class DocspringClient {
     return url;
   }
 
-  /** Resolve the current `Authorization` header, refreshing single-flight. */
+  /**
+   * Resolve the current `Authorization` header, collapsing concurrent refreshes.
+   *
+   * Token validation lives inside the shared promise, so every waiter sees the
+   * same verdict: a burst of parallel requests can never let an unvalidated
+   * token reach the wire, and a failed refresh is shared instead of retried
+   * once per waiter.
+   */
   private async authorizationHeader(): Promise<string | undefined> {
     const provider = this.authProvider;
     if (provider === undefined) {
       return this.authorization;
     }
-    const inFlight = this.refreshInFlight;
-    if (inFlight !== null) {
-      return `Bearer ${await inFlight}`;
+    let inFlight = this.refreshInFlight;
+    if (inFlight === null) {
+      const started: Promise<string> = Promise.resolve()
+        .then(() => provider.getToken())
+        .then((token) => {
+          if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
+            throw new Error("Token provider returned an invalid token");
+          }
+          return token;
+        });
+      this.refreshInFlight = started;
+      const settle = (): void => {
+        if (this.refreshInFlight === started) {
+          this.refreshInFlight = null;
+        }
+      };
+      started.then(settle, settle);
+      inFlight = started;
     }
-    const next = Promise.resolve().then(() => provider.getToken());
-    this.refreshInFlight = next;
-    try {
-      const token = await next;
-      if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
-        throw new Error("Token provider returned an invalid token");
-      }
-      return `Bearer ${token}`;
-    } finally {
-      this.refreshInFlight = null;
-    }
+    return `Bearer ${await inFlight}`;
   }
 
   /** `GET /authentication` — test that the API token is valid. */
@@ -492,15 +511,7 @@ export class DocspringClient {
     query: { page?: number; per_page?: number } = {},
     options: RequestOptions = {}
   ): Promise<readonly CombinedSubmission[]> {
-    if (query.page !== undefined && (!Number.isInteger(query.page) || query.page < 1)) {
-      throw new Error("page must be an integer >= 1");
-    }
-    if (
-      query.per_page !== undefined &&
-      (!Number.isInteger(query.per_page) || query.per_page < 1 || query.per_page > 50)
-    ) {
-      throw new Error("per_page must be an integer between 1 and 50");
-    }
+    assertPagination(query.page, query.per_page);
     return this.request("GET", "/combined_submissions", {}, query, undefined, options);
   }
 
@@ -779,15 +790,7 @@ export class DocspringClient {
     query: { query?: string; parent_folder_id?: string; page?: number; per_page?: number } = {},
     options: RequestOptions = {}
   ): Promise<readonly Template[]> {
-    if (query.page !== undefined && (!Number.isInteger(query.page) || query.page < 1)) {
-      throw new Error("page must be an integer >= 1");
-    }
-    if (
-      query.per_page !== undefined &&
-      (!Number.isInteger(query.per_page) || query.per_page < 1 || query.per_page > 50)
-    ) {
-      throw new Error("per_page must be an integer between 1 and 50");
-    }
+    assertPagination(query.page, query.per_page);
     return this.request("GET", "/templates", {}, query, undefined, options);
   }
 
@@ -1012,12 +1015,12 @@ export class DocspringClient {
   }
 
   private backoffDelay(response: Response | null, attempt: number): number {
-    const retryAfter = response ? Number(response.headers.get("Retry-After") ?? "0") : 0;
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_BACKOFF_MS);
-    }
-    const factor = this.retryStrategy === "exponential" ? 2 ** attempt : 1;
-    return Math.min(this.baseDelayMs * factor * (attempt + 1), MAX_BACKOFF_MS);
+    return backoffDelay(
+      parseRetryAfter(response?.headers.get("Retry-After") ?? null),
+      attempt,
+      this.baseDelayMs,
+      this.retryStrategy === "exponential"
+    );
   }
 
   private async request<T>(
@@ -1034,74 +1037,125 @@ export class DocspringClient {
     if (body !== undefined) {
       assertSafeJson(body);
     }
-    let payload = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
+    const payload = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
     if (payload !== undefined && payload.length > MAX_PAYLOAD_BYTES) {
       throw new Error("Payload too large");
     }
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        const authorization = await this.authorizationHeader();
-        if (authorization !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(authorization));
-        }
-        payload ??= undefined;
-        if (payload !== undefined) {
-          headers.set("Content-Type", contentType ?? "application/json");
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await readBounded(response);
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.backoffDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.backoffDelay(null, attempt));
-          continue;
-        }
-        const message = error instanceof Error ? redactSecrets(error.message) : "Request failed";
-        throw new Error(message);
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+    for (let attempt = 0; ; attempt += 1) {
+      const outcome = await this.attempt(url, {
+        method,
+        path,
+        payload,
+        contentType,
+        signal: options.signal,
+        canRetry: attempt < this.maxRetries,
+        attempt,
+      });
+      if (outcome.kind === "response") {
+        return outcome.value as T;
       }
+      await sleep(outcome.delayMs);
     }
+  }
 
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message));
+  /**
+   * Run exactly one attempt.
+   *
+   * Returns either the parsed response or a retry decision, so the retry loop
+   * owns no error handling of its own and a timeout can never be confused with
+   * a caller-driven abort.
+   */
+  private async attempt(
+    url: URL,
+    call: {
+      method: string;
+      path: string;
+      payload: string | undefined;
+      contentType: string | undefined;
+      signal: AbortSignal | undefined;
+      canRetry: boolean;
+      attempt: number;
     }
-    throw new Error(redactSecrets(`Request failed: ${method} ${path}`));
+  ): Promise<{ kind: "response"; value: unknown } | { kind: "retry"; delayMs: number }> {
+    const { method, path, payload, contentType, signal, canRetry, attempt } = call;
+    if (callerAborted(signal)) {
+      throw new AbortedError();
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    signal?.addEventListener("abort", forwardAbort, { once: true });
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+      }
+      headers.set("Accept", "application/json");
+      const authorization = await this.authorizationHeader();
+      if (authorization !== undefined) {
+        headers.set("Authorization", sanitizeHeaderValue(authorization));
+      }
+      if (payload !== undefined) {
+        headers.set("Content-Type", contentType ?? "application/json");
+      }
+
+      const response = await this.fetchFn(url, {
+        method,
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+      const text = await readBounded(response);
+      const parsed = parseBody(text, response.ok);
+
+      if (response.ok) {
+        return { kind: "response", value: parsed };
+      }
+      if (RETRYABLE_STATUS.has(response.status) && canRetry) {
+        return { kind: "retry", delayMs: this.backoffDelay(response, attempt) };
+      }
+      throw new ApiError(
+        redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
+        response.status,
+        parsed
+      );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      // A caller-driven abort is terminal: retrying can never succeed.
+      if (callerAborted(signal)) {
+        throw new AbortedError();
+      }
+      if (timedOut) {
+        if (canRetry) {
+          return { kind: "retry", delayMs: this.backoffDelay(null, attempt) };
+        }
+        throw new Error(redactSecrets(`Request timed out after ${this.timeoutMs}ms`));
+      }
+      if (canRetry) {
+        return { kind: "retry", delayMs: this.backoffDelay(null, attempt) };
+      }
+      const message = error instanceof Error ? redactSecrets(error.message) : "Request failed";
+      throw new Error(message);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+}
+
+function assertPagination(page: number | undefined, perPage: number | undefined): void {
+  if (page !== undefined && (!Number.isInteger(page) || page < 1)) {
+    throw new Error("page must be an integer >= 1");
+  }
+  if (perPage !== undefined && (!Number.isInteger(perPage) || perPage < 1 || perPage > 50)) {
+    throw new Error("per_page must be an integer between 1 and 50");
   }
 }
 
