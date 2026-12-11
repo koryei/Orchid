@@ -2,20 +2,29 @@
  * Zero-dependency TypeScript SDK for the Azure Event Grid Management API
  * (`apisguru-apis-azure.com-eventgrid-eventgrid-2017-09-15-preview-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every caller-supplied value passes through the hostile-input guards of
- * `./security` before it reaches a URL, a header or a request body.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of `ROWS` (`"METHOD /path operationId"`), so the
+ * request machinery is generic and the bundle stays tiny:
+ *
+ * - `SDK_ENDPOINTS` is the parsed table (100% OpenAPI parity).
+ * - `OrchidClient.exec` performs one operation by row index.
+ * - Named convenience methods are installed on the prototype from the table.
+ *
+ * Caller-supplied values pass through the guards of `./guards` before they
+ * reach a URL, a header or a request body.
  */
 import {
   assertSafeBaseUrl,
   assertSafePathSegment,
   assertSafeStructure,
+  isRawParam,
+  isRetryable,
   redactSecrets,
   sanitizeAccessToken,
   sanitizeApiVersion,
   sanitizeHeaderName,
   sanitizeHeaderValue,
-} from "./security";
+} from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -24,98 +33,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
-const EVENT_GRID = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid`;
-const TOPIC = `${EVENT_GRID}/topics/{topicName}`;
-const RESOURCE_EVENT_GRID =
-  `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}` +
+const S = "/subscriptions/{subscriptionId}";
+const E = `${S}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid`;
+const T = `${E}/topics/{topicName}`;
+const R =
+  `${S}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}` +
   "/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid";
-const SCOPE_SUBSCRIPTION = "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}";
+const Q = "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}";
+const P = "/providers/Microsoft.EventGrid";
+
+/** `METHOD /path operationId` for every operation of the OpenAPI document. */
+const ROWS: readonly string[] = [
+  `GET ${P}/operations Operations_List`,
+  `GET ${P}/topicTypes TopicTypes_List`,
+  `GET ${P}/topicTypes/{topicTypeName} TopicTypes_Get`,
+  `GET ${P}/topicTypes/{topicTypeName}/eventTypes TopicTypes_ListEventTypes`,
+  `GET ${S}/providers/Microsoft.EventGrid/eventSubscriptions EventSubscriptions_ListGlobalBySubscription`,
+  `GET ${S}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions EventSubscriptions_ListRegionalBySubscription`,
+  `GET ${S}/providers/Microsoft.EventGrid/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions EventSubscriptions_ListRegionalBySubscriptionForTopicType`,
+  `GET ${S}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions EventSubscriptions_ListGlobalBySubscriptionForTopicType`,
+  `GET ${S}/providers/Microsoft.EventGrid/topics Topics_ListBySubscription`,
+  `GET ${E}/eventSubscriptions EventSubscriptions_ListGlobalByResourceGroup`,
+  `GET ${E}/locations/{location}/eventSubscriptions EventSubscriptions_ListRegionalByResourceGroup`,
+  `GET ${E}/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions EventSubscriptions_ListRegionalByResourceGroupForTopicType`,
+  `GET ${E}/topicTypes/{topicTypeName}/eventSubscriptions EventSubscriptions_ListGlobalByResourceGroupForTopicType`,
+  `GET ${E}/topics Topics_ListByResourceGroup`,
+  `DELETE ${T} Topics_Delete`,
+  `GET ${T} Topics_Get`,
+  `PATCH ${T} Topics_Update`,
+  `PUT ${T} Topics_CreateOrUpdate`,
+  `POST ${T}/listKeys Topics_ListSharedAccessKeys`,
+  `POST ${T}/regenerateKey Topics_RegenerateKey`,
+  `GET ${R}/eventSubscriptions EventSubscriptions_ListByResource`,
+  `GET ${R}/eventTypes Topics_ListEventTypes`,
+  `DELETE ${Q} EventSubscriptions_Delete`,
+  `GET ${Q} EventSubscriptions_Get`,
+  `PATCH ${Q} EventSubscriptions_Update`,
+  `PUT ${Q} EventSubscriptions_Create`,
+  `POST ${Q}/getFullUrl EventSubscriptions_GetFullUrl`,
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.EventGrid/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/providers/Microsoft.EventGrid/topicTypes", operationId: "TopicTypes_List" },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}",
-    operationId: "TopicTypes_Get",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventTypes",
-    operationId: "TopicTypes_ListEventTypes",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListGlobalBySubscription",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListRegionalBySubscription",
-  },
-  {
-    method: "GET",
-    path:
-      `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/locations/{location}` +
-      "/topicTypes/{topicTypeName}/eventSubscriptions",
-    operationId: "EventSubscriptions_ListRegionalBySubscriptionForTopicType",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListGlobalBySubscriptionForTopicType",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/topics`,
-    operationId: "Topics_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: `${EVENT_GRID}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListGlobalByResourceGroup",
-  },
-  {
-    method: "GET",
-    path: `${EVENT_GRID}/locations/{location}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListRegionalByResourceGroup",
-  },
-  {
-    method: "GET",
-    path: `${EVENT_GRID}/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListRegionalByResourceGroupForTopicType",
-  },
-  {
-    method: "GET",
-    path: `${EVENT_GRID}/topicTypes/{topicTypeName}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListGlobalByResourceGroupForTopicType",
-  },
-  { method: "GET", path: `${EVENT_GRID}/topics`, operationId: "Topics_ListByResourceGroup" },
-  { method: "DELETE", path: TOPIC, operationId: "Topics_Delete" },
-  { method: "GET", path: TOPIC, operationId: "Topics_Get" },
-  { method: "PATCH", path: TOPIC, operationId: "Topics_Update" },
-  { method: "PUT", path: TOPIC, operationId: "Topics_CreateOrUpdate" },
-  { method: "POST", path: `${TOPIC}/listKeys`, operationId: "Topics_ListSharedAccessKeys" },
-  { method: "POST", path: `${TOPIC}/regenerateKey`, operationId: "Topics_RegenerateKey" },
-  {
-    method: "GET",
-    path: `${RESOURCE_EVENT_GRID}/eventSubscriptions`,
-    operationId: "EventSubscriptions_ListByResource",
-  },
-  { method: "GET", path: `${RESOURCE_EVENT_GRID}/eventTypes`, operationId: "Topics_ListEventTypes" },
-  { method: "DELETE", path: SCOPE_SUBSCRIPTION, operationId: "EventSubscriptions_Delete" },
-  { method: "GET", path: SCOPE_SUBSCRIPTION, operationId: "EventSubscriptions_Get" },
-  { method: "PATCH", path: SCOPE_SUBSCRIPTION, operationId: "EventSubscriptions_Update" },
-  { method: "PUT", path: SCOPE_SUBSCRIPTION, operationId: "EventSubscriptions_Create" },
-  {
-    method: "POST",
-    path: `${SCOPE_SUBSCRIPTION}/getFullUrl`,
-    operationId: "EventSubscriptions_GetFullUrl",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((line) => {
+  const [method = "", path = "", operationId = ""] = line.split(" ");
+  return { method, path, operationId };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -351,6 +313,12 @@ export interface ScopeParams extends ApiVersionParams {
   eventSubscriptionName: string;
 }
 
+/** Signature of a generated per-operation convenience method. */
+export type OperationMethod<T = unknown> = (
+  params?: Record<string, unknown>,
+  options?: RequestOptions
+) => Promise<T>;
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -364,10 +332,8 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-09-15-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const RAW_PATH_PARAMS = new Set<string>(["scope"]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2017-09-15-preview";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -397,22 +363,20 @@ function parseBody(text: string, ok: boolean): unknown {
 
 /** Fill `{name}` placeholders, rejecting traversal and oversize values. */
 function fillPath(template: string, params: object): string {
-  const values = new Map<string, unknown>(Object.entries(params));
   return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
-    const raw = values.get(key);
+    const raw = (params as Record<string, unknown>)[key];
     if (raw === undefined || raw === null || raw === "") {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    const text = String(raw);
-    assertSafePathSegment(text, `path parameter "${key}"`);
-    if (RAW_PATH_PARAMS.has(key)) {
-      return text
-        .split("/")
-        .filter((segment) => segment.length > 0)
-        .map((segment) => encodeURIComponent(segment))
-        .join("/");
+    const text = assertSafePathSegment(String(raw), `path parameter "${key}"`);
+    if (!isRawParam(key)) {
+      return encodeURIComponent(text);
     }
-    return encodeURIComponent(text);
+    return text
+      .split("/")
+      .filter((segment) => segment.length > 0)
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
   });
 }
 
@@ -434,8 +398,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -445,21 +409,17 @@ export class OrchidClient {
   }
 
   /**
-   * Build a same-origin URL for a known endpoint path.
+   * Build a same-origin URL for an endpoint path.
    * Rejects private/loopback hosts, protocol downgrades, embedded credentials
    * and any request that would escape the configured origin.
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const origin = assertSafeBaseUrl(base);
+    const origin = assertSafeBaseUrl(this.baseUrl.replace(/\/$/, ""));
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.includes("\\") || relative.includes("\u0000")) {
       throw new Error("Path contains forbidden characters");
     }
     const url = new URL(`${origin.origin}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
     if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -478,383 +438,16 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.EventGrid/operations` — list the Event Grid RP operations. */
-  async operationsList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationsListResult> {
-    return this.request<OperationsListResult>(
-      "GET",
-      "/providers/Microsoft.EventGrid/operations",
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.EventGrid/topicTypes` — list all registered topic types. */
-  async topicTypesList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<TopicTypesListResult> {
-    return this.request<TopicTypesListResult>(
-      "GET",
-      "/providers/Microsoft.EventGrid/topicTypes",
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.EventGrid/topicTypes/{topicTypeName}` — get one topic type. */
-  async topicTypesGet(
-    params: TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<TopicTypeInfo> {
-    return this.request<TopicTypeInfo>(
-      "GET",
-      fillPath("/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}", params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventTypes` — list event types of a topic type. */
-  async topicTypesListEventTypes(
-    params: TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<EventTypesListResult> {
-    return this.request<EventTypesListResult>(
-      "GET",
-      fillPath("/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventTypes", params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/eventSubscriptions` */
-  async eventSubscriptionsListGlobalBySubscription(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions` */
-  async eventSubscriptionsListRegionalBySubscription(
-    params: SubscriptionParams & LocationParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions` under a subscription. */
-  async eventSubscriptionsListRegionalBySubscriptionForTopicType(
-    params: SubscriptionParams & LocationParams & TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(
-        `${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/locations/{location}` +
-          "/topicTypes/{topicTypeName}/eventSubscriptions",
-        params
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions` */
-  async eventSubscriptionsListGlobalBySubscriptionForTopicType(
-    params: SubscriptionParams & TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topics` */
-  async topicsListBySubscription(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<TopicsListResult> {
-    return this.request<TopicsListResult>(
-      "GET",
-      fillPath(`${SUBSCRIPTIONS}/providers/Microsoft.EventGrid/topics`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/eventSubscriptions` */
-  async eventSubscriptionsListGlobalByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${EVENT_GRID}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions` */
-  async eventSubscriptionsListRegionalByResourceGroup(
-    params: ResourceGroupParams & LocationParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${EVENT_GRID}/locations/{location}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions` under a resource group. */
-  async eventSubscriptionsListRegionalByResourceGroupForTopicType(
-    params: ResourceGroupParams & LocationParams & TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${EVENT_GRID}/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions` */
-  async eventSubscriptionsListGlobalByResourceGroupForTopicType(
-    params: ResourceGroupParams & TopicTypeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${EVENT_GRID}/topicTypes/{topicTypeName}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics` */
-  async topicsListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<TopicsListResult> {
-    return this.request<TopicsListResult>(
-      "GET",
-      fillPath(`${EVENT_GRID}/topics`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../topics/{topicName}` — delete an existing topic. */
-  async topicsDelete(params: TopicParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      fillPath(TOPIC, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../topics/{topicName}` — get the properties of a topic. */
-  async topicsGet(params: TopicParams, options: RequestOptions = {}): Promise<Topic> {
-    return this.request<Topic>(
-      "GET",
-      fillPath(TOPIC, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../topics/{topicName}` — asynchronously update a topic. */
-  async topicsUpdate(
-    params: TopicParams & { body: TopicUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Topic> {
-    return this.request<Topic>(
-      "PATCH",
-      fillPath(TOPIC, params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../topics/{topicName}` — asynchronously create a topic. */
-  async topicsCreateOrUpdate(
-    params: TopicParams & { body: Topic },
-    options: RequestOptions = {}
-  ): Promise<Topic> {
-    return this.request<Topic>(
-      "PUT",
-      fillPath(TOPIC, params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../topics/{topicName}/listKeys` — list the two publish keys of a topic. */
-  async topicsListSharedAccessKeys(
-    params: TopicParams,
-    options: RequestOptions = {}
-  ): Promise<TopicSharedAccessKeys> {
-    return this.request<TopicSharedAccessKeys>(
-      "POST",
-      fillPath(`${TOPIC}/listKeys`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../topics/{topicName}/regenerateKey` — regenerate one shared access key. */
-  async topicsRegenerateKey(
-    params: TopicParams & { body: TopicRegenerateKeyRequest },
-    options: RequestOptions = {}
-  ): Promise<TopicSharedAccessKeys> {
-    return this.request<TopicSharedAccessKeys>(
-      "POST",
-      fillPath(`${TOPIC}/regenerateKey`, params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventSubscriptions` */
-  async eventSubscriptionsListByResource(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionsListResult> {
-    return this.request<EventSubscriptionsListResult>(
-      "GET",
-      fillPath(`${RESOURCE_EVENT_GRID}/eventSubscriptions`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventTypes` */
-  async topicsListEventTypes(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<EventTypesListResult> {
-    return this.request<EventTypesListResult>(
-      "GET",
-      fillPath(`${RESOURCE_EVENT_GRID}/eventTypes`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}` */
-  async eventSubscriptionsDelete(params: ScopeParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      fillPath(SCOPE_SUBSCRIPTION, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}` */
-  async eventSubscriptionsGet(
-    params: ScopeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscription> {
-    return this.request<EventSubscription>(
-      "GET",
-      fillPath(SCOPE_SUBSCRIPTION, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}` */
-  async eventSubscriptionsUpdate(
-    params: ScopeParams & { body: EventSubscriptionUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<EventSubscription> {
-    return this.request<EventSubscription>(
-      "PATCH",
-      fillPath(SCOPE_SUBSCRIPTION, params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}` */
-  async eventSubscriptionsCreate(
-    params: ScopeParams & { body: EventSubscription },
-    options: RequestOptions = {}
-  ): Promise<EventSubscription> {
-    return this.request<EventSubscription>(
-      "PUT",
-      fillPath(SCOPE_SUBSCRIPTION, params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
-  }
-
-  /** `POST /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}/getFullUrl` */
-  async eventSubscriptionsGetFullUrl(
-    params: ScopeParams,
-    options: RequestOptions = {}
-  ): Promise<EventSubscriptionFullUrl> {
-    return this.request<EventSubscriptionFullUrl>(
-      "POST",
-      fillPath(`${SCOPE_SUBSCRIPTION}/getFullUrl`, params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  private versionQuery(params: ApiVersionParams): Record<string, QueryValue> {
-    const version = params.apiVersion ?? this.apiVersion;
+  /**
+   * Perform the operation at `index` of {@link SDK_ENDPOINTS}.
+   * `params` supplies path parameters, an optional `api-version` override and
+   * an optional `body` for operations that accept a request payload.
+   */
+  async exec<T>(index: number, params: Record<string, unknown> = {}, options: RequestOptions = {}): Promise<T> {
+    const [method = "", template = ""] = (ROWS[index] ?? "").split(" ");
+    const version = typeof params.apiVersion === "string" ? params.apiVersion : this.apiVersion;
     sanitizeApiVersion(version);
-    return { "api-version": version };
+    return this.request<T>(method, fillPath(template, params), { "api-version": version }, params.body, options);
   }
 
   /**
@@ -929,8 +522,13 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (isRetryable(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -958,17 +556,66 @@ export class OrchidClient {
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
+}
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
+/** Result type of every generated operation method. */
+export interface OperationResults {
+  operationsList: OperationsListResult;
+  topicTypesList: TopicTypesListResult;
+  topicTypesGet: TopicTypeInfo;
+  topicTypesListEventTypes: EventTypesListResult;
+  eventSubscriptionsListGlobalBySubscription: EventSubscriptionsListResult;
+  eventSubscriptionsListRegionalBySubscription: EventSubscriptionsListResult;
+  eventSubscriptionsListRegionalBySubscriptionForTopicType: EventSubscriptionsListResult;
+  eventSubscriptionsListGlobalBySubscriptionForTopicType: EventSubscriptionsListResult;
+  topicsListBySubscription: TopicsListResult;
+  eventSubscriptionsListGlobalByResourceGroup: EventSubscriptionsListResult;
+  eventSubscriptionsListRegionalByResourceGroup: EventSubscriptionsListResult;
+  eventSubscriptionsListRegionalByResourceGroupForTopicType: EventSubscriptionsListResult;
+  eventSubscriptionsListGlobalByResourceGroupForTopicType: EventSubscriptionsListResult;
+  topicsListByResourceGroup: TopicsListResult;
+  topicsDelete: void;
+  topicsGet: Topic;
+  topicsUpdate: Topic;
+  topicsCreateOrUpdate: Topic;
+  topicsListSharedAccessKeys: TopicSharedAccessKeys;
+  topicsRegenerateKey: TopicSharedAccessKeys;
+  eventSubscriptionsListByResource: EventSubscriptionsListResult;
+  topicsListEventTypes: EventTypesListResult;
+  eventSubscriptionsDelete: void;
+  eventSubscriptionsGet: EventSubscription;
+  eventSubscriptionsUpdate: EventSubscription;
+  eventSubscriptionsCreate: EventSubscription;
+  eventSubscriptionsGetFullUrl: EventSubscriptionFullUrl;
+}
+
+/** Generated convenience methods, one per OpenAPI operation. */
+export type OrchidClientOperations = {
+  [K in keyof OperationResults]: OperationMethod<OperationResults[K]>;
+};
+
+/** The client exposes the generated methods as well as the hand-written core. */
+export interface OrchidClient extends OrchidClientOperations {}
+
+/** Operation-id to camelCase method name, e.g. `Topics_Get` to `topicsGet`. */
+function methodName(operationId: string): string {
+  const [head, ...rest] = operationId.split("_");
+  const first = head ?? "";
+  return `${first.charAt(0).toLowerCase()}${first.slice(1)}${rest.join("")}`;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+const PROTOTYPE = OrchidClient.prototype as unknown as Record<string, OperationMethod> & OrchidClient;
+for (const [index, endpoint] of SDK_ENDPOINTS.entries()) {
+  PROTOTYPE[methodName(endpoint.operationId)] = function operation<T>(
+    this: OrchidClient,
+    params: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<T> {
+    return this.exec<T>(index, params, options);
+  };
 }

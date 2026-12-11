@@ -1,3 +1,7 @@
+/**
+ * Public entry point of the Event Grid SDK: client, MCP server and the
+ * hostile-input guards shared by both.
+ */
 export {
   CachingTokenProvider,
   StaticTokenProvider,
@@ -28,8 +32,10 @@ export {
   type LocationParams,
   type Operation,
   type OperationInfo,
+  type OperationMethod,
   type OperationOrigin,
   type OperationsListResult,
+  type OrchidClientOperations,
   type ProvisioningState,
   type QueryValue,
   type RequestOptions,
@@ -70,17 +76,16 @@ export {
   MAX_HEADER_LENGTH,
   MAX_NODES,
   MAX_PARAM_LENGTH,
-  RefreshGate,
+  VERSION,
   assertSafeBaseUrl,
   assertSafeHost,
   assertSafePathSegment,
   assertSafeStructure,
-  hasPollutedKeys,
+  isRawParam,
+  isRetryable,
   redactSecrets,
-  redactUrl,
   sanitizeAccessToken,
   sanitizeApiVersion,
   sanitizeHeaderName,
   sanitizeHeaderValue,
-  toSafeJsonValue,
-} from "./security";
+} from "./guards";
