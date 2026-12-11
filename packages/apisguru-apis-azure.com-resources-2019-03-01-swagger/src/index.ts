@@ -3,48 +3,14 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
-  type ClientOptions,
-  type Deployment,
-  type DeploymentExtended,
-  type DeploymentListResult,
-  type DeploymentOperation,
-  type DeploymentOperationOptions,
-  type DeploymentOperationsListResult,
-  type DeploymentOptions,
-  type DeploymentExportResult,
-  type DeploymentValidateResult,
   type EndpointSpec,
-  type ExportTemplateRequest,
-  type FetchLike,
-  type GenericResource,
-  type JsonObject,
-  type ListOptions,
-  type MoveResourcesOptions,
-  type NestedResourceOptions,
-  type OperationListResult,
-  type ProviderListResult,
-  type ProviderOptions,
-  type QueryValue,
-  type RequestOptions,
-  type Resource,
-  type ResourceGroup,
-  type ResourceGroupDeploymentOperationOptions,
-  type ResourceGroupDeploymentOptions,
-  type ResourceGroupExportResult,
-  type ResourceGroupListResult,
-  type ResourceGroupOptions,
-  type ResourceGroupPatchable,
-  type ResourceIdOptions,
-  type ResourceListResult,
-  type ResourcesMoveInfo,
-  type SubscriptionOptions,
-  type TagDetails,
-  type TagOptions,
-  type TagValue,
-  type TagValueOptions,
-  type TagsListResult,
-  type TemplateHashResult,
 } from "./client";
+
+export type * from "./types";
+
+export { GROUPS, type Group, type Op } from "./endpoints";
+export { MOVE_GROUPS } from "./groups-patch";
+export { fillPath, safePath } from "./path";
 
 export { linkAbort } from "./abort";
 export { clampSlice, type Slice } from "./table";
