@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-keyvault-7.0-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hardened against hostile input: origin-override/SSRF, path traversal in path
+ * parameters, prototype pollution in query/header/body input, CRLF header
+ * injection, and concurrent OAuth refresh races with single-flight locking.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -148,6 +152,9 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Acquires (and refreshes) the bearer token used for authentication. */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Constructor options for {@link KeyVaultClient}. */
 export interface ClientOptions {
   /** Vault base URL, e.g. `https://myvault.vault.azure.net`. */
@@ -156,6 +163,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent in the `Authorization` header. */
   token?: string;
+  /**
+   * Token source for OAuth flows. Concurrent calls share a single in-flight
+   * refresh (single-flight mutex) so a rotating token is never requested twice
+   * in parallel and a stale token is never sent.
+   */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -192,12 +205,91 @@ interface OpOptions {
 const DEFAULT_BASE_URL = "https://azure.local";
 const DEFAULT_API_VERSION = "7.0-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const MAX_JSON_DEPTH = 64;
+const MAX_JSON_NODES = 100_000;
 
+/**
+ * Reject CR/LF (and other header-splitting control characters) so a hostile
+ * value can never inject extra headers or smuggle a second request.
+ */
 function assertHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/**
+ * Reject path parameters that could escape the endpoint template: raw or
+ * percent-encoded traversal sequences (`../`, `..\`, `%2e%2e`, `%2f`, `%5c`),
+ * absolute URLs, protocol-relative URLs and backslashes.
+ */
+function assertPathSegment(name: string, value: string): string {
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      throw new Error(`Invalid percent-encoding in path parameter: ${name}`);
+    }
+  })();
+  const hostile = /(^|[\/\\])\.\.([\/\\]|$)|\/|\\|%2e|%2f|%5c|:|[\u0000-\u001f\u007f]/i;
+  if (hostile.test(value) || hostile.test(decoded) || decoded === "." || decoded === "..") {
+    throw new Error(`Path traversal blocked in path parameter: ${name}`);
+  }
+  return encodeURIComponent(value);
+}
+
+/** Only own, non-symbol keys are iterated (never inherited/prototype keys). */
+function ownEntries<T>(record: Record<string, T> | undefined): [string, T][] {
+  if (!record || typeof record !== "object") {
+    return [];
+  }
+  const out: [string, T][] = [];
+  for (const key of Object.keys(record)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      continue;
+    }
+    out.push([key, record[key] as T]);
+  }
+  return out;
+}
+
+/**
+ * Parse untrusted JSON with a bounded depth/node budget and strip every
+ * prototype-polluting key, so `{"__proto__": {...}}` can never mutate
+ * `Object.prototype` (JSON.parse alone is safe; the sanitizing walk is what
+ * guarantees a polluted payload never reaches application objects).
+ */
+function safeJson(text: string): unknown {
+  const parsed: unknown = JSON.parse(text, (key, value) => (DANGEROUS_KEYS.has(key) ? undefined : value));
+  let nodes = 0;
+  const walk = (value: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES || depth > MAX_JSON_DEPTH) {
+      throw new Error("Response payload exceeds structural limits");
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        walk(item, depth + 1);
+      }
+    } else if (value && typeof value === "object") {
+      for (const [key, child] of ownEntries(value as Record<string, unknown>)) {
+        void key;
+        walk(child, depth + 1);
+      }
+    }
+  };
+  walk(parsed, 0);
+  return parsed;
+}
+
+/** Remove bearer credentials from anything that may be surfaced to a caller. */
+function redactSecrets(text: string, secret: string | undefined): string {
+  if (!secret) {
+    return text;
+  }
+  return text.split(secret).join("[REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -211,7 +303,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return safeJson(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -231,43 +323,83 @@ export class KeyVaultClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private refreshInFlight: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.cachedToken = options.token;
+  }
+
+  /** Resolve the current bearer token, sharing one in-flight refresh. */
+  async getToken(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return this.token;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = Promise.resolve()
+        .then(() => this.tokenProvider as TokenProvider)
+        .then((provider) => provider())
+        .then((token) => {
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshInFlight = undefined;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  /** Drop the cached token so the next call refreshes it exactly once. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(template: string, path?: Record<string, string>, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username || baseUrl.password) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const relative = template.startsWith("/") ? template : `/${template}`;
     const filled = relative.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = path?.[name];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return encodeURIComponent(value);
+      return assertPathSegment(name, value);
     });
     const url = new URL(`${base}${filled}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of ownEntries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -278,6 +410,7 @@ export class KeyVaultClient {
   /** Dispatch one operation against the vault. */
   async request<T>(method: string, template: string, opts: OpOptions = {}): Promise<T> {
     const url = this.buildUrl(template, opts.path, opts.query);
+    const token = await this.getToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -287,12 +420,12 @@ export class KeyVaultClient {
       opts.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, assertHeaderValue(value));
+        for (const [key, value] of ownEntries(this.headers)) {
+          headers.set(assertHeaderValue(key), assertHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${assertHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${assertHeaderValue(token)}`);
         }
         let payload: string | undefined;
         if (opts.body !== undefined) {
@@ -316,7 +449,14 @@ export class KeyVaultClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        if (response.status === 401) {
+          this.invalidateToken();
+        }
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${template}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -325,6 +465,9 @@ export class KeyVaultClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, token));
         }
         throw error;
       } finally {

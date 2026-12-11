@@ -13,6 +13,7 @@ export {
   type ListResult,
   type QueryValue,
   type RequestOptions,
+  type TokenProvider,
   type VaultObject,
 } from "./client";
 

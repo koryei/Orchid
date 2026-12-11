@@ -47,6 +47,105 @@ interface ToolDef {
 const SERVER_NAME = "apisguru-apis-azure.com-keyvault-7.0-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const MAX_PATH_PARAM_LENGTH = 127;
+const MAX_BODY_DEPTH = 32;
+const MAX_BODY_NODES = 10_000;
+const MAX_BODY_STRING_LENGTH = 1_000_000;
+
+/**
+ * Linear-time (no regex over user input) path-parameter screen: rejects
+ * traversal sequences, encoded separators, absolute/protocol-relative
+ * segments, control characters and over-long values, so no input can trigger
+ * catastrophic backtracking or escape the endpoint template.
+ */
+function hasUnsafePathChars(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_PATH_PARAM_LENGTH) {
+    return true;
+  }
+  let previous = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+    if (char === "/" || char === "\\" || char === ":" || char === "%") {
+      return true;
+    }
+    if (char === "." && previous === ".") {
+      return true;
+    }
+    previous = char;
+  }
+  return false;
+}
+
+/** Strict, bounded schema for a single path parameter. */
+function pathParam(name: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine((value) => !hasUnsafePathChars(value), {
+      message: `Path parameter "${name}" contains unsafe traversal or separator characters`,
+    })
+    .describe(`Path parameter "${name}"`);
+}
+
+/** Iteratively (stack-based, depth-bounded) validate an untrusted JSON value. */
+function isSafeStructure(value: unknown): boolean {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_BODY_NODES || item.depth > MAX_BODY_DEPTH) {
+      return false;
+    }
+    const current = item.value;
+    if (typeof current === "string" && current.length > MAX_BODY_STRING_LENGTH) {
+      return false;
+    }
+    if (Array.isArray(current)) {
+      for (const child of current) {
+        stack.push({ value: child, depth: item.depth + 1 });
+      }
+    } else if (current !== null && typeof current === "object") {
+      const record = current as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (DANGEROUS_KEYS.has(key)) {
+          return false;
+        }
+        stack.push({ value: record[key], depth: item.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * JSON body schema validated on the RAW input before Zod copies anything, so a
+ * `__proto__` / `constructor.prototype` payload can never pollute a parsed object.
+ */
+const jsonBody = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "body must be a JSON object" });
+      return;
+    }
+    if (!isSafeStructure(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "body exceeds structural limits or contains prototype-polluting keys",
+      });
+    }
+  })
+  .transform((value) => value as Record<string, unknown>)
+  .describe("JSON request body");
+
 const maxResults = z
   .number()
   .int()
@@ -55,16 +154,18 @@ const maxResults = z
   .optional()
   .describe("Maximum number of results to return in a page");
 const includePending = z.boolean().optional().describe("Include objects that are not completely provisioned");
-const jsonBody = z.record(z.string(), z.unknown()).describe("JSON request body");
 const keyOpsBody = z
-  .object({ alg: z.string().min(1).describe("Algorithm identifier"), value: z.string().min(1).describe("Base64url payload") })
+  .object({
+    alg: z.string().min(1).max(64).describe("Algorithm identifier"),
+    value: z.string().min(1).max(MAX_BODY_STRING_LENGTH).describe("Base64url payload"),
+  })
   .strict()
   .describe("Key operation parameters");
 const verifyBody = z
   .object({
-    alg: z.string().min(1).describe("Signature algorithm"),
-    digest: z.string().min(1).describe("Base64url digest that was signed"),
-    value: z.string().min(1).describe("Base64url signature to verify"),
+    alg: z.string().min(1).max(64).describe("Signature algorithm"),
+    digest: z.string().min(1).max(MAX_BODY_STRING_LENGTH).describe("Base64url digest that was signed"),
+    value: z.string().min(1).max(MAX_BODY_STRING_LENGTH).describe("Base64url signature to verify"),
   })
   .strict()
   .describe("Key verify parameters");
@@ -216,10 +317,13 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 function toTool(client: KeyVaultClient, entry: ToolDef): McpTool {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const param of entry.pathParams ?? []) {
-    shape[param] = z.string().min(1).describe(`Path parameter "${param}"`);
+    shape[param] = pathParam(param);
   }
-  for (const [key, schema] of Object.entries(entry.query ?? {})) {
-    shape[key] = schema;
+  for (const key of Object.keys(entry.query ?? {})) {
+    const schema = entry.query?.[key];
+    if (schema) {
+      shape[key] = schema;
+    }
   }
   if (entry.body) {
     shape.body = entry.body;
@@ -234,7 +338,7 @@ function toTool(client: KeyVaultClient, entry: ToolDef): McpTool {
     inputSchema: schema,
     handler: (input) =>
       run(schema, input, async (parsed) => {
-        const record: Record<string, unknown> = parsed;
+        const record = parsed as Record<string, unknown>;
         const pathParams: Record<string, string> = {};
         for (const param of entry.pathParams ?? []) {
           pathParams[param] = String(record[param]);
