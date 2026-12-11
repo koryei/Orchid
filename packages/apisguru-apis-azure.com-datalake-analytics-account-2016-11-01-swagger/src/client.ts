@@ -357,6 +357,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * Single-flight OAuth2 refresh callback. Invoked at most once for a burst of
+   * concurrent `401` responses; the returned token replaces the current one.
+   */
+  refreshToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -445,9 +450,27 @@ const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const PROTOCOLS: ReadonlySet<string> = new Set(["https:", "http:"]);
 const ODATA = ["filter", "top", "skip", "select", "orderby", "count"] as const;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -497,7 +520,9 @@ function parse(text: string, ok: boolean): unknown {
 export class DataLakeAnalyticsClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private readonly refreshFn: (() => Promise<string>) | undefined;
+  private refreshing: Promise<string> | null = null;
   private readonly extra: Readonly<Record<string, string>>;
   private readonly timeout: number;
   private readonly retries: number;
@@ -515,6 +540,7 @@ export class DataLakeAnalyticsClient {
     this.baseUrl = base.toString().replace(/\/$/, "");
     this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION);
     this.token = options.token === undefined ? undefined : sanitizeHeaderValue(options.token);
+    this.refreshFn = options.refreshToken;
     this.extra = sanitizeHeaders(options.headers ?? {});
     this.timeout = options.timeoutMs ?? 15_000;
     this.retries = options.maxRetries ?? 2;
@@ -869,6 +895,25 @@ export class DataLakeAnalyticsClient {
     return (await this.send(method, fillPath(template, params), options, query, body)) as T;
   }
 
+  /** Single-flight OAuth2 token refresh shared by every concurrent request. */
+  private refresh(): Promise<string> {
+    const fn = this.refreshFn;
+    if (fn === undefined) {
+      return Promise.reject(new Error("No token refresh handler configured"));
+    }
+    if (this.refreshing === null) {
+      this.refreshing = fn()
+        .then((token) => {
+          this.token = sanitizeHeaderValue(token);
+          return this.token;
+        })
+        .finally(() => {
+          this.refreshing = null;
+        });
+    }
+    return this.refreshing;
+  }
+
   private async send(
     method: string,
     path: string,
@@ -878,13 +923,15 @@ export class DataLakeAnalyticsClient {
   ): Promise<unknown> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
-    let last: unknown = null;
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
+      let retryDelay: number | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extra)) {
@@ -909,34 +956,53 @@ export class DataLakeAnalyticsClient {
         if (response.ok) {
           return data;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.retries) {
-          await sleep(this.backoff(response, attempt));
+        if (response.status === 401 && !refreshed && this.refreshFn !== undefined) {
+          refreshed = true;
+          try {
+            await this.refresh();
+          } catch (refreshError) {
+            throw new ApiError("Token refresh failed", 401, redactError(refreshError).message);
+          }
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          retryDelay = this.backoff(response, attempt);
+        } else {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        }
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        last = error;
-        if (attempt < this.retries) {
-          await sleep(this.delay * (attempt + 1));
-          continue;
+        if (options.signal?.aborted === true) {
+          throw redactError(error);
         }
-        throw redactError(error);
+        if (attempt < this.retries) {
+          retryDelay = this.delay * (attempt + 1);
+        } else {
+          throw redactError(error);
+        }
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
       }
-    }
 
-    throw redactError(last);
+      attempt += 1;
+      if (retryDelay !== null) {
+        await sleep(retryDelay, options.signal);
+      }
+    }
   }
 
   private backoff(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After") ?? "";
+    const seconds = Number(header);
+    if (header.length > 0 && Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
+    }
+    const date = Date.parse(header);
+    if (Number.isFinite(date) && date > Date.now()) {
+      return Math.min(date - Date.now(), 2_000);
     }
     return this.delay * (attempt + 1);
   }
