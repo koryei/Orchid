@@ -3,7 +3,8 @@
  * stable REST API (2.5.3).
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
- * Zod `inputSchema` and an executable `handler` wired to {@link AirflowClient}.
+ * Zod `inputSchema` generated from the route table and an executable `handler`
+ * wired to {@link AirflowClient}.
  */
 import { z } from "zod";
 import {
@@ -26,7 +27,7 @@ export interface McpTool {
 }
 
 /** Integer-typed path parameters (everything else is a string). */
-const INTEGER_PATH_PARAMS = new Set(["event_log_id", "import_error_id", "map_index", "task_try_number"]);
+const INTEGER_PATH_PARAMS = new Set(["event_log_id", "import_error_id", "task_try_number"]);
 
 /** Query parameters whose values are repeated arrays. */
 const ARRAY_QUERY_PARAMS = new Set(["tags", "state", "pool", "queue", "update_mask"]);
@@ -35,48 +36,10 @@ const ARRAY_QUERY_PARAMS = new Set(["tags", "state", "pool", "queue", "update_ma
 const NUMBER_QUERY_PARAMS = new Set(["limit", "offset", "duration_gte", "duration_lte", "dataset_id", "source_map_index"]);
 
 /** Query parameters typed as booleans by the specification. */
-const BOOLEAN_QUERY_PARAMS = new Set([
-  "only_active",
-  "full_content",
-  "deserialize",
-]);
-
-/** Documented constraints for individual query parameters. */
-const QUERY_PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  limit: "The numbers of items to return (default 100).",
-  offset: "The number of items to skip before collecting the result set.",
-  order_by: "Field to order by; prefix with '-' to reverse the sort order.",
-  update_mask: "Comma-separated list of fully qualified field names to update.",
-  tags: "List of tags to filter results.",
-  only_active: "Only filter active DAGs.",
-  dag_id_pattern: "Only return DAGs with dag_ids matching this pattern.",
-  state: "Filter by state; repeatable for an OR condition.",
-  pool: "Filter by pool name; repeatable for an OR condition.",
-  queue: "Filter by queue name; repeatable for an OR condition.",
-  execution_date_gte: "Lower bound (inclusive) on execution date.",
-  execution_date_lte: "Upper bound (inclusive) on execution date.",
-  start_date_gte: "Lower bound (inclusive) on start date.",
-  start_date_lte: "Upper bound (inclusive) on start date.",
-  end_date_gte: "Lower bound (inclusive) on end date.",
-  end_date_lte: "Upper bound (inclusive) on end date.",
-  duration_gte: "Lower bound (inclusive) on duration.",
-  duration_lte: "Upper bound (inclusive) on duration.",
-  full_content: "Return the full log content instead of the first fragment.",
-  map_index: "Filter on map index for mapped task instances.",
-  token: "Continuation token for log fetching.",
-  deserialize: "Deserialize the XCom value when using a custom XCom backend.",
-  uri_pattern: "Only return datasets with uris matching this pattern.",
-  dataset_id: "Filter dataset events by dataset id.",
-  source_dag_id: "Filter dataset events by producing DAG id.",
-  source_task_id: "Filter dataset events by producing task id.",
-  source_run_id: "Filter dataset events by producing run id.",
-  source_map_index: "Filter dataset events by producing map index.",
-  warning_type: "Only return DAG warnings with this type.",
-  dag_id: "Only return DAG warnings with this dag_id.",
-};
+const BOOLEAN_QUERY_PARAMS = new Set(["only_active", "full_content", "deserialize"]);
 
 function queryParamSchema(name: string): z.ZodTypeAny {
-  const description = QUERY_PARAM_DESCRIPTIONS[name] ?? `Value for the "${name}" query parameter.`;
+  const description = `Query parameter "${name}".`;
   if (ARRAY_QUERY_PARAMS.has(name)) {
     return z.array(z.string().min(1)).optional().describe(description);
   }
@@ -90,7 +53,7 @@ function queryParamSchema(name: string): z.ZodTypeAny {
 }
 
 function pathParamSchema(name: string): z.ZodTypeAny {
-  if (INTEGER_PATH_PARAMS.has(name) && name !== "map_index") {
+  if (INTEGER_PATH_PARAMS.has(name)) {
     return z.number().int().describe(`Path parameter "${name}".`);
   }
   return z.string().min(1).max(1024).describe(`Path parameter "${name}".`);
@@ -148,7 +111,7 @@ function defineTool(def: EndpointDef): McpTool {
   const inputSchema = buildInputSchema(def);
   return {
     name: def.operationId,
-    description: `${def.summary} (${def.method} ${def.path})`,
+    description: `Calls ${def.method} ${def.path} on the Airflow stable REST API.`,
     method: def.method,
     path: def.path,
     inputSchema,

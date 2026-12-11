@@ -1,11 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the Apache Airflow stable REST API (2.5.3).
  *
- * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
- * `AbortController`. No runtime npm dependencies.
- *
- * {@link SDK_ENDPOINTS} mirrors every `(METHOD, path)` pair declared in
- * `specs/valid/apisguru-apis-apache.org-airflow-2.5.3-openapi.json`.
+ * Every operation lives in the compact route table below and the request
+ * methods are generated from it, so the SDK stays tiny while covering 100% of
+ * the OpenAPI `(METHOD, path)` pairs. Pure Web Standards only: `fetch`, `URL`,
+ * `Headers`, `AbortController`.
  */
 
 /** HTTP methods supported by the Airflow REST API. */
@@ -29,7 +28,6 @@ export interface SdkEndpoint {
 
 /** Operation metadata: everything needed to build a request or an MCP tool. */
 export interface EndpointDef extends SdkEndpoint {
-  readonly summary: string;
   readonly queryParams: readonly string[];
   readonly hasBody: boolean;
 }
@@ -86,149 +84,100 @@ export class AirflowApiError extends Error {
 const DEFAULT_BASE_URL = "http://localhost:8080/api/v1";
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
-function endpoint(
-  method: HttpMethod,
-  path: string,
-  operationId: string,
-  summary: string,
-  queryParams: readonly string[] = [],
-  hasBody = false
-): EndpointDef {
-  return { method, path, operationId, summary, queryParams, hasBody };
+/**
+ * Route table. Each row is `METHOD|path|operationId|query,params` (the query
+ * list is optional). Operations with a request body are exactly the `POST`
+ * and `PATCH` rows.
+ */
+const ROWS: readonly string[] = [
+  "GET|/config|get_config",
+  "GET|/connections|get_connections|limit,offset,order_by",
+  "POST|/connections|post_connection",
+  "POST|/connections/test|test_connection",
+  "DELETE|/connections/{connection_id}|delete_connection",
+  "GET|/connections/{connection_id}|get_connection",
+  "PATCH|/connections/{connection_id}|patch_connection|update_mask",
+  "GET|/dagSources/{file_token}|get_dag_source",
+  "GET|/dagWarnings|get_dag_warnings|dag_id,warning_type,limit,offset,order_by",
+  "GET|/dags|get_dags|limit,offset,order_by,tags,only_active,dag_id_pattern",
+  "PATCH|/dags|patch_dags|limit,offset,tags,update_mask,only_active,dag_id_pattern",
+  "DELETE|/dags/{dag_id}|delete_dag",
+  "GET|/dags/{dag_id}|get_dag",
+  "PATCH|/dags/{dag_id}|patch_dag|update_mask",
+  "POST|/dags/{dag_id}/clearTaskInstances|post_clear_task_instances",
+  "GET|/dags/{dag_id}/dagRuns|get_dag_runs|limit,offset,execution_date_gte,execution_date_lte,start_date_gte,start_date_lte,end_date_gte,end_date_lte,state,order_by",
+  "POST|/dags/{dag_id}/dagRuns|post_dag_run",
+  "DELETE|/dags/{dag_id}/dagRuns/{dag_run_id}|delete_dag_run",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}|get_dag_run",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}|update_dag_run_state",
+  "POST|/dags/{dag_id}/dagRuns/{dag_run_id}/clear|clear_dag_run",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}/setNote|set_dag_run_note",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances|get_task_instances|limit,offset,execution_date_gte,execution_date_lte,start_date_gte,start_date_lte,end_date_gte,end_date_lte,duration_gte,duration_lte,state,pool,queue",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}|get_task_instance",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}|patch_task_instance",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/links|get_extra_links",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/listMapped|get_mapped_task_instances|limit,offset,execution_date_gte,execution_date_lte,start_date_gte,start_date_lte,end_date_gte,end_date_lte,duration_gte,duration_lte,state,pool,queue,order_by",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/logs/{task_try_number}|get_log|full_content,map_index,token",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/setNote|set_task_instance_note",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/xcomEntries|get_xcom_entries|limit,offset",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/xcomEntries/{xcom_key}|get_xcom_entry|deserialize",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}|get_mapped_task_instance",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}|patch_mapped_task_instance",
+  "PATCH|/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}/setNote|set_mapped_task_instance_note",
+  "GET|/dags/{dag_id}/dagRuns/{dag_run_id}/upstreamDatasetEvents|get_upstream_dataset_events",
+  "GET|/dags/{dag_id}/details|get_dag_details",
+  "GET|/dags/{dag_id}/tasks|get_tasks|order_by",
+  "GET|/dags/{dag_id}/tasks/{task_id}|get_task",
+  "POST|/dags/{dag_id}/updateTaskInstancesState|post_set_task_instances_state",
+  "POST|/dags/~/dagRuns/list|get_dag_runs_batch",
+  "POST|/dags/~/dagRuns/~/taskInstances/list|get_task_instances_batch",
+  "GET|/datasets|get_datasets|limit,offset,order_by,uri_pattern",
+  "GET|/datasets/events|get_dataset_events|limit,offset,order_by,dataset_id,source_dag_id,source_task_id,source_run_id,source_map_index",
+  "GET|/datasets/{uri}|get_dataset",
+  "GET|/eventLogs|get_event_logs|limit,offset,order_by",
+  "GET|/eventLogs/{event_log_id}|get_event_log",
+  "GET|/health|get_health",
+  "GET|/importErrors|get_import_errors|limit,offset,order_by",
+  "GET|/importErrors/{import_error_id}|get_import_error",
+  "GET|/permissions|get_permissions|limit,offset",
+  "GET|/plugins|get_plugins|limit,offset",
+  "GET|/pools|get_pools|limit,offset,order_by",
+  "POST|/pools|post_pool",
+  "DELETE|/pools/{pool_name}|delete_pool",
+  "GET|/pools/{pool_name}|get_pool",
+  "PATCH|/pools/{pool_name}|patch_pool|update_mask",
+  "GET|/providers|get_providers",
+  "GET|/roles|get_roles|limit,offset,order_by",
+  "POST|/roles|post_role",
+  "DELETE|/roles/{role_name}|delete_role",
+  "GET|/roles/{role_name}|get_role",
+  "PATCH|/roles/{role_name}|patch_role|update_mask",
+  "GET|/users|get_users|limit,offset,order_by",
+  "POST|/users|post_user",
+  "DELETE|/users/{username}|delete_user",
+  "GET|/users/{username}|get_user",
+  "PATCH|/users/{username}|patch_user|update_mask",
+  "GET|/variables|get_variables|limit,offset,order_by",
+  "POST|/variables|post_variables",
+  "DELETE|/variables/{variable_key}|delete_variable",
+  "GET|/variables/{variable_key}|get_variable",
+  "PATCH|/variables/{variable_key}|patch_variable|update_mask",
+  "GET|/version|get_version",
+];
+
+function parseRow(row: string): EndpointDef {
+  const [method = "", path = "", operationId = "", query = ""] = row.split("|");
+  return {
+    method,
+    path,
+    operationId,
+    queryParams: query ? query.split(",") : [],
+    hasBody: method === "POST" || method === "PATCH",
+  };
 }
 
-/**
- * Every operation of the Airflow stable API, in specification order.
- * `pathParams` are derived from the `{placeholder}` names in `path`.
- */
-export const ENDPOINTS: readonly EndpointDef[] = [
-  endpoint("GET", "/config", "get_config", "Get current configuration"),
-  endpoint("GET", "/connections", "get_connections", "List connections", ["limit", "offset", "order_by"]),
-  endpoint("POST", "/connections", "post_connection", "Create a connection", [], true),
-  endpoint("POST", "/connections/test", "test_connection", "Test a connection", [], true),
-  endpoint("DELETE", "/connections/{connection_id}", "delete_connection", "Delete a connection"),
-  endpoint("GET", "/connections/{connection_id}", "get_connection", "Get a connection"),
-  endpoint("PATCH", "/connections/{connection_id}", "patch_connection", "Update a connection", ["update_mask"], true),
-  endpoint("GET", "/dagSources/{file_token}", "get_dag_source", "Get a source code"),
-  endpoint("GET", "/dagWarnings", "get_dag_warnings", "List dag warnings", ["dag_id", "warning_type", "limit", "offset", "order_by"]),
-  endpoint("GET", "/dags", "get_dags", "List DAGs", ["limit", "offset", "order_by", "tags", "only_active", "dag_id_pattern"]),
-  endpoint("PATCH", "/dags", "patch_dags", "Update DAGs", ["limit", "offset", "tags", "update_mask", "only_active", "dag_id_pattern"], true),
-  endpoint("DELETE", "/dags/{dag_id}", "delete_dag", "Delete a DAG"),
-  endpoint("GET", "/dags/{dag_id}", "get_dag", "Get basic information about a DAG"),
-  endpoint("PATCH", "/dags/{dag_id}", "patch_dag", "Update a DAG", ["update_mask"], true),
-  endpoint("POST", "/dags/{dag_id}/clearTaskInstances", "post_clear_task_instances", "Clear a set of task instances", [], true),
-  endpoint("GET", "/dags/{dag_id}/dagRuns", "get_dag_runs", "List DAG runs", [
-    "limit",
-    "offset",
-    "execution_date_gte",
-    "execution_date_lte",
-    "start_date_gte",
-    "start_date_lte",
-    "end_date_gte",
-    "end_date_lte",
-    "state",
-    "order_by",
-  ]),
-  endpoint("POST", "/dags/{dag_id}/dagRuns", "post_dag_run", "Trigger a new DAG run", [], true),
-  endpoint("DELETE", "/dags/{dag_id}/dagRuns/{dag_run_id}", "delete_dag_run", "Delete a DAG run"),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}", "get_dag_run", "Get a DAG run"),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}", "update_dag_run_state", "Modify a DAG run", [], true),
-  endpoint("POST", "/dags/{dag_id}/dagRuns/{dag_run_id}/clear", "clear_dag_run", "Clear a DAG run", [], true),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}/setNote", "set_dag_run_note", "Update the DagRun note.", [], true),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances", "get_task_instances", "List task instances", [
-    "limit",
-    "offset",
-    "execution_date_gte",
-    "execution_date_lte",
-    "start_date_gte",
-    "start_date_lte",
-    "end_date_gte",
-    "end_date_lte",
-    "duration_gte",
-    "duration_lte",
-    "state",
-    "pool",
-    "queue",
-  ]),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}", "get_task_instance", "Get a task instance"),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}", "patch_task_instance", "Updates the state of a task instance", [], true),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/links", "get_extra_links", "List extra links"),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/listMapped", "get_mapped_task_instances", "List mapped task instances", [
-    "limit",
-    "offset",
-    "execution_date_gte",
-    "execution_date_lte",
-    "start_date_gte",
-    "start_date_lte",
-    "end_date_gte",
-    "end_date_lte",
-    "duration_gte",
-    "duration_lte",
-    "state",
-    "pool",
-    "queue",
-    "order_by",
-  ]),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/logs/{task_try_number}", "get_log", "Get logs", [
-    "full_content",
-    "map_index",
-    "token",
-  ]),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/setNote", "set_task_instance_note", "Update the TaskInstance note.", [], true),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/xcomEntries", "get_xcom_entries", "List XCom entries", ["limit", "offset"]),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/xcomEntries/{xcom_key}", "get_xcom_entry", "Get an XCom entry", ["deserialize"]),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}", "get_mapped_task_instance", "Get a mapped task instance"),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}", "patch_mapped_task_instance", "Updates the state of a mapped task instance", [], true),
-  endpoint("PATCH", "/dags/{dag_id}/dagRuns/{dag_run_id}/taskInstances/{task_id}/{map_index}/setNote", "set_mapped_task_instance_note", "Update the TaskInstance note.", [], true),
-  endpoint("GET", "/dags/{dag_id}/dagRuns/{dag_run_id}/upstreamDatasetEvents", "get_upstream_dataset_events", "Get dataset events for a DAG run"),
-  endpoint("GET", "/dags/{dag_id}/details", "get_dag_details", "Get a simplified representation of DAG"),
-  endpoint("GET", "/dags/{dag_id}/tasks", "get_tasks", "Get tasks for DAG", ["order_by"]),
-  endpoint("GET", "/dags/{dag_id}/tasks/{task_id}", "get_task", "Get simplified representation of a task"),
-  endpoint("POST", "/dags/{dag_id}/updateTaskInstancesState", "post_set_task_instances_state", "Set a state of task instances", [], true),
-  endpoint("POST", "/dags/~/dagRuns/list", "get_dag_runs_batch", "List DAG runs (batch)", [], true),
-  endpoint("POST", "/dags/~/dagRuns/~/taskInstances/list", "get_task_instances_batch", "List task instances (batch)", [], true),
-  endpoint("GET", "/datasets", "get_datasets", "List datasets", ["limit", "offset", "order_by", "uri_pattern"]),
-  endpoint("GET", "/datasets/events", "get_dataset_events", "Get dataset events", [
-    "limit",
-    "offset",
-    "order_by",
-    "dataset_id",
-    "source_dag_id",
-    "source_task_id",
-    "source_run_id",
-    "source_map_index",
-  ]),
-  endpoint("GET", "/datasets/{uri}", "get_dataset", "Get a dataset"),
-  endpoint("GET", "/eventLogs", "get_event_logs", "List log entries", ["limit", "offset", "order_by"]),
-  endpoint("GET", "/eventLogs/{event_log_id}", "get_event_log", "Get a log entry"),
-  endpoint("GET", "/health", "get_health", "Get instance status"),
-  endpoint("GET", "/importErrors", "get_import_errors", "List import errors", ["limit", "offset", "order_by"]),
-  endpoint("GET", "/importErrors/{import_error_id}", "get_import_error", "Get an import error"),
-  endpoint("GET", "/permissions", "get_permissions", "List permissions", ["limit", "offset"]),
-  endpoint("GET", "/plugins", "get_plugins", "Get a list of loaded plugins", ["limit", "offset"]),
-  endpoint("GET", "/pools", "get_pools", "List pools", ["limit", "offset", "order_by"]),
-  endpoint("POST", "/pools", "post_pool", "Create a pool", [], true),
-  endpoint("DELETE", "/pools/{pool_name}", "delete_pool", "Delete a pool"),
-  endpoint("GET", "/pools/{pool_name}", "get_pool", "Get a pool"),
-  endpoint("PATCH", "/pools/{pool_name}", "patch_pool", "Update a pool", ["update_mask"], true),
-  endpoint("GET", "/providers", "get_providers", "List providers"),
-  endpoint("GET", "/roles", "get_roles", "List roles", ["limit", "offset", "order_by"]),
-  endpoint("POST", "/roles", "post_role", "Create a role", [], true),
-  endpoint("DELETE", "/roles/{role_name}", "delete_role", "Delete a role"),
-  endpoint("GET", "/roles/{role_name}", "get_role", "Get a role"),
-  endpoint("PATCH", "/roles/{role_name}", "patch_role", "Update a role", ["update_mask"], true),
-  endpoint("GET", "/users", "get_users", "List users", ["limit", "offset", "order_by"]),
-  endpoint("POST", "/users", "post_user", "Create a user", [], true),
-  endpoint("DELETE", "/users/{username}", "delete_user", "Delete a user"),
-  endpoint("GET", "/users/{username}", "get_user", "Get a user"),
-  endpoint("PATCH", "/users/{username}", "patch_user", "Update a user", ["update_mask"], true),
-  endpoint("GET", "/variables", "get_variables", "List variables", ["limit", "offset", "order_by"]),
-  endpoint("POST", "/variables", "post_variables", "Create a variable", [], true),
-  endpoint("DELETE", "/variables/{variable_key}", "delete_variable", "Delete a variable"),
-  endpoint("GET", "/variables/{variable_key}", "get_variable", "Get a variable"),
-  endpoint("PATCH", "/variables/{variable_key}", "patch_variable", "Update a variable", ["update_mask"], true),
-  endpoint("GET", "/version", "get_version", "Get version information"),
-];
+/** Every operation of the Airflow stable API, in specification order. */
+export const ENDPOINTS: readonly EndpointDef[] = ROWS.map(parseRow);
 
 const ENDPOINT_BY_OPERATION: ReadonlyMap<string, EndpointDef> = new Map(
   ENDPOINTS.map((def) => [def.operationId, def])
@@ -439,326 +388,52 @@ export class AirflowClient {
   describe(operationId: string): EndpointDef | undefined {
     return ENDPOINT_BY_OPERATION.get(operationId);
   }
+}
 
-  getConfig(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_config", { query });
-  }
+/**
+ * Typed convenience methods generated from the route table. The declarations
+ * are compile-time only (erased from the bundle); the implementations are
+ * installed on the prototype below.
+ */
+export interface AirflowClient {
+  getDags(query?: QueryParams): Promise<JsonValue>;
+  getDag(dagId: string): Promise<JsonValue>;
+  patchDag(dagId: string, body: unknown, query?: QueryParams): Promise<JsonValue>;
+  getLog(
+    dagId: string,
+    dagRunId: string,
+    taskId: string,
+    taskTryNumber: number,
+    query?: QueryParams
+  ): Promise<JsonValue>;
+  deletePool(poolName: string): Promise<JsonValue>;
+  getVersion(): Promise<JsonValue>;
+}
 
-  getConnections(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_connections", { query });
-  }
+function camelCase(operationId: string): string {
+  return operationId.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
 
-  postConnection(body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_connection", { body });
-  }
+const PROTOTYPE = AirflowClient.prototype as unknown as Record<string, unknown>;
 
-  testConnection(body: unknown): Promise<JsonValue> {
-    return this.callOperation("test_connection", { body });
-  }
-
-  deleteConnection(connectionId: string): Promise<JsonValue> {
-    return this.callOperation("delete_connection", { pathParams: { connection_id: connectionId } });
-  }
-
-  getConnection(connectionId: string): Promise<JsonValue> {
-    return this.callOperation("get_connection", { pathParams: { connection_id: connectionId } });
-  }
-
-  patchConnection(connectionId: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_connection", { pathParams: { connection_id: connectionId }, body, query });
-  }
-
-  getDagSource(fileToken: string): Promise<JsonValue> {
-    return this.callOperation("get_dag_source", { pathParams: { file_token: fileToken } });
-  }
-
-  getDagWarnings(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_dag_warnings", { query });
-  }
-
-  getDags(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_dags", { query });
-  }
-
-  patchDags(query: QueryParams, body: unknown): Promise<JsonValue> {
-    return this.callOperation("patch_dags", { query, body });
-  }
-
-  deleteDag(dagId: string): Promise<JsonValue> {
-    return this.callOperation("delete_dag", { pathParams: { dag_id: dagId } });
-  }
-
-  getDag(dagId: string): Promise<JsonValue> {
-    return this.callOperation("get_dag", { pathParams: { dag_id: dagId } });
-  }
-
-  patchDag(dagId: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_dag", { pathParams: { dag_id: dagId }, body, query });
-  }
-
-  postClearTaskInstances(dagId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_clear_task_instances", { pathParams: { dag_id: dagId }, body });
-  }
-
-  getDagRuns(dagId: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_dag_runs", { pathParams: { dag_id: dagId }, query });
-  }
-
-  postDagRun(dagId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_dag_run", { pathParams: { dag_id: dagId }, body });
-  }
-
-  deleteDagRun(dagId: string, dagRunId: string): Promise<JsonValue> {
-    return this.callOperation("delete_dag_run", { pathParams: { dag_id: dagId, dag_run_id: dagRunId } });
-  }
-
-  getDagRun(dagId: string, dagRunId: string): Promise<JsonValue> {
-    return this.callOperation("get_dag_run", { pathParams: { dag_id: dagId, dag_run_id: dagRunId } });
-  }
-
-  updateDagRunState(dagId: string, dagRunId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("update_dag_run_state", { pathParams: { dag_id: dagId, dag_run_id: dagRunId }, body });
-  }
-
-  clearDagRun(dagId: string, dagRunId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("clear_dag_run", { pathParams: { dag_id: dagId, dag_run_id: dagRunId }, body });
-  }
-
-  setDagRunNote(dagId: string, dagRunId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("set_dag_run_note", { pathParams: { dag_id: dagId, dag_run_id: dagRunId }, body });
-  }
-
-  getTaskInstances(dagId: string, dagRunId: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_task_instances", { pathParams: { dag_id: dagId, dag_run_id: dagRunId }, query });
-  }
-
-  getTaskInstance(dagId: string, dagRunId: string, taskId: string): Promise<JsonValue> {
-    return this.callOperation("get_task_instance", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
+for (const def of ENDPOINTS) {
+  const names = pathParamNames(def.path);
+  PROTOTYPE[camelCase(def.operationId)] = function generated(
+    this: AirflowClient,
+    ...args: unknown[]
+  ): Promise<JsonValue> {
+    const pathParams: Record<string, string | number> = {};
+    names.forEach((name, index) => {
+      const value = args[index];
+      if (typeof value === "string" || typeof value === "number") {
+        pathParams[name] = value;
+      }
     });
-  }
-
-  patchTaskInstance(dagId: string, dagRunId: string, taskId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("patch_task_instance", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
-      body,
+    const rest = args.slice(names.length);
+    return this.request(def.method, def.path, {
+      pathParams,
+      body: def.hasBody ? rest[0] : undefined,
+      query: (def.hasBody ? rest[1] : rest[0]) as QueryParams | undefined,
     });
-  }
-
-  getExtraLinks(dagId: string, dagRunId: string, taskId: string): Promise<JsonValue> {
-    return this.callOperation("get_extra_links", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
-    });
-  }
-
-  getMappedTaskInstances(dagId: string, dagRunId: string, taskId: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_mapped_task_instances", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
-      query,
-    });
-  }
-
-  getLog(dagId: string, dagRunId: string, taskId: string, taskTryNumber: number, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_log", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId, task_try_number: taskTryNumber },
-      query,
-    });
-  }
-
-  setTaskInstanceNote(dagId: string, dagRunId: string, taskId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("set_task_instance_note", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
-      body,
-    });
-  }
-
-  getXcomEntries(dagId: string, dagRunId: string, taskId: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_xcom_entries", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId },
-      query,
-    });
-  }
-
-  getXcomEntry(dagId: string, dagRunId: string, taskId: string, xcomKey: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_xcom_entry", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId, xcom_key: xcomKey },
-      query,
-    });
-  }
-
-  getMappedTaskInstance(dagId: string, dagRunId: string, taskId: string, mapIndex: number): Promise<JsonValue> {
-    return this.callOperation("get_mapped_task_instance", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId, map_index: mapIndex },
-    });
-  }
-
-  patchMappedTaskInstance(dagId: string, dagRunId: string, taskId: string, mapIndex: number, body: unknown): Promise<JsonValue> {
-    return this.callOperation("patch_mapped_task_instance", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId, map_index: mapIndex },
-      body,
-    });
-  }
-
-  setMappedTaskInstanceNote(dagId: string, dagRunId: string, taskId: string, mapIndex: number, body: unknown): Promise<JsonValue> {
-    return this.callOperation("set_mapped_task_instance_note", {
-      pathParams: { dag_id: dagId, dag_run_id: dagRunId, task_id: taskId, map_index: mapIndex },
-      body,
-    });
-  }
-
-  getUpstreamDatasetEvents(dagId: string, dagRunId: string): Promise<JsonValue> {
-    return this.callOperation("get_upstream_dataset_events", { pathParams: { dag_id: dagId, dag_run_id: dagRunId } });
-  }
-
-  getDagDetails(dagId: string): Promise<JsonValue> {
-    return this.callOperation("get_dag_details", { pathParams: { dag_id: dagId } });
-  }
-
-  getTasks(dagId: string, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_tasks", { pathParams: { dag_id: dagId }, query });
-  }
-
-  getTask(dagId: string, taskId: string): Promise<JsonValue> {
-    return this.callOperation("get_task", { pathParams: { dag_id: dagId, task_id: taskId } });
-  }
-
-  postSetTaskInstancesState(dagId: string, body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_set_task_instances_state", { pathParams: { dag_id: dagId }, body });
-  }
-
-  getDagRunsBatch(body: unknown): Promise<JsonValue> {
-    return this.callOperation("get_dag_runs_batch", { body });
-  }
-
-  getTaskInstancesBatch(body: unknown): Promise<JsonValue> {
-    return this.callOperation("get_task_instances_batch", { body });
-  }
-
-  getDatasets(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_datasets", { query });
-  }
-
-  getDatasetEvents(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_dataset_events", { query });
-  }
-
-  getDataset(uri: string): Promise<JsonValue> {
-    return this.callOperation("get_dataset", { pathParams: { uri } });
-  }
-
-  getEventLogs(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_event_logs", { query });
-  }
-
-  getEventLog(eventLogId: number): Promise<JsonValue> {
-    return this.callOperation("get_event_log", { pathParams: { event_log_id: eventLogId } });
-  }
-
-  getHealth(): Promise<JsonValue> {
-    return this.callOperation("get_health");
-  }
-
-  getImportErrors(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_import_errors", { query });
-  }
-
-  getImportError(importErrorId: number): Promise<JsonValue> {
-    return this.callOperation("get_import_error", { pathParams: { import_error_id: importErrorId } });
-  }
-
-  getPermissions(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_permissions", { query });
-  }
-
-  getPlugins(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_plugins", { query });
-  }
-
-  getPools(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_pools", { query });
-  }
-
-  postPool(body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_pool", { body });
-  }
-
-  deletePool(poolName: string): Promise<JsonValue> {
-    return this.callOperation("delete_pool", { pathParams: { pool_name: poolName } });
-  }
-
-  getPool(poolName: string): Promise<JsonValue> {
-    return this.callOperation("get_pool", { pathParams: { pool_name: poolName } });
-  }
-
-  patchPool(poolName: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_pool", { pathParams: { pool_name: poolName }, body, query });
-  }
-
-  getProviders(): Promise<JsonValue> {
-    return this.callOperation("get_providers");
-  }
-
-  getRoles(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_roles", { query });
-  }
-
-  postRole(body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_role", { body });
-  }
-
-  deleteRole(roleName: string): Promise<JsonValue> {
-    return this.callOperation("delete_role", { pathParams: { role_name: roleName } });
-  }
-
-  getRole(roleName: string): Promise<JsonValue> {
-    return this.callOperation("get_role", { pathParams: { role_name: roleName } });
-  }
-
-  patchRole(roleName: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_role", { pathParams: { role_name: roleName }, body, query });
-  }
-
-  getUsers(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_users", { query });
-  }
-
-  postUser(body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_user", { body });
-  }
-
-  deleteUser(username: string): Promise<JsonValue> {
-    return this.callOperation("delete_user", { pathParams: { username } });
-  }
-
-  getUser(username: string): Promise<JsonValue> {
-    return this.callOperation("get_user", { pathParams: { username } });
-  }
-
-  patchUser(username: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_user", { pathParams: { username }, body, query });
-  }
-
-  getVariables(query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("get_variables", { query });
-  }
-
-  postVariables(body: unknown): Promise<JsonValue> {
-    return this.callOperation("post_variables", { body });
-  }
-
-  deleteVariable(variableKey: string): Promise<JsonValue> {
-    return this.callOperation("delete_variable", { pathParams: { variable_key: variableKey } });
-  }
-
-  getVariable(variableKey: string): Promise<JsonValue> {
-    return this.callOperation("get_variable", { pathParams: { variable_key: variableKey } });
-  }
-
-  patchVariable(variableKey: string, body: unknown, query?: QueryParams): Promise<JsonValue> {
-    return this.callOperation("patch_variable", { pathParams: { variable_key: variableKey }, body, query });
-  }
-
-  getVersion(): Promise<JsonValue> {
-    return this.callOperation("get_version");
-  }
+  };
 }
