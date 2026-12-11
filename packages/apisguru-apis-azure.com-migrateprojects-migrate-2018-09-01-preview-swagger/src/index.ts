@@ -78,3 +78,33 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  SECURE_OPERATION_IDS,
+  HardenedOrchidClient,
+  createHardenedClient,
+} from "./secure-client";
+
+export {
+  createSecureServer,
+  createSecureTools,
+  buildSecureSchema,
+  type SecureMcpServer,
+  type SecureMcpTextContent,
+  type SecureMcpTool,
+  type SecureMcpToolResult,
+} from "./secure-mcp";
+
+export {
+  DEFAULT_LIMITS,
+  ConcurrentTokenDedupe,
+  assertRelativePath,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathSegment,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizePathSegment,
+  type PayloadLimits,
+} from "./security";
