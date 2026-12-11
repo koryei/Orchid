@@ -3,6 +3,8 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
+  type ApiKeyProvider,
   type AtomDocument,
   type Channel,
   type ClientOptions,

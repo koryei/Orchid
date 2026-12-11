@@ -4,6 +4,10 @@
  *
  * Every operation of the OpenAPI document is exposed as a typed method backed
  * by pure Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Caller supplied values are treated as hostile: path segments, query values,
+ * header names/values and parameter keys are validated before they can
+ * influence the request URL, the outgoing headers or the credential state.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -48,12 +52,17 @@ export interface AtomDocument {
   readonly body: string;
 }
 
+/** Resolves the API key, potentially asynchronously (for example after a refresh). */
+export type ApiKeyProvider = () => Promise<string | undefined>;
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
   /** API key sent as the `apikey` query parameter. */
   apiKey?: string;
+  /** Async API key source; concurrent requests share a single in-flight resolution. */
+  apiKeyProvider?: ApiKeyProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -87,6 +96,25 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "http://channel4.com/pmlsd";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const REDACTED = "[REDACTED]";
+const MAX_PARAM_LENGTH = 2048;
+
+/** Keys that can mutate an object prototype when assigned or merged. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** C0/C1 control characters, including CR and LF. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** RFC 7230 token grammar for header names. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** Percent-encoded traversal primitives. */
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+
+const TOKEN_PATTERNS: readonly RegExp[] = [
+  /([?&](?:apikey|api_key|access_token|refresh_token|token)=)[^&\s"']+/gi,
+  /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi,
+];
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -94,18 +122,87 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function assertHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/**
+ * Remove credentials from a message before it can reach a log or an error.
+ *
+ * Known secret values are erased verbatim and well-known token shapes
+ * (`apikey=`, `access_token=`, `Bearer ...`) are masked.
+ */
+export function redactSecrets(message: string, secrets: readonly string[] = []): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret.length >= 3) {
+      out = out.split(secret).join(REDACTED);
+    }
+  }
+  for (const pattern of TOKEN_PATTERNS) {
+    out = out.replace(pattern, `$1${REDACTED}`);
+  }
+  return out;
+}
+
+/**
+ * Validate a header name/value pair.
+ *
+ * Rejects non-token names and any value containing CR, LF or other control
+ * characters so a caller cannot smuggle an extra header into the request.
+ */
+function assertHeader(name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+}
+
+/**
+ * Validate a value that will become a single path segment.
+ *
+ * Separators, traversal sequences (raw or percent-encoded), null bytes and
+ * control characters are all rejected before percent-encoding happens.
+ */
+function assertSafeSegment(name: string, value: string): string {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${name}`);
+  }
+  if (value.includes("/") || value.includes("\\")) {
+    throw new Error(`Path separator rejected in path parameter: ${name}`);
+  }
+  if (value.includes("..")) {
+    throw new Error(`Path traversal rejected in path parameter: ${name}`);
+  }
+  if (ENCODED_TRAVERSAL.test(value)) {
+    throw new Error(`Encoded path traversal rejected in path parameter: ${name}`);
+  }
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
   }
   return value;
 }
 
+/** Validate a value that will become a query parameter. */
+function assertSafeQueryValue(name: string, value: string): string {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in query parameter: ${name}`);
+  }
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Query parameter too long: ${name}`);
+  }
+  return value;
+}
+
+/** Own enumerable parameters only, with prototype pollution keys rejected. */
 function toParamEntries(params: object): [string, string | number][] {
   const entries: [string, string | number][] = [];
   for (const key of Object.keys(params)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Prototype pollution key rejected: ${key}`);
+    }
     const value: unknown = Reflect.get(params, key);
-    if (typeof value === "string" || typeof value === "number") {
+    if (typeof value === "string") {
+      entries.push([key, assertSafeQueryValue(key, value)]);
+    } else if (typeof value === "number" && Number.isFinite(value)) {
       entries.push([key, value]);
     }
   }
@@ -138,7 +235,9 @@ type BroadcastDate = Base & { yyyy: string; mm: string; dd: string };
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
+  private apiKey: string | undefined;
+  private readonly apiKeyProvider: ApiKeyProvider | undefined;
+  private pendingKey: Promise<string | undefined> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -148,6 +247,7 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiKey = options.apiKey;
+    this.apiKeyProvider = options.apiKeyProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -156,13 +256,42 @@ export class OrchidClient {
   }
 
   /**
+   * Resolve the API key exactly once per refresh wave.
+   *
+   * Concurrent callers await the same in-flight promise, so a rotating
+   * credential source is never invoked in parallel (no refresh race, no
+   * half-applied token).
+   */
+  private resolveApiKey(): Promise<string | undefined> {
+    const provider = this.apiKeyProvider;
+    if (!provider) {
+      return Promise.resolve(this.apiKey);
+    }
+    const inFlight = this.pendingKey;
+    if (inFlight !== null) {
+      return inFlight;
+    }
+    const pending = provider()
+      .then((key) => {
+        this.apiKey = key;
+        return key;
+      })
+      .finally(() => {
+        this.pendingKey = null;
+      });
+    this.pendingKey = pending;
+    return pending;
+  }
+
+  /**
    * Build the absolute URL for a templated OpenAPI path.
    *
-   * `{name}` placeholders are filled from `params` (percent encoded); every
-   * remaining entry becomes a query parameter. The configured API key is
-   * appended as `apikey` when it is not already present.
+   * `{name}` placeholders are filled from `params` (validated then percent
+   * encoded); every remaining entry becomes a query parameter. The configured
+   * API key is appended as `apikey` when it is not already present. The result
+   * is pinned to the configured origin so no parameter can redirect it.
    */
-  buildUrl(path: string, params: object = {}): URL {
+  buildUrl(path: string, params: object = {}, apiKey: string | undefined = this.apiKey): URL {
     const entries = toParamEntries(params);
     const values = new Map<string, string | number>(entries);
     const used = new Set<string>();
@@ -172,27 +301,49 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      return encodeURIComponent(assertSafeSegment(name, String(value)));
     });
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const url = new URL(`${base}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    const baseUrl = new URL(this.baseUrl.replace(/\/+$/, ""));
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials are not allowed in baseUrl");
+    }
+    const basePath = baseUrl.pathname.replace(/\/+$/, "");
+    const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
+    const url = new URL(`${baseUrl.origin}${basePath}${suffix}`);
+    if (url.origin !== baseUrl.origin) {
+      throw new Error(`Origin override rejected: ${url.origin}`);
+    }
+    if (!url.pathname.startsWith(basePath)) {
+      throw new Error(`Path escape rejected: ${url.pathname}`);
     }
     for (const [key, value] of entries) {
       if (!used.has(key)) {
         url.searchParams.set(key, String(value));
       }
     }
-    if (this.apiKey !== undefined && !url.searchParams.has("apikey")) {
-      url.searchParams.set("apikey", this.apiKey);
+    if (apiKey !== undefined && !url.searchParams.has("apikey")) {
+      url.searchParams.set("apikey", assertSafeQueryValue("apikey", apiKey));
     }
     return url;
   }
 
   /** Perform a `GET` against a templated OpenAPI path and return the Atom document. */
   async request(path: string, params: object = {}, options: RequestOptions = {}): Promise<AtomDocument> {
-    const url = this.buildUrl(path, params);
+    const apiKey = await this.resolveApiKey();
+    const url = this.buildUrl(path, params, apiKey);
+    const secrets: readonly string[] = apiKey === undefined ? [] : [apiKey];
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      assertHeader(key, value);
+      headers.set(key, value);
+    }
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/atom+xml, application/xml;q=0.9, */*;q=0.8");
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -200,13 +351,6 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, assertHeaderValue(value));
-        }
-        if (!headers.has("Accept")) {
-          headers.set("Accept", "application/atom+xml, application/xml;q=0.9, */*;q=0.8");
-        }
         const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
         const body = await response.text();
         if (response.ok) {
@@ -220,10 +364,19 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, body);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for GET ${path}`, secrets),
+          response.status,
+          redactSecrets(body, secrets)
+        );
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        const wrapped = new Error(redactSecrets(message, secrets), { cause: error });
+        if (attempt >= this.maxRetries) {
+          throw wrapped;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {

@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type AtomDocument, type ClientOptions } from "./client";
+import {
+  ApiError,
+  OrchidClient,
+  redactSecrets,
+  type AtomDocument,
+  type ClientOptions,
+} from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,6 +42,69 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-channel4.com-1.0.0-swagger";
 const SERVER_VERSION = "1.0.0";
 
+/** Hard ceilings applied before any schema work happens (denial-of-service guard). */
+const MAX_PARAM_LENGTH = 2048;
+const MAX_INPUT_CHARS = 4096;
+const MAX_INPUT_DEPTH = 4;
+
+/** Keys that would let hostile input reach an object prototype. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Linear-time character class: C0/C1 control characters (CR, LF, NUL) are rejected. */
+const CONTROL_FREE = /^[^\u0000-\u001f\u007f]*$/;
+
+/**
+ * Reject oversized, over-nested or prototype-polluting tool input.
+ *
+ * Runs in linear time with an explicit stack (no recursion, no backtracking),
+ * so hostile payloads are refused before Zod or the SDK ever sees them.
+ */
+function assertSafeInput(input: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let chars = 0;
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined) {
+      break;
+    }
+    const { value, depth } = next;
+    if (typeof value === "string") {
+      chars += value.length;
+      if (chars > MAX_INPUT_CHARS) {
+        throw new Error("Input payload too large");
+      }
+      continue;
+    }
+    if (value === null || typeof value !== "object") {
+      continue;
+    }
+    if (depth >= MAX_INPUT_DEPTH) {
+      throw new Error("Input nesting too deep");
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        stack.push({ value: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
+      stack.push({ value: Reflect.get(value, key), depth: depth + 1 });
+    }
+  }
+}
+
+/** Bounded, control-character-free string schema. */
+const safeString = (description: string, min = 1): z.ZodString =>
+  z
+    .string()
+    .min(min)
+    .max(MAX_PARAM_LENGTH)
+    .regex(CONTROL_FREE, { message: "control characters are not allowed" })
+    .describe(description);
+
 const platformSchema = z
   .enum(["c4", "ps3", "yv", "ios", "fm", "p06", "ctv", "freesat", "android", "samsung"])
   .describe("The platform to use for the query. Alias 'client'.");
@@ -44,12 +113,17 @@ const channelSchema = z
   .enum(["c4", "f4", "e4", "m4", "4m", "4s"])
   .describe("Channel code (c4, f4, e4, m4, 4m, 4s)");
 
-const pagenoSchema = z.number().int().min(1).describe("Page number of results to return");
+const pagenoSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(10_000)
+  .describe("Page number of results to return");
 
-const brandSchema = z.string().min(1).describe("Web-safe title of the programme / brand");
+const brandSchema = safeString("Web-safe title of the programme / brand");
 
 const textParam = (name: string, description: string): z.ZodString =>
-  z.string().min(1).describe(`${description} (${name})`);
+  safeString(`${description} (${name})`);
 
 interface ParamBundle {
   platform?: z.infer<typeof platformSchema>;
@@ -91,7 +165,7 @@ const shapeFields: Record<string, z.ZodTypeAny> = {
 function inputSchema(fields: readonly string[]): z.ZodObject<Record<string, z.ZodTypeAny>> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const field of fields) {
-    shape[field] = shapeFields[field] ?? z.string().optional();
+    shape[field] = shapeFields[field] ?? safeString(field).optional();
   }
   return z.object(shape).strict();
 }
@@ -121,11 +195,13 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Format a failure without ever echoing a credential back to the caller. */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -221,9 +297,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: op.operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          assertSafeInput(input);
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(new Error(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")));
+          return errorResult(
+            new Error(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "))
+          );
         }
         try {
           const doc: AtomDocument = await client.request(op.path, toPathArgs(parsed.data as ParamBundle));
