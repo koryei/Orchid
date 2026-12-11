@@ -3,7 +3,12 @@
  * (`apisguru-apis-letmc.com-basic-tier-v2-basic-tier-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Untrusted input (path parameters, query keys and values, headers, JSON
+ * bodies) is validated by the hardening helpers in `./guard` before it can
+ * reach the network, so traversal, header injection, prototype pollution and
+ * oversized payloads are refused instead of forwarded.
  */
+import { UNSAFE_KEYS, headerName, headerValue, pathSegment, plain, redact } from "./guard";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -195,17 +200,15 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://live-api.letmc.com";
 
+/** Longest single query value accepted (denial-of-service bound). */
+const MAX_QUERY_VALUE = 1024;
+
+/** Most repeated values accepted for one array query parameter. */
+const MAX_QUERY_ITEMS = 64;
+
 /** 429 plus the transient 502/503/504 gateway family. */
 function retryable(status: number): boolean {
   return status === 429 || (status > 501 && status < 505);
-}
-
-/** Reject header values that could smuggle a second header (CRLF injection). */
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 /** Expand `{name}` placeholders and split the remaining parameters into the query. */
@@ -218,11 +221,11 @@ function fill(template: string, params: object): [string, Record<string, unknown
       throw new Error(`Missing path parameter "${name}" for ${template}`);
     }
     used.add(name);
-    return encodeURIComponent(String(value));
+    return pathSegment(name, value);
   });
   const query: Record<string, unknown> = {};
   for (const [key, value] of entries) {
-    if (!used.has(key)) {
+    if (!used.has(key) && !UNSAFE_KEYS.has(key)) {
       query[key] = value;
     }
   }
@@ -248,6 +251,9 @@ function appendQuery(url: URL, key: string, value: unknown): void {
     return;
   }
   if (Array.isArray(value)) {
+    if (value.length > MAX_QUERY_ITEMS) {
+      throw new Error(`Too many values for query parameter "${key}"`);
+    }
     for (const item of value) {
       appendQuery(url, key, item);
     }
@@ -258,7 +264,11 @@ function appendQuery(url: URL, key: string, value: unknown): void {
     return;
   }
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    url.searchParams.append(key, String(value));
+    const text = String(value);
+    if (text.length > MAX_QUERY_VALUE) {
+      throw new Error(`Query parameter "${key}" is too long`);
+    }
+    url.searchParams.append(key, text);
   }
 }
 
@@ -341,18 +351,26 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The resolved origin must equal the configured origin, so a path that tries
+   * to override the host (`@evil.test`, `//evil.test`, `..`) is refused.
+   */
   buildUrl(path: string, query: Record<string, unknown> = {}): URL {
     const base = this.baseUrl.replace(/\/$/, "");
+    const origin = new URL(base).origin;
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
-      appendQuery(url, key, value);
+      if (!UNSAFE_KEYS.has(key)) {
+        appendQuery(url, key, value);
+      }
     }
     return url;
   }
@@ -661,6 +679,11 @@ export class OrchidClient {
     return this.download(path, query, options);
   }
 
+  /** Redact every configured credential from a message before it escapes. */
+  private scrub(message: string): string {
+    return redact(message, [this.apiKey, this.authorization]);
+  }
+
   private async json<T>(
     method: string,
     path: string,
@@ -708,19 +731,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extra)) {
-          headers.set(key, headerValue(value));
+          headers.set(headerName(key), headerValue(value));
         }
         if (this.apiKey !== undefined) {
           headers.set("ApiKey", headerValue(this.apiKey));
         }
         if (this.authorization !== undefined) {
-          headers.set("Authorization", this.authorization);
+          headers.set("Authorization", headerValue(this.authorization));
         }
         headers.set("Accept", "application/json");
         let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = JSON.stringify(plain(body));
         }
         const response = await this.fetchFn(url, {
           method,
@@ -734,12 +757,19 @@ export class OrchidClient {
         }
         if (!response.ok) {
           const text = await response.text();
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseBody(text));
+          throw new ApiError(
+            this.scrub(`HTTP ${response.status} for ${method} ${path}`),
+            response.status,
+            parseBody(text)
+          );
         }
         return response;
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        if (attempt >= this.maxRetries) {
+          throw new Error(this.scrub(error instanceof Error ? error.message : "Request failed"));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {

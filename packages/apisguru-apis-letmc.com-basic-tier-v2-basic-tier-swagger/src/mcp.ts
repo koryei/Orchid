@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { assertSafeKeys, bounded, scrubSecrets } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,7 +37,19 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-letmc.com-basic-tier-v2-basic-tier-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const shortName = z.string().min(1).describe("The unique client short-name");
+/**
+ * A route-segment identifier: no slash, backslash or dot segment, so it can
+ * never traverse out of its path position, and bounded in length.
+ */
+const id = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((value) => !/[\/\\]/.test(value) && value !== "." && value !== "..", {
+    message: "Identifier must not contain path separators or dot segments",
+  });
+
+const shortName = id.describe("The unique client short-name");
 const offset = z.number().int().min(0).describe("The index of the first item to return");
 const count = z.number().int().min(1).max(1000).describe("The maximum number of items to return (up to 1000 per request)");
 
@@ -44,12 +57,12 @@ const pagingShape = { offset, count };
 const entityShape = { shortName };
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = scrubSecrets(typeof data === "string" ? data : JSON.stringify(data));
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = scrubSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -64,6 +77,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    if (!bounded(input)) {
+      throw new Error("Input exceeds size limits");
+    }
+    assertSafeKeys(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -76,38 +93,36 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 }
 
 const areasSchema = z.object({ ...entityShape, ...pagingShape }).strict();
-const areaSchema = z.object({ ...entityShape, areaID: z.string().min(1).describe("The unique ID of the Area") }).strict();
+const areaSchema = z.object({ ...entityShape, areaID: id.describe("The unique ID of the Area") }).strict();
 const branchesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const branchSchema = z
-  .object({ ...entityShape, branchID: z.string().min(1).describe("The unique ID of the Branch") })
+  .object({ ...entityShape, branchID: id.describe("The unique ID of the Branch") })
   .strict();
 const companySchema = z.object({ ...entityShape }).strict();
 const countiesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
-const countySchema = z
-  .object({ ...entityShape, countyID: z.string().min(1).describe("The unique ID of the County") })
-  .strict();
+const countySchema = z.object({ ...entityShape, countyID: id.describe("The unique ID of the County") }).strict();
 const countyBranchesSchema = z
-  .object({ ...entityShape, ...pagingShape, countyID: z.string().min(1).describe("The unique ID of the County") })
+  .object({ ...entityShape, ...pagingShape, countyID: id.describe("The unique ID of the County") })
   .strict();
 const diaryAllocationsSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const diaryAllocationSchema = z
   .object({
     ...entityShape,
-    diaryAllocationID: z.string().min(1).describe("The unique ID of the DiaryAllocation"),
+    diaryAllocationID: id.describe("The unique ID of the DiaryAllocation"),
   })
   .strict();
 const diaryAppointmentsSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const diaryAppointmentSchema = z
   .object({
     ...entityShape,
-    diaryAppointmentID: z.string().min(1).describe("The unique ID of the DiaryAppointment"),
+    diaryAppointmentID: id.describe("The unique ID of the DiaryAppointment"),
   })
   .strict();
 const diaryAppointmentTypesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const diaryAppointmentTypeSchema = z
   .object({
     ...entityShape,
-    diaryAppointmentTypeID: z.string().min(1).describe("The unique ID of the DiaryAppointmentType"),
+    diaryAppointmentTypeID: id.describe("The unique ID of the DiaryAppointmentType"),
   })
   .strict();
 
@@ -115,8 +130,8 @@ const advertisedSchema = z
   .object({
     ...entityShape,
     ...pagingShape,
-    branchID: z.string().min(1).describe("The unique ID of the Branch"),
-    areaID: z.string().min(1).optional().describe("The unique ID of the Area"),
+    branchID: id.describe("The unique ID of the Branch"),
+    areaID: id.optional().describe("The unique ID of the Area"),
     rentMinimum: z.number().optional().describe("The minimum advertised rent to search for"),
     rentMaximum: z.number().optional().describe("The maximum advertised rent to search for"),
     maximumTenants: z.number().int().optional().describe("The maximum number of tenants a property can accommodate"),
@@ -129,10 +144,10 @@ const advertisedBetweenDatesSchema = z
   .object({
     ...entityShape,
     ...pagingShape,
-    branchID: z.string().min(1).describe("The unique ID of the Branch"),
+    branchID: id.describe("The unique ID of the Branch"),
     rangeStartDate: z.string().min(1).describe("The date to search from"),
     rangeEndDate: z.string().min(1).describe("The date to search to"),
-    areaID: z.string().min(1).optional().describe("The unique ID of the Area"),
+    areaID: id.optional().describe("The unique ID of the Area"),
     rentMinimum: z.number().optional().describe("The minimum advertised rent to search for"),
     rentMaximum: z.number().optional().describe("The maximum advertised rent to search for"),
     maximumTenants: z.number().int().optional().describe("The maximum number of tenants a property can accommodate"),
@@ -143,34 +158,32 @@ const advertisedBetweenDatesSchema = z
 
 const tenanciesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const tenancySchema = z
-  .object({ ...entityShape, tenancyID: z.string().min(1).describe("The unique ID of the Tenancy") })
+  .object({ ...entityShape, tenancyID: id.describe("The unique ID of the Tenancy") })
   .strict();
 const tenancyBrochureSchema = z
-  .object({ ...entityShape, tenancyID: z.string().min(1).describe("The unique ID of the tenancy") })
+  .object({ ...entityShape, tenancyID: id.describe("The unique ID of the tenancy") })
   .strict();
 const photosSchema = z.object({ ...entityShape, ...pagingShape }).strict();
-const photoSchema = z
-  .object({ ...entityShape, photoID: z.string().min(1).describe("The unique ID of the Photo") })
-  .strict();
+const photoSchema = z.object({ ...entityShape, photoID: id.describe("The unique ID of the Photo") }).strict();
 const photoDownloadSchema = z
   .object({
     ...entityShape,
-    photoID: z.string().min(1).describe("The unique ID of the photo on the property"),
+    photoID: id.describe("The unique ID of the photo on the property"),
     width: z.number().int().optional().describe("An optional parameter specifying the image width"),
     height: z.number().int().optional().describe("An optional parameter specifying the image height"),
   })
   .strict();
 const propertiesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const propertySchema = z
-  .object({ ...entityShape, propertyID: z.string().min(1).describe("The unique ID of the Property") })
+  .object({ ...entityShape, propertyID: id.describe("The unique ID of the Property") })
   .strict();
 const propertyChildSchema = z
-  .object({ ...entityShape, ...pagingShape, propertyID: z.string().min(1).describe("The unique ID of the Property") })
+  .object({ ...entityShape, ...pagingShape, propertyID: id.describe("The unique ID of the Property") })
   .strict();
 const propertyStructureReportSchema = z
   .object({
     ...entityShape,
-    propertyStructureID: z.string().min(1).describe("The unique ID of the property structure"),
+    propertyStructureID: id.describe("The unique ID of the property structure"),
   })
   .strict();
 
@@ -178,7 +191,7 @@ const advertisedSalesSchema = z
   .object({
     ...entityShape,
     ...pagingShape,
-    branchID: z.string().min(1).describe("The unique ID of the Branch"),
+    branchID: id.describe("The unique ID of the Branch"),
     onlyDevelopement: z.boolean().describe("Show only development properties?"),
     onlyInvestements: z.boolean().describe("Show only investment properties?"),
     minimumPrice: z.number().optional().describe("The minimum price to search for"),
@@ -194,42 +207,42 @@ const advertisedSalesSchema = z
 const salesReportSchema = z
   .object({
     ...entityShape,
-    salesInstructionID: z.string().min(1).describe("The unique ID of the SalesInstruction"),
+    salesInstructionID: id.describe("The unique ID of the SalesInstruction"),
   })
   .strict();
 const salesFeatureTypesSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const salesFeatureTypeSchema = z
   .object({
     ...entityShape,
-    salesFeatureTypeID: z.string().min(1).describe("The unique ID of the SalesFeatureType"),
+    salesFeatureTypeID: id.describe("The unique ID of the SalesFeatureType"),
   })
   .strict();
 const salesInstructionsSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const salesInstructionSchema = z
   .object({
     ...entityShape,
-    salesInstructionID: z.string().min(1).describe("The unique ID of the SalesInstruction"),
+    salesInstructionID: id.describe("The unique ID of the SalesInstruction"),
   })
   .strict();
 const salesInstructionChildSchema = z
   .object({
     ...entityShape,
     ...pagingShape,
-    salesInstructionID: z.string().min(1).describe("The unique ID of the SalesInstruction"),
+    salesInstructionID: id.describe("The unique ID of the SalesInstruction"),
   })
   .strict();
 const staffSchema = z.object({ ...entityShape, ...pagingShape }).strict();
 const staffMemberSchema = z
   .object({
     ...entityShape,
-    applicationStaffID: z.string().min(1).describe("The unique ID of the ApplicationStaff"),
+    applicationStaffID: id.describe("The unique ID of the ApplicationStaff"),
   })
   .strict();
 const viewingBookingsSchema = z
   .object({
     ...entityShape,
     preferredDate: z.string().min(1).describe("The preferred date for a viewing"),
-    propertyIDsToView: z.array(z.string().min(1)).min(1).describe("An array of unique IDs of properties to view"),
+    propertyIDsToView: z.array(id).min(1).max(64).describe("An array of unique IDs of properties to view"),
   })
   .strict();
 const makeBookingSchema = z
@@ -239,12 +252,12 @@ const makeBookingSchema = z
     surname: z.string().min(1).describe("The surname of the prospect"),
     mobilePhone: z.string().min(1).describe("The mobile phone number of the prospect"),
     emailAddress: z.string().min(1).describe("The email address of the prospect"),
-    propertyIDsToView: z.array(z.string().min(1)).min(1).describe("An array of unique IDs of properties to view"),
+    propertyIDsToView: z.array(id).min(1).max(64).describe("An array of unique IDs of properties to view"),
     wantRoomInSharedProperty: z.boolean().optional().describe("Whether the prospect wants a shared property"),
     alertMinRent: z.number().optional().describe("The minimum rent amount the prospect is looking for"),
     alertMaxRent: z.number().optional().describe("The maximum rent amount the prospect is looking for"),
     alertNumberOfBeds: z.number().int().optional().describe("The minimum number of beds the prospect is looking for"),
-    alertAreaID: z.string().min(1).optional().describe("The unique ID of the area the prospect is looking for"),
+    alertAreaID: id.optional().describe("The unique ID of the area the prospect is looking for"),
     alertTenantType: z
       .enum(["Employed", "SelfEmployed", "Unemployed", "Student", "OwnMeans", "Retired", "Company", "Council"])
       .optional()
@@ -256,7 +269,7 @@ const makeBookingSchema = z
         Start: z.string().min(1).describe("The start time of the booking"),
         End: z.string().min(1).describe("The end time of the booking"),
         StaffName: z.string().min(1).describe("The name of the staff member this booking is with"),
-        StaffID: z.string().min(1).describe("The unique ID of the staff member this booking is with"),
+        StaffID: id.describe("The unique ID of the staff member this booking is with"),
       })
       .strict()
       .describe("The prospect's selected viewing slot"),
@@ -890,7 +903,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

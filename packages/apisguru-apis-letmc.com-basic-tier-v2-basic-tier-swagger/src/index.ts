@@ -16,6 +16,20 @@ export {
 } from "./client";
 
 export {
+  MCP_BOUNDS,
+  UNSAFE_KEYS,
+  assertSafeKeys,
+  bounded,
+  headerName,
+  headerValue,
+  pathSegment,
+  plain,
+  redact,
+  scrubSecrets,
+  type Bounds,
+} from "./guard";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
