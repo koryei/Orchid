@@ -1,2 +1,0 @@
-# scripts/build_docs_site.py assembles the project here and the site builder writes its output next to it.
-build/
