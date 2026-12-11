@@ -8,6 +8,16 @@
  * `SDK_ENDPOINTS` manifest is derived from it so the minified bundle stays tiny.
  */
 
+import {
+  SecurityError,
+  assertHeaderSafe,
+  assertPathParam,
+  assertSafePayload,
+  normalizeBaseUrl,
+  redactError,
+  safeAssign,
+} from "./security.js";
+
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -342,14 +352,7 @@ const N = P + "/iterations/{iterationId}";
 const T = P + "/tags";
 const DEFAULT_BASE_URL = "https://southcentralus.api.cognitive.microsoft.com/customvision/v2.0/Training";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
-const UNSAFE = /[\r\n\0]/;
-
-function check(value: string, label: string): string {
-  if (UNSAFE.test(value) || value.includes("..") || value.includes("/") || value.includes("\\")) {
-    throw new Error(`Unsafe ${label}: ${value}`);
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) return undefined;
@@ -371,22 +374,32 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function retryDelay(retryAfter: string | null, attempt: number, baseDelayMs: number): number {
+  const seconds = Number(retryAfter ?? "0");
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  return Math.min(baseDelayMs * 2 ** attempt, MAX_RETRY_AFTER_MS);
+}
+
+/**
+ * Builds the request URL for one operation. The base origin is locked first,
+ * then every path parameter is validated, and finally the resolved URL is
+ * compared against the locked origin so an injected authority can never win.
+ */
 export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Record<string, string>, query?: object): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = normalizeBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
-    if (!value) throw new Error(`Missing path parameter: ${key}`);
-    return encodeURIComponent(check(value, "path parameter"));
+    if (!value) throw new SecurityError("missing-param", `Missing path parameter: ${key}`);
+    return encodeURIComponent(assertPathParam(value, "path parameter"));
   });
   const prefix = base.pathname.replace(/\/+$/, "");
   const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  if (url.origin !== base.origin) throw new SecurityError("origin-override", "Resolved URL escaped the configured origin");
+  if (url.pathname.startsWith(prefix) === false) throw new SecurityError("path-traversal", "Resolved path escaped the base path");
   for (const [key, value] of Object.entries(query ?? {}) as Array<[string, QueryValue]>) {
     if (value === undefined || value === null) continue;
-    url.searchParams.set(key, Array.isArray(value) ? value.join(",") : String(value));
+    assertHeaderSafe(key, "query parameter name");
+    url.searchParams.set(key, Array.isArray(value) ? value.map(String).join(",") : String(value));
   }
   return url;
 }
@@ -449,14 +462,24 @@ export class TrainingClient {
   private readonly fetchImpl: FetchLike;
   private readonly defaults: Readonly<Record<string, string>>;
   private readonly limits: readonly [number, number, number];
+  private readonly secrets: readonly string[];
 
   constructor(config: ClientConfig = {}) {
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/+$/, "");
     this.fetchImpl = config.fetch ?? ((url, init) => globalThis.fetch(url, init));
-    this.limits = [config.timeoutMs ?? 15_000, config.maxRetries ?? 2, config.baseDelayMs ?? 50];
+    this.limits = [config.timeoutMs ?? 15_000, Math.max(0, config.maxRetries ?? 2), config.baseDelayMs ?? 50];
     const headers: Record<string, string> = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) headers[key] = check(value, `header ${key}`);
-    if (config.apiKey) headers["Training-Key"] = check(config.apiKey, "Training-Key");
+    for (const [key, value] of Object.entries(config.headers ?? {})) {
+      assertHeaderSafe(key, "header name");
+      safeAssign(headers, key, assertHeaderSafe(value, "header value"));
+    }
+    if (config.apiKey) {
+      assertHeaderSafe(config.apiKey, "Training-Key");
+      headers["Training-Key"] = config.apiKey;
+      this.secrets = [config.apiKey];
+    } else {
+      this.secrets = [];
+    }
     this.defaults = headers;
   }
 
@@ -467,11 +490,20 @@ export class TrainingClient {
    * The `never` return type lets every typed method forward it without a cast.
    */
   private async call(method: HttpMethod, path: string, ...args: unknown[]): Promise<never> {
+    try {
+      return await this.dispatch(method, path, args);
+    } catch (error) {
+      throw redactError(error, this.secrets);
+    }
+  }
+
+  private async dispatch(method: HttpMethod, path: string, args: unknown[]): Promise<never> {
     const keys = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
     const pathParams: Record<string, string> = {};
-    keys.forEach((key, index) => (pathParams[key] = String(args[index])));
+    keys.forEach((key, index) => safeAssign(pathParams, key, String(args[index])));
     const url = buildUrl(this.baseUrl, path, pathParams, args[keys.length] as object | undefined).toString();
     const body = args[keys.length + 1];
+    if (body !== undefined && typeof body === "object") assertSafePayload(body);
     const [timeoutMs, maxRetries, baseDelayMs] = this.limits;
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers(this.defaults);
@@ -500,11 +532,10 @@ export class TrainingClient {
         if (!RETRYABLE.has(response.status) || attempt >= maxRetries) {
           throw new ApiError(`Custom Vision request failed with status ${response.status}`, response.status, parseBody(text));
         }
-        const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * 2 ** attempt);
+        await sleep(retryDelay(response.headers.get("retry-after"), attempt, baseDelayMs));
       } catch (error) {
         if (error instanceof ApiError || attempt >= maxRetries) throw error;
-        await sleep(baseDelayMs * 2 ** attempt);
+        await sleep(retryDelay(null, attempt, baseDelayMs));
       } finally {
         clearTimeout(timer);
       }

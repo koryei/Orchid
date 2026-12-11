@@ -3,6 +3,10 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to {@link TrainingClient}.
+ *
+ * All schemas are bounded (string length, array length) and every input passes
+ * through {@link assertSafePayload} before Zod sees it, so oversized or
+ * prototype-polluting payloads are refused before they can allocate memory.
  */
 import { z } from "zod";
 import {
@@ -20,15 +24,22 @@ import {
   type Project,
   type Tag,
 } from "./client.js";
+import { MAX_STRING_LENGTH, assertSafePayload, redactSecrets } from "./security.js";
 
-const uuid = z.string().min(1).describe("Resource identifier (GUID).");
+const MAX_ID = 128;
+
+const uuid = z.string().min(1).max(MAX_ID).describe("Resource identifier (GUID).");
 
 const projectId = uuid.describe("The project id.");
 const iterationId = uuid.describe("The iteration id.");
 const tagId = uuid.describe("The tag id.");
 const imageId = uuid.describe("The image id.");
 const domainId = uuid.describe("The domain id.");
-const idList = z.array(z.string().min(1)).min(1).describe("Non-empty list of resource ids.");
+const idList = z.array(z.string().min(1).max(MAX_ID)).min(1).max(256).describe("Non-empty list of resource ids.");
+
+const label = z.string().min(1).max(256);
+const freeText = z.string().max(MAX_STRING_LENGTH);
+const base64Data = z.string().min(1).max(MAX_STRING_LENGTH).describe("Base64 encoded bytes.");
 
 const orderBy = z.enum(["Newest", "Oldest"]).optional().describe("The ordering. Defaults to newest.");
 const take = z.number().int().positive().max(256).optional().describe("Maximum number of images to return. Defaults to 50, limited to 256.");
@@ -56,8 +67,8 @@ const regionSchema = z
 const imageTagSchema = z
   .object({
     tagId: uuid.optional(),
-    tagName: z.string().nullable().optional(),
-    created: z.string().optional(),
+    tagName: freeText.nullable().optional(),
+    created: freeText.optional(),
   })
   .strict();
 
@@ -65,8 +76,8 @@ const imageRegionSchema = z
   .object({
     regionId: uuid.optional(),
     tagId: uuid.optional(),
-    tagName: z.string().nullable().optional(),
-    created: z.string().optional(),
+    tagName: freeText.nullable().optional(),
+    created: freeText.optional(),
     left: z.number().optional(),
     top: z.number().optional(),
     width: z.number().optional(),
@@ -77,11 +88,11 @@ const imageRegionSchema = z
 const projectSchema = z
   .object({
     id: uuid.optional(),
-    name: z.string().nullable().optional(),
-    description: z.string().nullable().optional(),
-    created: z.string().optional(),
-    lastModified: z.string().optional(),
-    thumbnailUri: z.string().nullable().optional(),
+    name: label.nullable().optional(),
+    description: freeText.nullable().optional(),
+    created: freeText.optional(),
+    lastModified: freeText.optional(),
+    thumbnailUri: freeText.nullable().optional(),
     settings: z.object({ domainId: uuid.optional() }).strict().nullable().optional(),
   })
   .strict();
@@ -89,13 +100,13 @@ const projectSchema = z
 const iterationSchema = z
   .object({
     id: uuid.optional(),
-    name: z.string().nullable().optional(),
+    name: label.nullable().optional(),
     projectId: uuid.optional(),
     domainId: uuid.nullable().optional(),
-    status: z.string().nullable().optional(),
-    created: z.string().optional(),
-    lastModified: z.string().optional(),
-    trainedAt: z.string().nullable().optional(),
+    status: freeText.nullable().optional(),
+    created: freeText.optional(),
+    lastModified: freeText.optional(),
+    trainedAt: freeText.nullable().optional(),
     isDefault: z.boolean().optional(),
     exportable: z.boolean().optional(),
   })
@@ -104,8 +115,8 @@ const iterationSchema = z
 const tagSchema = z
   .object({
     id: uuid.optional(),
-    name: z.string().nullable().optional(),
-    description: z.string().nullable().optional(),
+    name: label.nullable().optional(),
+    description: freeText.nullable().optional(),
     imageCount: z.number().int().optional(),
   })
   .strict();
@@ -116,16 +127,17 @@ const imageFileCreateBatchSchema = z
       .array(
         z
           .object({
-            name: z.string().nullable().optional(),
-            contents: z.string().nullable().optional().describe("Base64 encoded file contents."),
-            tagIds: z.array(uuid).nullable().optional(),
-            regions: z.array(regionSchema).nullable().optional(),
+            name: label.nullable().optional(),
+            contents: base64Data.nullable().optional().describe("Base64 encoded file contents."),
+            tagIds: z.array(uuid).max(20).nullable().optional(),
+            regions: z.array(regionSchema).max(64).nullable().optional(),
           })
           .strict()
       )
+      .max(64)
       .nullable()
       .optional(),
-    tagIds: z.array(uuid).nullable().optional(),
+    tagIds: z.array(uuid).max(20).nullable().optional(),
   })
   .strict();
 
@@ -136,14 +148,15 @@ const imageIdCreateBatchSchema = z
         z
           .object({
             id: uuid.optional(),
-            tagIds: z.array(uuid).nullable().optional(),
-            regions: z.array(regionSchema).nullable().optional(),
+            tagIds: z.array(uuid).max(20).nullable().optional(),
+            regions: z.array(regionSchema).max(64).nullable().optional(),
           })
           .strict()
       )
+      .max(64)
       .nullable()
       .optional(),
-    tagIds: z.array(uuid).nullable().optional(),
+    tagIds: z.array(uuid).max(20).nullable().optional(),
   })
   .strict();
 
@@ -153,15 +166,16 @@ const imageUrlCreateBatchSchema = z
       .array(
         z
           .object({
-            url: z.string().nullable().optional(),
-            tagIds: z.array(uuid).nullable().optional(),
-            regions: z.array(regionSchema).nullable().optional(),
+            url: freeText.nullable().optional(),
+            tagIds: z.array(uuid).max(20).nullable().optional(),
+            regions: z.array(regionSchema).max(64).nullable().optional(),
           })
           .strict()
       )
+      .max(64)
       .nullable()
       .optional(),
-    tagIds: z.array(uuid).nullable().optional(),
+    tagIds: z.array(uuid).max(20).nullable().optional(),
   })
   .strict();
 
@@ -180,6 +194,7 @@ const imageRegionCreateBatchSchema = z
           })
           .strict()
       )
+      .max(64)
       .nullable()
       .optional(),
   })
@@ -189,6 +204,7 @@ const imageTagCreateBatchSchema = z
   .object({
     tags: z
       .array(z.object({ imageId: uuid.optional(), tagId: uuid.optional() }).strict())
+      .max(128)
       .nullable()
       .optional(),
   })
@@ -196,22 +212,27 @@ const imageTagCreateBatchSchema = z
 
 const predictionQueryTokenSchema = z
   .object({
-    application: z.string().nullable().optional(),
-    continuation: z.string().nullable().optional(),
-    endTime: z.string().nullable().optional(),
+    application: freeText.nullable().optional(),
+    continuation: freeText.nullable().optional(),
+    endTime: freeText.nullable().optional(),
     iterationId: uuid.nullable().optional(),
-    maxCount: z.number().int().nonnegative(),
+    maxCount: z.number().int().nonnegative().max(256),
     orderBy: z.enum(["Newest", "Oldest", "Suggested"]),
-    session: z.string().nullable().optional(),
-    startTime: z.string().nullable().optional(),
+    session: freeText.nullable().optional(),
+    startTime: freeText.nullable().optional(),
     tags: z
-      .array(z.object({ id: uuid.optional(), minThreshold: z.number().optional(), maxThreshold: z.number().optional() }).strict())
+      .array(
+        z
+          .object({ id: uuid.optional(), minThreshold: z.number().optional(), maxThreshold: z.number().optional() })
+          .strict()
+      )
+      .max(64)
       .nullable()
       .optional(),
   })
   .strict();
 
-const imageUrlSchema = z.object({ url: z.string().nullable().optional() }).strict();
+const imageUrlSchema = z.object({ url: freeText.nullable().optional() }).strict();
 
 /** Runtime context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -248,8 +269,13 @@ function defineTool<TInput, TOutput>(definition: ToolDefinition<TInput, TOutput>
     operationId: definition.operationId,
     inputSchema: definition.inputSchema,
     handler: async (input, context) => {
-      const parsed = definition.inputSchema.parse(input);
-      return definition.handler(parsed, context);
+      const parsed = definition.inputSchema.parse(assertSafePayload(input));
+      try {
+        return await definition.handler(parsed, context);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Tool execution failed";
+        throw new Error(redactSecrets(message));
+      }
     },
   };
 }
@@ -270,7 +296,7 @@ interface ImagesQueryInput {
 
 const imagesQueryShape = {
   iterationId: uuid.optional().describe("The iteration id. Defaults to workspace."),
-  tagIds: z.array(uuid).optional().describe("A list of tags ids to filter the images. Limited to 20."),
+  tagIds: z.array(uuid).max(20).optional().describe("A list of tags ids to filter the images. Limited to 20."),
   orderBy,
   take,
   skip,
@@ -312,8 +338,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "CreateProject",
     inputSchema: z
       .object({
-        name: z.string().min(1).describe("Name of the project."),
-        description: z.string().optional().describe("The description of the project."),
+        name: label.describe("Name of the project."),
+        description: freeText.optional().describe("The description of the project."),
         domainId: uuid.optional().describe("The id of the domain to use for this project. Defaults to General."),
       })
       .strict(),
@@ -367,8 +393,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         projectId,
-        imageData: z.string().min(1).describe("Base64 encoded image bytes sent as multipart form data."),
-        tagIds: z.array(uuid).optional().describe("The tags ids with which to tag each image. Limited to 20."),
+        imageData: base64Data.describe("Base64 encoded image bytes sent as multipart form data."),
+        tagIds: z.array(uuid).max(20).optional().describe("The tags ids with which to tag each image. Limited to 20."),
       })
       .strict(),
     handler: (input: { projectId: string; imageData: string; tagIds?: string[] }, { client }) =>
@@ -393,7 +419,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         projectId,
-        imageIds: z.array(uuid).optional().describe("The list of image ids to retrieve. Limited to 256."),
+        imageIds: z.array(uuid).max(256).optional().describe("The list of image ids to retrieve. Limited to 256."),
         iterationId: uuid.optional().describe("The iteration id. Defaults to workspace."),
       })
       .strict(),
@@ -450,7 +476,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         projectId,
         iterationId: uuid.optional().describe("The iteration id. Defaults to workspace."),
-        tagIds: z.array(uuid).optional().describe("A list of tags ids to filter the images to count."),
+        tagIds: z.array(uuid).max(20).optional().describe("A list of tags ids to filter the images to count."),
       })
       .strict(),
     handler: (input: { projectId: string; iterationId?: string; tagIds?: string[] }, { client }) =>
@@ -581,8 +607,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         projectId,
         iterationId,
-        platform: z.string().min(1).describe("The target platform (coreml or tensorflow)."),
-        flavor: z.string().optional().describe("The flavor of the target platform (Windows, Linux, ARM, or GPU)."),
+        platform: label.describe("The target platform (coreml or tensorflow)."),
+        flavor: label.optional().describe("The flavor of the target platform (Windows, Linux, ARM, or GPU)."),
       })
       .strict(),
     handler: (input: { projectId: string; iterationId: string; platform: string; flavor?: string }, { client }) =>
@@ -622,7 +648,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         projectId,
         iterationId,
-        tagIds: z.array(uuid).optional().describe("A list of tags ids to filter the images. Limited to 20."),
+        tagIds: z.array(uuid).max(20).optional().describe("A list of tags ids to filter the images. Limited to 20."),
         orderBy,
         take,
         skip,
@@ -649,7 +675,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         projectId,
         iterationId,
-        tagIds: z.array(uuid).optional().describe("A list of tags ids to filter the images to count."),
+        tagIds: z.array(uuid).max(20).optional().describe("A list of tags ids to filter the images to count."),
       })
       .strict(),
     handler: (input: { projectId: string; iterationId: string; tagIds?: string[] }, { client }) =>
@@ -684,7 +710,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         projectId,
-        imageData: z.string().min(1).describe("Base64 encoded image bytes sent as multipart form data."),
+        imageData: base64Data.describe("Base64 encoded image bytes sent as multipart form data."),
         iterationId: uuid.optional().describe("Optional iteration to evaluate against. Defaults to the project iteration."),
       })
       .strict(),
@@ -728,8 +754,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         projectId,
-        name: z.string().min(1).describe("The tag name."),
-        description: z.string().optional().describe("Optional description for the tag."),
+        name: label.describe("The tag name."),
+        description: freeText.optional().describe("Optional description for the tag."),
       })
       .strict(),
     handler: (input: { projectId: string; name: string; description?: string }, { client }) =>
