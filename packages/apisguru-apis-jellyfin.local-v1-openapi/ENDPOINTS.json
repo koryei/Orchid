@@ -1,0 +1,12 @@
+{
+  "total": 408,
+  "parts": [
+    { "file": "part-1.ts", "rows": 120 },
+    { "file": "part-2.ts", "rows": 120 },
+    { "file": "part-3.ts", "rows": 120 },
+    { "file": "part-4.ts", "rows": 48 }
+  ],
+  "methods": ["DELETE", "GET", "HEAD", "POST"],
+  "source": "specs/valid/apisguru-apis-jellyfin.local-v1-openapi.json",
+  "note": "Rows are [method, path, operationId] sorted by path then method; SDK_ENDPOINTS and MCP_TOOLS are built from them by a loop."
+}
