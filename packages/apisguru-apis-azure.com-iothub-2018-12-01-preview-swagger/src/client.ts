@@ -433,6 +433,9 @@ export class ApiError extends Error {
 
 const RETRYABLE = [429, 502, 503, 504];
 
+/** Upper bound for a Retry-After driven backoff, so a hostile header cannot stall a caller. */
+const MAX_RETRY_AFTER_MS = 2_000;
+
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -447,9 +450,29 @@ function encodeSegment(value: string, label: string): string {
   return encodeURIComponent(value);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Error reason carried by an aborted signal, or a generic abort error. */
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error("Request aborted");
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError(signal as AbortSignal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    if (signal !== undefined) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        reject(abortError(signal));
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 
@@ -548,11 +571,15 @@ export class OrchidClient {
     ifMatch?: string
   ): Promise<T> {
     const url = this.buildUrl(path, { "api-version": scope.apiVersion ?? this.apiVersion });
+    const callerSignal = options.signal;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (callerSignal !== undefined && callerSignal.aborted) {
+        throw abortError(callerSignal);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forward, { once: true });
+      callerSignal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -577,11 +604,11 @@ export class OrchidClient {
         }
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(
+          const backoff =
             Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1)
-          );
+              ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(backoff, callerSignal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -589,14 +616,17 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (callerSignal !== undefined && callerSignal.aborted) {
+          throw abortError(callerSignal);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), callerSignal);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forward);
+        callerSignal?.removeEventListener("abort", forward);
       }
     }
     throw new Error(`Request failed: ${method} ${path}`);
@@ -681,7 +711,13 @@ export class OrchidClient {
     params: IotHubScope,
     options: RequestOptions = {}
   ): Promise<EndpointHealthDataListResult> {
-    return this.request("GET", `${namedHubBase(params)}/routingEndpointsHealth`, params, undefined, options);
+    return this.request(
+      "GET",
+      `${namedHubBase(params)}/routingEndpointsHealth`,
+      params,
+      undefined,
+      options
+    );
   }
 
   /** `DELETE .../IotHubs/{resourceName}` */
