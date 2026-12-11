@@ -1,8 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Service Bus management API
- * (`apisguru-apis-azure.com-servicebus-2015-08-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Service Bus management API.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * One row of `ROWS` describes an operation; the client methods are generated
+ * from that table on top of a single generic request function.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -18,63 +19,71 @@ const G = "/resourceGroups/{resourceGroupName}";
 const R = `${Q}${G}${M}`;
 const S = `${Q}${M}`;
 const N = `${R}/namespaces/{namespaceName}`;
-const ar = "/authorizationRules/{authorizationRuleName}";
+const A = "/authorizationRules/{authorizationRuleName}";
 const NR = `${N}/AuthorizationRules/{authorizationRuleName}`;
 const QU = `${N}/queues`;
 const QR = `${QU}/{queueName}`;
-const QRn = `${QR}${ar}`;
+const QRn = `${QR}${A}`;
 const TP = `${N}/topics`;
 const TR = `${TP}/{topicName}`;
-const TRn = `${TR}${ar}`;
+const TRn = `${TR}${A}`;
 const SB = `${TR}/subscriptions`;
 const SBn = `${SB}/{subscriptionName}`;
 
-/** Compact `[method, path, operationId]` route table. */
-const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
-  ["GET", `${M}/operations`, "Operations_List"],
-  ["POST", `${S}/CheckNameAvailability`, "Namespaces_CheckNameAvailability"],
-  ["GET", `${S}/namespaces`, "Namespaces_ListBySubscription"],
-  ["GET", `${R}/namespaces`, "Namespaces_ListByResourceGroup"],
-  ["DELETE", N, "Namespaces_Delete"],
-  ["GET", N, "Namespaces_Get"],
-  ["PATCH", N, "Namespaces_Update"],
-  ["PUT", N, "Namespaces_CreateOrUpdate"],
-  ["GET", `${N}/AuthorizationRules`, "Namespaces_ListAuthorizationRules"],
-  ["DELETE", NR, "Namespaces_DeleteAuthorizationRule"],
-  ["GET", NR, "Namespaces_GetAuthorizationRule"],
-  ["PUT", NR, "Namespaces_CreateOrUpdateAuthorizationRule"],
-  ["POST", `${NR}/listKeys`, "Namespaces_ListKeys"],
-  ["POST", `${NR}/regenerateKeys`, "Namespaces_RegenerateKeys"],
-  ["GET", QU, "Queues_ListAll"],
-  ["DELETE", QR, "Queues_Delete"],
-  ["GET", QR, "Queues_Get"],
-  ["PUT", QR, "Queues_CreateOrUpdate"],
-  ["GET", `${QR}/authorizationRules`, "Queues_ListAuthorizationRules"],
-  ["DELETE", QRn, "Queues_DeleteAuthorizationRule"],
-  ["GET", QRn, "Queues_GetAuthorizationRule"],
-  ["POST", QRn, "Queues_PostAuthorizationRule"],
-  ["PUT", QRn, "Queues_CreateOrUpdateAuthorizationRule"],
-  ["POST", `${QRn}/ListKeys`, "Queues_ListKeys"],
-  ["POST", `${QRn}/regenerateKeys`, "Queues_RegenerateKeys"],
-  ["GET", TP, "Topics_ListAll"],
-  ["DELETE", TR, "Topics_Delete"],
-  ["GET", TR, "Topics_Get"],
-  ["PUT", TR, "Topics_CreateOrUpdate"],
-  ["GET", `${TR}/authorizationRules`, "Topics_ListAuthorizationRules"],
-  ["DELETE", TRn, "Topics_DeleteAuthorizationRule"],
-  ["GET", TRn, "Topics_GetAuthorizationRule"],
-  ["POST", TRn, "Topics_PostAuthorizationRule"],
-  ["PUT", TRn, "Topics_CreateOrUpdateAuthorizationRule"],
-  ["POST", `${TRn}/ListKeys`, "Topics_ListKeys"],
-  ["POST", `${TRn}/regenerateKeys`, "Topics_RegenerateKeys"],
-  ["GET", SB, "Subscriptions_ListAll"],
-  ["DELETE", SBn, "Subscriptions_Delete"],
-  ["GET", SBn, "Subscriptions_Get"],
-  ["PUT", SBn, "Subscriptions_CreateOrUpdate"],
+/**
+ * `[method, path, operationId, client method, flag]` rows.
+ *
+ * Flag `1` marks an operation that sends a JSON body as its second argument,
+ * flag `2` the parameter-less operations listing whose first argument is the
+ * per-call options object.
+ */
+type Row = readonly [string, string, string, string, number?];
+
+const ROWS: readonly Row[] = [
+  ["GET", `${M}/operations`, "Operations_List", "listOperations", 2],
+  ["POST", `${S}/CheckNameAvailability`, "Namespaces_CheckNameAvailability", "checkNameAvailability", 1],
+  ["GET", `${S}/namespaces`, "Namespaces_ListBySubscription", "listNamespacesBySubscription"],
+  ["GET", `${R}/namespaces`, "Namespaces_ListByResourceGroup", "listNamespacesByResourceGroup"],
+  ["DELETE", N, "Namespaces_Delete", "deleteNamespace"],
+  ["GET", N, "Namespaces_Get", "getNamespace"],
+  ["PATCH", N, "Namespaces_Update", "updateNamespace", 1],
+  ["PUT", N, "Namespaces_CreateOrUpdate", "createOrUpdateNamespace", 1],
+  ["GET", `${N}/AuthorizationRules`, "Namespaces_ListAuthorizationRules", "listNamespaceAuthorizationRules"],
+  ["DELETE", NR, "Namespaces_DeleteAuthorizationRule", "deleteNamespaceAuthorizationRule"],
+  ["GET", NR, "Namespaces_GetAuthorizationRule", "getNamespaceAuthorizationRule"],
+  ["PUT", NR, "Namespaces_CreateOrUpdateAuthorizationRule", "createOrUpdateNamespaceAuthorizationRule", 1],
+  ["POST", `${NR}/listKeys`, "Namespaces_ListKeys", "listNamespaceKeys"],
+  ["POST", `${NR}/regenerateKeys`, "Namespaces_RegenerateKeys", "regenerateNamespaceKeys", 1],
+  ["GET", QU, "Queues_ListAll", "listQueues"],
+  ["DELETE", QR, "Queues_Delete", "deleteQueue"],
+  ["GET", QR, "Queues_Get", "getQueue"],
+  ["PUT", QR, "Queues_CreateOrUpdate", "createOrUpdateQueue", 1],
+  ["GET", `${QR}/authorizationRules`, "Queues_ListAuthorizationRules", "listQueueAuthorizationRules"],
+  ["DELETE", QRn, "Queues_DeleteAuthorizationRule", "deleteQueueAuthorizationRule"],
+  ["GET", QRn, "Queues_GetAuthorizationRule", "getQueueAuthorizationRule"],
+  ["POST", QRn, "Queues_PostAuthorizationRule", "postQueueAuthorizationRule"],
+  ["PUT", QRn, "Queues_CreateOrUpdateAuthorizationRule", "createOrUpdateQueueAuthorizationRule", 1],
+  ["POST", `${QRn}/ListKeys`, "Queues_ListKeys", "listQueueKeys"],
+  ["POST", `${QRn}/regenerateKeys`, "Queues_RegenerateKeys", "regenerateQueueKeys", 1],
+  ["GET", TP, "Topics_ListAll", "listTopics"],
+  ["DELETE", TR, "Topics_Delete", "deleteTopic"],
+  ["GET", TR, "Topics_Get", "getTopic"],
+  ["PUT", TR, "Topics_CreateOrUpdate", "createOrUpdateTopic", 1],
+  ["GET", `${TR}/authorizationRules`, "Topics_ListAuthorizationRules", "listTopicAuthorizationRules"],
+  ["DELETE", TRn, "Topics_DeleteAuthorizationRule", "deleteTopicAuthorizationRule"],
+  ["GET", TRn, "Topics_GetAuthorizationRule", "getTopicAuthorizationRule"],
+  ["POST", TRn, "Topics_PostAuthorizationRule", "postTopicAuthorizationRule"],
+  ["PUT", TRn, "Topics_CreateOrUpdateAuthorizationRule", "createOrUpdateTopicAuthorizationRule", 1],
+  ["POST", `${TRn}/ListKeys`, "Topics_ListKeys", "listTopicKeys"],
+  ["POST", `${TRn}/regenerateKeys`, "Topics_RegenerateKeys", "regenerateTopicKeys", 1],
+  ["GET", SB, "Subscriptions_ListAll", "listSubscriptions"],
+  ["DELETE", SBn, "Subscriptions_Delete", "deleteSubscription"],
+  ["GET", SBn, "Subscriptions_Get", "getSubscription"],
+  ["PUT", SBn, "Subscriptions_CreateOrUpdate", "createOrUpdateSubscription", 1],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
   method,
   path,
   operationId,
@@ -411,102 +420,86 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: unknown) {
     super(message);
-    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2015-08-01";
 const RETRYABLE: readonly number[] = [429, 502, 503, 504];
-
-/** Hosts that may legitimately appear as the API root (SSRF allow-list). */
 const ALLOWED_HOSTS: readonly string[] = ["management.azure.com"];
-
-/** Header names a caller may never override through `ClientOptions.headers`. */
 const PROTECTED_HEADERS: readonly string[] = ["host", "content-length", "transfer-encoding", "connection"];
-
 const DANGEROUS_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
-
-/** Cap on a serialized request body, guarding against memory-exhaustion payloads. */
 const MAX_BODY_BYTES = 1_048_576;
-
-/** Maximum object/array nesting accepted in a request body. */
 const MAX_DEPTH = 16;
+const CTL = /[\u0000-\u001f\u007f]/;
 
-/** Strip control characters from a header value, refusing CRLF injection. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error("Invalid control character in header value");
-  }
-  return value;
+function bad(message: string): Error {
+  return new Error(message);
 }
 
-/** Validate a header name (RFC 7230 token) and reject protected/host headers. */
-function sanitizeHeaderName(name: string): string {
+function hName(name: string): string {
   const lower = name.toLowerCase();
-  if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(lower)) {
-    throw new Error("Invalid header name");
+  if (/[^!#$%&'*+.^_`|~0-9a-z-]/.test(lower)) {
+    throw bad("Invalid header name");
   }
   if (PROTECTED_HEADERS.includes(lower)) {
-    throw new Error(`Header not allowed: ${lower}`);
+    throw bad(`Header not allowed: ${lower}`);
   }
   return name;
 }
 
+function hValue(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw bad("Invalid CRLF sequence in header value");
+  }
+  if (CTL.test(value)) {
+    throw bad("Invalid control character in header value");
+  }
+  return value;
+}
+
 /**
- * Canonicalize a path parameter.
- *
- * Decodes repeatedly (so `%2e%2e%2f` cannot smuggle a traversal past the check),
- * then rejects dot segments, separators and control characters before
- * percent-encoding the value exactly once.
+ * Canonicalize a path parameter: decode repeatedly so an encoded traversal
+ * cannot slip through, then reject dot segments, separators and control
+ * characters before percent-encoding exactly once.
  */
-function sanitizePathParam(value: PathValue): string {
+function seg(value: PathValue): string {
   let raw = String(value);
   for (let i = 0; i < 3; i += 1) {
-    let decoded: string;
+    let next: string;
     try {
-      decoded = decodeURIComponent(raw);
+      next = decodeURIComponent(raw);
     } catch {
-      throw new Error("Malformed path parameter encoding");
+      throw bad("Malformed path parameter encoding");
     }
-    if (decoded === raw) {
+    if (next === raw) {
       break;
     }
-    raw = decoded;
+    raw = next;
   }
   if (raw.length === 0) {
-    throw new Error("Empty path parameter");
+    throw bad("Empty path parameter");
   }
   if (raw.length > 256) {
-    throw new Error("Path parameter too long");
+    throw bad("Path parameter too long");
   }
-  if (/[\u0000-\u001f\u007f]/.test(raw)) {
-    throw new Error("Control character in path parameter");
+  if (CTL.test(raw)) {
+    throw bad("Control character in path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes(":")) {
-    throw new Error("Unsafe path parameter");
+  if (/\.\.|[/\\:]/.test(raw)) {
+    throw bad("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
 
-/** Return true when `key` is a prototype-pollution vector. */
 function isDangerousKey(key: string): boolean {
   return DANGEROUS_KEYS.includes(key);
 }
 
-/**
- * Deep-copy a JSON-ish value into null-prototype containers, dropping any
- * `__proto__`, `constructor` or `prototype` key. The result can be serialized
- * without ever mutating `Object.prototype`.
- */
+/** Deep-copy into null-prototype containers, rejecting pollution keys. */
 function sanitizeJson(value: unknown, depth = 0): unknown {
   if (depth > MAX_DEPTH) {
-    throw new Error("Payload nesting too deep");
+    throw bad("Payload nesting too deep");
   }
   if (Array.isArray(value)) {
     return value.map((entry) => sanitizeJson(entry, depth + 1));
@@ -516,7 +509,7 @@ function sanitizeJson(value: unknown, depth = 0): unknown {
     const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const key of Object.keys(source)) {
       if (isDangerousKey(key)) {
-        throw new Error(`Forbidden key in payload: ${key}`);
+        throw bad(`Forbidden key in payload: ${key}`);
       }
       out[key] = sanitizeJson(source[key], depth + 1);
     }
@@ -525,16 +518,14 @@ function sanitizeJson(value: unknown, depth = 0): unknown {
   return value;
 }
 
-/** Serialize a body after prototype-pollution and size checks. */
 function serializeBody(body: unknown): string {
   const text = JSON.stringify(sanitizeJson(body));
   if (text !== undefined && text.length > MAX_BODY_BYTES) {
-    throw new Error("Request body too large");
+    throw bad("Request body too large");
   }
   return text ?? "null";
 }
 
-/** Replace any occurrence of a secret in a message with a redaction marker. */
 function redact(message: string, secret?: string): string {
   if (!secret || secret.length === 0) {
     return message;
@@ -544,24 +535,22 @@ function redact(message: string, secret?: string): string {
 
 /** Hardened primitives, exposed for regression testing. */
 export const SANITIZERS = {
-  headerName: sanitizeHeaderName,
-  headerValue: sanitizeHeaderValue,
-  pathParam: sanitizePathParam,
+  headerName: hName,
+  headerValue: hValue,
+  pathParam: seg,
   json: sanitizeJson,
   body: serializeBody,
   redact,
 } as const;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+function abortError(): Error {
+  return bad("The operation was aborted");
 }
 
 /** Await `ms`, rejecting early with `abortError` when `signal` fires. */
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (!signal) {
-    return sleep(ms);
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
   if (signal.aborted) {
     return Promise.reject(abortError());
@@ -579,11 +568,6 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Error used for every caller-initiated abort. */
-function abortError(): Error {
-  return new Error("The operation was aborted");
-}
-
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
@@ -598,12 +582,16 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
+type Params = Record<string, PathValue>;
+type CallOptions = RequestOptions | undefined;
+type GeneratedFn = (a?: unknown, b?: unknown, c?: CallOptions) => Promise<unknown>;
+
 /**
  * Typed client for the Azure Service Bus management API.
  *
- * @example
- * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
- * const queues = await client.listQueues({ subscriptionId, resourceGroupName, namespaceName });
+ * Generated methods dispatch through {@link OrchidClient.call} using the
+ * `ROWS` operation table, so the URL, the HTTP method and the endpoint
+ * manifest can never drift apart.
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -618,47 +606,172 @@ export class OrchidClient {
   private pendingToken: Promise<string | undefined> | null = null;
   private lastToken: string | undefined;
 
+  // Generated dispatchers are declared here so the public surface stays typed.
+  declare listOperations: (o?: RequestOptions) => Promise<OperationListResult>;
+  declare checkNameAvailability: (
+    params: SubscriptionScope,
+    body: CheckNameAvailability,
+    o?: RequestOptions
+  ) => Promise<CheckNameAvailabilityResult>;
+  declare listNamespacesBySubscription: (params: SubscriptionScope, o?: RequestOptions) => Promise<NamespaceListResult>;
+  declare listNamespacesByResourceGroup: (
+    params: ResourceGroupScope,
+    o?: RequestOptions
+  ) => Promise<NamespaceListResult>;
+  declare deleteNamespace: (params: NamespaceParams, o?: RequestOptions) => Promise<void>;
+  declare getNamespace: (params: NamespaceParams, o?: RequestOptions) => Promise<NamespaceResource>;
+  declare updateNamespace: (
+    params: NamespaceParams,
+    body: NamespaceUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<NamespaceResource>;
+  declare createOrUpdateNamespace: (
+    params: NamespaceParams,
+    body: NamespaceCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<NamespaceResource>;
+  declare listNamespaceAuthorizationRules: (
+    params: NamespaceParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleListResult>;
+  declare deleteNamespaceAuthorizationRule: (params: NamespaceRuleParams, o?: RequestOptions) => Promise<void>;
+  declare getNamespaceAuthorizationRule: (
+    params: NamespaceRuleParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare createOrUpdateNamespaceAuthorizationRule: (
+    params: NamespaceRuleParams,
+    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare listNamespaceKeys: (params: NamespaceRuleParams, o?: RequestOptions) => Promise<ResourceListKeys>;
+  declare regenerateNamespaceKeys: (
+    params: NamespaceRuleParams,
+    body: RegenerateKeysParameters,
+    o?: RequestOptions
+  ) => Promise<ResourceListKeys>;
+  declare listQueues: (params: NamespaceParams, o?: RequestOptions) => Promise<QueueListResult>;
+  declare deleteQueue: (params: QueueParams, o?: RequestOptions) => Promise<void>;
+  declare getQueue: (params: QueueParams, o?: RequestOptions) => Promise<QueueResource>;
+  declare createOrUpdateQueue: (
+    params: QueueParams,
+    body: QueueCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<QueueResource>;
+  declare listQueueAuthorizationRules: (
+    params: QueueParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleListResult>;
+  declare deleteQueueAuthorizationRule: (params: QueueRuleParams, o?: RequestOptions) => Promise<void>;
+  declare getQueueAuthorizationRule: (
+    params: QueueRuleParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare postQueueAuthorizationRule: (
+    params: QueueRuleParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare createOrUpdateQueueAuthorizationRule: (
+    params: QueueRuleParams,
+    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare listQueueKeys: (params: QueueRuleParams, o?: RequestOptions) => Promise<ResourceListKeys>;
+  declare regenerateQueueKeys: (
+    params: QueueRuleParams,
+    body: RegenerateKeysParameters,
+    o?: RequestOptions
+  ) => Promise<ResourceListKeys>;
+  declare listTopics: (params: NamespaceParams, o?: RequestOptions) => Promise<TopicListResult>;
+  declare deleteTopic: (params: TopicParams, o?: RequestOptions) => Promise<void>;
+  declare getTopic: (params: TopicParams, o?: RequestOptions) => Promise<TopicResource>;
+  declare createOrUpdateTopic: (
+    params: TopicParams,
+    body: TopicCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<TopicResource>;
+  declare listTopicAuthorizationRules: (
+    params: TopicParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleListResult>;
+  declare deleteTopicAuthorizationRule: (params: TopicRuleParams, o?: RequestOptions) => Promise<void>;
+  declare getTopicAuthorizationRule: (
+    params: TopicRuleParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare postTopicAuthorizationRule: (
+    params: TopicRuleParams,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare createOrUpdateTopicAuthorizationRule: (
+    params: TopicRuleParams,
+    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<SharedAccessAuthorizationRuleResource>;
+  declare listTopicKeys: (params: TopicRuleParams, o?: RequestOptions) => Promise<ResourceListKeys>;
+  declare regenerateTopicKeys: (
+    params: TopicRuleParams,
+    body: RegenerateKeysParameters,
+    o?: RequestOptions
+  ) => Promise<ResourceListKeys>;
+  declare listSubscriptions: (params: TopicParams, o?: RequestOptions) => Promise<SubscriptionListResult>;
+  declare deleteSubscription: (params: SubscriptionParams, o?: RequestOptions) => Promise<void>;
+  declare getSubscription: (params: SubscriptionParams, o?: RequestOptions) => Promise<SubscriptionResource>;
+  declare createOrUpdateSubscription: (
+    params: SubscriptionParams,
+    body: SubscriptionCreateOrUpdateParameters,
+    o?: RequestOptions
+  ) => Promise<SubscriptionResource>;
+
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? "2015-08-01";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const self = this as unknown as Record<string, GeneratedFn>;
+    for (const [method, path, , name, flag] of ROWS) {
+      self[name] = (a?: unknown, b?: unknown, c?: CallOptions): Promise<unknown> =>
+        flag === 2
+          ? this.call(method, path, {}, a as CallOptions)
+          : flag === 1
+            ? this.call(method, path, a as Params, c, b)
+            : this.call(method, path, a as Params, b as CallOptions);
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(pathTemplate: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+      throw bad(`Unsupported protocol: ${base.protocol}`);
     }
     if (base.username !== "" || base.password !== "") {
-      throw new Error("Credentials in base URL are not allowed");
+      throw bad("Credentials in base URL are not allowed");
     }
     if (!ALLOWED_HOSTS.includes(base.hostname.toLowerCase())) {
-      throw new Error("Base URL host not allowed (SSRF blocked)");
+      throw bad("Base URL host not allowed (SSRF blocked)");
     }
     const pp = pathParams as Record<string, PathValue>;
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = key === "subscriptionId" && pp[key] === undefined ? this.subscriptionId : pp[key];
       if (value === undefined || value === "") {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw bad(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return seg(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${basePath}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== base.origin || url.hostname.toLowerCase() !== base.hostname.toLowerCase()) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw bad("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (isDangerousKey(key)) {
-        throw new Error(`Forbidden query parameter: ${key}`);
+        throw bad(`Forbidden query parameter: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -667,294 +780,15 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.ServiceBus/operations` — list available operations. */
-  async listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
-    return this.call<OperationListResult>("GET", `${M}/operations`, {}, o);
-  }
-
-  /** `POST .../CheckNameAvailability` — check namespace name availability. */
-  async checkNameAvailability(
-    params: SubscriptionScope,
-    body: CheckNameAvailability,
-    o: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.call<CheckNameAvailabilityResult>("POST", `${S}/CheckNameAvailability`, params, o, body);
-  }
-
-  /** `GET .../providers/Microsoft.ServiceBus/namespaces` — namespaces of a subscription. */
-  async listNamespacesBySubscription(
-    params: SubscriptionScope,
-    o: RequestOptions = {}
-  ): Promise<NamespaceListResult> {
-    return this.call<NamespaceListResult>("GET", `${S}/namespaces`, params, o);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/.../namespaces` — namespaces of a resource group. */
-  async listNamespacesByResourceGroup(
-    params: ResourceGroupScope,
-    o: RequestOptions = {}
-  ): Promise<NamespaceListResult> {
-    return this.call<NamespaceListResult>("GET", `${R}/namespaces`, params, o);
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}` — delete a namespace. */
-  async deleteNamespace(params: NamespaceParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", N, params, o);
-  }
-
-  /** `GET .../namespaces/{namespaceName}` — get a namespace. */
-  async getNamespace(params: NamespaceParams, o: RequestOptions = {}): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("GET", N, params, o);
-  }
-
-  /** `PATCH .../namespaces/{namespaceName}` — update a namespace. */
-  async updateNamespace(
-    params: NamespaceParams,
-    body: NamespaceUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("PATCH", N, params, o, body);
-  }
-
-  /** `PUT .../namespaces/{namespaceName}` — create or update a namespace. */
-  async createOrUpdateNamespace(
-    params: NamespaceParams,
-    body: NamespaceCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("PUT", N, params, o, body);
-  }
-
-  /** `GET .../namespaces/{namespaceName}/AuthorizationRules` — list namespace rules. */
-  async listNamespaceAuthorizationRules(
-    params: NamespaceParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${N}/AuthorizationRules`, params, o);
-  }
-
-  /** `DELETE .../AuthorizationRules/{authorizationRuleName}` — delete a namespace rule. */
-  async deleteNamespaceAuthorizationRule(params: NamespaceRuleParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", NR, params, o);
-  }
-
-  /** `GET .../AuthorizationRules/{authorizationRuleName}` — get a namespace rule. */
-  async getNamespaceAuthorizationRule(
-    params: NamespaceRuleParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("GET", NR, params, o);
-  }
-
-  /** `PUT .../AuthorizationRules/{authorizationRuleName}` — create or update a namespace rule. */
-  async createOrUpdateNamespaceAuthorizationRule(
-    params: NamespaceRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("PUT", NR, params, o, body);
-  }
-
-  /** `POST .../AuthorizationRules/{authorizationRuleName}/listKeys` — namespace keys. */
-  async listNamespaceKeys(params: NamespaceRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${NR}/listKeys`, params, o);
-  }
-
-  /** `POST .../AuthorizationRules/{authorizationRuleName}/regenerateKeys` — regenerate namespace keys. */
-  async regenerateNamespaceKeys(
-    params: NamespaceRuleParams,
-    body: RegenerateKeysParameters,
-    o: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${NR}/regenerateKeys`, params, o, body);
-  }
-
-  /** `GET .../namespaces/{namespaceName}/queues` — list queues. */
-  async listQueues(params: NamespaceParams, o: RequestOptions = {}): Promise<QueueListResult> {
-    return this.call<QueueListResult>("GET", QU, params, o);
-  }
-
-  /** `DELETE .../queues/{queueName}` — delete a queue. */
-  async deleteQueue(params: QueueParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", QR, params, o);
-  }
-
-  /** `GET .../queues/{queueName}` — get a queue. */
-  async getQueue(params: QueueParams, o: RequestOptions = {}): Promise<QueueResource> {
-    return this.call<QueueResource>("GET", QR, params, o);
-  }
-
-  /** `PUT .../queues/{queueName}` — create or update a queue. */
-  async createOrUpdateQueue(
-    params: QueueParams,
-    body: QueueCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<QueueResource> {
-    return this.call<QueueResource>("PUT", QR, params, o, body);
-  }
-
-  /** `GET .../queues/{queueName}/authorizationRules` — list queue rules. */
-  async listQueueAuthorizationRules(
-    params: QueueParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${QR}/authorizationRules`, params, o);
-  }
-
-  /** `DELETE .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteQueueAuthorizationRule(params: QueueRuleParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", QRn, params, o);
-  }
-
-  /** `GET .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
-  async getQueueAuthorizationRule(
-    params: QueueRuleParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("GET", QRn, params, o);
-  }
-
-  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
-  async postQueueAuthorizationRule(
-    params: QueueRuleParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("POST", QRn, params, o);
-  }
-
-  /** `PUT .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
-  async createOrUpdateQueueAuthorizationRule(
-    params: QueueRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("PUT", QRn, params, o, body);
-  }
-
-  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
-  async listQueueKeys(params: QueueRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${QRn}/ListKeys`, params, o);
-  }
-
-  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async regenerateQueueKeys(
-    params: QueueRuleParams,
-    body: RegenerateKeysParameters,
-    o: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${QRn}/regenerateKeys`, params, o, body);
-  }
-
-  /** `GET .../namespaces/{namespaceName}/topics` — list topics. */
-  async listTopics(params: NamespaceParams, o: RequestOptions = {}): Promise<TopicListResult> {
-    return this.call<TopicListResult>("GET", TP, params, o);
-  }
-
-  /** `DELETE .../topics/{topicName}` — delete a topic. */
-  async deleteTopic(params: TopicParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", TR, params, o);
-  }
-
-  /** `GET .../topics/{topicName}` — get a topic. */
-  async getTopic(params: TopicParams, o: RequestOptions = {}): Promise<TopicResource> {
-    return this.call<TopicResource>("GET", TR, params, o);
-  }
-
-  /** `PUT .../topics/{topicName}` — create or update a topic. */
-  async createOrUpdateTopic(
-    params: TopicParams,
-    body: TopicCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<TopicResource> {
-    return this.call<TopicResource>("PUT", TR, params, o, body);
-  }
-
-  /** `GET .../topics/{topicName}/authorizationRules` — list topic rules. */
-  async listTopicAuthorizationRules(
-    params: TopicParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${TR}/authorizationRules`, params, o);
-  }
-
-  /** `DELETE .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteTopicAuthorizationRule(params: TopicRuleParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", TRn, params, o);
-  }
-
-  /** `GET .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
-  async getTopicAuthorizationRule(
-    params: TopicRuleParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("GET", TRn, params, o);
-  }
-
-  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
-  async postTopicAuthorizationRule(
-    params: TopicRuleParams,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("POST", TRn, params, o);
-  }
-
-  /** `PUT .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
-  async createOrUpdateTopicAuthorizationRule(
-    params: TopicRuleParams,
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>("PUT", TRn, params, o, body);
-  }
-
-  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
-  async listTopicKeys(params: TopicRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${TRn}/ListKeys`, params, o);
-  }
-
-  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async regenerateTopicKeys(
-    params: TopicRuleParams,
-    body: RegenerateKeysParameters,
-    o: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${TRn}/regenerateKeys`, params, o, body);
-  }
-
-  /** `GET .../topics/{topicName}/subscriptions` — list subscriptions. */
-  async listSubscriptions(params: TopicParams, o: RequestOptions = {}): Promise<SubscriptionListResult> {
-    return this.call<SubscriptionListResult>("GET", SB, params, o);
-  }
-
-  /** `DELETE .../subscriptions/{subscriptionName}` — delete a subscription. */
-  async deleteSubscription(params: SubscriptionParams, o: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", SBn, params, o);
-  }
-
-  /** `GET .../subscriptions/{subscriptionName}` — get a subscription. */
-  async getSubscription(params: SubscriptionParams, o: RequestOptions = {}): Promise<SubscriptionResource> {
-    return this.call<SubscriptionResource>("GET", SBn, params, o);
-  }
-
-  /** `PUT .../subscriptions/{subscriptionName}` — create or update a subscription. */
-  async createOrUpdateSubscription(
-    params: SubscriptionParams,
-    body: SubscriptionCreateOrUpdateParameters,
-    o: RequestOptions = {}
-  ): Promise<SubscriptionResource> {
-    return this.call<SubscriptionResource>("PUT", SBn, params, o, body);
-  }
-
   /** The most recently used bearer token, kept only for message redaction. */
   get lastUsedToken(): string | undefined {
     return this.lastToken;
   }
 
   /**
-   * Resolve the bearer token at most once per in-flight window.
-   *
-   * Concurrent callers share one refresh promise, so an OAuth refresh race can
-   * never fire two refreshes or mix a stale token into a later request.
+   * Resolve the bearer token at most once per in-flight window: concurrent
+   * callers share one refresh promise, so an OAuth refresh race can never fire
+   * two refreshes or mix a stale token into a later request.
    */
   private async resolveToken(): Promise<string | undefined> {
     if (typeof this.accessToken !== "function") {
@@ -974,37 +808,32 @@ export class OrchidClient {
   }
 
   /**
-   * Execute one endpoint with retries.
-   *
-   * A caller abort is terminal: it is never retried, and it also cancels any
-   * pending backoff sleep. Per-attempt timeouts stay retryable.
+   * Execute one endpoint with retries. A caller abort is terminal: it is never
+   * retried and it cancels any pending backoff sleep.
    */
   private async call<T>(
     method: string,
     pathTemplate: string,
     pathParams: object,
-    o: RequestOptions,
+    o: CallOptions,
     body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": o.apiVersion ?? this.apiVersion,
-    });
+    const url = this.buildUrl(pathTemplate, pathParams, { "api-version": o?.apiVersion ?? this.apiVersion });
     const payload = body === undefined ? undefined : serializeBody(body);
-    let lastStatus = 0;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (o.signal?.aborted) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (o?.signal?.aborted) {
         throw abortError();
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      o.signal?.addEventListener("abort", forwardAbort, { once: true });
+      o?.signal?.addEventListener("abort", forwardAbort, { once: true });
       let token: string | undefined;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers.set(hName(key), hValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -1013,38 +842,34 @@ export class OrchidClient {
         token = await this.resolveToken();
         if (token) {
           this.lastToken = token;
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", hValue(`Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        lastStatus = response.status;
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await delay(this.retryDelay(response, attempt), o.signal);
+          await delay(this.retryDelay(response, attempt), o?.signal);
           continue;
         }
         throw new ApiError(redact(`HTTP ${response.status} for ${method} ${pathTemplate}`, token), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || o.signal?.aborted) {
-          throw o.signal?.aborted && !(error instanceof ApiError) ? abortError() : error;
+        if (error instanceof ApiError || o?.signal?.aborted) {
+          throw o?.signal?.aborted && !(error instanceof ApiError) ? abortError() : error;
         }
         if (attempt < this.maxRetries) {
-          await delay(this.baseDelayMs * (attempt + 1), o.signal);
+          await delay(this.baseDelayMs * (attempt + 1), o?.signal);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        o.signal?.removeEventListener("abort", forwardAbort);
+        o?.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    throw new Error(lastStatus > 0 ? `Request failed: HTTP ${lastStatus}` : `Request failed: ${method} ${pathTemplate}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
