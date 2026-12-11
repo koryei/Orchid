@@ -9,17 +9,19 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, resolveSameOrigin } from "./url";
-export type { QueryValue } from "./url";
-
 export type {
   AuditManagerClientConfig,
+  AuditManagerOperations,
   CallInput,
   EndpointSpec,
   JsonObject,
+  OperationMethod,
   RequestOptions,
   SdkEndpoint,
 } from "./client";
+
+export { appendQuery, resolveSameOrigin } from "./url";
+export type { QueryValue } from "./url";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 

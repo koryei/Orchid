@@ -17,7 +17,7 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
-  const url = new URL(`${base.origin}${relative}`);
+  const url = new URL(base.origin + relative);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
@@ -34,24 +34,17 @@ export type QueryValue = string | number | boolean | readonly string[] | undefin
 export function appendQuery(path: string, params: Record<string, QueryValue>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
-    }
+    if (value === undefined || value === "") continue;
     if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, item);
-      }
-      continue;
+      for (const item of value) search.append(key, item);
+    } else {
+      search.append(key, String(value));
     }
-    search.append(key, String(value));
   }
   const qs = search.toString();
-  if (qs.length === 0) {
-    return path;
-  }
+  if (qs.length === 0) return path;
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
