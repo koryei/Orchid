@@ -5,6 +5,10 @@
  * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
  * is a POST to the service root with an `X-Amz-Target` header naming the
  * operation and a JSON body.
+ *
+ * Operation methods are table-driven: one loop over {@link OPERATION_IDS}
+ * installs a typed method per operation, so the transport logic and the
+ * dispatch wiring exist exactly once.
  */
 import { abortError, isAborted, sleep } from "./abort";
 import { appendQuery } from "./query";
@@ -690,10 +694,28 @@ export const OPERATION_IDS = [
 /** Identifier of one operation. */
 export type OperationId = (typeof OPERATION_IDS)[number];
 
+/** Operations whose request also carries pagination query parameters. */
+const PAGINATED: ReadonlySet<string> = new Set([
+  "ListAccelerators",
+  "ListByoipCidrs",
+  "ListCustomRoutingAccelerators",
+  "ListCustomRoutingEndpointGroups",
+  "ListCustomRoutingListeners",
+  "ListCustomRoutingPortMappings",
+  "ListCustomRoutingPortMappingsByDestination",
+  "ListEndpointGroups",
+  "ListListeners",
+]);
+
+/** Path of one operation, including its `X-Amz-Target` selector. */
+export function operationPath(operationId: string): string {
+  return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+}
+
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
-  path: `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`,
+  path: operationPath(operationId),
   operationId,
 }));
 
@@ -789,30 +811,31 @@ export class GlobalAcceleratorClient {
 
   /** Path of one operation, including its `X-Amz-Target` selector. */
   operationPath(operationId: OperationId): string {
-    return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+    return operationPath(operationId);
   }
 
-  private async invoke<T>(
+  /** Sends one operation and returns the parsed response body. */
+  async invoke<T = JsonObject>(
     operationId: OperationId,
-    body: JsonObject | undefined,
+    body: JsonObject = {},
     options?: RequestOptions,
-    query?: Record<string, string | number | undefined>
+    paginated = false
   ): Promise<T> {
-    const path = appendQuery(this.operationPath(operationId), query ?? {});
-    const url = this.buildUrl(path);
-    if (body !== undefined) {
-      assertNoPrototypePollution(body);
-    }
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    if (payload !== undefined) {
-      assertPayloadSize(payload);
-    }
+    const query = paginated
+      ? {
+          MaxResults: body.MaxResults as number | undefined,
+          NextToken: body.NextToken as string | undefined,
+        }
+      : {};
+    const url = this.buildUrl(appendQuery(operationPath(operationId), query));
+    assertNoPrototypePollution(body);
+    const payload = JSON.stringify(body);
+    assertPayloadSize(payload);
     const extraHeaders = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
     const cancelled = (): boolean => isAborted(external);
-    let lastError: unknown = new Error(`Request ${operationId} was never attempted`);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       if (cancelled()) {
         throw abortError(external);
       }
@@ -840,10 +863,7 @@ export class GlobalAcceleratorClient {
         }
         const parsed = parseErrorBody(text);
         if (!cancelled() && isRetryableStatus(response.status) && attempt < this.maxRetries) {
-          await sleep(
-            nextBackoffMs(attempt, 50, response.headers.get("Retry-After")),
-            external
-          );
+          await sleep(nextBackoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new GlobalAcceleratorApiError(
@@ -853,7 +873,6 @@ export class GlobalAcceleratorClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
         if (
           error instanceof GlobalAcceleratorApiError ||
           error instanceof MalformedResponseError ||
@@ -871,485 +890,81 @@ export class GlobalAcceleratorClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
-  }
-
-  /** Associates VPC subnet endpoints with a custom routing accelerator. */
-  addCustomRoutingEndpoints(
-    body: AddCustomRoutingEndpointsRequest,
-    options?: RequestOptions
-  ): Promise<AddCustomRoutingEndpointsResponse> {
-    return this.invoke<AddCustomRoutingEndpointsResponse>(
-      "AddCustomRoutingEndpoints",
-      body,
-      options
-    );
-  }
-
-  /** Adds endpoints to an endpoint group. */
-  addEndpoints(
-    body: AddEndpointsRequest,
-    options?: RequestOptions
-  ): Promise<AddEndpointsResponse> {
-    return this.invoke<AddEndpointsResponse>("AddEndpoints", body, options);
-  }
-
-  /** Advertises a provisioned BYOIP address range. */
-  advertiseByoipCidr(
-    body: AdvertiseByoipCidrRequest,
-    options?: RequestOptions
-  ): Promise<AdvertiseByoipCidrResponse> {
-    return this.invoke<AdvertiseByoipCidrResponse>("AdvertiseByoipCidr", body, options);
-  }
-
-  /** Allows traffic to custom routing destinations in a VPC subnet endpoint. */
-  allowCustomRoutingTraffic(
-    body: AllowCustomRoutingTrafficRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AllowCustomRoutingTraffic", body, options);
-  }
-
-  /** Creates a standard accelerator. */
-  createAccelerator(
-    body: CreateAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<CreateAcceleratorResponse> {
-    return this.invoke<CreateAcceleratorResponse>("CreateAccelerator", body, options);
-  }
-
-  /** Creates a custom routing accelerator. */
-  createCustomRoutingAccelerator(
-    body: CreateCustomRoutingAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<CreateCustomRoutingAcceleratorResponse> {
-    return this.invoke<CreateCustomRoutingAcceleratorResponse>(
-      "CreateCustomRoutingAccelerator",
-      body,
-      options
-    );
-  }
-
-  /** Creates an endpoint group for a custom routing listener. */
-  createCustomRoutingEndpointGroup(
-    body: CreateCustomRoutingEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<CreateCustomRoutingEndpointGroupResponse> {
-    return this.invoke<CreateCustomRoutingEndpointGroupResponse>(
-      "CreateCustomRoutingEndpointGroup",
-      body,
-      options
-    );
-  }
-
-  /** Creates a listener for a custom routing accelerator. */
-  createCustomRoutingListener(
-    body: CreateCustomRoutingListenerRequest,
-    options?: RequestOptions
-  ): Promise<CreateCustomRoutingListenerResponse> {
-    return this.invoke<CreateCustomRoutingListenerResponse>(
-      "CreateCustomRoutingListener",
-      body,
-      options
-    );
-  }
-
-  /** Creates an endpoint group for a standard accelerator listener. */
-  createEndpointGroup(
-    body: CreateEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<CreateEndpointGroupResponse> {
-    return this.invoke<CreateEndpointGroupResponse>("CreateEndpointGroup", body, options);
-  }
-
-  /** Creates a listener for a standard accelerator. */
-  createListener(
-    body: CreateListenerRequest,
-    options?: RequestOptions
-  ): Promise<CreateListenerResponse> {
-    return this.invoke<CreateListenerResponse>("CreateListener", body, options);
-  }
-
-  /** Deletes an accelerator. */
-  deleteAccelerator(
-    body: DeleteAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteAccelerator", body, options);
-  }
-
-  /** Deletes a custom routing accelerator. */
-  deleteCustomRoutingAccelerator(
-    body: DeleteCustomRoutingAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteCustomRoutingAccelerator", body, options);
-  }
-
-  /** Deletes an endpoint group from a custom routing listener. */
-  deleteCustomRoutingEndpointGroup(
-    body: DeleteCustomRoutingEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteCustomRoutingEndpointGroup", body, options);
-  }
-
-  /** Deletes a listener from a custom routing accelerator. */
-  deleteCustomRoutingListener(
-    body: DeleteCustomRoutingListenerRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteCustomRoutingListener", body, options);
-  }
-
-  /** Deletes an endpoint group from a listener. */
-  deleteEndpointGroup(
-    body: DeleteEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteEndpointGroup", body, options);
-  }
-
-  /** Deletes a listener from an accelerator. */
-  deleteListener(body: DeleteListenerRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteListener", body, options);
-  }
-
-  /** Denies traffic to custom routing destinations in a VPC subnet endpoint. */
-  denyCustomRoutingTraffic(
-    body: DenyCustomRoutingTrafficRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DenyCustomRoutingTraffic", body, options);
-  }
-
-  /** Releases a BYOIP address range and its address pool. */
-  deprovisionByoipCidr(
-    body: DeprovisionByoipCidrRequest,
-    options?: RequestOptions
-  ): Promise<DeprovisionByoipCidrResponse> {
-    return this.invoke<DeprovisionByoipCidrResponse>("DeprovisionByoipCidr", body, options);
-  }
-
-  /** Describes an accelerator. */
-  describeAccelerator(
-    body: DescribeAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<DescribeAcceleratorResponse> {
-    return this.invoke<DescribeAcceleratorResponse>("DescribeAccelerator", body, options);
-  }
-
-  /** Describes the attributes of an accelerator. */
-  describeAcceleratorAttributes(
-    body: DescribeAcceleratorAttributesRequest,
-    options?: RequestOptions
-  ): Promise<DescribeAcceleratorAttributesResponse> {
-    return this.invoke<DescribeAcceleratorAttributesResponse>(
-      "DescribeAcceleratorAttributes",
-      body,
-      options
-    );
-  }
-
-  /** Describes a custom routing accelerator. */
-  describeCustomRoutingAccelerator(
-    body: DescribeCustomRoutingAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCustomRoutingAcceleratorResponse> {
-    return this.invoke<DescribeCustomRoutingAcceleratorResponse>(
-      "DescribeCustomRoutingAccelerator",
-      body,
-      options
-    );
-  }
-
-  /** Describes the attributes of a custom routing accelerator. */
-  describeCustomRoutingAcceleratorAttributes(
-    body: DescribeCustomRoutingAcceleratorAttributesRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCustomRoutingAcceleratorAttributesResponse> {
-    return this.invoke<DescribeCustomRoutingAcceleratorAttributesResponse>(
-      "DescribeCustomRoutingAcceleratorAttributes",
-      body,
-      options
-    );
-  }
-
-  /** Describes an endpoint group of a custom routing accelerator. */
-  describeCustomRoutingEndpointGroup(
-    body: DescribeCustomRoutingEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCustomRoutingEndpointGroupResponse> {
-    return this.invoke<DescribeCustomRoutingEndpointGroupResponse>(
-      "DescribeCustomRoutingEndpointGroup",
-      body,
-      options
-    );
-  }
-
-  /** Describes a listener of a custom routing accelerator. */
-  describeCustomRoutingListener(
-    body: DescribeCustomRoutingListenerRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCustomRoutingListenerResponse> {
-    return this.invoke<DescribeCustomRoutingListenerResponse>(
-      "DescribeCustomRoutingListener",
-      body,
-      options
-    );
-  }
-
-  /** Describes an endpoint group. */
-  describeEndpointGroup(
-    body: DescribeEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<DescribeEndpointGroupResponse> {
-    return this.invoke<DescribeEndpointGroupResponse>("DescribeEndpointGroup", body, options);
-  }
-
-  /** Describes a listener. */
-  describeListener(
-    body: DescribeListenerRequest,
-    options?: RequestOptions
-  ): Promise<DescribeListenerResponse> {
-    return this.invoke<DescribeListenerResponse>("DescribeListener", body, options);
-  }
-
-  /** Lists the accelerators for an account. */
-  listAccelerators(
-    body: ListAcceleratorsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListAcceleratorsResponse> {
-    return this.invoke<ListAcceleratorsResponse>("ListAccelerators", body, options, {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the BYOIP address ranges for an account. */
-  listByoipCidrs(
-    body: ListByoipCidrsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListByoipCidrsResponse> {
-    return this.invoke<ListByoipCidrsResponse>("ListByoipCidrs", body, options, {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the custom routing accelerators for an account. */
-  listCustomRoutingAccelerators(
-    body: ListCustomRoutingAcceleratorsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListCustomRoutingAcceleratorsResponse> {
-    return this.invoke<ListCustomRoutingAcceleratorsResponse>(
-      "ListCustomRoutingAccelerators",
-      body,
-      options,
-      { MaxResults: body.MaxResults, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the endpoint groups associated with a custom routing listener. */
-  listCustomRoutingEndpointGroups(
-    body: ListCustomRoutingEndpointGroupsRequest,
-    options?: RequestOptions
-  ): Promise<ListCustomRoutingEndpointGroupsResponse> {
-    return this.invoke<ListCustomRoutingEndpointGroupsResponse>(
-      "ListCustomRoutingEndpointGroups",
-      body,
-      options,
-      { MaxResults: body.MaxResults, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the listeners of a custom routing accelerator. */
-  listCustomRoutingListeners(
-    body: ListCustomRoutingListenersRequest,
-    options?: RequestOptions
-  ): Promise<ListCustomRoutingListenersResponse> {
-    return this.invoke<ListCustomRoutingListenersResponse>(
-      "ListCustomRoutingListeners",
-      body,
-      options,
-      { MaxResults: body.MaxResults, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the port mappings of a custom routing accelerator. */
-  listCustomRoutingPortMappings(
-    body: ListCustomRoutingPortMappingsRequest,
-    options?: RequestOptions
-  ): Promise<ListCustomRoutingPortMappingsResponse> {
-    return this.invoke<ListCustomRoutingPortMappingsResponse>(
-      "ListCustomRoutingPortMappings",
-      body,
-      options,
-      { MaxResults: body.MaxResults, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the port mappings for one EC2 destination in a VPC subnet. */
-  listCustomRoutingPortMappingsByDestination(
-    body: ListCustomRoutingPortMappingsByDestinationRequest,
-    options?: RequestOptions
-  ): Promise<ListCustomRoutingPortMappingsByDestinationResponse> {
-    return this.invoke<ListCustomRoutingPortMappingsByDestinationResponse>(
-      "ListCustomRoutingPortMappingsByDestination",
-      body,
-      options,
-      { MaxResults: body.MaxResults, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the endpoint groups associated with a listener. */
-  listEndpointGroups(
-    body: ListEndpointGroupsRequest,
-    options?: RequestOptions
-  ): Promise<ListEndpointGroupsResponse> {
-    return this.invoke<ListEndpointGroupsResponse>("ListEndpointGroups", body, options, {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the listeners of an accelerator. */
-  listListeners(
-    body: ListListenersRequest,
-    options?: RequestOptions
-  ): Promise<ListListenersResponse> {
-    return this.invoke<ListListenersResponse>("ListListeners", body, options, {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the tags applied to a resource. */
-  listTagsForResource(
-    body: ListTagsForResourceRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    return this.invoke<ListTagsForResourceResponse>("ListTagsForResource", body, options);
-  }
-
-  /** Provisions a BYOIP address range and creates its address pool. */
-  provisionByoipCidr(
-    body: ProvisionByoipCidrRequest,
-    options?: RequestOptions
-  ): Promise<ProvisionByoipCidrResponse> {
-    return this.invoke<ProvisionByoipCidrResponse>("ProvisionByoipCidr", body, options);
-  }
-
-  /** Removes endpoints from a custom routing accelerator. */
-  removeCustomRoutingEndpoints(
-    body: RemoveCustomRoutingEndpointsRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RemoveCustomRoutingEndpoints", body, options);
-  }
-
-  /** Removes endpoints from an endpoint group. */
-  removeEndpoints(
-    body: RemoveEndpointsRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RemoveEndpoints", body, options);
-  }
-
-  /** Adds tags to a Global Accelerator resource. */
-  tagResource(body: TagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("TagResource", body, options);
-  }
-
-  /** Removes tags from a Global Accelerator resource. */
-  untagResource(body: UntagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("UntagResource", body, options);
-  }
-
-  /** Updates an accelerator. */
-  updateAccelerator(
-    body: UpdateAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<UpdateAcceleratorResponse> {
-    return this.invoke<UpdateAcceleratorResponse>("UpdateAccelerator", body, options);
-  }
-
-  /** Updates the attributes of an accelerator. */
-  updateAcceleratorAttributes(
-    body: UpdateAcceleratorAttributesRequest,
-    options?: RequestOptions
-  ): Promise<UpdateAcceleratorAttributesResponse> {
-    return this.invoke<UpdateAcceleratorAttributesResponse>(
-      "UpdateAcceleratorAttributes",
-      body,
-      options
-    );
-  }
-
-  /** Updates a custom routing accelerator. */
-  updateCustomRoutingAccelerator(
-    body: UpdateCustomRoutingAcceleratorRequest,
-    options?: RequestOptions
-  ): Promise<UpdateCustomRoutingAcceleratorResponse> {
-    return this.invoke<UpdateCustomRoutingAcceleratorResponse>(
-      "UpdateCustomRoutingAccelerator",
-      body,
-      options
-    );
-  }
-
-  /** Updates the attributes of a custom routing accelerator. */
-  updateCustomRoutingAcceleratorAttributes(
-    body: UpdateCustomRoutingAcceleratorAttributesRequest,
-    options?: RequestOptions
-  ): Promise<UpdateCustomRoutingAcceleratorAttributesResponse> {
-    return this.invoke<UpdateCustomRoutingAcceleratorAttributesResponse>(
-      "UpdateCustomRoutingAcceleratorAttributes",
-      body,
-      options
-    );
-  }
-
-  /** Updates a listener of a custom routing accelerator. */
-  updateCustomRoutingListener(
-    body: UpdateCustomRoutingListenerRequest,
-    options?: RequestOptions
-  ): Promise<UpdateCustomRoutingListenerResponse> {
-    return this.invoke<UpdateCustomRoutingListenerResponse>(
-      "UpdateCustomRoutingListener",
-      body,
-      options
-    );
-  }
-
-  /** Updates an endpoint group. */
-  updateEndpointGroup(
-    body: UpdateEndpointGroupRequest,
-    options?: RequestOptions
-  ): Promise<UpdateEndpointGroupResponse> {
-    return this.invoke<UpdateEndpointGroupResponse>("UpdateEndpointGroup", body, options);
-  }
-
-  /** Updates a listener. */
-  updateListener(
-    body: UpdateListenerRequest,
-    options?: RequestOptions
-  ): Promise<UpdateListenerResponse> {
-    return this.invoke<UpdateListenerResponse>("UpdateListener", body, options);
-  }
-
-  /** Stops advertising a BYOIP address range. */
-  withdrawByoipCidr(
-    body: WithdrawByoipCidrRequest,
-    options?: RequestOptions
-  ): Promise<WithdrawByoipCidrResponse> {
-    return this.invoke<WithdrawByoipCidrResponse>("WithdrawByoipCidr", body, options);
   }
 }
 
+/**
+ * Installs one typed method per operation on the prototype: `CreateListener`
+ * becomes `createListener`, and so on. Each method is a thin wrapper around
+ * {@link GlobalAcceleratorClient.invoke}, so the transport exists once.
+ */
+for (const operationId of OPERATION_IDS) {
+  const method = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+  const paginated = PAGINATED.has(operationId);
+  Object.defineProperty(GlobalAcceleratorClient.prototype, method, {
+    value(this: GlobalAcceleratorClient, body: JsonObject = {}, options?: RequestOptions) {
+      return this.invoke(operationId, body, options, paginated);
+    },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+}
+
+/** The client with every generated operation method available. */
+export interface GlobalAcceleratorClient {
+  addCustomRoutingEndpoints(body?: AddCustomRoutingEndpointsRequest, options?: RequestOptions): Promise<AddCustomRoutingEndpointsResponse>;
+  addEndpoints(body?: AddEndpointsRequest, options?: RequestOptions): Promise<AddEndpointsResponse>;
+  advertiseByoipCidr(body?: AdvertiseByoipCidrRequest, options?: RequestOptions): Promise<AdvertiseByoipCidrResponse>;
+  allowCustomRoutingTraffic(body?: AllowCustomRoutingTrafficRequest, options?: RequestOptions): Promise<EmptyResult>;
+  createAccelerator(body?: CreateAcceleratorRequest, options?: RequestOptions): Promise<CreateAcceleratorResponse>;
+  createCustomRoutingAccelerator(body?: CreateCustomRoutingAcceleratorRequest, options?: RequestOptions): Promise<CreateCustomRoutingAcceleratorResponse>;
+  createCustomRoutingEndpointGroup(body?: CreateCustomRoutingEndpointGroupRequest, options?: RequestOptions): Promise<CreateCustomRoutingEndpointGroupResponse>;
+  createCustomRoutingListener(body?: CreateCustomRoutingListenerRequest, options?: RequestOptions): Promise<CreateCustomRoutingListenerResponse>;
+  createEndpointGroup(body?: CreateEndpointGroupRequest, options?: RequestOptions): Promise<CreateEndpointGroupResponse>;
+  createListener(body?: CreateListenerRequest, options?: RequestOptions): Promise<CreateListenerResponse>;
+  deleteAccelerator(body?: DeleteAcceleratorRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteCustomRoutingAccelerator(body?: DeleteCustomRoutingAcceleratorRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteCustomRoutingEndpointGroup(body?: DeleteCustomRoutingEndpointGroupRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteCustomRoutingListener(body?: DeleteCustomRoutingListenerRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteEndpointGroup(body?: DeleteEndpointGroupRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteListener(body?: DeleteListenerRequest, options?: RequestOptions): Promise<EmptyResult>;
+  denyCustomRoutingTraffic(body?: DenyCustomRoutingTrafficRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deprovisionByoipCidr(body?: DeprovisionByoipCidrRequest, options?: RequestOptions): Promise<DeprovisionByoipCidrResponse>;
+  describeAccelerator(body?: DescribeAcceleratorRequest, options?: RequestOptions): Promise<DescribeAcceleratorResponse>;
+  describeAcceleratorAttributes(body?: DescribeAcceleratorAttributesRequest, options?: RequestOptions): Promise<DescribeAcceleratorAttributesResponse>;
+  describeCustomRoutingAccelerator(body?: DescribeCustomRoutingAcceleratorRequest, options?: RequestOptions): Promise<DescribeCustomRoutingAcceleratorResponse>;
+  describeCustomRoutingAcceleratorAttributes(body?: DescribeCustomRoutingAcceleratorAttributesRequest, options?: RequestOptions): Promise<DescribeCustomRoutingAcceleratorAttributesResponse>;
+  describeCustomRoutingEndpointGroup(body?: DescribeCustomRoutingEndpointGroupRequest, options?: RequestOptions): Promise<DescribeCustomRoutingEndpointGroupResponse>;
+  describeCustomRoutingListener(body?: DescribeCustomRoutingListenerRequest, options?: RequestOptions): Promise<DescribeCustomRoutingListenerResponse>;
+  describeEndpointGroup(body?: DescribeEndpointGroupRequest, options?: RequestOptions): Promise<DescribeEndpointGroupResponse>;
+  describeListener(body?: DescribeListenerRequest, options?: RequestOptions): Promise<DescribeListenerResponse>;
+  listAccelerators(body?: ListAcceleratorsRequest, options?: RequestOptions): Promise<ListAcceleratorsResponse>;
+  listByoipCidrs(body?: ListByoipCidrsRequest, options?: RequestOptions): Promise<ListByoipCidrsResponse>;
+  listCustomRoutingAccelerators(body?: ListCustomRoutingAcceleratorsRequest, options?: RequestOptions): Promise<ListCustomRoutingAcceleratorsResponse>;
+  listCustomRoutingEndpointGroups(body?: ListCustomRoutingEndpointGroupsRequest, options?: RequestOptions): Promise<ListCustomRoutingEndpointGroupsResponse>;
+  listCustomRoutingListeners(body?: ListCustomRoutingListenersRequest, options?: RequestOptions): Promise<ListCustomRoutingListenersResponse>;
+  listCustomRoutingPortMappings(body?: ListCustomRoutingPortMappingsRequest, options?: RequestOptions): Promise<ListCustomRoutingPortMappingsResponse>;
+  listCustomRoutingPortMappingsByDestination(body?: ListCustomRoutingPortMappingsByDestinationRequest, options?: RequestOptions): Promise<ListCustomRoutingPortMappingsByDestinationResponse>;
+  listEndpointGroups(body?: ListEndpointGroupsRequest, options?: RequestOptions): Promise<ListEndpointGroupsResponse>;
+  listListeners(body?: ListListenersRequest, options?: RequestOptions): Promise<ListListenersResponse>;
+  listTagsForResource(body?: ListTagsForResourceRequest, options?: RequestOptions): Promise<ListTagsForResourceResponse>;
+  provisionByoipCidr(body?: ProvisionByoipCidrRequest, options?: RequestOptions): Promise<ProvisionByoipCidrResponse>;
+  removeCustomRoutingEndpoints(body?: RemoveCustomRoutingEndpointsRequest, options?: RequestOptions): Promise<EmptyResult>;
+  removeEndpoints(body?: RemoveEndpointsRequest, options?: RequestOptions): Promise<EmptyResult>;
+  tagResource(body?: TagResourceRequest, options?: RequestOptions): Promise<JsonObject>;
+  untagResource(body?: UntagResourceRequest, options?: RequestOptions): Promise<JsonObject>;
+  updateAccelerator(body?: UpdateAcceleratorRequest, options?: RequestOptions): Promise<UpdateAcceleratorResponse>;
+  updateAcceleratorAttributes(body?: UpdateAcceleratorAttributesRequest, options?: RequestOptions): Promise<UpdateAcceleratorAttributesResponse>;
+  updateCustomRoutingAccelerator(body?: UpdateCustomRoutingAcceleratorRequest, options?: RequestOptions): Promise<UpdateCustomRoutingAcceleratorResponse>;
+  updateCustomRoutingAcceleratorAttributes(body?: UpdateCustomRoutingAcceleratorAttributesRequest, options?: RequestOptions): Promise<UpdateCustomRoutingAcceleratorAttributesResponse>;
+  updateCustomRoutingListener(body?: UpdateCustomRoutingListenerRequest, options?: RequestOptions): Promise<UpdateCustomRoutingListenerResponse>;
+  updateEndpointGroup(body?: UpdateEndpointGroupRequest, options?: RequestOptions): Promise<UpdateEndpointGroupResponse>;
+  updateListener(body?: UpdateListenerRequest, options?: RequestOptions): Promise<UpdateListenerResponse>;
+  withdrawByoipCidr(body?: WithdrawByoipCidrRequest, options?: RequestOptions): Promise<WithdrawByoipCidrResponse>;
+}
+
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: GlobalAcceleratorClientConfig = {}
-): GlobalAcceleratorClient {
+export function createClient(config: GlobalAcceleratorClientConfig = {}): GlobalAcceleratorClient {
   return new GlobalAcceleratorClient(config);
 }
