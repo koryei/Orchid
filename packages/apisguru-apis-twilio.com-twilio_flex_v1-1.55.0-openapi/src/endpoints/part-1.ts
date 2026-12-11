@@ -1,0 +1,30 @@
+import type { EndpointRow } from "./types";
+
+/** Endpoint table rows 1-25 of the Twilio Flex v1 OpenAPI document. */
+export const ENDPOINTS_PART_1: readonly EndpointRow[] = [
+  ["GET", "/v1/Channels", "ListChannel"],
+  ["POST", "/v1/Channels", "CreateChannel"],
+  ["DELETE", "/v1/Channels/{Sid}", "DeleteChannel"],
+  ["GET", "/v1/Channels/{Sid}", "FetchChannel"],
+  ["GET", "/v1/Configuration", "FetchConfiguration"],
+  ["GET", "/v1/FlexFlows", "ListFlexFlow"],
+  ["POST", "/v1/FlexFlows", "CreateFlexFlow"],
+  ["DELETE", "/v1/FlexFlows/{Sid}", "DeleteFlexFlow"],
+  ["GET", "/v1/FlexFlows/{Sid}", "FetchFlexFlow"],
+  ["POST", "/v1/FlexFlows/{Sid}", "UpdateFlexFlow"],
+  ["GET", "/v1/Insights/Conversations", "ListInsightsConversations"],
+  ["GET", "/v1/Insights/QualityManagement/Assessments", "ListInsightsAssessments"],
+  ["POST", "/v1/Insights/QualityManagement/Assessments", "CreateInsightsAssessments"],
+  ["GET", "/v1/Insights/QualityManagement/Assessments/Comments", "ListInsightsAssessmentsComment"],
+  ["POST", "/v1/Insights/QualityManagement/Assessments/Comments", "CreateInsightsAssessmentsComment"],
+  ["POST", "/v1/Insights/QualityManagement/Assessments/{AssessmentSid}", "UpdateInsightsAssessments"],
+  ["GET", "/v1/Insights/QualityManagement/Categories", "ListInsightsQuestionnairesCategory"],
+  ["POST", "/v1/Insights/QualityManagement/Categories", "CreateInsightsQuestionnairesCategory"],
+  ["DELETE", "/v1/Insights/QualityManagement/Categories/{CategorySid}", "DeleteInsightsQuestionnairesCategory"],
+  ["POST", "/v1/Insights/QualityManagement/Categories/{CategorySid}", "UpdateInsightsQuestionnairesCategory"],
+  ["GET", "/v1/Insights/QualityManagement/Questionnaires", "ListInsightsQuestionnaires"],
+  ["POST", "/v1/Insights/QualityManagement/Questionnaires", "CreateInsightsQuestionnaires"],
+  ["DELETE", "/v1/Insights/QualityManagement/Questionnaires/{QuestionnaireSid}", "DeleteInsightsQuestionnaires"],
+  ["GET", "/v1/Insights/QualityManagement/Questionnaires/{QuestionnaireSid}", "FetchInsightsQuestionnaires"],
+  ["POST", "/v1/Insights/QualityManagement/Questionnaires/{QuestionnaireSid}", "UpdateInsightsQuestionnaires"],
+];
