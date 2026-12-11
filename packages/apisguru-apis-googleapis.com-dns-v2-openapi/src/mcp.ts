@@ -8,6 +8,7 @@ import {
   type QueryValue,
   type RequestOptions,
 } from "./client";
+import { assertSafeInput, isRecord, sanitizeJson } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,10 +44,6 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-googleapis.com-dns-v2-openapi";
 const SERVER_VERSION = "v2";
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function toQuery(value: unknown): QueryMap | undefined {
   if (!isRecord(value)) {
@@ -86,23 +83,26 @@ function callOptions(input: JsonObject): RequestOptions {
 /** Common Google API query parameters accepted by every operation. */
 const commonQuery = {
   alt: z.enum(["json", "media", "proto"]).optional(),
-  fields: z.string().optional(),
+  fields: z.string().max(4096).optional(),
   prettyPrint: z.boolean().optional(),
   quotaUser: z.string().max(40).optional(),
-  callback: z.string().optional(),
-  access_token: z.string().optional(),
-  oauth_token: z.string().optional(),
-  key: z.string().optional(),
-  uploadType: z.string().optional(),
-  upload_protocol: z.string().optional(),
+  callback: z.string().max(4096).optional(),
+  access_token: z.string().max(4096).optional(),
+  oauth_token: z.string().max(4096).optional(),
+  key: z.string().max(4096).optional(),
+  uploadType: z.string().max(64).optional(),
+  upload_protocol: z.string().max(64).optional(),
   "$.xgafv": z.enum(["1", "2"]).optional(),
 };
 
 const query = (extra: z.ZodRawShape = {}): z.ZodOptional<z.ZodObject<z.ZodRawShape>> =>
   z.object({ ...commonQuery, ...extra }).strict().optional();
 
-const clientOperationId = { clientOperationId: z.string().optional() };
-const pageQuery = { maxResults: z.number().int().nonnegative().optional(), pageToken: z.string().optional() };
+const clientOperationId = { clientOperationId: z.string().max(255).optional() };
+const pageQuery = {
+  maxResults: z.number().int().nonnegative().optional(),
+  pageToken: z.string().max(4096).optional(),
+};
 
 const projectParam = z.string().min(1).max(255).describe("Google Cloud project id or number");
 const locationParam = z.string().min(1).max(255).describe("Resource location, e.g. global");
@@ -118,11 +118,11 @@ const resourceParam = z
 
 const managedZoneBody = z
   .object({
-    name: z.string().optional(),
-    dnsName: z.string().optional(),
-    description: z.string().optional(),
+    name: z.string().max(255).optional(),
+    dnsName: z.string().max(255).optional(),
+    description: z.string().max(1024).optional(),
     visibility: z.enum(["PUBLIC", "PRIVATE"]).optional(),
-    labels: z.record(z.string()).optional(),
+    labels: z.record(z.string().max(1024)).optional(),
     dnssecConfig: z
       .object({
         state: z.enum(["OFF", "ON", "TRANSFER"]).optional(),
@@ -135,43 +135,43 @@ const managedZoneBody = z
 
 const changeBody = z
   .object({
-    additions: z.array(z.record(z.unknown())).optional(),
-    deletions: z.array(z.record(z.unknown())).optional(),
+    additions: z.array(z.record(z.unknown())).max(512).optional(),
+    deletions: z.array(z.record(z.unknown())).max(512).optional(),
   })
   .strict();
 
 const rrsetBody = z
   .object({
-    name: z.string().optional(),
-    type: z.string().optional(),
+    name: z.string().max(2048).optional(),
+    type: z.string().max(64).optional(),
     ttl: z.number().int().nonnegative().optional(),
-    rrdatas: z.array(z.string()).optional(),
+    rrdatas: z.array(z.string().max(4096)).max(512).optional(),
   })
   .strict();
 
 const policyBody = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
+    name: z.string().max(255).optional(),
+    description: z.string().max(1024).optional(),
     enableLogging: z.boolean().optional(),
     enableInboundForwarding: z.boolean().optional(),
-    networks: z.array(z.record(z.unknown())).optional(),
+    networks: z.array(z.record(z.unknown())).max(512).optional(),
   })
   .strict();
 
 const responsePolicyBody = z
   .object({
-    responsePolicyName: z.string().optional(),
-    description: z.string().optional(),
-    labels: z.record(z.string()).optional(),
-    networks: z.array(z.record(z.unknown())).optional(),
+    responsePolicyName: z.string().max(255).optional(),
+    description: z.string().max(1024).optional(),
+    labels: z.record(z.string().max(1024)).optional(),
+    networks: z.array(z.record(z.unknown())).max(512).optional(),
   })
   .strict();
 
 const responsePolicyRuleBody = z
   .object({
-    ruleName: z.string().optional(),
-    dnsName: z.string().optional(),
+    ruleName: z.string().max(255).optional(),
+    dnsName: z.string().max(255).optional(),
     behavior: z.enum(["BEHAVIOR_UNSPECIFIED", "BYPASS_RESPONSE_POLICY"]).optional(),
     localData: z.record(z.unknown()).optional(),
   })
@@ -180,7 +180,7 @@ const responsePolicyRuleBody = z
 const iamPolicyBody = z
   .object({
     policy: z.record(z.unknown()).optional(),
-    updateMask: z.string().optional(),
+    updateMask: z.string().max(1024).optional(),
   })
   .strict();
 
@@ -194,7 +194,7 @@ const getIamPolicyBody = z
   .strict();
 
 const testIamPermissionsBody = z
-  .object({ permissions: z.array(z.string()).optional() })
+  .object({ permissions: z.array(z.string().max(255)).max(512).optional() })
   .strict();
 
 interface ToolSpec {
@@ -220,7 +220,9 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     method: "GET",
     path: P,
     operationId: "dns.projects.get",
-    schema: z.object({ project: projectParam, location: locationParam, query: query(clientOperationId) }).strict(),
+    schema: z
+      .object({ project: projectParam, location: locationParam, query: query(clientOperationId) })
+      .strict(),
     run: (client, input) =>
       client.getProject(pathString(input.project), pathString(input.location), callOptions(input)),
   },
@@ -234,7 +236,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
       .object({
         project: projectParam,
         location: locationParam,
-        query: query({ ...pageQuery, dnsName: z.string().optional() }),
+        query: query({ ...pageQuery, dnsName: z.string().max(255).optional() }),
       })
       .strict(),
     run: (client, input) =>
@@ -368,7 +370,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         query: query({
           ...pageQuery,
           sortBy: z.enum(["CHANGE_SEQUENCE"]).optional(),
-          sortOrder: z.string().optional(),
+          sortOrder: z.string().max(64).optional(),
         }),
       })
       .strict(),
@@ -439,7 +441,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         project: projectParam,
         location: locationParam,
         managedZone: zoneParam,
-        query: query({ ...pageQuery, digestType: z.string().optional() }),
+        query: query({ ...pageQuery, digestType: z.string().max(64).optional() }),
       })
       .strict(),
     run: (client, input) =>
@@ -462,7 +464,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         location: locationParam,
         managedZone: zoneParam,
         dnsKeyId: z.string().min(1).max(255).describe("DNSSEC key identifier"),
-        query: query({ ...clientOperationId, digestType: z.string().optional() }),
+        query: query({ ...clientOperationId, digestType: z.string().max(64).optional() }),
       })
       .strict(),
     run: (client, input) =>
@@ -533,8 +535,8 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         managedZone: zoneParam,
         query: query({
           ...pageQuery,
-          name: z.string().optional(),
-          type: z.string().optional(),
+          name: z.string().max(2048).optional(),
+          type: z.string().max(64).optional(),
         }),
       })
       .strict(),
@@ -656,9 +658,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     method: "GET",
     path: `${P}/policies`,
     operationId: "dns.policies.list",
-    schema: z
-      .object({ project: projectParam, location: locationParam, query: query(pageQuery) })
-      .strict(),
+    schema: z.object({ project: projectParam, location: locationParam, query: query(pageQuery) }).strict(),
     run: (client, input) =>
       client.listPolicies(pathString(input.project), pathString(input.location), callOptions(input)),
   },
@@ -782,9 +782,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     method: "GET",
     path: `${P}/responsePolicies`,
     operationId: "dns.responsePolicies.list",
-    schema: z
-      .object({ project: projectParam, location: locationParam, query: query(pageQuery) })
-      .strict(),
+    schema: z.object({ project: projectParam, location: locationParam, query: query(pageQuery) }).strict(),
     run: (client, input) =>
       client.listResponsePolicies(pathString(input.project), pathString(input.location), callOptions(input)),
   },
@@ -1107,9 +1105,16 @@ function toTool(client: CloudDnsClient, spec: ToolSpec): McpTool {
     operationId: spec.operationId,
     inputSchema: spec.schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      const parsed = spec.schema.safeParse(input);
+      let safeInput: unknown;
+      try {
+        assertSafeInput(input);
+        safeInput = sanitizeJson(input);
+      } catch (error) {
+        return errorResult(error);
+      }
+      const parsed = spec.schema.safeParse(safeInput);
       if (!parsed.success) {
-        return errorResult(new Error(parsed.error.message));
+        return errorResult(new Error(parsed.error.message.slice(0, 500)));
       }
       try {
         return textResult(await spec.run(client, parsed.data as JsonObject));

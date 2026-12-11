@@ -3,7 +3,19 @@
  * (`apisguru-apis-googleapis.com-dns-v2-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted input passes through the hardened helpers in `./security`.
  */
+import {
+  assertSafeInput,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -66,81 +78,62 @@ export interface Project extends JsonObject {
   readonly id?: string;
   readonly kind?: string;
   readonly number?: string;
-  readonly quota?: JsonObject;
 }
 
 /** A Cloud DNS managed zone. */
 export interface ManagedZone extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly name?: string;
   readonly dnsName?: string;
-  readonly description?: string;
   readonly visibility?: "PUBLIC" | "PRIVATE";
 }
 
 /** A set of record additions and deletions applied atomically. */
 export interface Change extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly status?: "PENDING" | "DONE";
-  readonly isServing?: boolean;
-  readonly startTime?: string;
   readonly additions?: readonly ResourceRecordSet[];
   readonly deletions?: readonly ResourceRecordSet[];
 }
 
 /** A unit of data returned by the DNS servers. */
 export interface ResourceRecordSet extends JsonObject {
-  readonly kind?: string;
   readonly name?: string;
   readonly type?: string;
   readonly ttl?: number;
   readonly rrdatas?: readonly string[];
-  readonly signatureRrdatas?: readonly string[];
 }
 
 /** A DNSSEC key pair. */
 export interface DnsKey extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly algorithm?: string;
   readonly keyTag?: number;
-  readonly keyLength?: number;
-  readonly isActive?: boolean;
   readonly type?: "KEY_SIGNING" | "ZONE_SIGNING";
 }
 
 /** An asynchronous mutation record. */
 export interface Operation extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly status?: "PENDING" | "DONE";
   readonly type?: string;
-  readonly startTime?: string;
-  readonly user?: string;
 }
 
 /** A DNS policy applied to VPC networks. */
 export interface Policy extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly name?: string;
-  readonly description?: string;
   readonly enableLogging?: boolean;
 }
 
 /** A response policy applied to VPC networks. */
 export interface ResponsePolicy extends JsonObject {
   readonly id?: string;
-  readonly kind?: string;
   readonly responsePolicyName?: string;
-  readonly description?: string;
 }
 
 /** A selector applied to matching DNS queries. */
 export interface ResponsePolicyRule extends JsonObject {
-  readonly kind?: string;
   readonly ruleName?: string;
   readonly dnsName?: string;
   readonly behavior?: "BEHAVIOR_UNSPECIFIED" | "BYPASS_RESPONSE_POLICY";
@@ -157,7 +150,6 @@ export interface GoogleIamV1Policy extends JsonObject {
 export interface ListResponse extends JsonObject {
   readonly kind?: string;
   readonly nextPageToken?: string;
-  readonly header?: JsonObject;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -233,33 +225,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   },
 ];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/** Encode a path parameter while keeping deep resource names and blocking traversal. */
-function sanitizePathParam(value: string | number): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (/[\\\u0000-\u001f]/.test(raw) || /%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  const segments = raw.split("/");
-  const encoded: string[] = [];
-  for (const segment of segments) {
-    if (segment.length === 0 || segment === "." || segment === "..") {
-      throw new Error(`Unsafe path parameter: ${raw}`);
-    }
-    encoded.push(encodeURIComponent(segment));
-  }
-  return encoded.join("/");
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -274,7 +239,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.length);
     }
     return text;
   }
@@ -295,26 +260,31 @@ export class CloudDnsClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly apiKey: string | undefined;
+  private readonly token: string | undefined;
 
   constructor(options: ClientOptions & AuthOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? {};
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const headers: Record<string, string> = { ...(options.headers ?? {}) };
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.apiKey = options.apiKey;
+    this.token = options.token;
     if (options.token) {
-      this.headers = { ...this.headers, Authorization: `Bearer ${options.token}` };
+      headers["Authorization"] = `Bearer ${options.token}`;
     }
+    this.headers = headers;
+  }
+
+  /** Every credential this client knows, for redaction of error text. */
+  private secrets(): readonly (string | undefined)[] {
+    return [this.apiKey, this.token];
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: PathParams = {}, query?: QueryMap): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = parseBaseUrl(this.baseUrl);
     const resolved = path.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -324,19 +294,100 @@ export class CloudDnsClient {
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    let url: URL;
+    try {
+      url = new URL(`${base.origin}${basePath}${relative}`);
+    } catch {
+      throw new Error("Malformed request URL");
+    }
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (this.apiKey) {
-      url.searchParams.set("key", this.apiKey);
+      url.searchParams.set("key", sanitizeQueryValue(this.apiKey));
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(value));
       }
     }
     return url;
+  }
+
+  /** Serialise a request body after rejecting pollution keys and deep nesting. */
+  private serializeBody(body: JsonObject): string {
+    assertSafeInput(body);
+    return JSON.stringify(sanitizeJson(body));
+  }
+
+  private async call<T>(
+    method: string,
+    path: string,
+    pathParams: PathParams,
+    options: RequestOptions
+  ): Promise<T> {
+    const url = this.buildUrl(path, pathParams, options.query);
+    const payload = options.body === undefined ? undefined : this.serializeBody(options.body);
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        const init: RequestInit = { method, headers, signal: controller.signal };
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+          init.body = payload;
+        }
+
+        const response = await this.fetchFn(url, init);
+        const text = await response.text();
+        const parsed = parseBody(text, response.ok);
+
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response, attempt));
+          continue;
+        }
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        lastError = error;
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message, this.secrets()));
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+
+    if (lastError instanceof Error) {
+      throw new Error(redactSecrets(lastError.message, this.secrets()));
+    }
+    throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 
   /** `GET /dns/v2/projects/{project}/locations/{location}` */
@@ -387,12 +438,7 @@ export class CloudDnsClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "PATCH",
-      MZ1,
-      { project, location, managedZone },
-      { ...options, body }
-    );
+    return this.call<Operation>("PATCH", MZ1, { project, location, managedZone }, { ...options, body });
   }
 
   /** `PUT /dns/v2/projects/{project}/locations/{location}/managedZones/{managedZone}` */
@@ -413,12 +459,7 @@ export class CloudDnsClient {
     managedZone: string,
     options: RequestOptions = {}
   ): Promise<ListResponse> {
-    return this.call<ListResponse>(
-      "GET",
-      `${MZ1}/changes`,
-      { project, location, managedZone },
-      options
-    );
+    return this.call<ListResponse>("GET", `${MZ1}/changes`, { project, location, managedZone }, options);
   }
 
   /** `POST .../managedZones/{managedZone}/changes` */
@@ -429,12 +470,7 @@ export class CloudDnsClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<Change> {
-    return this.call<Change>(
-      "POST",
-      `${MZ1}/changes`,
-      { project, location, managedZone },
-      { ...options, body }
-    );
+    return this.call<Change>("POST", `${MZ1}/changes`, { project, location, managedZone }, { ...options, body });
   }
 
   /** `GET .../managedZones/{managedZone}/changes/{changeId}` */
@@ -460,12 +496,7 @@ export class CloudDnsClient {
     managedZone: string,
     options: RequestOptions = {}
   ): Promise<ListResponse> {
-    return this.call<ListResponse>(
-      "GET",
-      `${MZ1}/dnsKeys`,
-      { project, location, managedZone },
-      options
-    );
+    return this.call<ListResponse>("GET", `${MZ1}/dnsKeys`, { project, location, managedZone }, options);
   }
 
   /** `GET .../managedZones/{managedZone}/dnsKeys/{dnsKeyId}` */
@@ -491,12 +522,7 @@ export class CloudDnsClient {
     managedZone: string,
     options: RequestOptions = {}
   ): Promise<ListResponse> {
-    return this.call<ListResponse>(
-      "GET",
-      `${MZ1}/operations`,
-      { project, location, managedZone },
-      options
-    );
+    return this.call<ListResponse>("GET", `${MZ1}/operations`, { project, location, managedZone }, options);
   }
 
   /** `GET .../managedZones/{managedZone}/operations/{operation}` */
@@ -522,12 +548,7 @@ export class CloudDnsClient {
     managedZone: string,
     options: RequestOptions = {}
   ): Promise<ListResponse> {
-    return this.call<ListResponse>(
-      "GET",
-      `${MZ1}/rrsets`,
-      { project, location, managedZone },
-      options
-    );
+    return this.call<ListResponse>("GET", `${MZ1}/rrsets`, { project, location, managedZone }, options);
   }
 
   /** `POST .../managedZones/{managedZone}/rrsets` */
@@ -717,12 +738,7 @@ export class CloudDnsClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PATCH",
-      RP1,
-      { project, location, responsePolicy },
-      { ...options, body }
-    );
+    return this.call<JsonObject>("PATCH", RP1, { project, location, responsePolicy }, { ...options, body });
   }
 
   /** `PUT /dns/v2/projects/{project}/locations/{location}/responsePolicies/{responsePolicy}` */
@@ -733,12 +749,7 @@ export class CloudDnsClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
-      "PUT",
-      RP1,
-      { project, location, responsePolicy },
-      { ...options, body }
-    );
+    return this.call<JsonObject>("PUT", RP1, { project, location, responsePolicy }, { ...options, body });
   }
 
   /** `GET .../responsePolicies/{responsePolicy}/rules` */
@@ -865,74 +876,6 @@ export class CloudDnsClient {
       { resource },
       { ...options, body }
     );
-  }
-
-  private async call<T>(
-    method: string,
-    path: string,
-    pathParams: PathParams,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, pathParams, options.query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (options.body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(options.body);
-        }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
