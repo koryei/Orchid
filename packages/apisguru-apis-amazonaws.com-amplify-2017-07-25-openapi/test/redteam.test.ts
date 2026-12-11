@@ -15,6 +15,7 @@ import {
   TokenRefresher,
   assertBoundedInput,
   assertSafeHeader,
+  collectSecrets,
   redactSecrets,
   sanitizePayload,
   scrubSecrets,
@@ -230,6 +231,31 @@ describe("redteam: credential leakage and refresh races", () => {
     expect(apiError.status).toBe(401);
     expect(scrubSecrets(`failed ${secret}`, [secret])).not.toContain("s3cr3t-token-value-123456");
     expect(redactSecrets({ token: secret }, [secret])).toEqual({ token: "[redacted]" });
+  });
+
+  test("redacts the token embedded in a Bearer authorization header", async () => {
+    const token = "rotated-token-abcdef123456";
+    const { fetch } = mockFetch(() =>
+      json({ message: `denied for ${token}`, token }, 401)
+    );
+    const client = new AmplifyClient({
+      fetch,
+      headers: { Authorization: `Bearer ${token}` },
+      maxRetries: 0,
+    });
+
+    let caught: unknown;
+    try {
+      await client.getApp("d1abcdefghijkl");
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AmplifyApiError);
+    const apiError = caught as AmplifyApiError;
+    expect(apiError.message).not.toContain(token);
+    expect(JSON.stringify(apiError.body)).not.toContain(token);
+    expect(collectSecrets([["Authorization", `Bearer ${token}`]])).toContain(token);
   });
 
   test("concurrent refreshes share exactly one exchange", async () => {

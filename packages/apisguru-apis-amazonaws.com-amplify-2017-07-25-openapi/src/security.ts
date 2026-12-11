@@ -74,12 +74,26 @@ export function redactSecrets(
   return value;
 }
 
-/** Collects the credential values present in a set of header pairs. */
+/**
+ * Collects the credential values present in a set of header pairs.
+ *
+ * The whole header value is a secret, and so is the credential inside a
+ * `Bearer <token>` value: an upstream body that echoes only the token must not
+ * survive redaction just because the header also carried the scheme.
+ */
 export function collectSecrets(headers: Iterable<[string, string]>): string[] {
   const secrets: string[] = [];
   for (const [name, value] of headers) {
-    if (isSecretKey(name) && value.length >= 4) {
+    if (!isSecretKey(name)) {
+      continue;
+    }
+    if (value.length >= 4) {
       secrets.push(value);
+    }
+    const bearer = /^\s*bearer\s+(\S+)\s*$/i.exec(value);
+    const token = bearer?.[1];
+    if (token !== undefined && token.length >= 4 && !secrets.includes(token)) {
+      secrets.push(token);
     }
   }
   return secrets;
