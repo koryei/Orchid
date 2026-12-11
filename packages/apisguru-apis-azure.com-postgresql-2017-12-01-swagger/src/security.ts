@@ -20,9 +20,13 @@ export const MAX_STRING_LENGTH = 1_048_576;
 /** Maximum accepted path parameter length. */
 export const MAX_PATH_PARAM_LENGTH = 512;
 
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CTRL = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
+
+function fail(message: string): never {
+  throw new Error(message);
+}
 
 /**
  * Validate an HTTP header name against the RFC 9110 token grammar.
@@ -31,10 +35,7 @@ const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
  * @returns The validated header name.
  */
 export function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
+  return HEADER_NAME.test(name) ? name : fail("Invalid header name");
 }
 
 /**
@@ -44,10 +45,7 @@ export function sanitizeHeaderName(name: string): string {
  * @returns The validated header value.
  */
 export function sanitizeHeaderValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in header value");
-  }
-  return value;
+  return CTRL.test(value) ? fail("Invalid control character in header value") : value;
 }
 
 /**
@@ -83,16 +81,11 @@ export function decodeRepeated(raw: string): string {
 export function sanitizePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length > MAX_PATH_PARAM_LENGTH) {
-    throw new Error("Unsafe path parameter: value too long");
+    fail("Unsafe path parameter");
   }
   const decoded = decodeRepeated(raw);
-  if (
-    CONTROL_CHARS.test(decoded) ||
-    decoded.includes("..") ||
-    decoded.includes("://") ||
-    /[/\\?#@:]/.test(decoded)
-  ) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (CTRL.test(decoded) || decoded.includes("..") || decoded.includes("://") || /[/\\?#@:]/.test(decoded)) {
+    fail("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
@@ -105,12 +98,9 @@ export function sanitizePathParam(value: string | number | boolean): string {
  */
 export function sanitizeQueryKey(key: string): string {
   if (FORBIDDEN_KEYS.has(key)) {
-    throw new Error(`Forbidden query parameter: ${key}`);
+    fail("Forbidden query parameter");
   }
-  if (!QUERY_KEY.test(key)) {
-    throw new Error(`Invalid query parameter name: ${key}`);
-  }
-  return key;
+  return QUERY_KEY.test(key) ? key : fail("Invalid query parameter name");
 }
 
 /**
@@ -120,17 +110,29 @@ export function sanitizeQueryKey(key: string): string {
  * @returns The validated value.
  */
 export function sanitizeQueryValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in query value");
+  if (CTRL.test(value)) {
+    fail("Invalid control character in query value");
   }
-  if (value.length > MAX_STRING_LENGTH) {
-    throw new Error("Query value too long");
-  }
-  return value;
+  return value.length > MAX_STRING_LENGTH ? fail("Query value too long") : value;
 }
 
-interface WalkState {
+/** Shared traversal counters for one walk. */
+interface Budget {
   nodes: number;
+}
+
+function guard(value: unknown, depth: number, budget: Budget): boolean {
+  if (depth > MAX_JSON_DEPTH) {
+    fail("nesting exceeds limit");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_JSON_NODES) {
+    fail("node limit exceeded");
+  }
+  if (typeof value === "string" && value.length > MAX_STRING_LENGTH) {
+    fail("string exceeds length limit");
+  }
+  return value !== null && typeof value === "object";
 }
 
 /**
@@ -139,35 +141,22 @@ interface WalkState {
  *
  * @param value - Arbitrary JSON-compatible value.
  * @param depth - Current recursion depth (internal).
- * @param state - Shared traversal counters (internal).
+ * @param budget - Shared traversal counters (internal).
  * @returns A sanitized copy safe to serialize.
  */
-export function sanitizeJsonValue(value: unknown, depth = 0, state: WalkState = { nodes: 0 }): unknown {
-  if (depth > MAX_JSON_DEPTH) {
-    throw new Error("JSON payload nesting exceeds limit");
-  }
-  state.nodes += 1;
-  if (state.nodes > MAX_JSON_NODES) {
-    throw new Error("JSON payload exceeds node limit");
-  }
-  if (typeof value === "string") {
-    if (value.length > MAX_STRING_LENGTH) {
-      throw new Error("JSON string value exceeds length limit");
-    }
-    return value;
-  }
-  if (value === null || typeof value !== "object") {
+export function sanitizeJsonValue(value: unknown, depth = 0, budget: Budget = { nodes: 0 }): unknown {
+  if (!guard(value, depth, budget)) {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeJsonValue(item, depth + 1, state));
+    return value.map((item) => sanitizeJsonValue(item, depth + 1, budget));
   }
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-  for (const [key, item] of Object.entries(value)) {
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     if (FORBIDDEN_KEYS.has(key)) {
-      throw new Error(`Forbidden JSON key: ${key}`);
+      fail("Forbidden JSON key");
     }
-    out[key] = sanitizeJsonValue(item, depth + 1, state);
+    out[key] = sanitizeJsonValue(item, depth + 1, budget);
   }
   return out;
 }
@@ -180,28 +169,16 @@ export function sanitizeJsonValue(value: unknown, depth = 0, state: WalkState = 
  */
 export function assertSafeInput(input: unknown): void {
   const seen = new Set<object>();
-  let nodes = 0;
+  const budget: Budget = { nodes: 0 };
   const walk = (value: unknown, depth: number): void => {
-    if (depth > MAX_JSON_DEPTH) {
-      throw new Error("Input nesting exceeds limit");
-    }
-    nodes += 1;
-    if (nodes > MAX_JSON_NODES) {
-      throw new Error("Input exceeds node limit");
-    }
-    if (typeof value === "string") {
-      if (value.length > MAX_STRING_LENGTH) {
-        throw new Error("Input string exceeds length limit");
-      }
+    if (!guard(value, depth, budget)) {
       return;
     }
-    if (value === null || typeof value !== "object") {
-      return;
+    const node = value as object;
+    if (seen.has(node)) {
+      fail("Cyclic input rejected");
     }
-    if (seen.has(value)) {
-      throw new Error("Cyclic input rejected");
-    }
-    seen.add(value);
+    seen.add(node);
     if (Array.isArray(value)) {
       for (const item of value) {
         walk(item, depth + 1);
@@ -210,12 +187,12 @@ export function assertSafeInput(input: unknown): void {
       const record = value as Record<string, unknown>;
       for (const key of Object.keys(record)) {
         if (FORBIDDEN_KEYS.has(key)) {
-          throw new Error(`Forbidden input key: ${key}`);
+          fail("Forbidden JSON key");
         }
         walk(record[key], depth + 1);
       }
     }
-    seen.delete(value);
+    seen.delete(node);
   };
   walk(input, 0);
 }
@@ -229,10 +206,10 @@ export function assertSafeInput(input: unknown): void {
 export function parseBaseUrl(raw: string): URL {
   const base = new URL(raw);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
+    fail(`Unsupported protocol: ${base.protocol}`);
   }
   if (base.username.length > 0 || base.password.length > 0) {
-    throw new Error("Base URL must not embed credentials");
+    fail("Base URL must not embed credentials");
   }
   return base;
 }
@@ -246,14 +223,14 @@ export function parseBaseUrl(raw: string): URL {
 export function assertSafePathTemplate(template: string): string {
   if (
     template.length === 0 ||
-    CONTROL_CHARS.test(template) ||
+    CTRL.test(template) ||
     template.includes("\\") ||
     template.includes("://") ||
     template.includes("//") ||
     /[?#@]/.test(template) ||
     template.split("/").some((segment) => segment === ".." || segment === ".")
   ) {
-    throw new Error(`Unsafe path template: ${template}`);
+    fail("Unsafe path template");
   }
   return template;
 }

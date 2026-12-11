@@ -27,153 +27,44 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const P = "/providers/Microsoft.DBforPostgreSQL";
+const S = `/subscriptions/{subscriptionId}${P}`;
+const G = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${P}`;
+const V = `${G}/servers/{serverName}`;
+
+const op = (method: string, path: string, operationId: string): EndpointSpec => ({ method, path, operationId });
+
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/Microsoft.DBforPostgreSQL/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/checkNameAvailability",
-    operationId: "CheckNameAvailability_Execute",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/locations/{locationName}/performanceTiers",
-    operationId: "LocationBasedPerformanceTier_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforPostgreSQL/servers",
-    operationId: "Servers_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers",
-    operationId: "Servers_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}",
-    operationId: "Servers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/Replicas",
-    operationId: "Replicas_ListByServer",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations",
-    operationId: "Configurations_ListByServer",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/configurations/{configurationName}",
-    operationId: "Configurations_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases",
-    operationId: "Databases_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/databases/{databaseName}",
-    operationId: "Databases_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules",
-    operationId: "FirewallRules_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/logFiles",
-    operationId: "LogFiles_ListByServer",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/restart",
-    operationId: "Servers_Restart",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-    operationId: "ServerSecurityAlertPolicies_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}",
-    operationId: "ServerSecurityAlertPolicies_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/virtualNetworkRules",
-    operationId: "VirtualNetworkRules_ListByServer",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforPostgreSQL/servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_CreateOrUpdate",
-  },
+  op("GET", `${P}/operations`, "Operations_List"),
+  op("POST", `${S}/checkNameAvailability`, "CheckNameAvailability_Execute"),
+  op("GET", `${S}/locations/{locationName}/performanceTiers`, "LocationBasedPerformanceTier_List"),
+  op("GET", `${S}/servers`, "Servers_List"),
+  op("GET", `${G}/servers`, "Servers_ListByResourceGroup"),
+  op("DELETE", V, "Servers_Delete"),
+  op("GET", V, "Servers_Get"),
+  op("PATCH", V, "Servers_Update"),
+  op("PUT", V, "Servers_Create"),
+  op("GET", `${V}/Replicas`, "Replicas_ListByServer"),
+  op("GET", `${V}/configurations`, "Configurations_ListByServer"),
+  op("GET", `${V}/configurations/{configurationName}`, "Configurations_Get"),
+  op("PUT", `${V}/configurations/{configurationName}`, "Configurations_CreateOrUpdate"),
+  op("GET", `${V}/databases`, "Databases_ListByServer"),
+  op("DELETE", `${V}/databases/{databaseName}`, "Databases_Delete"),
+  op("GET", `${V}/databases/{databaseName}`, "Databases_Get"),
+  op("PUT", `${V}/databases/{databaseName}`, "Databases_CreateOrUpdate"),
+  op("GET", `${V}/firewallRules`, "FirewallRules_ListByServer"),
+  op("DELETE", `${V}/firewallRules/{firewallRuleName}`, "FirewallRules_Delete"),
+  op("GET", `${V}/firewallRules/{firewallRuleName}`, "FirewallRules_Get"),
+  op("PUT", `${V}/firewallRules/{firewallRuleName}`, "FirewallRules_CreateOrUpdate"),
+  op("GET", `${V}/logFiles`, "LogFiles_ListByServer"),
+  op("POST", `${V}/restart`, "Servers_Restart"),
+  op("GET", `${V}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_Get"),
+  op("PUT", `${V}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_CreateOrUpdate"),
+  op("GET", `${V}/virtualNetworkRules`, "VirtualNetworkRules_ListByServer"),
+  op("DELETE", `${V}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Delete"),
+  op("GET", `${V}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Get"),
+  op("PUT", `${V}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_CreateOrUpdate"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -521,19 +412,9 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-12-01";
-const DEFAULT_MAX_RESPONSE_BYTES = 8_388_608;
-const PROVIDER_PATH = "/providers/Microsoft.DBforPostgreSQL";
-const SUBSCRIPTION_PATH = `/subscriptions/{subscriptionId}${PROVIDER_PATH}`;
-const SERVER_PATH = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${PROVIDER_PATH}/servers/{serverName}`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE = /^(429|50[23]|504)$/;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
@@ -570,15 +451,15 @@ export class OrchidClient {
   private tokenInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? "2017-12-01";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    this.maxResponseBytes = options.maxResponseBytes ?? 8_388_608;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -596,28 +477,20 @@ export class OrchidClient {
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = parseBaseUrl(this.baseUrl);
-    const template = assertSafePathTemplate(pathTemplate);
-    const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      if (!/^[A-Za-z][A-Za-z0-9]*$/.test(key)) {
-        throw new Error("Invalid path parameter name");
-      }
+    const basePath = base.pathname.replace(/\/+$/, "");
+    const resolved = assertSafePathTemplate(pathTemplate).replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
-    if (resolved.includes("{") || resolved.includes("}")) {
+    if (/[{}]/.test(resolved)) {
       throw new Error("Unresolved path parameter");
     }
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin || url.host !== base.host) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (!url.pathname.startsWith(`${basePath}/`) && url.pathname !== basePath) {
-      throw new Error("URL path escaped the configured base path (SSRF blocked)");
+    const url = new URL(`${base.origin}${basePath}${resolved.startsWith("/") ? "" : "/"}${resolved}`);
+    if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
+      throw new Error("URL escaped the configured origin (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -629,7 +502,7 @@ export class OrchidClient {
 
   /** `GET /providers/Microsoft.DBforPostgreSQL/operations` — list provider operations. */
   async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", `${PROVIDER_PATH}/operations`, {}, undefined, options);
+    return this.request<OperationListResult>("GET", `${P}/operations`, {}, undefined, options);
   }
 
   /** `POST .../checkNameAvailability` — check resource name availability. */
@@ -637,20 +510,14 @@ export class OrchidClient {
     body: NameAvailabilityRequest,
     options: RequestOptions = {}
   ): Promise<NameAvailability> {
-    return this.request<NameAvailability>(
-      "POST",
-      `${SUBSCRIPTION_PATH}/checkNameAvailability`,
-      {},
-      body,
-      options
-    );
+    return this.request<NameAvailability>("POST", `${S}/checkNameAvailability`, {}, body, options);
   }
 
   /** `GET .../locations/{locationName}/performanceTiers` — performance tiers at a location. */
   async listPerformanceTiers(locationName: string, options: RequestOptions = {}): Promise<PerformanceTierListResult> {
     return this.request<PerformanceTierListResult>(
       "GET",
-      `${SUBSCRIPTION_PATH}/locations/{locationName}/performanceTiers`,
+      `${S}/locations/{locationName}/performanceTiers`,
       { locationName },
       undefined,
       options
@@ -659,28 +526,22 @@ export class OrchidClient {
 
   /** `GET .../providers/Microsoft.DBforPostgreSQL/servers` — all servers in the subscription. */
   async listServers(options: RequestOptions = {}): Promise<ServerListResult> {
-    return this.request<ServerListResult>("GET", `${SUBSCRIPTION_PATH}/servers`, {}, undefined, options);
+    return this.request<ServerListResult>("GET", `${S}/servers`, {}, undefined, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../servers` — servers in one resource group. */
   async listByResourceGroup(resourceGroupName: string, options: RequestOptions = {}): Promise<ServerListResult> {
-    return this.request<ServerListResult>(
-      "GET",
-      `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${PROVIDER_PATH}/servers`,
-      { resourceGroupName },
-      undefined,
-      options
-    );
+    return this.request<ServerListResult>("GET", `${G}/servers`, { resourceGroupName }, undefined, options);
   }
 
   /** `GET .../servers/{serverName}` — information about a server. */
   async getServer(params: ServerParams, options: RequestOptions = {}): Promise<Server> {
-    return this.request<Server>("GET", SERVER_PATH, { ...params }, undefined, options);
+    return this.srv<Server>("GET", "", params, undefined, options);
   }
 
   /** `PUT .../servers/{serverName}` — create or overwrite a server (long running). */
   async createServer(params: ServerParams, body: ServerForCreate, options: RequestOptions = {}): Promise<Server> {
-    return this.request<Server>("PUT", SERVER_PATH, { ...params }, body, options);
+    return this.srv<Server>("PUT", "", params, body, options);
   }
 
   /** `PATCH .../servers/{serverName}` — update an existing server (long running). */
@@ -689,44 +550,32 @@ export class OrchidClient {
     body: ServerUpdateParameters,
     options: RequestOptions = {}
   ): Promise<Server> {
-    return this.request<Server>("PATCH", SERVER_PATH, { ...params }, body, options);
+    return this.srv<Server>("PATCH", "", params, body, options);
   }
 
   /** `DELETE .../servers/{serverName}` — delete a server (long running). */
   async deleteServer(params: ServerParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", SERVER_PATH, { ...params }, undefined, options);
+    await this.srv<unknown>("DELETE", "", params, undefined, options);
   }
 
   /** `POST .../servers/{serverName}/restart` — restart a server (long running). */
   async restartServer(params: ServerParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${SERVER_PATH}/restart`, { ...params }, undefined, options);
+    await this.srv<unknown>("POST", "/restart", params, undefined, options);
   }
 
   /** `GET .../servers/{serverName}/Replicas` — replicas of a server. */
   async listReplicas(params: ServerParams, options: RequestOptions = {}): Promise<ServerListResult> {
-    return this.request<ServerListResult>("GET", `${SERVER_PATH}/Replicas`, { ...params }, undefined, options);
+    return this.srv<ServerListResult>("GET", "/Replicas", params, undefined, options);
   }
 
   /** `GET .../servers/{serverName}/configurations` — configurations of a server. */
   async listConfigurations(params: ServerParams, options: RequestOptions = {}): Promise<ConfigurationListResult> {
-    return this.request<ConfigurationListResult>(
-      "GET",
-      `${SERVER_PATH}/configurations`,
-      { ...params },
-      undefined,
-      options
-    );
+    return this.srv<ConfigurationListResult>("GET", "/configurations", params, undefined, options);
   }
 
   /** `GET .../configurations/{configurationName}` — one server configuration. */
   async getConfiguration(params: ServerChildParams, options: RequestOptions = {}): Promise<Configuration> {
-    return this.request<Configuration>(
-      "GET",
-      `${SERVER_PATH}/configurations/{configurationName}`,
-      { ...params, configurationName: params.childName },
-      undefined,
-      options
-    );
+    return this.child<Configuration>("GET", "configurations", "configurationName", params, undefined, options);
   }
 
   /** `PUT .../configurations/{configurationName}` — update a server configuration (long running). */
@@ -735,29 +584,17 @@ export class OrchidClient {
     body: Configuration,
     options: RequestOptions = {}
   ): Promise<Configuration> {
-    return this.request<Configuration>(
-      "PUT",
-      `${SERVER_PATH}/configurations/{configurationName}`,
-      { ...params, configurationName: params.childName },
-      body,
-      options
-    );
+    return this.child<Configuration>("PUT", "configurations", "configurationName", params, body, options);
   }
 
   /** `GET .../servers/{serverName}/databases` — databases of a server. */
   async listDatabases(params: ServerParams, options: RequestOptions = {}): Promise<DatabaseListResult> {
-    return this.request<DatabaseListResult>("GET", `${SERVER_PATH}/databases`, { ...params }, undefined, options);
+    return this.srv<DatabaseListResult>("GET", "/databases", params, undefined, options);
   }
 
   /** `GET .../databases/{databaseName}` — one database. */
   async getDatabase(params: ServerChildParams, options: RequestOptions = {}): Promise<Database> {
-    return this.request<Database>(
-      "GET",
-      `${SERVER_PATH}/databases/{databaseName}`,
-      { ...params, databaseName: params.childName },
-      undefined,
-      options
-    );
+    return this.child<Database>("GET", "databases", "databaseName", params, undefined, options);
   }
 
   /** `PUT .../databases/{databaseName}` — create or update a database (long running). */
@@ -766,46 +603,22 @@ export class OrchidClient {
     body: Database,
     options: RequestOptions = {}
   ): Promise<Database> {
-    return this.request<Database>(
-      "PUT",
-      `${SERVER_PATH}/databases/{databaseName}`,
-      { ...params, databaseName: params.childName },
-      body,
-      options
-    );
+    return this.child<Database>("PUT", "databases", "databaseName", params, body, options);
   }
 
   /** `DELETE .../databases/{databaseName}` — delete a database (long running). */
   async deleteDatabase(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${SERVER_PATH}/databases/{databaseName}`,
-      { ...params, databaseName: params.childName },
-      undefined,
-      options
-    );
+    await this.child<unknown>("DELETE", "databases", "databaseName", params, undefined, options);
   }
 
   /** `GET .../servers/{serverName}/firewallRules` — firewall rules of a server. */
   async listFirewallRules(params: ServerParams, options: RequestOptions = {}): Promise<FirewallRuleListResult> {
-    return this.request<FirewallRuleListResult>(
-      "GET",
-      `${SERVER_PATH}/firewallRules`,
-      { ...params },
-      undefined,
-      options
-    );
+    return this.srv<FirewallRuleListResult>("GET", "/firewallRules", params, undefined, options);
   }
 
   /** `GET .../firewallRules/{firewallRuleName}` — one firewall rule. */
   async getFirewallRule(params: ServerChildParams, options: RequestOptions = {}): Promise<FirewallRule> {
-    return this.request<FirewallRule>(
-      "GET",
-      `${SERVER_PATH}/firewallRules/{firewallRuleName}`,
-      { ...params, firewallRuleName: params.childName },
-      undefined,
-      options
-    );
+    return this.child<FirewallRule>("GET", "firewallRules", "firewallRuleName", params, undefined, options);
   }
 
   /** `PUT .../firewallRules/{firewallRuleName}` — create or update a firewall rule (long running). */
@@ -814,29 +627,17 @@ export class OrchidClient {
     body: FirewallRule,
     options: RequestOptions = {}
   ): Promise<FirewallRule> {
-    return this.request<FirewallRule>(
-      "PUT",
-      `${SERVER_PATH}/firewallRules/{firewallRuleName}`,
-      { ...params, firewallRuleName: params.childName },
-      body,
-      options
-    );
+    return this.child<FirewallRule>("PUT", "firewallRules", "firewallRuleName", params, body, options);
   }
 
   /** `DELETE .../firewallRules/{firewallRuleName}` — delete a firewall rule (long running). */
   async deleteFirewallRule(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${SERVER_PATH}/firewallRules/{firewallRuleName}`,
-      { ...params, firewallRuleName: params.childName },
-      undefined,
-      options
-    );
+    await this.child<unknown>("DELETE", "firewallRules", "firewallRuleName", params, undefined, options);
   }
 
   /** `GET .../servers/{serverName}/logFiles` — log files of a server. */
   async listLogFiles(params: ServerParams, options: RequestOptions = {}): Promise<LogFileListResult> {
-    return this.request<LogFileListResult>("GET", `${SERVER_PATH}/logFiles`, { ...params }, undefined, options);
+    return this.srv<LogFileListResult>("GET", "/logFiles", params, undefined, options);
   }
 
   /** `GET .../securityAlertPolicies/{securityAlertPolicyName}` — one security alert policy. */
@@ -844,10 +645,11 @@ export class OrchidClient {
     params: ServerChildParams,
     options: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    return this.request<ServerSecurityAlertPolicy>(
+    return this.child<ServerSecurityAlertPolicy>(
       "GET",
-      `${SERVER_PATH}/securityAlertPolicies/{securityAlertPolicyName}`,
-      { ...params, securityAlertPolicyName: params.childName },
+      "securityAlertPolicies",
+      "securityAlertPolicyName",
+      params,
       undefined,
       options
     );
@@ -859,10 +661,11 @@ export class OrchidClient {
     body: ServerSecurityAlertPolicy,
     options: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    return this.request<ServerSecurityAlertPolicy>(
+    return this.child<ServerSecurityAlertPolicy>(
       "PUT",
-      `${SERVER_PATH}/securityAlertPolicies/{securityAlertPolicyName}`,
-      { ...params, securityAlertPolicyName: params.childName },
+      "securityAlertPolicies",
+      "securityAlertPolicyName",
+      params,
       body,
       options
     );
@@ -873,13 +676,7 @@ export class OrchidClient {
     params: ServerParams,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRuleListResult> {
-    return this.request<VirtualNetworkRuleListResult>(
-      "GET",
-      `${SERVER_PATH}/virtualNetworkRules`,
-      { ...params },
-      undefined,
-      options
-    );
+    return this.srv<VirtualNetworkRuleListResult>("GET", "/virtualNetworkRules", params, undefined, options);
   }
 
   /** `GET .../virtualNetworkRules/{virtualNetworkRuleName}` — one virtual network rule. */
@@ -887,13 +684,7 @@ export class OrchidClient {
     params: ServerChildParams,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    return this.request<VirtualNetworkRule>(
-      "GET",
-      `${SERVER_PATH}/virtualNetworkRules/{virtualNetworkRuleName}`,
-      { ...params, virtualNetworkRuleName: params.childName },
-      undefined,
-      options
-    );
+    return this.child<VirtualNetworkRule>("GET", "virtualNetworkRules", "virtualNetworkRuleName", params, undefined, options);
   }
 
   /** `PUT .../virtualNetworkRules/{virtualNetworkRuleName}` — create or update a virtual network rule (long running). */
@@ -902,24 +693,35 @@ export class OrchidClient {
     body: VirtualNetworkRule,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    return this.request<VirtualNetworkRule>(
-      "PUT",
-      `${SERVER_PATH}/virtualNetworkRules/{virtualNetworkRuleName}`,
-      { ...params, virtualNetworkRuleName: params.childName },
-      body,
-      options
-    );
+    return this.child<VirtualNetworkRule>("PUT", "virtualNetworkRules", "virtualNetworkRuleName", params, body, options);
   }
 
   /** `DELETE .../virtualNetworkRules/{virtualNetworkRuleName}` — delete a virtual network rule (long running). */
   async deleteVirtualNetworkRule(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${SERVER_PATH}/virtualNetworkRules/{virtualNetworkRuleName}`,
-      { ...params, virtualNetworkRuleName: params.childName },
-      undefined,
-      options
-    );
+    await this.child<unknown>("DELETE", "virtualNetworkRules", "virtualNetworkRuleName", params, undefined, options);
+  }
+
+  /** Dispatch an operation on `/servers/{serverName}` (plus an optional suffix). */
+  private srv<T>(
+    method: string,
+    suffix: string,
+    params: ServerParams,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.request<T>(method, `${V}${suffix}`, { ...params }, body, options);
+  }
+
+  /** Dispatch an operation on a named child resource of a server. */
+  private child<T>(
+    method: string,
+    segment: string,
+    name: string,
+    params: ServerChildParams,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.request<T>(method, `${V}/${segment}/{${name}}`, { ...params, [name]: params.childName }, body, options);
   }
 
   /**
@@ -935,25 +737,16 @@ export class OrchidClient {
     }
     let pending = this.tokenInFlight;
     if (pending === null) {
-      const created: Promise<string | undefined> = (async () => await source())();
-      this.tokenInFlight = created;
+      pending = (async () => await source())();
+      this.tokenInFlight = pending;
       const clear = (): void => {
-        if (this.tokenInFlight === created) {
+        if (this.tokenInFlight === pending) {
           this.tokenInFlight = null;
         }
       };
-      void created.then(clear, clear);
-      pending = created;
+      void pending.then(clear, clear);
     }
     return await pending;
-  }
-
-  private async readBody(response: Response): Promise<string> {
-    const text = await response.text();
-    if (text.length > this.maxResponseBytes) {
-      throw new ApiError("Response body exceeds size limit", response.status, undefined);
-    }
-    return text;
   }
 
   private async request<T>(
@@ -963,78 +756,56 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    if (!/^[A-Z]+$/.test(method)) {
-      throw new Error("Invalid HTTP method");
-    }
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const url = this.buildUrl(pathTemplate, pathParams, { "api-version": options.apiVersion ?? this.apiVersion });
     let payload: string | undefined;
     if (body !== undefined) {
       assertSafeInput(body);
       payload = JSON.stringify(sanitizeJsonValue(body));
     }
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
+        const headers = new Headers({ Accept: "application/json" });
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
-        headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         const token = await this.resolveToken();
-        if (token !== undefined && token !== "") {
+        if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await this.readBody(response);
+        const text = await response.text();
+        if (text.length > this.maxResponseBytes) {
+          throw new ApiError("Response body exceeds size limit", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (!RETRYABLE.test(String(response.status)) || attempt >= this.maxRetries) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
