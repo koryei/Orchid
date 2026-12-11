@@ -5,6 +5,16 @@
  * AbortController. Requests are signed with AWS Signature V4 by the caller and
  * passed in through the `Authorization` header.
  */
+import {
+  assertBoundedJson,
+  assertSafeHeaders,
+  assertSafePath,
+  assertSafeXmlKey,
+  encodePathParam,
+  isForbiddenKey,
+  redactSecrets,
+  stripInvalidXmlChars,
+} from "./security";
 
 /** Loose object shape used for the XML request payloads. */
 export interface JsonObject {
@@ -59,220 +69,83 @@ export class CloudFrontApiError extends Error {
 /** Default service endpoint. */
 export const DEFAULT_BASE_URL = "https://cloudfront.amazonaws.com";
 
+/** One row of the endpoint table: method, path template and operation id. */
+type EndpointRow = readonly [method: string, path: string, operationId: string];
+
+const ENDPOINT_ROWS: readonly EndpointRow[] = [
+  [
+    "POST",
+    "/2018-11-05/origin-access-identity/cloudfront",
+    "CreateCloudFrontOriginAccessIdentity2018_11_05",
+  ],
+  [
+    "GET",
+    "/2018-11-05/origin-access-identity/cloudfront",
+    "ListCloudFrontOriginAccessIdentities2018_11_05",
+  ],
+  ["POST", "/2018-11-05/distribution", "CreateDistribution2018_11_05"],
+  ["GET", "/2018-11-05/distribution", "ListDistributions2018_11_05"],
+  ["POST", "/2018-11-05/distribution#WithTags", "CreateDistributionWithTags2018_11_05"],
+  ["POST", "/2018-11-05/field-level-encryption", "CreateFieldLevelEncryptionConfig2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption", "ListFieldLevelEncryptionConfigs2018_11_05"],
+  ["POST", "/2018-11-05/field-level-encryption-profile", "CreateFieldLevelEncryptionProfile2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption-profile", "ListFieldLevelEncryptionProfiles2018_11_05"],
+  ["POST", "/2018-11-05/distribution/{DistributionId}/invalidation", "CreateInvalidation2018_11_05"],
+  ["GET", "/2018-11-05/distribution/{DistributionId}/invalidation", "ListInvalidations2018_11_05"],
+  ["POST", "/2018-11-05/public-key", "CreatePublicKey2018_11_05"],
+  ["GET", "/2018-11-05/public-key", "ListPublicKeys2018_11_05"],
+  ["POST", "/2018-11-05/streaming-distribution", "CreateStreamingDistribution2018_11_05"],
+  ["GET", "/2018-11-05/streaming-distribution", "ListStreamingDistributions2018_11_05"],
+  ["POST", "/2018-11-05/streaming-distribution#WithTags", "CreateStreamingDistributionWithTags2018_11_05"],
+  ["DELETE", "/2018-11-05/origin-access-identity/cloudfront/{Id}", "DeleteCloudFrontOriginAccessIdentity2018_11_05"],
+  ["GET", "/2018-11-05/origin-access-identity/cloudfront/{Id}", "GetCloudFrontOriginAccessIdentity2018_11_05"],
+  ["DELETE", "/2018-11-05/distribution/{Id}", "DeleteDistribution2018_11_05"],
+  ["GET", "/2018-11-05/distribution/{Id}", "GetDistribution2018_11_05"],
+  ["DELETE", "/2018-11-05/field-level-encryption/{Id}", "DeleteFieldLevelEncryptionConfig2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption/{Id}", "GetFieldLevelEncryption2018_11_05"],
+  ["DELETE", "/2018-11-05/field-level-encryption-profile/{Id}", "DeleteFieldLevelEncryptionProfile2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption-profile/{Id}", "GetFieldLevelEncryptionProfile2018_11_05"],
+  ["DELETE", "/2018-11-05/public-key/{Id}", "DeletePublicKey2018_11_05"],
+  ["GET", "/2018-11-05/public-key/{Id}", "GetPublicKey2018_11_05"],
+  ["DELETE", "/2018-11-05/streaming-distribution/{Id}", "DeleteStreamingDistribution2018_11_05"],
+  ["GET", "/2018-11-05/streaming-distribution/{Id}", "GetStreamingDistribution2018_11_05"],
+  ["GET", "/2018-11-05/origin-access-identity/cloudfront/{Id}/config", "GetCloudFrontOriginAccessIdentityConfig2018_11_05"],
+  ["PUT", "/2018-11-05/origin-access-identity/cloudfront/{Id}/config", "UpdateCloudFrontOriginAccessIdentity2018_11_05"],
+  ["GET", "/2018-11-05/distribution/{Id}/config", "GetDistributionConfig2018_11_05"],
+  ["PUT", "/2018-11-05/distribution/{Id}/config", "UpdateDistribution2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption/{Id}/config", "GetFieldLevelEncryptionConfig2018_11_05"],
+  ["PUT", "/2018-11-05/field-level-encryption/{Id}/config", "UpdateFieldLevelEncryptionConfig2018_11_05"],
+  ["GET", "/2018-11-05/field-level-encryption-profile/{Id}/config", "GetFieldLevelEncryptionProfileConfig2018_11_05"],
+  ["PUT", "/2018-11-05/field-level-encryption-profile/{Id}/config", "UpdateFieldLevelEncryptionProfile2018_11_05"],
+  ["GET", "/2018-11-05/distribution/{DistributionId}/invalidation/{Id}", "GetInvalidation2018_11_05"],
+  ["GET", "/2018-11-05/public-key/{Id}/config", "GetPublicKeyConfig2018_11_05"],
+  ["PUT", "/2018-11-05/public-key/{Id}/config", "UpdatePublicKey2018_11_05"],
+  ["GET", "/2018-11-05/streaming-distribution/{Id}/config", "GetStreamingDistributionConfig2018_11_05"],
+  ["PUT", "/2018-11-05/streaming-distribution/{Id}/config", "UpdateStreamingDistribution2018_11_05"],
+  ["GET", "/2018-11-05/distributionsByWebACLId/{WebACLId}", "ListDistributionsByWebACLId2018_11_05"],
+  ["GET", "/2018-11-05/tagging#Resource", "ListTagsForResource2018_11_05"],
+  ["POST", "/2018-11-05/tagging#Operation=Tag&Resource", "TagResource2018_11_05"],
+  ["POST", "/2018-11-05/tagging#Operation=Untag&Resource", "UntagResource2018_11_05"],
+];
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  {
-    method: "POST",
-    path: "/2018-11-05/origin-access-identity/cloudfront",
-    operationId: "CreateCloudFrontOriginAccessIdentity2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/origin-access-identity/cloudfront",
-    operationId: "ListCloudFrontOriginAccessIdentities2018_11_05",
-  },
-  { method: "POST", path: "/2018-11-05/distribution", operationId: "CreateDistribution2018_11_05" },
-  { method: "GET", path: "/2018-11-05/distribution", operationId: "ListDistributions2018_11_05" },
-  {
-    method: "POST",
-    path: "/2018-11-05/distribution#WithTags",
-    operationId: "CreateDistributionWithTags2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/field-level-encryption",
-    operationId: "CreateFieldLevelEncryptionConfig2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption",
-    operationId: "ListFieldLevelEncryptionConfigs2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/field-level-encryption-profile",
-    operationId: "CreateFieldLevelEncryptionProfile2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption-profile",
-    operationId: "ListFieldLevelEncryptionProfiles2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/distribution/{DistributionId}/invalidation",
-    operationId: "CreateInvalidation2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/distribution/{DistributionId}/invalidation",
-    operationId: "ListInvalidations2018_11_05",
-  },
-  { method: "POST", path: "/2018-11-05/public-key", operationId: "CreatePublicKey2018_11_05" },
-  { method: "GET", path: "/2018-11-05/public-key", operationId: "ListPublicKeys2018_11_05" },
-  {
-    method: "POST",
-    path: "/2018-11-05/streaming-distribution",
-    operationId: "CreateStreamingDistribution2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/streaming-distribution",
-    operationId: "ListStreamingDistributions2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/streaming-distribution#WithTags",
-    operationId: "CreateStreamingDistributionWithTags2018_11_05",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/origin-access-identity/cloudfront/{Id}",
-    operationId: "DeleteCloudFrontOriginAccessIdentity2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/origin-access-identity/cloudfront/{Id}",
-    operationId: "GetCloudFrontOriginAccessIdentity2018_11_05",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/distribution/{Id}",
-    operationId: "DeleteDistribution2018_11_05",
-  },
-  { method: "GET", path: "/2018-11-05/distribution/{Id}", operationId: "GetDistribution2018_11_05" },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/field-level-encryption/{Id}",
-    operationId: "DeleteFieldLevelEncryptionConfig2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption/{Id}",
-    operationId: "GetFieldLevelEncryption2018_11_05",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/field-level-encryption-profile/{Id}",
-    operationId: "DeleteFieldLevelEncryptionProfile2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption-profile/{Id}",
-    operationId: "GetFieldLevelEncryptionProfile2018_11_05",
-  },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/public-key/{Id}",
-    operationId: "DeletePublicKey2018_11_05",
-  },
-  { method: "GET", path: "/2018-11-05/public-key/{Id}", operationId: "GetPublicKey2018_11_05" },
-  {
-    method: "DELETE",
-    path: "/2018-11-05/streaming-distribution/{Id}",
-    operationId: "DeleteStreamingDistribution2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/streaming-distribution/{Id}",
-    operationId: "GetStreamingDistribution2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/origin-access-identity/cloudfront/{Id}/config",
-    operationId: "GetCloudFrontOriginAccessIdentityConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/origin-access-identity/cloudfront/{Id}/config",
-    operationId: "UpdateCloudFrontOriginAccessIdentity2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/distribution/{Id}/config",
-    operationId: "GetDistributionConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/distribution/{Id}/config",
-    operationId: "UpdateDistribution2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption/{Id}/config",
-    operationId: "GetFieldLevelEncryptionConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/field-level-encryption/{Id}/config",
-    operationId: "UpdateFieldLevelEncryptionConfig2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/field-level-encryption-profile/{Id}/config",
-    operationId: "GetFieldLevelEncryptionProfileConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/field-level-encryption-profile/{Id}/config",
-    operationId: "UpdateFieldLevelEncryptionProfile2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/distribution/{DistributionId}/invalidation/{Id}",
-    operationId: "GetInvalidation2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/public-key/{Id}/config",
-    operationId: "GetPublicKeyConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/public-key/{Id}/config",
-    operationId: "UpdatePublicKey2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/streaming-distribution/{Id}/config",
-    operationId: "GetStreamingDistributionConfig2018_11_05",
-  },
-  {
-    method: "PUT",
-    path: "/2018-11-05/streaming-distribution/{Id}/config",
-    operationId: "UpdateStreamingDistribution2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/distributionsByWebACLId/{WebACLId}",
-    operationId: "ListDistributionsByWebACLId2018_11_05",
-  },
-  {
-    method: "GET",
-    path: "/2018-11-05/tagging#Resource",
-    operationId: "ListTagsForResource2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/tagging#Operation=Tag&Resource",
-    operationId: "TagResource2018_11_05",
-  },
-  {
-    method: "POST",
-    path: "/2018-11-05/tagging#Operation=Untag&Resource",
-    operationId: "UntagResource2018_11_05",
-  },
-] as const satisfies readonly EndpointSpec[];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map((row) => ({
+  method: row[0],
+  path: row[1],
+  operationId: row[2],
+}));
 
 /** One declared endpoint. */
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+export type SdkEndpoint = EndpointSpec;
 
 const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 /**
- * Substitutes `{name}` placeholders in a path template with URL-encoded values.
+ * Substitutes `{name}` placeholders in a path template with URL-encoded values,
+ * refusing values that could rewrite the path (dot segments, encoded slashes,
+ * control characters).
  *
- * @throws Error when a placeholder has no matching value.
+ * @throws Error when a placeholder has no matching value or the value is hostile.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
@@ -280,17 +153,22 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodePathParam(key, value);
   });
 }
 
 /**
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
  * empty values are dropped so callers can pass optional fields directly.
+ *
+ * @throws Error when a parameter name would pollute an object prototype.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
+    if (isForbiddenKey(key)) {
+      throw new Error(`Refusing unsafe query parameter: ${key}`);
+    }
     if (value === undefined || value === "") {
       continue;
     }
@@ -313,21 +191,28 @@ export function appendQuery(path: string, params: QueryParams): string {
   return `${head}${sep}${qs}${tail}`;
 }
 
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
+
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or dot-segment paths that would escape the base origin
+ * (SSRF and path traversal guard).
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (relative.startsWith("//")) {
+    throw new Error(FOREIGN_ORIGIN);
   }
+  assertSafePath(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
+  }
+  if (!url.pathname.startsWith(base.pathname)) {
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }
@@ -341,10 +226,17 @@ const XML_ESCAPES: Record<string, string> = {
 };
 
 function escapeXml(text: string): string {
-  return text.replace(/[&<>"']/g, (ch) => XML_ESCAPES[ch] ?? ch);
+  return stripInvalidXmlChars(text).replace(/[&<>"']/g, (ch) => XML_ESCAPES[ch] ?? ch);
+}
+
+function xmlChildren(obj: Record<string, unknown>): string {
+  return Object.entries(obj)
+    .map(([key, value]) => xmlNode(key, value))
+    .join("");
 }
 
 function xmlNode(name: string, value: unknown): string {
+  assertSafeXmlKey(name);
   if (value === null || value === undefined) {
     return "";
   }
@@ -357,18 +249,16 @@ function xmlNode(name: string, value: unknown): string {
   return `<${name}>${escapeXml(String(value))}</${name}>`;
 }
 
-function xmlChildren(obj: Record<string, unknown>): string {
-  return Object.entries(obj)
-    .map(([key, value]) => xmlNode(key, value))
-    .join("");
-}
-
 /**
  * Serializes a request payload to XML, which is what the CloudFront REST API
  * expects. A single-key object becomes the document root, e.g.
  * `{ DistributionConfig: { ... } }` yields `<DistributionConfig>...</DistributionConfig>`.
+ *
+ * @throws Error when the document is oversized, too deep or contains a
+ * prototype-polluting key.
  */
 export function toXml(value: unknown, root = "Request"): string {
+  assertBoundedJson(value);
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const entries = Object.entries(value as Record<string, unknown>);
     const first = entries[0];
@@ -422,6 +312,7 @@ export class CloudFrontClient {
   constructor(config: CloudFrontClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "text/xml", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -439,6 +330,9 @@ export class CloudFrontClient {
     body: JsonObject | undefined,
     options?: RequestOptions
   ): Promise<string> {
+    if (options?.headers !== undefined) {
+      assertSafeHeaders(options.headers);
+    }
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : toXml(body);
     const external = options?.signal ?? this.signal;
@@ -471,9 +365,9 @@ export class CloudFrontClient {
           continue;
         }
         throw new CloudFrontApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
           response.status,
-          text
+          redactSecrets(text)
         );
       } catch (error) {
         lastError = error;
@@ -484,6 +378,9 @@ export class CloudFrontClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -491,6 +388,27 @@ export class CloudFrontClient {
       }
     }
     throw lastError;
+  }
+
+  /**
+   * Fills the path template and appends the query, turning a hostile parameter
+   * error into a rejection instead of a synchronous throw.
+   */
+  dispatch(
+    method: string,
+    template: string,
+    params: Record<string, string>,
+    query: QueryParams,
+    body: JsonObject | undefined,
+    options?: RequestOptions
+  ): Promise<string> {
+    let path: string;
+    try {
+      path = appendQuery(fillPath(template, params), query);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return this.request(method, path, body, options);
   }
 
   private send(
@@ -501,7 +419,7 @@ export class CloudFrontClient {
     body: JsonObject | undefined,
     options?: RequestOptions
   ): Promise<string> {
-    return this.request(method, appendQuery(fillPath(template, params), query), body, options);
+    return this.dispatch(method, template, params, query, body, options);
   }
 
   /** Creates a new origin access identity. */
