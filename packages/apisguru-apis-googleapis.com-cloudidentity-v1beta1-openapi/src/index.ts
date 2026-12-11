@@ -1,4 +1,5 @@
 export { CloudIdentityClient, ApiError, SDK_ENDPOINTS, createClient, parseRetryAfter } from "./client";
+export { safeRecord, sanitizeJson } from "./client";
 export type {
   CallOptions,
   ClientOptions,
@@ -43,5 +44,5 @@ export type {
 } from "./client";
 export { createTokenProvider } from "./auth";
 export type { AccessTokenProvider, TokenProviderOptions } from "./auth";
-export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
+export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools, redactMessage } from "./mcp";
 export type { McpServer, McpTool, McpToolResult, McpTextContent } from "./mcp";

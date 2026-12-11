@@ -380,20 +380,89 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path,
 
 const CRLF = /[\r\n]/;
 
-/** Reject header values that would split the request (CRLF injection). */
+/** Header names we are willing to forward: RFC 7230 token characters only. */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+
+/** Keys that must never be merged into a plain object (prototype pollution). */
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Reject header values that would split the request (CRLF injection) and
+ * strip any control character that could smuggle a second header.
+ */
 function sanitize(value: string): string {
-  if (CRLF.test(value)) {
+  if (CRLF.test(value) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
     throw new Error("CRLF in header value");
   }
   return value;
 }
 
+/** Validate a header name before it reaches `Headers`. */
+function headerName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject a value that carries encoded (or raw) traversal separators. */
 function encodePathParam(value: string | number): string {
   const raw = String(value);
-  if (!raw || raw.includes("..") || raw.includes("\\") || CRLF.test(raw) || /%2e|%2f|%5c/i.test(raw)) {
+  if (
+    !raw ||
+    raw.includes("..") ||
+    raw.includes("\\") ||
+    raw.includes("//") ||
+    CRLF.test(raw) ||
+    /%2e|%2f|%5c|%00/i.test(raw) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(raw)
+  ) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return raw.split("/").map(encodeURIComponent).join("/");
+}
+
+/**
+ * Copy a caller-supplied record into a fresh null-prototype object, dropping
+ * `__proto__`, `constructor` and `prototype` keys so a hostile payload cannot
+ * reach `Object.prototype`.
+ */
+export function safeRecord(input: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  if (typeof input !== "object" || input === null) {
+    return out;
+  }
+  for (const [key, value] of Object.entries(input)) {
+    if (POLLUTION_KEYS.has(key)) {
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Force every `__proto__` / `constructor` / `prototype` key out of a parsed
+ * JSON value by rebuilding plain objects with `Object.prototype` as prototype.
+ */
+export function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > 64) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1));
+  }
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (POLLUTION_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = sanitizeJson(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 /**
@@ -441,7 +510,7 @@ async function send<T>(
     try {
       const headers = new Headers({ Accept: "application/json" });
       for (const [key, value] of Object.entries(client.headers)) {
-        headers.set(key, sanitize(value));
+        headers.set(headerName(key), sanitize(value));
       }
       if (client.getAccessToken) {
         const token = await client.getAccessToken();
@@ -452,7 +521,7 @@ async function send<T>(
       let payload: string | undefined;
       if (body !== undefined) {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(body);
+        payload = JSON.stringify(sanitizeJson(body));
       }
       const response = await client.fetchFn(url, {
         method: verb,
@@ -482,7 +551,7 @@ async function send<T>(
         await pause(Math.min(backoff, client.maxDelayMs));
         continue;
       }
-      throw new ApiError(`HTTP ${status}`, status, parsed);
+      throw new ApiError(`HTTP ${status}`, status, sanitizeJson(parsed));
     } catch (error) {
       if (error instanceof ApiError || attempt >= client.maxRetries) {
         throw error;
@@ -520,26 +589,45 @@ export class CloudIdentityClient {
     this.getAccessToken = options.getAccessToken;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The base URL is parsed once, its origin is the only origin the request can
+   * ever target, and every interpolated path parameter is traversal-checked
+   * before it is encoded (SSRF / path-traversal defence).
+   */
   buildUrl(
     path: string,
     pathParams: Record<string, string | number> = {},
     query?: Record<string, QueryValue> | object
   ): URL {
     const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error("Unsupported base URL protocol");
+    }
+    if (!path.startsWith("/") || path.includes("..") || path.includes("\\")) {
+      throw new Error("Unsafe endpoint path");
+    }
+    const params = safeRecord(pathParams);
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
-      if (value === undefined) {
+      const value = params[key];
+      if (value === undefined || value === null) {
         throw new Error(`Missing path parameter: ${key}`);
+      }
+      if (typeof value !== "string" && typeof value !== "number") {
+        throw new Error(`Invalid path parameter: ${key}`);
       }
       return encodePathParam(value);
     });
     const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${resolved.replace(/^\/+/, "")}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.username || url.password) {
       throw new Error("Origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(safeRecord(query))) {
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        if (CRLF.test(String(value))) {
+          throw new Error("CRLF in query value");
+        }
         url.searchParams.set(key, String(value));
       }
     }
@@ -561,11 +649,14 @@ for (const [verb, path, fn] of ROUTES) {
 
   prototype[fn] = async function (a, b, c) {
     const args: readonly unknown[] = [a, b, c];
-    const params = { ...((args[paramsIndex] ?? {}) as Record<string, unknown>) };
+    const params = safeRecord(args[paramsIndex]);
     const pathParams: Record<string, string | number> = {};
     if (hasPath) {
       const key = path.includes("{name}") ? "name" : "parent";
-      pathParams[key] = params[key] as string | number;
+      const raw = params[key];
+      if (typeof raw === "string" || typeof raw === "number") {
+        pathParams[key] = raw;
+      }
       delete params[key];
     }
     const body = hasBody ? (args[bodyIndex] ?? {}) : undefined;
