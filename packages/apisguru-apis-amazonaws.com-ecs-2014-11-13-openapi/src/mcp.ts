@@ -7,6 +7,7 @@ import {
   type OperationId,
   type QueryValue,
 } from "./client";
+import { redactError, withinPayloadLimits } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,25 +60,32 @@ function targetPath(operationId: string): string {
 // Reusable schema fragments
 // ---------------------------------------------------------------------------
 
-const nested = z.record(z.unknown());
+/**
+ * Free-form nested object. Bounded so hostile deep-nesting or oversized
+ * payloads are rejected before they reach a handler (denial-of-service guard).
+ */
+const nested = z
+  .record(z.unknown())
+  .refine(withinPayloadLimits, "Nested payload exceeds depth, size or key limits");
 
 const name = z.string().min(1).max(255).describe("Resource name");
 const arn = z.string().min(1).max(2048).describe("Amazon Resource Name");
-const id = z.string().min(1).describe("Resource identifier or ARN");
-const stringList = z.array(z.string().min(1)).describe("List of strings");
+const id = z.string().min(1).max(2048).describe("Resource identifier or ARN");
+const stringList = z.array(z.string().min(1).max(2048)).describe("List of strings");
 const tags = z
-  .array(z.object({ key: z.string().optional(), value: z.string().optional() }).strict())
+  .array(z.object({ key: z.string().max(128).optional(), value: z.string().max(256).optional() }).strict())
   .max(50)
   .describe("Metadata tags applied to the resource");
-const tagKeys = z.array(z.string().min(1)).min(1).describe("Tag keys to remove");
+const tagKeys = z.array(z.string().min(1).max(128)).min(1).describe("Tag keys to remove");
 const pagination = {
   maxResults: z.number().int().min(1).max(100).optional().describe("Pagination limit"),
-  nextToken: z.string().min(1).optional().describe("Pagination token"),
+  nextToken: z.string().min(1).max(1024).optional().describe("Pagination token"),
 };
 const clusterField = {
   cluster: z
     .string()
     .min(1)
+    .max(2048)
     .optional()
     .describe("Short name or full ARN of the cluster (default cluster if omitted)"),
 };
@@ -85,7 +93,11 @@ const launchType = z
   .enum(["EC2", "FARGATE", "EXTERNAL", "MANAGED_INSTANCES"])
   .optional()
   .describe("Infrastructure the tasks run on");
-const includeList = z.array(z.string().min(1)).optional().describe("Fields to include in the response");
+const includeList = z
+  .array(z.string().min(1).max(64))
+  .max(32)
+  .optional()
+  .describe("Fields to include in the response");
 const boolean = z.boolean();
 
 // ---------------------------------------------------------------------------
@@ -100,11 +112,12 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Error envelope whose text never carries credential material. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const safe = redactError(error);
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe.message}` : safe.message }],
     isError: true,
   };
 }
@@ -212,7 +225,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
           clientToken: z.string().min(1).max(32).optional(),
           launchType,
           capacityProviderStrategy: nested.optional(),
-          platformVersion: z.string().min(1).optional(),
+          platformVersion: z.string().min(1).max(64).optional(),
           role: arn.optional(),
           deploymentConfiguration: nested.optional(),
           placementConstraints: nested.optional(),
@@ -237,14 +250,14 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           service: id,
           cluster: id,
-          externalId: z.string().min(1).optional(),
+          externalId: z.string().min(1).max(64).optional(),
           taskDefinition: id,
           networkConfiguration: nested.optional(),
           loadBalancers: nested.optional(),
           serviceRegistries: nested.optional(),
           launchType,
           capacityProviderStrategy: nested.optional(),
-          platformVersion: z.string().min(1).optional(),
+          platformVersion: z.string().min(1).max(64).optional(),
           scale: nested.optional(),
           clientToken: z.string().min(1).max(32).optional(),
           tags: tags.optional(),
@@ -255,7 +268,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "DeleteAccountSetting",
       "delete_account_setting",
       "Disable an account setting for a principal.",
-      z.object({ name: z.string().min(1), principalArn: arn.optional() }).strict()
+      z.object({ name: z.string().min(1).max(64), principalArn: arn.optional() }).strict()
     ),
     build(
       "DeleteAttributes",
@@ -388,7 +401,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           ...clusterField,
           container: name.optional(),
-          command: z.string().min(1),
+          command: z.string().min(1).max(8192),
           interactive: boolean,
           task: id,
         })
@@ -406,8 +419,8 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "List the account settings for a principal.",
       z
         .object({
-          name: z.string().min(1).optional(),
-          value: z.string().min(1).optional(),
+          name: z.string().min(1).max(64).optional(),
+          value: z.string().min(1).max(512).optional(),
           principalArn: arn.optional(),
           effectiveSettings: boolean.optional(),
           nextToken: pagination.nextToken,
@@ -423,8 +436,8 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           ...clusterField,
           targetType: z.enum(["container-instance"]),
-          attributeName: z.string().min(1).optional(),
-          attributeValue: z.string().min(1).optional(),
+          attributeName: z.string().min(1).max(128).optional(),
+          attributeValue: z.string().min(1).max(256).optional(),
           nextToken: pagination.nextToken,
           maxResults: pagination.maxResults,
         })
@@ -443,7 +456,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       z
         .object({
           ...clusterField,
-          filter: z.string().min(1).optional(),
+          filter: z.string().min(1).max(256).optional(),
           nextToken: pagination.nextToken,
           maxResults: pagination.maxResults,
           status: z.enum(["ACTIVE", "DRAINING", "REGISTERING", "DEREGISTERING", "REGISTRATION_FAILED"]).optional(),
@@ -488,7 +501,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "List the task definition families registered to the account.",
       z
         .object({
-          familyPrefix: z.string().min(1).optional(),
+          familyPrefix: z.string().min(1).max(255).optional(),
           status: z.enum(["ACTIVE", "INACTIVE", "ALL"]).optional(),
           nextToken: pagination.nextToken,
           maxResults: pagination.maxResults,
@@ -501,7 +514,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "List the task definitions registered to the account.",
       z
         .object({
-          familyPrefix: z.string().min(1).optional(),
+          familyPrefix: z.string().min(1).max(255).optional(),
           status: z.enum(["ACTIVE", "INACTIVE", "DELETE_IN_PROGRESS"]).optional(),
           sort: z.enum(["ASC", "DESC"]).optional(),
           nextToken: pagination.nextToken,
@@ -517,11 +530,11 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           ...clusterField,
           containerInstance: id.optional(),
-          family: z.string().min(1).optional(),
+          family: z.string().min(1).max(255).optional(),
           nextToken: pagination.nextToken,
           maxResults: pagination.maxResults,
-          startedBy: z.string().min(1).optional(),
-          serviceName: z.string().min(1).optional(),
+          startedBy: z.string().min(1).max(128).optional(),
+          serviceName: z.string().min(1).max(255).optional(),
           desiredStatus: z.enum(["RUNNING", "PENDING", "STOPPED"]).optional(),
           launchType,
         })
@@ -532,14 +545,14 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "put_account_setting",
       "Modify an account setting for a principal.",
       z
-        .object({ name: z.string().min(1), value: z.string().min(1), principalArn: arn.optional() })
+        .object({ name: z.string().min(1).max(64), value: z.string().min(1).max(512), principalArn: arn.optional() })
         .strict()
     ),
     build(
       "PutAccountSettingDefault",
       "put_account_setting_default",
       "Modify the default account setting for all principals.",
-      z.object({ name: z.string().min(1), value: z.string().min(1) }).strict()
+      z.object({ name: z.string().min(1).max(64), value: z.string().min(1).max(512) }).strict()
     ),
     build(
       "PutAttributes",
@@ -571,8 +584,8 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       z
         .object({
           ...clusterField,
-          instanceIdentityDocument: z.string().min(1).optional(),
-          instanceIdentityDocumentSignature: z.string().min(1).optional(),
+          instanceIdentityDocument: z.string().min(1).max(16384).optional(),
+          instanceIdentityDocumentSignature: z.string().min(1).max(2048).optional(),
           totalResources: nested.optional(),
           versionInfo: nested.optional(),
           containerInstanceArn: id.optional(),
@@ -596,8 +609,8 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
           volumes: z.array(nested).optional(),
           placementConstraints: nested.optional(),
           requiresCompatibilities: stringList.optional(),
-          cpu: z.string().min(1).optional(),
-          memory: z.string().min(1).optional(),
+          cpu: z.string().min(1).max(32).optional(),
+          memory: z.string().min(1).max(32).optional(),
           tags: tags.optional(),
           pidMode: z.enum(["host", "task"]).optional(),
           ipcMode: z.enum(["host", "task", "none"]).optional(),
@@ -618,18 +631,18 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
           taskDefinition: id,
           overrides: nested.optional(),
           count: z.number().int().min(1).optional(),
-          startedBy: z.string().min(1).optional(),
-          group: z.string().min(1).optional(),
+          startedBy: z.string().min(1).max(128).optional(),
+          group: z.string().min(1).max(255).optional(),
           launchType,
           capacityProviderStrategy: nested.optional(),
-          platformVersion: z.string().min(1).optional(),
+          platformVersion: z.string().min(1).max(64).optional(),
           enableECSManagedTags: boolean.optional(),
           enableExecuteCommand: boolean.optional(),
           networkConfiguration: nested.optional(),
           placementConstraints: nested.optional(),
           placementStrategy: nested.optional(),
           propagateTags: z.enum(["TASK_DEFINITION", "SERVICE", "NONE"]).optional(),
-          referenceId: z.string().min(1).optional(),
+          referenceId: z.string().min(1).max(64).optional(),
           tags: tags.optional(),
         })
         .strict()
@@ -644,12 +657,12 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
           taskDefinition: id,
           containerInstances: stringList.min(1),
           overrides: nested.optional(),
-          startedBy: z.string().min(1).optional(),
-          group: z.string().min(1).optional(),
+          startedBy: z.string().min(1).max(128).optional(),
+          group: z.string().min(1).max(255).optional(),
           networkConfiguration: nested.optional(),
           enableECSManagedTags: boolean.optional(),
           propagateTags: z.enum(["TASK_DEFINITION", "SERVICE", "NONE"]).optional(),
-          referenceId: z.string().min(1).optional(),
+          referenceId: z.string().min(1).max(64).optional(),
           tags: tags.optional(),
           enableExecuteCommand: boolean.optional(),
         })
@@ -659,7 +672,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "StopTask",
       "stop_task",
       "Stop a running task.",
-      z.object({ ...clusterField, task: id, reason: z.string().min(1).optional() }).strict()
+      z.object({ ...clusterField, task: id, reason: z.string().min(1).max(1024).optional() }).strict()
     ),
     build(
       "SubmitAttachmentStateChanges",
@@ -675,11 +688,11 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           ...clusterField,
           task: id.optional(),
-          containerName: z.string().min(1).optional(),
-          runtimeId: z.string().min(1).optional(),
-          status: z.string().min(1).optional(),
+          containerName: z.string().min(1).max(255).optional(),
+          runtimeId: z.string().min(1).max(255).optional(),
+          status: z.string().min(1).max(64).optional(),
           exitCode: z.number().int().optional(),
-          reason: z.string().min(1).optional(),
+          reason: z.string().min(1).max(1024).optional(),
           networkBindings: z.array(nested).optional(),
         })
         .strict()
@@ -692,14 +705,14 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
         .object({
           ...clusterField,
           task: id.optional(),
-          status: z.string().min(1).optional(),
-          reason: z.string().min(1).optional(),
+          status: z.string().min(1).max(64).optional(),
+          reason: z.string().min(1).max(1024).optional(),
           containers: z.array(nested).optional(),
           attachments: z.array(nested).optional(),
           managedAgents: z.array(nested).optional(),
-          pullStartedAt: z.string().min(1).optional(),
-          pullStoppedAt: z.string().min(1).optional(),
-          executionStoppedAt: z.string().min(1).optional(),
+          pullStartedAt: z.string().min(1).max(64).optional(),
+          pullStoppedAt: z.string().min(1).max(64).optional(),
+          executionStoppedAt: z.string().min(1).max(64).optional(),
         })
         .strict()
     ),
@@ -719,9 +732,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
       "UpdateCapacityProvider",
       "update_capacity_provider",
       "Modify the parameters of a capacity provider.",
-      z
-        .object({ name, autoScalingGroupProvider: nested.optional() })
-        .strict()
+      z.object({ name, autoScalingGroupProvider: nested.optional() }).strict()
     ),
     build(
       "UpdateCluster",
@@ -775,7 +786,7 @@ export function createMcpTools(client: EcsClient): readonly McpTool[] {
           networkConfiguration: nested.optional(),
           placementConstraints: nested.optional(),
           placementStrategy: nested.optional(),
-          platformVersion: z.string().min(1).optional(),
+          platformVersion: z.string().min(1).max(64).optional(),
           forceNewDeployment: boolean.optional(),
           healthCheckGracePeriodSeconds: z.number().int().min(0).optional(),
           enableExecuteCommand: boolean.optional(),

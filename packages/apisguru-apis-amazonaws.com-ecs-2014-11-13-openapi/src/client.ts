@@ -9,6 +9,14 @@
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafePath,
+  assertSafeQueryValue,
+  inspectPayload,
+  redactError,
+  sanitizeHeaders,
+} from "./security";
+
 const TARGET_PREFIX = "AmazonEC2ContainerServiceV20141113";
 
 /** API version of the Amazon ECS JSON protocol. */
@@ -147,9 +155,11 @@ export class EcsClient {
    *
    * OpenAPI paths here carry a `#X-Amz-Target=...` marker; the fragment is
    * dropped from the request target because the operation travels in the
-   * `X-Amz-Target` header.
+   * `X-Amz-Target` header. Path traversal, backslash origin-override and
+   * control-character injection are rejected before the URL is built.
    */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
+    assertSafePath(path);
     const base = this.baseUrl.replace(/\/+$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
@@ -161,7 +171,9 @@ export class EcsClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryValue(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -175,7 +187,15 @@ export class EcsClient {
     query?: Readonly<Record<string, QueryValue>>
   ): Promise<TOut> {
     const url = this.buildUrl(`/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`, query);
+    inspectPayload(body);
     const payload = JSON.stringify(body ?? {});
+    const headers = sanitizeHeaders({
+      ...this.base,
+      ...(o.headers ?? {}),
+      "Content-Type": "application/x-amz-json-1.1",
+      Accept: "application/json",
+      "X-Amz-Target": `${TARGET_PREFIX}.${operationId}`,
+    });
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -183,17 +203,6 @@ export class EcsClient {
       const forwardAbort = (): void => controller.abort();
       o.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers: Record<string, string> = {};
-        for (const [key, value] of Object.entries({ ...this.base, ...o.headers })) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error("Invalid CRLF sequence in header value");
-          }
-          headers[key] = value;
-        }
-        headers["Content-Type"] = "application/x-amz-json-1.1";
-        headers.Accept = "application/json";
-        headers["X-Amz-Target"] = `${TARGET_PREFIX}.${operationId}`;
-
         const response = await this.fetchFn(url, {
           method: "POST",
           headers,
@@ -221,7 +230,7 @@ export class EcsClient {
         );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.retries) {
-          throw error;
+          throw redactError(error);
         }
         await wait(this.delay * (attempt + 1));
       } finally {
@@ -1279,7 +1288,7 @@ export interface EcsClient {
   listServices(input?: ClusterRef & Pagination & { readonly launchType?: string; readonly schedulingStrategy?: string }, options?: RequestOptions): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }>;
   listServicesByNamespace(input: { readonly namespace: string } & Pagination, options?: RequestOptions): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }>;
   listTagsForResource(input: { readonly resourceArn: string }, options?: RequestOptions): Promise<{ readonly tags?: Tags }>;
-  listTaskDefinitionFamilies(input?: Pagination & { readonly familyPrefix?: string; readonly status?: string }, options?: RequestOptions): Promise<{ readonly families?: StringList; readonly nextToken?: string }>;
+  listTaskDefinitionFamilies(input?: Pagination & { readonly familyPrefix?: string; readonly status?: string }, options?: RequestOptions): Promise<{ readonly taskDefinitionArns?: StringList; readonly nextToken?: string }>;
   listTaskDefinitions(input?: Pagination & { readonly familyPrefix?: string; readonly status?: string; readonly sort?: string }, options?: RequestOptions): Promise<{ readonly taskDefinitionArns?: StringList; readonly nextToken?: string }>;
   listTasks(input?: ClusterRef & Pagination & { readonly containerInstance?: string; readonly family?: string; readonly startedBy?: string; readonly serviceName?: string; readonly desiredStatus?: string; readonly launchType?: string }, options?: RequestOptions): Promise<{ readonly taskArns?: StringList; readonly nextToken?: string }>;
   putAccountSetting(input: { readonly name: string; readonly value: string; readonly principalArn?: string }, options?: RequestOptions): Promise<{ readonly setting?: Setting }>;
