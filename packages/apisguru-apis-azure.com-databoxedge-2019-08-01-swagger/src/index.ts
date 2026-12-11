@@ -52,6 +52,38 @@ export {
   type User,
 } from "./client";
 
+export { HardenedClient, createHardenedClient } from "./hardened";
+
+export {
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_STRING_LENGTH,
+  REDACTED,
+  assertSafeStructure,
+  encodePathSegment,
+  ownParam,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
+
+export {
+  boundedName,
+  boundedString,
+  hardenSchema,
+  safeObject,
+  safeRecord,
+  safeRecordArray,
+} from "./schemas";
+
+export {
+  HARDENED_MCP_SERVER,
+  HARDENED_MCP_TOOLS,
+  createHardenedMcpServer,
+  createHardenedMcpTools,
+  hardenTool,
+} from "./mcp-guard";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
