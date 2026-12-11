@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type BlobLike,
   type ClientOptions,
   type CreateJobParams,
@@ -51,6 +52,13 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-cognitiveservices-contentmoderator-1.0-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Upper bound of any string accepted by a tool schema (oversized payload guard). */
+export const MAX_INPUT_STRING = 8192;
+/** Upper bound of any array accepted by a tool schema (oversized payload guard). */
+export const MAX_INPUT_ARRAY = 256;
+/** Upper bound of the nesting depth accepted by a tool schema (deep nesting guard). */
+export const MAX_INPUT_DEPTH = 24;
+
 const IMAGE_LISTS_PATH = "/contentmoderator/lists/v1.0/imagelists";
 const IMAGE_LIST_PATH = "/contentmoderator/lists/v1.0/imagelists/{listId}";
 const IMAGE_REFRESH_PATH = "/contentmoderator/lists/v1.0/imagelists/{listId}/RefreshIndex";
@@ -77,34 +85,62 @@ const TRANSCRIPT_PATH = "/contentmoderator/review/v1.0/teams/{teamName}/reviews/
 const TRANSCRIPT_RESULT_PATH =
   "/contentmoderator/review/v1.0/teams/{teamName}/reviews/{reviewId}/transcriptmoderationresult";
 
-const listId = z.string().min(1).describe("List Id of the image or term list");
-const language = z.string().min(1).describe("Language of the terms or text, e.g. eng");
-const teamName = z.string().min(1).describe("Your Content Moderator team name");
-const reviewId = z.string().min(1).describe("Id of the review");
-const correlationId = z.string().min(1).optional().describe("Optional correlation id header");
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** NUL, vertical tab, form feed, escape and the remaining C0 controls (LF/TAB stay legal for transcripts). */
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+/** Any C0 control, used for path segments and header-bound values. */
+const ALL_CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+/** Linear-time complement of the forbidden control characters (no backtracking). */
+const SAFE_TEXT_PATTERN = /^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
+
+/** Bounded text: rejects control characters and oversized payloads. */
+const safeText = z
+  .string()
+  .max(MAX_INPUT_STRING)
+  .regex(SAFE_TEXT_PATTERN, "control characters are not allowed");
+
+/** Bounded object key: rejects prototype polluting names. */
+const safeKey = z
+  .string()
+  .max(256)
+  .refine((value) => !FORBIDDEN_KEYS.has(value), "prototype polluting keys are not allowed");
+
+/** Path segment: no separators, no traversal sequences, no control characters. */
+const safeSegment = safeText
+  .min(1)
+  .refine((value) => !value.includes("/") && !value.includes("\\"), "path separators are not allowed")
+  .refine((value) => !value.includes(".."), "path traversal sequences are not allowed")
+  .refine((value) => !ALL_CONTROL_CHARS.test(value), "control characters are not allowed");
+
+const listId = safeSegment.describe("List Id of the image or term list");
+const language = safeSegment.describe("Language of the terms or text, e.g. eng");
+const teamName = safeSegment.describe("Your Content Moderator team name");
+const reviewId = safeSegment.describe("Id of the review");
+const correlationId = safeSegment.optional().describe("Optional correlation id header");
 
 const listBody = z
   .object({
-    Description: z.string().optional().describe("Description of the list"),
-    Metadata: z.record(z.string()).optional().describe("Metadata of the list"),
-    Name: z.string().optional().describe("Name of the list"),
+    Description: safeText.optional().describe("Description of the list"),
+    Metadata: z.record(safeKey, safeText).optional().describe("Metadata of the list"),
+    Name: safeText.optional().describe("Name of the list"),
   })
   .strict()
   .describe("Schema of the list body");
 
 const imageUrlBody = z
   .object({
-    DataRepresentation: z.string().optional().describe("Representation of the data, defaults to URL"),
-    Value: z.string().optional().describe("The image url"),
+    DataRepresentation: safeText.optional().describe("Representation of the data, defaults to URL"),
+    Value: safeText.optional().describe("The image url"),
   })
   .strict()
   .describe("The image url body");
 
 const imageParamsShape = {
-  language: z.string().optional().describe("Language of the image text"),
+  language: safeText.optional().describe("Language of the image text"),
   CacheImage: z.boolean().optional().describe("Whether to retain the submitted image for future use"),
   enhanced: z.boolean().optional().describe("Run additional processing for extra OCR candidates"),
-  listId: z.string().optional().describe("The list Id used by match operations"),
+  listId: safeText.optional().describe("The list Id used by match operations"),
   correlationId,
 };
 
@@ -112,10 +148,10 @@ const imageParamsObject = z.object(imageParamsShape).strict();
 
 const textParams = z
   .object({
-    language: z.string().optional().describe("Language of the text"),
+    language: safeText.optional().describe("Language of the text"),
     autocorrect: z.boolean().optional().describe("Autocorrect text"),
     PII: z.boolean().optional().describe("Detect personal identifiable information"),
-    listId: z.string().optional().describe("The list Id"),
+    listId: safeText.optional().describe("The list Id"),
     classify: z.boolean().optional().describe("Classify input"),
     correlationId,
   })
@@ -124,12 +160,12 @@ const textParams = z
 const listParams = z.object({ listId, correlationId }).strict();
 const termParams = z.object({ listId, language, correlationId }).strict();
 const reviewParams = z.object({ teamName, reviewId, correlationId }).strict();
-const jobParams = z.object({ teamName, JobId: z.string().min(1), correlationId }).strict();
+const jobParams = z.object({ teamName, JobId: safeSegment, correlationId }).strict();
 
 const bytesSource = z
   .object({
-    data: z.union([z.string(), z.instanceof(ArrayBuffer)]).describe("Raw bytes or text of the file"),
-    type: z.string().optional().describe("MIME type of the file"),
+    data: z.union([safeText, z.instanceof(ArrayBuffer)]).describe("Raw bytes or text of the file"),
+    type: z.string().max(256).optional().describe("MIME type of the file"),
     encoding: z.enum(["base64", "utf8"]).optional().describe("How string data is encoded"),
   })
   .strict();
@@ -143,7 +179,7 @@ const imageUrlSchema = z.object({ body: imageUrlBody, params: imageParamsObject 
 const addImageParamsShape = {
   listId,
   tag: z.number().int().optional().describe("Tag for the image"),
-  label: z.string().optional().describe("The image label"),
+  label: safeText.optional().describe("The image label"),
   correlationId,
 };
 
@@ -153,7 +189,73 @@ const addImageBinarySchema = z
   .strict();
 const addImageUrlSchema = z.object({ ...addImageParamsShape, body: imageUrlBody }).strict();
 
-const tagPair = z.object({ Key: z.string(), Value: z.string() }).strict();
+const tagPair = z.object({ Key: safeKey, Value: safeText }).strict();
+
+/**
+ * Pre-parse guard: rejects prototype polluting keys, excessive nesting and
+ * oversized payloads before any Zod schema work happens.
+ */
+export function assertSafeInput(input: unknown, depth = 0): string | null {
+  if (depth > MAX_INPUT_DEPTH) {
+    return "Input exceeds the maximum nesting depth";
+  }
+  if (typeof input === "string") {
+    return input.length > MAX_INPUT_STRING ? "Input string is too long" : null;
+  }
+  if (input === null || typeof input !== "object") {
+    return null;
+  }
+  if (Array.isArray(input)) {
+    if (input.length > MAX_INPUT_ARRAY) {
+      return "Input array is too long";
+    }
+    for (const item of input) {
+      const problem = assertSafeInput(item, depth + 1);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+    return null;
+  }
+  const prototype = Object.getPrototypeOf(input);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return "Input contains an unexpected prototype";
+  }
+  const entries = Object.entries(input as Record<string, unknown>);
+  if (entries.length > MAX_INPUT_ARRAY) {
+    return "Input object has too many keys";
+  }
+  for (const [key, value] of entries) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      return `Forbidden input key: ${key}`;
+    }
+    if (key.length > 256) {
+      return "Input key is too long";
+    }
+    const problem = assertSafeInput(value, depth + 1);
+    if (problem !== null) {
+      return problem;
+    }
+  }
+  return null;
+}
+
+/** Redacts bearer tokens and subscription keys from any message. */
+export function redactMessage(message: string): string {
+  const tokens: string[] = [];
+  for (const match of message.matchAll(/Bearer\s+([^\s,;]+)/gi)) {
+    if (match[1] !== undefined) {
+      tokens.push(match[1]);
+    }
+  }
+  for (const match of message.matchAll(/Ocp-Apim-Subscription-Key["':=\s]+([^\s,;"]+)/gi)) {
+    if (match[1] !== undefined) {
+      tokens.push(match[1]);
+    }
+  }
+  const redacted = redactSecrets(message, tokens);
+  return redacted.replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]");
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -170,9 +272,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactMessage(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactMessage(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -185,6 +290,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const problem = assertSafeInput(input);
+  if (problem !== null) {
+    return { content: [{ type: "text", text: `Invalid input: ${problem}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -364,7 +473,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         path: IMAGE_PATH,
         operationId: "ListManagementImage_DeleteImage",
       },
-      z.object({ listId, ImageId: z.string().min(1), correlationId }).strict(),
+      z.object({ listId, ImageId: safeSegment, correlationId }).strict(),
       (parsed) => client.listManagementImageDeleteImage(parsed, { correlationId: parsed.correlationId })
     ),
     makeTool(
@@ -459,8 +568,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           listId,
           language,
-          offset: z.number().int().optional().describe("The pagination start index"),
-          limit: z.number().int().optional().describe("The max limit"),
+          offset: z.number().int().min(0).optional().describe("The pagination start index"),
+          limit: z.number().int().min(0).max(1000).optional().describe("The max limit"),
           correlationId,
         })
         .strict(),
@@ -474,7 +583,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         path: TERM_PATH,
         operationId: "ListManagementTerm_DeleteTerm",
       },
-      z.object({ listId, term: z.string().min(1), language, correlationId }).strict(),
+      z.object({ listId, term: safeSegment, language, correlationId }).strict(),
       (parsed) => client.listManagementTermDeleteTerm(parsed, { correlationId: parsed.correlationId })
     ),
     makeTool(
@@ -485,7 +594,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         path: TERM_PATH,
         operationId: "ListManagementTerm_AddTerm",
       },
-      z.object({ listId, term: z.string().min(1), language, correlationId }).strict(),
+      z.object({ listId, term: safeSegment, language, correlationId }).strict(),
       (parsed) => client.listManagementTermAddTerm(parsed, { correlationId: parsed.correlationId })
     ),
     makeTool(
@@ -654,7 +763,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       },
       z
         .object({
-          text: z.string().describe("Content to detect the language of"),
+          text: safeText.describe("Content to detect the language of"),
           contentType: z
             .enum(["text/plain", "text/html", "text/xml", "text/markdown"])
             .optional()
@@ -678,12 +787,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       },
       z
         .object({
-          language: z.string().optional().describe("Language of the text"),
+          language: safeText.optional().describe("Language of the text"),
           autocorrect: z.boolean().optional().describe("Autocorrect text"),
           PII: z.boolean().optional().describe("Detect personal identifiable information"),
-          listId: z.string().optional().describe("The list Id"),
+          listId: safeText.optional().describe("The list Id"),
           classify: z.boolean().optional().describe("Classify input"),
-          text: z.string().describe("Content to screen"),
+          text: safeText.describe("Content to screen"),
           contentType: z
             .enum(["text/plain", "text/html", "text/xml", "text/markdown"])
             .optional()
@@ -709,10 +818,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           teamName,
           ContentType: z.enum(["Image", "Text", "Video"]).describe("Image, Text or Video"),
-          ContentId: z.string().min(1).describe("Id/Name to identify the content submitted"),
-          WorkflowName: z.string().min(1).describe("Workflow Name that you want to invoke"),
-          CallBackEndpoint: z.string().optional().describe("Callback endpoint for posting the create job result"),
-          body: z.object({ ContentValue: z.string().describe("Content to evaluate for a job") }).strict(),
+          ContentId: safeSegment.describe("Id/Name to identify the content submitted"),
+          WorkflowName: safeSegment.describe("Workflow Name that you want to invoke"),
+          CallBackEndpoint: safeText.optional().describe("Callback endpoint for posting the create job result"),
+          body: z.object({ ContentValue: safeText.describe("Content to evaluate for a job") }).strict(),
           correlationId,
         })
         .strict(),
@@ -743,18 +852,20 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       z
         .object({
           teamName,
-          subTeam: z.string().optional().describe("SubTeam you want to assign the created review to"),
-          body: z.array(
-            z
-              .object({
-                Content: z.string().min(1),
-                ContentId: z.string().min(1),
-                Type: z.enum(["Image", "Text"]),
-                CallbackEndpoint: z.string().optional(),
-                Metadata: z.array(tagPair).optional(),
-              })
-              .strict()
-          ),
+          subTeam: safeText.optional().describe("SubTeam you want to assign the created review to"),
+          body: z
+            .array(
+              z
+                .object({
+                  Content: safeText.min(1),
+                  ContentId: safeSegment,
+                  Type: z.enum(["Image", "Text"]),
+                  CallbackEndpoint: safeText.optional(),
+                  Metadata: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                })
+                .strict()
+            )
+            .max(MAX_INPUT_ARRAY),
           correlationId,
         })
         .strict(),
@@ -774,33 +885,36 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       z
         .object({
           teamName,
-          subTeam: z.string().optional().describe("SubTeam you want to assign the created review to"),
-          body: z.array(
-            z
-              .object({
-                Content: z.string().min(1),
-                ContentId: z.string().min(1),
-                Type: z.literal("Video"),
-                Status: z.enum(["Complete", "Unpublished", "Pending"]),
-                CallbackEndpoint: z.string().optional(),
-                Metadata: z.array(tagPair).optional(),
-                Timescale: z.number().int().optional(),
-                VideoFrames: z
-                  .array(
-                    z
-                      .object({
-                        Id: z.string().min(1),
-                        Timestamp: z.number().int(),
-                        FrameImage: z.string().min(1),
-                        Metadata: z.array(tagPair).optional(),
-                        ReviewerResultTags: z.array(tagPair).optional(),
-                      })
-                      .strict()
-                  )
-                  .optional(),
-              })
-              .strict()
-          ),
+          subTeam: safeText.optional().describe("SubTeam you want to assign the created review to"),
+          body: z
+            .array(
+              z
+                .object({
+                  Content: safeText.min(1),
+                  ContentId: safeSegment,
+                  Type: z.literal("Video"),
+                  Status: z.enum(["Complete", "Unpublished", "Pending"]),
+                  CallbackEndpoint: safeText.optional(),
+                  Metadata: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                  Timescale: z.number().int().optional(),
+                  VideoFrames: z
+                    .array(
+                      z
+                        .object({
+                          Id: safeSegment,
+                          Timestamp: z.number().int(),
+                          FrameImage: safeText.min(1),
+                          Metadata: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                          ReviewerResultTags: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                        })
+                        .strict()
+                    )
+                    .max(MAX_INPUT_ARRAY)
+                    .optional(),
+                })
+                .strict()
+            )
+            .max(MAX_INPUT_ARRAY),
           correlationId,
         })
         .strict(),
@@ -833,8 +947,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           teamName,
           reviewId,
           startSeed: z.number().int().optional().describe("Timestamp of the frame to start fetching from"),
-          noOfRecords: z.number().int().optional().describe("Number of frames to fetch"),
-          filter: z.string().optional().describe("Get frames filtered by tags"),
+          noOfRecords: z.number().int().min(0).max(1000).optional().describe("Number of frames to fetch"),
+          filter: safeText.optional().describe("Get frames filtered by tags"),
           correlationId,
         })
         .strict(),
@@ -857,13 +971,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             .array(
               z
                 .object({
-                  Timestamp: z.string().min(1),
-                  FrameImage: z.string().min(1),
-                  Metadata: z.array(tagPair).optional(),
-                  ReviewerResultTags: z.array(tagPair).optional(),
+                  Timestamp: safeText.min(1),
+                  FrameImage: safeText.min(1),
+                  Metadata: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                  ReviewerResultTags: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
                 })
                 .strict()
             )
+            .max(MAX_INPUT_ARRAY)
             .optional(),
           correlationId,
         })
@@ -888,7 +1003,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           reviewId,
           timescale: z.number().int().optional().describe("Timescale of the video"),
           frameImageZip: bytesSource.describe("Zip file containing frame images"),
-          frameMetadata: z.string().describe("Metadata of the frame"),
+          frameMetadata: safeText.describe("Metadata of the frame"),
           correlationId,
         })
         .strict(),
@@ -910,16 +1025,18 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           teamName,
           reviewId,
           timescale: z.number().int().optional().describe("Timescale of the video"),
-          body: z.array(
-            z
-              .object({
-                Timestamp: z.string().min(1),
-                FrameImage: z.string().min(1),
-                Metadata: z.array(tagPair).optional(),
-                ReviewerResultTags: z.array(tagPair).optional(),
-              })
-              .strict()
-          ),
+          body: z
+            .array(
+              z
+                .object({
+                  Timestamp: safeText.min(1),
+                  FrameImage: safeText.min(1),
+                  Metadata: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                  ReviewerResultTags: z.array(tagPair).max(MAX_INPUT_ARRAY).optional(),
+                })
+                .strict()
+            )
+            .max(MAX_INPUT_ARRAY),
           correlationId,
         })
         .strict(),
@@ -951,7 +1068,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           teamName,
           reviewId,
-          transcript: z.string().describe("WebVTT transcript of the video"),
+          transcript: safeText.describe("WebVTT transcript of the video"),
           correlationId,
         })
         .strict(),
@@ -972,21 +1089,25 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           teamName,
           reviewId,
-          body: z.array(
-            z
-              .object({
-                Timestamp: z.string().min(1),
-                Terms: z.array(
-                  z
-                    .object({
-                      Index: z.number().int().describe("Index of the word"),
-                      Term: z.string().describe("Detected word"),
-                    })
-                    .strict()
-                ),
-              })
-              .strict()
-          ),
+          body: z
+            .array(
+              z
+                .object({
+                  Timestamp: safeText.min(1),
+                  Terms: z
+                    .array(
+                      z
+                        .object({
+                          Index: z.number().int().describe("Index of the word"),
+                          Term: safeText.describe("Detected word"),
+                        })
+                        .strict()
+                    )
+                    .max(MAX_INPUT_ARRAY),
+                })
+                .strict()
+            )
+            .max(MAX_INPUT_ARRAY),
           correlationId,
         })
         .strict(),
@@ -1014,7 +1135,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactMessage(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

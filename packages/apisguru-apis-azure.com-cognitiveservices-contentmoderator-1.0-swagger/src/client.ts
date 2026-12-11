@@ -483,6 +483,11 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /**
+   * Async bearer token source. Concurrent callers share a single in-flight
+   * refresh so a rotating token is fetched exactly once (no refresh races).
+   */
+  tokenProvider?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -601,10 +606,17 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://azure.local";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_DEPTH = 64;
+const MAX_QUERY_VALUE_LENGTH = 8192;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
   }
   return value;
 }
@@ -613,7 +625,67 @@ function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  return encodeURIComponent(value);
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${label}`);
+  }
+  if (value.includes("/") || value.includes("\\")) {
+    throw new Error(`Invalid path separator in path parameter: ${label}`);
+  }
+  if (value.includes("..")) {
+    throw new Error(`Invalid path traversal sequence in path parameter: ${label}`);
+  }
+  return encodeURIComponent(value).replace(/\./g, "%2E");
+}
+
+function assertSafePath(path: string): void {
+  if (path.includes("\\")) {
+    throw new Error("Invalid endpoint path: backslashes are not allowed");
+  }
+  if (CONTROL_CHARS.test(path)) {
+    throw new Error("Invalid endpoint path: control characters are not allowed");
+  }
+  const pathname = path.split("?")[0] ?? "";
+  if (/(^|\/)\.\.?(\/|$)/.test(pathname)) {
+    throw new Error("Invalid endpoint path: dot segments are not allowed");
+  }
+}
+
+function assertSafeJson(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("JSON body exceeds the maximum nesting depth");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeJson(item, depth + 1);
+    }
+    return;
+  }
+  if (value instanceof Date || value instanceof Blob || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    return;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new Error("JSON body contains an unexpected prototype");
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Forbidden JSON key: ${key}`);
+    }
+    assertSafeJson((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+function redact(message: string, secrets: readonly (string | undefined)[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -679,6 +751,8 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private tokenInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -688,6 +762,7 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.tokenProvider;
   }
 
   /**
@@ -697,21 +772,29 @@ export class OrchidClient {
    * relative inputs (`//host/path`) cannot retarget the request host.
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    if (path.includes("\\")) {
-      throw new Error("Invalid endpoint path: backslashes are not allowed");
-    }
+    assertSafePath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`;
     const relative = path.startsWith("/") ? path.slice(1) : path;
     const url = new URL(relative, base);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Forbidden query parameter: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (text.length > MAX_QUERY_VALUE_LENGTH) {
+          throw new Error(`Query parameter too long: ${key}`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -1235,6 +1318,22 @@ export class OrchidClient {
 
   // ---------------------------------------------------------------- transport
 
+  /**
+   * Resolve the bearer token, sharing one in-flight refresh between
+   * concurrent callers so a rotating token is never fetched twice.
+   */
+  private async getToken(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return undefined;
+    }
+    if (this.tokenInFlight === null) {
+      this.tokenInFlight = this.tokenProvider().finally(() => {
+        this.tokenInFlight = null;
+      });
+    }
+    return this.tokenInFlight;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -1243,6 +1342,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const token = await this.getToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1253,11 +1353,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.subscriptionKey !== undefined) {
           headers.set("Ocp-Apim-Subscription-Key", sanitizeHeaderValue(this.subscriptionKey));
+        }
+        if (token !== undefined) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
         if (options.correlationId !== undefined) {
           headers.set("X-Correlation-Id", sanitizeHeaderValue(options.correlationId));
@@ -1313,6 +1416,7 @@ export class OrchidClient {
       headers.set("Content-Type", contentType ?? "application/octet-stream");
       return body as BodyInit;
     }
+    assertSafeJson(body);
     headers.set("Content-Type", contentType ?? "application/json");
     return JSON.stringify(body);
   }
@@ -1339,4 +1443,9 @@ export function isApiError(value: unknown): value is ApiError {
 /** Narrowing helper for plain JSON objects returned by the API. */
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return isRecord(value);
+}
+
+/** Redact known secrets from a message before it is logged or surfaced. */
+export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  return redact(message, secrets);
 }
