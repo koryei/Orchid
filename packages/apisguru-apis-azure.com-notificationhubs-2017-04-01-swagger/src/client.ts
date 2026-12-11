@@ -5,6 +5,7 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { abortError, isAborted } from "./abort";
 import {
   SecurityError,
   TokenCache,
@@ -374,6 +375,7 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_DETAIL_CHARS = 240;
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -984,6 +986,10 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      // A caller abort is final: never start (or restart) a request for it.
+      if (isAborted(options.signal)) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1032,6 +1038,10 @@ export class OrchidClient {
         if (error instanceof SecurityError) {
           throw error;
         }
+        // Only timeouts and network faults are retried; a caller abort is not.
+        if (isAborted(options.signal)) {
+          throw error instanceof Error ? error : abortError();
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
@@ -1053,7 +1063,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
