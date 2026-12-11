@@ -1,3 +1,4 @@
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -84,6 +85,9 @@ export const P = {
   getTaxonomyTerms: "/specs/car/terms",
   getDailyStats: "/stats/car",
 } as const;
+
+/** Every operation id of the API. */
+export type OperationId = keyof typeof P;
 
 /** The only operations that write; everything else is a GET. */
 const POST_OPS = new Set<string>(["setClientFilters", "searchAndRankCar", "rankCar"]);
