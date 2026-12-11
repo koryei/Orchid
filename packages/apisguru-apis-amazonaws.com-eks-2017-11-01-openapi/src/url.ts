@@ -45,17 +45,28 @@ export function splitTemplate(template: string): TemplateParts {
   return { path, fragmentKeys };
 }
 
+/** Longest accepted path parameter, guarding against oversized payloads. */
+const MAX_PATH_PARAM_LENGTH = 2048;
+
+/** Dot-segment forms that survive percent-decoding into a traversal. */
+const TRAVERSAL = /(^|[/\\])\.\.?([/\\]|$)|%2e%2e|%2f|%5c/i;
+
 /**
  * Percent-encodes one path parameter, rejecting traversal and control-character
  * payloads. Slashes are encoded rather than rejected so ARNs stay usable.
+ *
+ * @throws Error when the value is empty, oversized or unsafe.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter exceeds the maximum length");
+  }
+  if (/[\r\n\t\\\u0000]/.test(raw) || TRAVERSAL.test(raw)) {
+    throw new Error(`Unsafe path parameter: ${raw.slice(0, 64)}`);
   }
   return encodeURIComponent(raw);
 }
@@ -87,7 +98,7 @@ export function fillPath(
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (relative.startsWith("//") || relative.includes("\\") || /[\u0000\r\n]/.test(relative)) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
@@ -100,7 +111,10 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 /**
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
- * values are appended once per element.
+ * values are appended once per element. Control characters are rejected so a
+ * query value can never split a request line.
+ *
+ * @throws Error when a query value contains CR, LF, NUL or a lone surrogate.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
@@ -108,13 +122,14 @@ export function appendQuery(path: string, params: QueryParams): string {
     if (value === undefined || value === null || value === "") {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, String(item));
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      const text = String(item);
+      if (/[\u0000\r\n]/.test(text)) {
+        throw new Error(`Refusing control characters in query parameter ${key}`);
       }
-      continue;
+      search.append(key, text);
     }
-    search.append(key, String(value));
   }
   const qs = search.toString();
   if (qs.length === 0) {

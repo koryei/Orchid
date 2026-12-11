@@ -9,6 +9,7 @@
  * `specs/valid/apisguru-apis-amazonaws.com-eks-2017-11-01-openapi.json`.
  */
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
+import { assertSafeHeaders, serializeJson } from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -362,9 +363,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the Amazon EKS API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * Transport concerns (origin locking, header validation, payload limits,
+ * timeouts, abort signals, retry with backoff) live in one place so each
+ * endpoint method stays a thin, typed wrapper.
  */
 export class EksClient {
   private readonly baseUrl: string;
@@ -378,6 +379,7 @@ export class EksClient {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://eks.${region}.amazonaws.com`).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -404,7 +406,9 @@ export class EksClient {
       }
     }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = options.body === undefined ? undefined : serializeJson(options.body);
+    const extraHeaders = options.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -418,7 +422,7 @@ export class EksClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -470,12 +474,7 @@ export class EksClient {
 
   /** Associates an OIDC identity provider configuration with a cluster. */
   associateIdentityProviderConfig(
-    input: {
-      name: string;
-      oidc: JsonObject;
-      tags?: TagMap;
-      clientRequestToken?: string;
-    },
+    input: { name: string; oidc: JsonObject; tags?: TagMap; clientRequestToken?: string },
     options?: RequestOptions
   ): Promise<{ update?: Update; tags?: TagMap }> {
     const { name, ...body } = input;

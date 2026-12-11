@@ -11,6 +11,22 @@ export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplat
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
 
+export {
+  MAX_INPUT_ITEMS,
+  MAX_JSON_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_TEXT_LENGTH,
+  assertSafeHeader,
+  assertSafeHeaders,
+  guardToolInput,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizeJson,
+  serializeJson,
+} from "./security";
+
+export { callToolGuarded, hardenedSchema, hardenedSchemaFor, requireToolNamed } from "./guard";
+
 export type {
   Addon,
   AddonInfo,

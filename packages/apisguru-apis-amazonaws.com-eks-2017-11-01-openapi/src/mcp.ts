@@ -4,9 +4,23 @@
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
  * client.
+ *
+ * Schemas bound every free-form string, array and record so a hostile caller
+ * cannot push an oversized or deeply nested payload into validation.
  */
 import { z } from "zod";
 import { EksClient, type JsonObject, type TagMap } from "./client";
+
+/** Longest accepted resource name or identifier. */
+const NAME_MAX = 253;
+
+/** Longest accepted opaque token or JSON configuration blob. */
+const BLOB_MAX = 32_768;
+
+/** Most entries accepted in one list field. */
+const LIST_MAX = 200;
+
+const boundedString = z.string().max(BLOB_MAX);
 
 const nameSchema = z
   .string()
@@ -18,10 +32,12 @@ const nameSchema = z
 const plainNameSchema = z
   .string()
   .min(1)
+  .max(NAME_MAX)
   .describe("Resource name as returned by the matching List operation.");
 
 const tokenSchema = z
   .string()
+  .max(BLOB_MAX)
   .describe("Opaque pagination token returned by a previous truncated response.");
 
 const maxResultsSchema = z
@@ -33,13 +49,23 @@ const maxResultsSchema = z
 
 const clientRequestTokenSchema = z
   .string()
+  .max(NAME_MAX)
   .describe("Idempotency token; retries with the same token return the original result.");
 
 const tagsSchema = z
-  .record(z.string(), z.string())
+  .record(
+    z.string().min(1).max(128),
+    z.string().max(256)
+  )
+  .refine((tags) => Object.keys(tags).length <= 50, {
+    message: "At most 50 tags are accepted",
+  })
   .describe("Map of tag key to tag value (1-50 entries).");
 
-const stringListSchema = z.array(z.string()).describe("List of strings.");
+const stringListSchema = z
+  .array(z.string().max(NAME_MAX))
+  .max(LIST_MAX)
+  .describe("List of strings.");
 
 const vpcConfigSchema = z
   .object({
@@ -55,7 +81,7 @@ const encryptionConfigSchema = z
   .array(
     z.object({
       resources: stringListSchema.optional(),
-      provider: z.object({ keyArn: z.string().optional() }).optional(),
+      provider: z.object({ keyArn: z.string().max(NAME_MAX).optional() }).optional(),
     })
   )
   .max(1)
@@ -64,12 +90,13 @@ const encryptionConfigSchema = z
 const logSetupSchema = z.object({
   types: z
     .array(z.enum(["api", "audit", "authenticator", "controllerManager", "scheduler"]))
+    .max(5)
     .optional(),
   enabled: z.boolean().optional(),
 });
 
 const loggingSchema = z
-  .object({ clusterLogging: z.array(logSetupSchema).optional() })
+  .object({ clusterLogging: z.array(logSetupSchema).max(5).optional() })
   .describe("Control plane logging configuration.");
 
 const scalingConfigSchema = z
@@ -89,15 +116,15 @@ const updateConfigSchema = z
 
 const launchTemplateSchema = z
   .object({
-    name: z.string().optional(),
-    version: z.string().optional(),
-    id: z.string().optional(),
+    name: z.string().max(NAME_MAX).optional(),
+    version: z.string().max(NAME_MAX).optional(),
+    id: z.string().max(NAME_MAX).optional(),
   })
   .describe("Launch template specification; specify either id or name, not both.");
 
 const taintSchema = z.object({
-  key: z.string().optional(),
-  value: z.string().optional(),
+  key: z.string().max(NAME_MAX).optional(),
+  value: z.string().max(NAME_MAX).optional(),
   effect: z.enum(["NO_SCHEDULE", "NO_EXECUTE", "PREFER_NO_SCHEDULE"]).optional(),
 });
 
@@ -107,12 +134,18 @@ const resolveConflictsSchema = z
 
 const identityProviderConfigSchema = z
   .object({
-    type: z.string().describe("Type of the configuration; only oidc is supported."),
-    name: z.string().describe("Name of the configuration."),
+    type: z.string().max(64).describe("Type of the configuration; only oidc is supported."),
+    name: z.string().max(NAME_MAX).describe("Name of the configuration."),
   })
   .describe("Identity provider configuration selector.");
 
 const addonNameSchema = plainNameSchema.describe("Name of the add-on.");
+
+const arnSchema = z
+  .string()
+  .min(1)
+  .max(NAME_MAX)
+  .describe("ARN of the Amazon EKS resource.");
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -157,6 +190,19 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   };
 }
 
+const OIDC_SCHEMA = z
+  .object({
+    identityProviderConfigName: z.string().max(NAME_MAX).optional(),
+    issuerUrl: z.string().min(1).max(2048),
+    clientId: z.string().min(1).max(NAME_MAX),
+    usernameClaim: z.string().max(NAME_MAX).optional(),
+    usernamePrefix: z.string().max(NAME_MAX).optional(),
+    groupsClaim: z.string().max(NAME_MAX).optional(),
+    groupsPrefix: z.string().max(NAME_MAX).optional(),
+    requiredClaims: z.record(z.string().max(128), z.string().max(256)).optional(),
+  })
+  .describe("OIDC identity provider configuration.");
+
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: McpTool[] = [
   defineTool({
@@ -178,18 +224,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/clusters/{name}/identity-provider-configs/associate",
     inputSchema: z.object({
       name: nameSchema,
-      oidc: z
-        .object({
-          identityProviderConfigName: z.string().optional(),
-          issuerUrl: z.string().min(1),
-          clientId: z.string().min(1),
-          usernameClaim: z.string().optional(),
-          usernamePrefix: z.string().optional(),
-          groupsClaim: z.string().optional(),
-          groupsPrefix: z.string().optional(),
-          requiredClaims: z.record(z.string(), z.string()).optional(),
-        })
-        .describe("OIDC identity provider configuration."),
+      oidc: OIDC_SCHEMA,
       tags: tagsSchema.optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
     }),
@@ -203,13 +238,12 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       name: nameSchema,
       addonName: addonNameSchema,
-      addonVersion: z.string().optional(),
+      addonVersion: z.string().max(NAME_MAX).optional(),
       serviceAccountRoleArn: z.string().min(1).max(255).optional(),
       resolveConflicts: resolveConflictsSchema.optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
       tags: tagsSchema.optional(),
-      configurationValues: z
-        .string()
+      configurationValues: boundedString
         .optional()
         .describe("JSON configuration values validated against the add-on schema."),
     }),
@@ -234,12 +268,12 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/clusters",
     inputSchema: z.object({
       name: nameSchema,
-      roleArn: z.string().min(1).describe("IAM role ARN used by the Kubernetes control plane."),
+      roleArn: z.string().min(1).max(2048).describe("IAM role ARN used by the control plane."),
       resourcesVpcConfig: vpcConfigSchema,
-      version: z.string().optional().describe("Desired Kubernetes version."),
+      version: z.string().max(32).optional().describe("Desired Kubernetes version."),
       kubernetesNetworkConfig: z
         .object({
-          serviceIpv4Cidr: z.string().optional(),
+          serviceIpv4Cidr: z.string().max(64).optional(),
           ipFamily: z.enum(["ipv4", "ipv6"]).optional(),
         })
         .optional(),
@@ -250,8 +284,8 @@ export const MCP_TOOLS: McpTool[] = [
       outpostConfig: z
         .object({
           outpostArns: stringListSchema,
-          controlPlaneInstanceType: z.string(),
-          controlPlanePlacement: z.object({ groupName: z.string().optional() }).optional(),
+          controlPlaneInstanceType: z.string().max(NAME_MAX),
+          controlPlanePlacement: z.object({ groupName: z.string().max(NAME_MAX).optional() }).optional(),
         })
         .optional(),
     }),
@@ -266,7 +300,8 @@ export const MCP_TOOLS: McpTool[] = [
       maxResults: maxResultsSchema.optional(),
       nextToken: tokenSchema.optional(),
       include: z
-        .array(z.string())
+        .array(z.string().max(32))
+        .max(10)
         .optional()
         .describe("Use ['all'] to include connected clusters, otherwise only EKS clusters."),
     }),
@@ -280,15 +315,16 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       name: nameSchema,
       fargateProfileName: plainNameSchema,
-      podExecutionRoleArn: z.string().min(1),
+      podExecutionRoleArn: z.string().min(1).max(2048),
       subnets: stringListSchema.optional(),
       selectors: z
         .array(
           z.object({
-            namespace: z.string().optional(),
-            labels: z.record(z.string(), z.string()).optional(),
+            namespace: z.string().max(NAME_MAX).optional(),
+            labels: z.record(z.string().max(128), z.string().max(256)).optional(),
           })
         )
+        .max(5)
         .optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
       tags: tagsSchema.optional(),
@@ -316,7 +352,7 @@ export const MCP_TOOLS: McpTool[] = [
       name: nameSchema,
       nodegroupName: plainNameSchema,
       subnets: stringListSchema,
-      nodeRole: z.string().min(1).describe("IAM role ARN associated with the node group."),
+      nodeRole: z.string().min(1).max(2048).describe("IAM role ARN associated with the node group."),
       scalingConfig: scalingConfigSchema.optional(),
       diskSize: z.number().int().optional(),
       instanceTypes: stringListSchema.optional(),
@@ -338,19 +374,19 @@ export const MCP_TOOLS: McpTool[] = [
         .optional(),
       remoteAccess: z
         .object({
-          ec2SshKey: z.string().optional(),
+          ec2SshKey: z.string().max(NAME_MAX).optional(),
           sourceSecurityGroups: stringListSchema.optional(),
         })
         .optional(),
-      labels: z.record(z.string(), z.string()).optional(),
-      taints: z.array(taintSchema).optional(),
+      labels: z.record(z.string().max(128), z.string().max(256)).optional(),
+      taints: z.array(taintSchema).max(50).optional(),
       tags: tagsSchema.optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
       launchTemplate: launchTemplateSchema.optional(),
       updateConfig: updateConfigSchema.optional(),
       capacityType: z.enum(["ON_DEMAND", "SPOT"]).optional(),
-      version: z.string().optional(),
-      releaseVersion: z.string().optional(),
+      version: z.string().max(32).optional(),
+      releaseVersion: z.string().max(NAME_MAX).optional(),
     }),
     handler: (input, client) => client.createNodegroup(input),
   }),
@@ -452,7 +488,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/addons/configuration-schemas#addonName&addonVersion",
     inputSchema: z.object({
       addonName: addonNameSchema,
-      addonVersion: z.string().min(1).describe("Version of the add-on."),
+      addonVersion: z.string().min(1).max(NAME_MAX).describe("Version of the add-on."),
     }),
     handler: (input, client) => client.describeAddonConfiguration(input),
   }),
@@ -462,7 +498,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "GET",
     path: "/addons/supported-versions",
     inputSchema: z.object({
-      kubernetesVersion: z.string().optional(),
+      kubernetesVersion: z.string().max(32).optional(),
       maxResults: maxResultsSchema.optional(),
       nextToken: tokenSchema.optional(),
       addonName: addonNameSchema.optional(),
@@ -525,9 +561,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Lists the tags for an Amazon EKS resource such as a cluster or node group.",
     method: "GET",
     path: "/tags/{resourceArn}",
-    inputSchema: z.object({
-      resourceArn: z.string().min(1).describe("ARN of the resource whose tags to list."),
-    }),
+    inputSchema: z.object({ resourceArn: arnSchema.describe("ARN of the resource.") }),
     handler: (input, client) => client.listTagsForResource(input),
   }),
   defineTool({
@@ -536,7 +570,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/tags/{resourceArn}",
     inputSchema: z.object({
-      resourceArn: z.string().min(1).describe("ARN of the resource to tag."),
+      resourceArn: arnSchema.describe("ARN of the resource to tag."),
       tags: tagsSchema,
     }),
     handler: (input: { resourceArn: string; tags: TagMap }, client) => client.tagResource(input),
@@ -562,7 +596,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/clusters/{name}/updates",
     inputSchema: z.object({
       name: nameSchema,
-      version: z.string().min(1).describe("Desired Kubernetes version."),
+      version: z.string().min(1).max(32).describe("Desired Kubernetes version."),
       clientRequestToken: clientRequestTokenSchema.optional(),
     }),
     handler: (input, client) => client.updateClusterVersion(input),
@@ -575,19 +609,9 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       name: nameSchema,
       connectorConfig: z.object({
-        roleArn: z.string().min(1),
+        roleArn: z.string().min(1).max(2048),
         provider: z
-          .enum([
-            "EKS_ANYWHERE",
-            "ANTHOS",
-            "GKE",
-            "AKS",
-            "OPENSHIFT",
-            "TANZU",
-            "RANCHER",
-            "EC2",
-            "OTHER",
-          ])
+          .enum(["EKS_ANYWHERE", "ANTHOS", "GKE", "AKS", "OPENSHIFT", "TANZU", "RANCHER", "EC2", "OTHER"])
           .optional(),
       }),
       clientRequestToken: clientRequestTokenSchema.optional(),
@@ -601,8 +625,12 @@ export const MCP_TOOLS: McpTool[] = [
     method: "DELETE",
     path: "/tags/{resourceArn}#tagKeys",
     inputSchema: z.object({
-      resourceArn: z.string().min(1).describe("ARN of the resource from which to delete tags."),
-      tagKeys: z.array(z.string()).min(1).max(50).describe("Tag keys to remove."),
+      resourceArn: arnSchema.describe("ARN of the resource from which to delete tags."),
+      tagKeys: z
+        .array(z.string().min(1).max(128))
+        .min(1)
+        .max(50)
+        .describe("Tag keys to remove."),
     }),
     handler: (input, client) => client.untagResource(input),
   }),
@@ -614,11 +642,11 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       name: nameSchema,
       addonName: addonNameSchema,
-      addonVersion: z.string().optional(),
+      addonVersion: z.string().max(NAME_MAX).optional(),
       serviceAccountRoleArn: z.string().min(1).max(255).optional(),
       resolveConflicts: resolveConflictsSchema.optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
-      configurationValues: z.string().optional(),
+      configurationValues: boundedString.optional(),
     }),
     handler: (input, client) => client.updateAddon(input),
   }),
@@ -645,14 +673,14 @@ export const MCP_TOOLS: McpTool[] = [
       nodegroupName: plainNameSchema,
       labels: z
         .object({
-          addOrUpdateLabels: z.record(z.string(), z.string()).optional(),
+          addOrUpdateLabels: z.record(z.string().max(128), z.string().max(256)).optional(),
           removeLabels: stringListSchema.optional(),
         })
         .optional(),
       taints: z
         .object({
-          addOrUpdateTaints: z.array(taintSchema).optional(),
-          removeTaints: z.array(taintSchema).optional(),
+          addOrUpdateTaints: z.array(taintSchema).max(50).optional(),
+          removeTaints: z.array(taintSchema).max(50).optional(),
         })
         .optional(),
       scalingConfig: scalingConfigSchema.optional(),
@@ -669,8 +697,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       name: nameSchema,
       nodegroupName: plainNameSchema,
-      version: z.string().optional(),
-      releaseVersion: z.string().optional(),
+      version: z.string().max(32).optional(),
+      releaseVersion: z.string().max(NAME_MAX).optional(),
       launchTemplate: launchTemplateSchema.optional(),
       force: z.boolean().optional(),
       clientRequestToken: clientRequestTokenSchema.optional(),
