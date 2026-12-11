@@ -1,9 +1,13 @@
 /**
  * Route table for the NFL v3 Stats API.
  *
- * Every operation is declared exactly once as `[operationId, path, method]`,
- * so the endpoint manifest, the client dispatch and the MCP server all read
- * from a single source of truth instead of repeating 76 path templates.
+ * Every operation is declared exactly once as one compact row
+ * `[operationId, pathSuffix, sdkMethodName]`, so the endpoint manifest, the
+ * client dispatcher and the MCP server all read from a single source of truth
+ * instead of repeating 76 hand written wrappers.
+ *
+ * The shared `/{format}` prefix is stored once in {@link FORMAT} and prepended
+ * on demand: repeating it in 76 rows would cost bytes in every bundle.
  */
 
 /** One operation exposed by the SDK. */
@@ -13,191 +17,123 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** `[operationId, pathTemplate, sdkMethodName]` in OpenAPI order. */
-export const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["LegacyBoxScoresActive", "/{format}/ActiveBoxScores", "activeBoxScores"],
-  ["TeamsAll", "/{format}/AllTeams", "allTeams"],
-  ["AreGamesInProgress", "/{format}/AreAnyGamesInProgress", "areGamesInProgress"],
-  ["LegacyBoxScore", "/{format}/BoxScore/{season}/{week}/{hometeam}", "boxScore"],
-  ["BoxScoreByScoreidV", "/{format}/BoxScoreByScoreIDV3/{scoreid}", "boxScoreByScoreId"],
-  ["BoxScoreV", "/{format}/BoxScoreV3/{season}/{week}/{hometeam}", "boxScoreV3"],
-  ["LegacyBoxScores", "/{format}/BoxScores/{season}/{week}", "boxScores"],
-  ["LegacyBoxScoresDelta", "/{format}/BoxScoresDelta/{season}/{week}/{minutes}", "boxScoresDelta"],
-  [
-    "BoxScoresDeltaV",
-    "/{format}/BoxScoresDeltaV3/{season}/{week}/{playerstoinclude}/{minutes}",
-    "boxScoresDeltaV3",
-  ],
-  ["ByeWeeks", "/{format}/Byes/{season}", "byeWeeks"],
-  ["SeasonCurrent", "/{format}/CurrentSeason", "currentSeason"],
-  ["WeekCurrent", "/{format}/CurrentWeek", "currentWeek"],
-  ["DailyFantasyPlayers", "/{format}/DailyFantasyPlayers/{date}", "dailyFantasyPlayers"],
-  ["DailyFantasyScoring", "/{format}/DailyFantasyPoints/{date}", "dailyFantasyPoints"],
-  ["DfsSlatesByDate", "/{format}/DfsSlatesByDate/{date}", "dfsSlatesByDate"],
-  ["DfsSlatesByWeek", "/{format}/DfsSlatesByWeek/{season}/{week}", "dfsSlatesByWeek"],
-  ["FantasyDefenseGameStats", "/{format}/FantasyDefenseByGame/{season}/{week}", "fantasyDefenseByGame"],
-  [
-    "FantasyDefenseGameStatsByTeam",
-    "/{format}/FantasyDefenseByGameByTeam/{season}/{week}/{team}",
-    "fantasyDefenseByGameByTeam",
-  ],
-  ["FantasyDefenseSeasonStats", "/{format}/FantasyDefenseBySeason/{season}", "fantasyDefenseBySeason"],
-  [
-    "FantasyDefenseSeasonStatsByTeam",
-    "/{format}/FantasyDefenseBySeasonByTeam/{season}/{team}",
-    "fantasyDefenseBySeasonByTeam",
-  ],
-  ["FantasyPlayersWithAdp", "/{format}/FantasyPlayers", "fantasyPlayers"],
-  ["IdpFantasyPlayersWithAdp", "/{format}/FantasyPlayersIDP", "idpFantasyPlayers"],
-  ["LegacyBoxScoresFinal", "/{format}/FinalBoxScores", "finalBoxScores"],
-  ["PlayerDetailsByFreeAgents", "/{format}/FreeAgents", "freeAgents"],
-  [
-    "LeagueLeadersByWeek",
-    "/{format}/GameLeagueLeaders/{season}/{week}/{position}/{column}",
-    "leagueLeadersByWeek",
-  ],
-  [
-    "GameStatsBySeasonDeprecatedUseTeamGameStatsInstead",
-    "/{format}/GameStats/{season}",
-    "gameStatsBySeason",
-  ],
-  [
-    "GameStatsByWeekDeprecatedUseTeamGameStatsInstead",
-    "/{format}/GameStatsByWeek/{season}/{week}",
-    "gameStatsByWeek",
-  ],
-  ["Injuries", "/{format}/Injuries/{season}/{week}", "injuries"],
-  ["InjuriesByTeam", "/{format}/Injuries/{season}/{week}/{team}", "injuriesByTeam"],
-  ["SeasonLastCompleted", "/{format}/LastCompletedSeason", "lastCompletedSeason"],
-  ["WeekLastCompleted", "/{format}/LastCompletedWeek", "lastCompletedWeek"],
-  ["LegacyBoxScoresLive", "/{format}/LiveBoxScores", "liveBoxScores"],
-  ["News", "/{format}/News", "news"],
-  ["NewsByDate", "/{format}/NewsByDate/{date}", "newsByDate"],
-  ["NewsByPlayer", "/{format}/NewsByPlayerID/{playerid}", "newsByPlayer"],
-  ["NewsByTeam", "/{format}/NewsByTeam/{team}", "newsByTeam"],
-  ["PlayerDetailsByPlayer", "/{format}/Player/{playerid}", "player"],
-  [
-    "PlayerGameRedZoneStatsInsideFive",
-    "/{format}/PlayerGameRedZoneInsideFiveStats/{season}/{week}",
-    "playerGameRedZoneStatsInsideFive",
-  ],
-  [
-    "PlayerGameRedZoneStatsInsideTen",
-    "/{format}/PlayerGameRedZoneInsideTenStats/{season}/{week}",
-    "playerGameRedZoneStatsInsideTen",
-  ],
-  ["PlayerGameRedZoneStats", "/{format}/PlayerGameRedZoneStats/{season}/{week}", "playerGameRedZoneStats"],
-  [
-    "PlayerGameStatsByPlayer",
-    "/{format}/PlayerGameStatsByPlayerID/{season}/{week}/{playerid}",
-    "playerGameStatsByPlayer",
-  ],
-  [
-    "PlayerGameLogsBySeason",
-    "/{format}/PlayerGameStatsBySeason/{season}/{playerid}/{numberofgames}",
-    "playerGameLogsBySeason",
-  ],
-  ["PlayerGameStatsByTeam", "/{format}/PlayerGameStatsByTeam/{season}/{week}/{team}", "playerGameStatsByTeam"],
-  ["PlayerGameStatsByWeek", "/{format}/PlayerGameStatsByWeek/{season}/{week}", "playerGameStatsByWeek"],
-  [
-    "PlayerGameStatsByWeekDelta",
-    "/{format}/PlayerGameStatsByWeekDelta/{season}/{week}/{minutes}",
-    "playerGameStatsByWeekDelta",
-  ],
-  ["PlayerGameStatsDelta", "/{format}/PlayerGameStatsDelta/{minutes}", "playerGameStatsDelta"],
-  [
-    "FantasyPlayerOwnershipPercentagesSeasonLong",
-    "/{format}/PlayerOwnership/{season}/{week}",
-    "playerOwnership",
-  ],
-  [
-    "PlayerSeasonRedZoneStatsInsideFive",
-    "/{format}/PlayerSeasonRedZoneInsideFiveStats/{season}",
-    "playerSeasonRedZoneStatsInsideFive",
-  ],
-  [
-    "PlayerSeasonRedZoneStatsInsideTen",
-    "/{format}/PlayerSeasonRedZoneInsideTenStats/{season}",
-    "playerSeasonRedZoneStatsInsideTen",
-  ],
-  ["PlayerSeasonRedZoneStats", "/{format}/PlayerSeasonRedZoneStats/{season}", "playerSeasonRedZoneStats"],
-  ["PlayerSeasonStats", "/{format}/PlayerSeasonStats/{season}", "playerSeasonStats"],
-  [
-    "PlayerSeasonStatsByPlayer",
-    "/{format}/PlayerSeasonStatsByPlayerID/{season}/{playerid}",
-    "playerSeasonStatsByPlayer",
-  ],
-  ["PlayerSeasonStatsByTeam", "/{format}/PlayerSeasonStatsByTeam/{season}/{team}", "playerSeasonStatsByTeam"],
-  [
-    "PlayerSeasonThirdDownStats",
-    "/{format}/PlayerSeasonThirdDownStats/{season}",
-    "playerSeasonThirdDownStats",
-  ],
-  ["PlayerDetailsByAvailable", "/{format}/Players", "players"],
-  ["PlayerDetailsByTeam", "/{format}/Players/{team}", "playersByTeam"],
-  ["ProBowlers", "/{format}/ProBowlers/{season}", "proBowlers"],
-  [
-    "LegacyBoxScoresDeltaCurrentWeek",
-    "/{format}/RecentlyUpdatedBoxScores/{minutes}",
-    "recentlyUpdatedBoxScores",
-  ],
-  ["PlayerDetailsByRookieDraftYear", "/{format}/Rookies/{season}", "rookies"],
-  ["Schedule", "/{format}/Schedules/{season}", "schedules"],
-  ["ScoresBySeason", "/{format}/Scores/{season}", "scores"],
-  ["ScoresByDate", "/{format}/ScoresByDate/{date}", "scoresByDate"],
-  ["ScoresByWeek", "/{format}/ScoresByWeek/{season}/{week}", "scoresByWeek"],
-  [
-    "LeagueLeadersBySeason",
-    "/{format}/SeasonLeagueLeaders/{season}/{position}/{column}",
-    "leagueLeadersBySeason",
-  ],
-  ["BoxScoresVSimulation", "/{format}/SimulatedBoxScoresV3/{numberofplays}", "simulatedBoxScoresV3"],
-  ["ScoresByWeekSimulation", "/{format}/SimulatedScores/{numberofplays}", "simulatedScores"],
-  ["Stadiums", "/{format}/Stadiums", "stadiums"],
-  ["Standings", "/{format}/Standings/{season}", "standings"],
-  ["TeamGameStats", "/{format}/TeamGameStats/{season}/{week}", "teamGameStats"],
-  [
-    "TeamGameLogsBySeason",
-    "/{format}/TeamGameStatsBySeason/{season}/{teamid}/{numberofgames}",
-    "teamGameLogsBySeason",
-  ],
-  ["TeamSeasonStats", "/{format}/TeamSeasonStats/{season}", "teamSeasonStats"],
-  ["TeamsActive", "/{format}/Teams", "teams"],
-  ["TeamsBySeason", "/{format}/Teams/{season}", "teamsBySeason"],
-  ["Timeframes", "/{format}/Timeframes/{type}", "timeframes"],
-  ["SeasonUpcoming", "/{format}/UpcomingSeason", "upcomingSeason"],
-  ["WeekUpcoming", "/{format}/UpcomingWeek", "upcomingWeek"],
-] as const;
+/** One row of {@link ROUTES}: `[operationId, pathSuffix, methodName]`. */
+export type Route = readonly [operationId: string, pathSuffix: string, method: string];
+
+/** Leading path segment shared by every operation of this API. */
+export const FORMAT = "/{format}";
+
+/**
+ * Every operation in OpenAPI order, keyed by operation ID.
+ *
+ * The table is deliberately one short row per endpoint: it keeps the bundle
+ * small and makes parity with the spec auditable at a glance.
+ */
+export const ROUTES = [
+  ["LegacyBoxScoresActive", "/ActiveBoxScores", "activeBoxScores"],
+  ["TeamsAll", "/AllTeams", "allTeams"],
+  ["AreGamesInProgress", "/AreAnyGamesInProgress", "areGamesInProgress"],
+  ["LegacyBoxScore", "/BoxScore/{season}/{week}/{hometeam}", "boxScore"],
+  ["BoxScoreByScoreidV", "/BoxScoreByScoreIDV3/{scoreid}", "boxScoreByScoreId"],
+  ["BoxScoreV", "/BoxScoreV3/{season}/{week}/{hometeam}", "boxScoreV3"],
+  ["LegacyBoxScores", "/BoxScores/{season}/{week}", "boxScores"],
+  ["LegacyBoxScoresDelta", "/BoxScoresDelta/{season}/{week}/{minutes}", "boxScoresDelta"],
+  ["BoxScoresDeltaV", "/BoxScoresDeltaV3/{season}/{week}/{playerstoinclude}/{minutes}", "boxScoresDeltaV3"],
+  ["ByeWeeks", "/Byes/{season}", "byeWeeks"],
+  ["SeasonCurrent", "/CurrentSeason", "currentSeason"],
+  ["WeekCurrent", "/CurrentWeek", "currentWeek"],
+  ["DailyFantasyPlayers", "/DailyFantasyPlayers/{date}", "dailyFantasyPlayers"],
+  ["DailyFantasyScoring", "/DailyFantasyPoints/{date}", "dailyFantasyPoints"],
+  ["DfsSlatesByDate", "/DfsSlatesByDate/{date}", "dfsSlatesByDate"],
+  ["DfsSlatesByWeek", "/DfsSlatesByWeek/{season}/{week}", "dfsSlatesByWeek"],
+  ["FantasyDefenseGameStats", "/FantasyDefenseByGame/{season}/{week}", "fantasyDefenseByGame"],
+  ["FantasyDefenseGameStatsByTeam", "/FantasyDefenseByGameByTeam/{season}/{week}/{team}", "fantasyDefenseByGameByTeam"],
+  ["FantasyDefenseSeasonStats", "/FantasyDefenseBySeason/{season}", "fantasyDefenseBySeason"],
+  ["FantasyDefenseSeasonStatsByTeam", "/FantasyDefenseBySeasonByTeam/{season}/{team}", "fantasyDefenseBySeasonByTeam"],
+  ["FantasyPlayersWithAdp", "/FantasyPlayers", "fantasyPlayers"],
+  ["IdpFantasyPlayersWithAdp", "/FantasyPlayersIDP", "idpFantasyPlayers"],
+  ["LegacyBoxScoresFinal", "/FinalBoxScores", "finalBoxScores"],
+  ["PlayerDetailsByFreeAgents", "/FreeAgents", "freeAgents"],
+  ["LeagueLeadersByWeek", "/GameLeagueLeaders/{season}/{week}/{position}/{column}", "leagueLeadersByWeek"],
+  ["GameStatsBySeasonDeprecatedUseTeamGameStatsInstead", "/GameStats/{season}", "gameStatsBySeason"],
+  ["GameStatsByWeekDeprecatedUseTeamGameStatsInstead", "/GameStatsByWeek/{season}/{week}", "gameStatsByWeek"],
+  ["Injuries", "/Injuries/{season}/{week}", "injuries"],
+  ["InjuriesByTeam", "/Injuries/{season}/{week}/{team}", "injuriesByTeam"],
+  ["SeasonLastCompleted", "/LastCompletedSeason", "lastCompletedSeason"],
+  ["WeekLastCompleted", "/LastCompletedWeek", "lastCompletedWeek"],
+  ["LegacyBoxScoresLive", "/LiveBoxScores", "liveBoxScores"],
+  ["News", "/News", "news"],
+  ["NewsByDate", "/NewsByDate/{date}", "newsByDate"],
+  ["NewsByPlayer", "/NewsByPlayerID/{playerid}", "newsByPlayer"],
+  ["NewsByTeam", "/NewsByTeam/{team}", "newsByTeam"],
+  ["PlayerDetailsByPlayer", "/Player/{playerid}", "player"],
+  ["PlayerGameRedZoneStatsInsideFive", "/PlayerGameRedZoneInsideFiveStats/{season}/{week}", "playerGameRedZoneStatsInsideFive"],
+  ["PlayerGameRedZoneStatsInsideTen", "/PlayerGameRedZoneInsideTenStats/{season}/{week}", "playerGameRedZoneStatsInsideTen"],
+  ["PlayerGameRedZoneStats", "/PlayerGameRedZoneStats/{season}/{week}", "playerGameRedZoneStats"],
+  ["PlayerGameStatsByPlayer", "/PlayerGameStatsByPlayerID/{season}/{week}/{playerid}", "playerGameStatsByPlayer"],
+  ["PlayerGameLogsBySeason", "/PlayerGameStatsBySeason/{season}/{playerid}/{numberofgames}", "playerGameLogsBySeason"],
+  ["PlayerGameStatsByTeam", "/PlayerGameStatsByTeam/{season}/{week}/{team}", "playerGameStatsByTeam"],
+  ["PlayerGameStatsByWeek", "/PlayerGameStatsByWeek/{season}/{week}", "playerGameStatsByWeek"],
+  ["PlayerGameStatsByWeekDelta", "/PlayerGameStatsByWeekDelta/{season}/{week}/{minutes}", "playerGameStatsByWeekDelta"],
+  ["PlayerGameStatsDelta", "/PlayerGameStatsDelta/{minutes}", "playerGameStatsDelta"],
+  ["FantasyPlayerOwnershipPercentagesSeasonLong", "/PlayerOwnership/{season}/{week}", "playerOwnership"],
+  ["PlayerSeasonRedZoneStatsInsideFive", "/PlayerSeasonRedZoneInsideFiveStats/{season}", "playerSeasonRedZoneStatsInsideFive"],
+  ["PlayerSeasonRedZoneStatsInsideTen", "/PlayerSeasonRedZoneInsideTenStats/{season}", "playerSeasonRedZoneStatsInsideTen"],
+  ["PlayerSeasonRedZoneStats", "/PlayerSeasonRedZoneStats/{season}", "playerSeasonRedZoneStats"],
+  ["PlayerSeasonStats", "/PlayerSeasonStats/{season}", "playerSeasonStats"],
+  ["PlayerSeasonStatsByPlayer", "/PlayerSeasonStatsByPlayerID/{season}/{playerid}", "playerSeasonStatsByPlayer"],
+  ["PlayerSeasonStatsByTeam", "/PlayerSeasonStatsByTeam/{season}/{team}", "playerSeasonStatsByTeam"],
+  ["PlayerSeasonThirdDownStats", "/PlayerSeasonThirdDownStats/{season}", "playerSeasonThirdDownStats"],
+  ["PlayerDetailsByAvailable", "/Players", "players"],
+  ["PlayerDetailsByTeam", "/Players/{team}", "playersByTeam"],
+  ["ProBowlers", "/ProBowlers/{season}", "proBowlers"],
+  ["LegacyBoxScoresDeltaCurrentWeek", "/RecentlyUpdatedBoxScores/{minutes}", "recentlyUpdatedBoxScores"],
+  ["PlayerDetailsByRookieDraftYear", "/Rookies/{season}", "rookies"],
+  ["Schedule", "/Schedules/{season}", "schedules"],
+  ["ScoresBySeason", "/Scores/{season}", "scores"],
+  ["ScoresByDate", "/ScoresByDate/{date}", "scoresByDate"],
+  ["ScoresByWeek", "/ScoresByWeek/{season}/{week}", "scoresByWeek"],
+  ["LeagueLeadersBySeason", "/SeasonLeagueLeaders/{season}/{position}/{column}", "leagueLeadersBySeason"],
+  ["BoxScoresVSimulation", "/SimulatedBoxScoresV3/{numberofplays}", "simulatedBoxScoresV3"],
+  ["ScoresByWeekSimulation", "/SimulatedScores/{numberofplays}", "simulatedScores"],
+  ["Stadiums", "/Stadiums", "stadiums"],
+  ["Standings", "/Standings/{season}", "standings"],
+  ["TeamGameStats", "/TeamGameStats/{season}/{week}", "teamGameStats"],
+  ["TeamGameLogsBySeason", "/TeamGameStatsBySeason/{season}/{teamid}/{numberofgames}", "teamGameLogsBySeason"],
+  ["TeamSeasonStats", "/TeamSeasonStats/{season}", "teamSeasonStats"],
+  ["TeamsActive", "/Teams", "teams"],
+  ["TeamsBySeason", "/Teams/{season}", "teamsBySeason"],
+  ["Timeframes", "/Timeframes/{type}", "timeframes"],
+  ["SeasonUpcoming", "/UpcomingSeason", "upcomingSeason"],
+  ["WeekUpcoming", "/UpcomingWeek", "upcomingWeek"],
+] as const satisfies readonly Route[];
+
+/** Method name of every route, as a literal union. */
+export type RouteMethod = (typeof ROUTES)[number][2];
 
 /** Every (method, path) pair exposed by this SDK, in OpenAPI order. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([operationId, path]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([operationId, suffix]) => ({
   method: "GET",
-  path,
+  path: FORMAT + suffix,
   operationId,
 }));
 
-const PATH_BY_OPERATION: Record<string, string> = {};
-for (const [operationId, path] of ROUTES) {
-  PATH_BY_OPERATION[operationId] = path;
-}
-
 /** Resolves the OpenAPI path template for an operation ID. */
 export function pathFor(operationId: string): string {
-  const path = PATH_BY_OPERATION[operationId];
-  if (path === undefined) {
-    throw new Error(`Unknown operation "${operationId}"`);
-  }
-  return path;
-}
-
-/** Names of the non-`format` path parameters of a template, in order. */
-export function pathParamNames(template: string): string[] {
-  const names: string[] = [];
-  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
-    const name = match[1] as string;
-    if (name !== "format") {
-      names.push(name);
+  for (const [id, suffix] of ROUTES) {
+    if (id === operationId) {
+      return FORMAT + suffix;
     }
   }
-  return names;
+  throw new Error(`Unknown operation "${operationId}"`);
+}
+
+/**
+ * Names of the path parameters of a template, in order, excluding `format`.
+ *
+ * `format` is always the first segment and is passed separately by every SDK
+ * method, so it never takes part in positional argument mapping.
+ */
+export function pathParamNames(template: string): string[] {
+  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] as string).filter((name) => name !== "format");
 }

@@ -4,8 +4,13 @@
  * Uses only Web Standards: fetch, URL, Headers and AbortController.
  * Every caller-controlled path segment, query entry and header is validated
  * before it reaches the wire (see {@link ./security}).
+ *
+ * All 76 operations share ONE transport implementation. Each operation is a
+ * row in the route table ({@link ./routes}); the per-operation methods are
+ * installed on the prototype from that table, so the runtime bundle carries a
+ * single dispatcher instead of 76 hand written wrappers.
  */
-import { pathFor, pathParamNames, ROUTES } from "./routes";
+import { pathFor, pathParamNames, ROUTES, type RouteMethod } from "./routes";
 import {
   assertSafeHeader,
   assertSafePathValue,
@@ -17,12 +22,10 @@ import {
 } from "./security";
 
 export { SDK_ENDPOINTS, pathFor, ROUTES } from "./routes";
-export type { EndpointSpec } from "./routes";
+export type { EndpointSpec, Route, RouteMethod } from "./routes";
 
 /** Loose JSON object shape used for free-form SportsDataIO payloads. */
-export interface JsonObject {
-  [key: string]: unknown;
-}
+export type JsonObject = Record<string, unknown>;
 
 /** Options accepted by every SDK method. */
 export interface RequestOptions {
@@ -103,37 +106,25 @@ export type LeaderColumn =
 /** Timeframe filter accepted by `/{format}/Timeframes/{type}`. */
 export type TimeframeType = "current" | "upcoming" | "completed" | "recent" | "all";
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    return text.length === 0 ? undefined : text;
   }
 }
 
-function backoffMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return 50 * (attempt + 1);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+function backoff(attempt: number, retryAfter: string | null): number {
+  const seconds = Number(retryAfter);
+  return seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
 }
 
 /** Fills `{name}` placeholders in an OpenAPI path template. */
 export function fillPath(template: string, params: PathParams): string {
-  return template.replace(/\{([^}]+)\}/g, (match, name: string) => {
-    const value: string | number | undefined = params[name];
+  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const value = params[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter "${name}" for ${template}`);
     }
@@ -144,455 +135,123 @@ export function fillPath(template: string, params: PathParams): string {
 }
 
 /**
- * Client for the SportsDataIO NFL v3 Stats API.
+ * Transport core shared by every operation.
  *
- * All transport concerns (auth, timeouts, abort signals, retry with backoff)
- * live in one place; each endpoint method is a thin wrapper over `send`, which
- * resolves its OpenAPI path template from the shared route table.
+ * Auth, timeouts, abort signals and retry-with-backoff live here; the
+ * per-operation methods installed below are one-line dispatchers. The private
+ * fields use short names on purpose: property names survive minification, so
+ * one-letter fields keep the gzipped bundle small.
  */
 export class NflStatsClient {
-  private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly signal: AbortSignal | undefined;
-  private readonly apiKey: string | undefined;
-  private readonly apiKeyHeader: string;
-  private readonly apiKeyQueryParam: string;
+  private readonly u: string;
+  private readonly h: Record<string, string>;
+  private readonly f: typeof globalThis.fetch;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly s: AbortSignal | undefined;
+  private readonly k: string | undefined;
+  private readonly kh: string;
+  private readonly kp: string;
 
   constructor(config: NflStatsClientConfig = {}) {
-    this.baseUrl = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
-    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+    this.u = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
+    this.h = { Accept: "application/json", ...config.headers };
+    for (const [name, value] of Object.entries(this.h)) {
       assertSafeHeader(name, String(value));
     }
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.signal = config.signal;
-    this.apiKey = config.apiKey;
-    this.apiKeyHeader = config.apiKeyHeader ?? DEFAULT_API_KEY_HEADER;
-    this.apiKeyQueryParam = config.apiKeyQueryParam ?? DEFAULT_API_KEY_QUERY_PARAM;
-    assertSafeHeader(this.apiKeyHeader, this.apiKey ?? "");
-    assertSafeQueryEntry(this.apiKeyQueryParam, this.apiKey ?? "");
-  }
-
-  /** Secrets this client knows about, redacted from every error it raises. */
-  private get secrets(): string[] {
-    return [this.apiKey ?? "", ...Object.values(this.defaultHeaders)];
+    this.f = config.fetch ?? globalThis.fetch;
+    this.t = config.timeoutMs ?? 15_000;
+    this.r = config.maxRetries ?? 2;
+    this.s = config.signal;
+    this.k = config.apiKey;
+    this.kh = config.apiKeyHeader ?? DEFAULT_API_KEY_HEADER;
+    this.kp = config.apiKeyQueryParam ?? DEFAULT_API_KEY_QUERY_PARAM;
+    assertSafeHeader(this.kh, this.k ?? "");
+    assertSafeQueryEntry(this.kp, this.k ?? "");
   }
 
   /** Resolves a filled endpoint path against the configured base URL. */
   buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
-    const base = new URL(this.baseUrl);
-    const relative = normalizeRelativePath(path);
+    const base = new URL(this.u);
     const prefix = base.pathname.replace(/\/+$/, "");
-    const url = new URL(`${base.origin}${prefix}${relative}`);
+    const url = new URL(`${base.origin}${prefix}${normalizeRelativePath(path)}`);
     if (url.origin !== base.origin) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
-    if (!url.pathname.startsWith(prefix === "" ? "/" : `${prefix}/`)) {
-      throw new Error("Refusing to send a request outside the configured API path");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [name, value] of Object.entries(query ?? {})) {
       if (value !== undefined) {
         const text = String(value);
-        assertSafeQueryEntry(key, text);
-        url.searchParams.set(key, text);
+        assertSafeQueryEntry(name, text);
+        url.searchParams.set(name, text);
       }
     }
     return url.toString();
   }
 
-  /**
-   * Calls one OpenAPI operation by ID.
-   *
-   * `params` holds the path parameters (including `format`); the same values
-   * are validated, encoded and interpolated into the operation's template.
-   */
+  /** Calls one OpenAPI operation by ID with its path parameters. */
   async send<T>(operationId: string, params: PathParams, options?: RequestOptions): Promise<T> {
     const path = fillPath(pathFor(operationId), params);
-    const query: Record<string, string> = {};
-    if (this.apiKey !== undefined) {
-      query[this.apiKeyQueryParam] = this.apiKey;
-    }
-    const url = this.buildUrl(path, query);
-    const extraHeaders = options?.headers ?? {};
-    for (const [name, value] of Object.entries(extraHeaders)) {
+    const url = this.buildUrl(path, this.k === undefined ? undefined : { [this.kp]: this.k });
+    const extra = options?.headers ?? {};
+    for (const [name, value] of Object.entries(extra)) {
       assertSafeHeader(name, String(value));
     }
-    const secrets = [...this.secrets, ...Object.values(extraHeaders)];
-    const external = options?.signal ?? this.signal;
+    const secrets = [this.k ?? "", ...Object.values(this.h), ...Object.values(extra)];
+    const external = options?.signal ?? this.s;
+    const auth: Record<string, string> = this.k === undefined ? {} : { [this.kh]: this.k };
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.t);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        if (this.apiKey !== undefined) {
-          headers.set(this.apiKeyHeader, this.apiKey);
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, { method: "GET", headers, signal: controller.signal });
-        const parsed = parseBody(await response.text());
+        const headers = new Headers({ ...this.h, ...extra, ...auth });
+        const response = await this.f(url, { method: "GET", headers, signal: controller.signal });
+        const body = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return body as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
+        const status = response.status;
+        if ((status === 429 || (status > 501 && status < 505)) && attempt < this.r) {
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new NflStatsApiError(
-          redactText(`HTTP ${response.status} for GET ${path}`, secrets),
-          response.status,
-          redactValue(parsed, secrets)
+          redactText(`HTTP ${status} for GET ${path}`, secrets),
+          status,
+          redactValue(body, secrets)
         );
       } catch (error) {
-        if (error instanceof NflStatsApiError || attempt >= this.maxRetries) {
+        if (error instanceof NflStatsApiError || attempt >= this.r) {
           throw error;
         }
-        await sleep(backoffMs(attempt, null));
+        await sleep(backoff(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw new Error("unreachable");
   }
 }
 
-/**
- * Generated per-operation methods.
- *
- * The interface is type-only (erased at build time) while the loop below
- * installs one method per operation on the prototype, so the runtime bundle
- * carries a single dispatcher instead of 76 hand written wrappers.
- */
-export interface NflStatsClient {
-  activeBoxScores<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  allTeams<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  areGamesInProgress<T = boolean>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  boxScore<T = JsonObject>(
-    season: string,
-    week: string,
-    homeTeam: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  boxScoreByScoreId<T = JsonObject>(
-    scoreId: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  boxScoreV3<T = JsonObject>(
-    season: string,
-    week: string,
-    homeTeam: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  boxScores<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  boxScoresDelta<T = JsonObject[]>(
-    season: string,
-    week: string,
-    minutes: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  boxScoresDeltaV3<T = JsonObject[]>(
-    season: string,
-    week: string,
-    playersToInclude: PlayersToInclude,
-    minutes: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  byeWeeks<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  currentSeason<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  currentWeek<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  dailyFantasyPlayers<T = JsonObject[]>(
-    date: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  dailyFantasyPoints<T = JsonObject[]>(
-    date: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  dfsSlatesByDate<T = JsonObject[]>(date: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  dfsSlatesByWeek<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  fantasyDefenseByGame<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  fantasyDefenseByGameByTeam<T = JsonObject>(
-    season: string,
-    week: string,
-    team: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  fantasyDefenseBySeason<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  fantasyDefenseBySeasonByTeam<T = JsonObject>(
-    season: string,
-    team: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  fantasyPlayers<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  idpFantasyPlayers<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  finalBoxScores<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  freeAgents<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  leagueLeadersByWeek<T = JsonObject[]>(
-    season: string,
-    week: string,
-    position: LeaderPosition,
-    column: LeaderColumn,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  gameStatsBySeason<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  gameStatsByWeek<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  injuries<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  injuriesByTeam<T = JsonObject[]>(
-    season: string,
-    week: string,
-    team: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  lastCompletedSeason<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  lastCompletedWeek<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  liveBoxScores<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  news<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  newsByDate<T = JsonObject[]>(date: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  newsByPlayer<T = JsonObject[]>(
-    playerId: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  newsByTeam<T = JsonObject[]>(team: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  player<T = JsonObject>(
-    playerId: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameRedZoneStatsInsideFive<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameRedZoneStatsInsideTen<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameRedZoneStats<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameStatsByPlayer<T = JsonObject>(
-    season: string,
-    week: string,
-    playerId: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameLogsBySeason<T = JsonObject[]>(
-    season: string,
-    playerId: string | number,
-    numberOfGames: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameStatsByTeam<T = JsonObject[]>(
-    season: string,
-    week: string,
-    team: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameStatsByWeek<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameStatsByWeekDelta<T = JsonObject[]>(
-    season: string,
-    week: string,
-    minutes: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerGameStatsDelta<T = JsonObject[]>(
-    minutes: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerOwnership<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonRedZoneStatsInsideFive<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonRedZoneStatsInsideTen<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonRedZoneStats<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonStats<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonStatsByPlayer<T = JsonObject[]>(
-    season: string,
-    playerId: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonStatsByTeam<T = JsonObject[]>(
-    season: string,
-    team: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  playerSeasonThirdDownStats<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  players<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  playersByTeam<T = JsonObject[]>(team: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  proBowlers<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  recentlyUpdatedBoxScores<T = JsonObject[]>(
-    minutes: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  rookies<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  schedules<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  scores<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  scoresByDate<T = JsonObject[]>(date: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  scoresByWeek<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  leagueLeadersBySeason<T = JsonObject[]>(
-    season: string,
-    position: LeaderPosition,
-    column: LeaderColumn,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  simulatedBoxScoresV3<T = JsonObject[]>(
-    numberOfPlays: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  simulatedScores<T = JsonObject[]>(
-    numberOfPlays: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  stadiums<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  standings<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  teamGameStats<T = JsonObject[]>(
-    season: string,
-    week: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  teamGameLogsBySeason<T = JsonObject[]>(
-    season: string,
-    teamId: string | number,
-    numberOfGames: string | number,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  teamSeasonStats<T = JsonObject[]>(
-    season: string,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  teams<T = JsonObject[]>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  teamsBySeason<T = JsonObject[]>(season: string, format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  timeframes<T = JsonObject[]>(
-    type: TimeframeType,
-    format?: ResponseFormat,
-    options?: RequestOptions
-  ): Promise<T>;
-  upcomingSeason<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-  upcomingWeek<T = number | null>(format?: ResponseFormat, options?: RequestOptions): Promise<T>;
-}
+/** Signature shared by every generated operation method. */
+export type Operation = <T = unknown>(...args: (string | number | RequestOptions | undefined)[]) => Promise<T>;
 
 /**
- * Installs one method per route.
+ * Client with one typed method per OpenAPI operation, e.g. `client.teams()` or
+ * `client.boxScores("2023", "1")`.
  *
- * Positional arguments map onto the template's path parameters in order, the
+ * Positional arguments map onto the path template's parameters in order, the
  * next argument is the optional `format` (defaulting to JSON) and the last one
  * is the optional request options bag.
  */
+export interface NflStatsClient extends Record<RouteMethod, Operation> {}
+
 for (const [operationId, template, name] of ROUTES) {
   const names = pathParamNames(template);
   Object.defineProperty(NflStatsClient.prototype, name, {
-    value: function dispatch(
-      this: NflStatsClient,
-      ...args: (string | number | RequestOptions | undefined)[]
-    ): Promise<unknown> {
+    value: function dispatch(this: NflStatsClient, ...args: (string | number | RequestOptions | undefined)[]): Promise<unknown> {
       const params: PathParams = { format: (args[names.length] as string | undefined) ?? "JSON" };
       names.forEach((param, index) => {
         params[param] = args[index] as string | number;

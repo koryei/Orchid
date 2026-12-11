@@ -16,21 +16,14 @@ export class NflStatsSecurityError extends Error {
 /** Placeholder written in place of a secret. */
 export const REDACTED = "[REDACTED]";
 
-const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
-const CONTROL_CHAR_GLOBAL = /[\u0000-\u001f\u007f]/g;
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-const MAX_PATH_VALUE_LENGTH = 256;
-const MAX_INPUT_DEPTH = 6;
-const MAX_INPUT_KEYS = 32;
-const MAX_INPUT_ITEMS = 64;
-const MAX_INPUT_STRING = 512;
-const MAX_KEY_LENGTH = 64;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const CONTROL_ALL = /[\u0000-\u001f\u007f]/g;
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const DANGEROUS = ["__proto__", "constructor", "prototype"];
 
 /** Returns true for keys that can mutate an object prototype. */
 export function isDangerousKey(key: string): boolean {
-  return DANGEROUS_KEYS.has(key);
+  return DANGEROUS.includes(key);
 }
 
 /** Validates and normalizes a client base URL. */
@@ -42,7 +35,7 @@ export function normalizeBaseUrl(raw: string): string {
     throw new NflStatsSecurityError("baseUrl must be an absolute HTTP(S) URL");
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new NflStatsSecurityError("baseUrl must use the http or https scheme");
+    throw new NflStatsSecurityError("baseUrl must use http or https");
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new NflStatsSecurityError("baseUrl must not embed credentials");
@@ -52,42 +45,25 @@ export function normalizeBaseUrl(raw: string): string {
 
 /** Rejects path parameter values that could traverse directories or smuggle separators. */
 export function assertSafePathValue(name: string, value: string): void {
-  if (value.length === 0 || value.length > MAX_PATH_VALUE_LENGTH) {
+  if (value.length === 0 || value.length > 256) {
     throw new NflStatsSecurityError(`Path parameter "${name}" has an unsupported length`);
   }
-  if (
-    value === "." ||
-    value === ".." ||
-    value.includes("..") ||
-    value.includes("%") ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    CONTROL_CHAR.test(value)
-  ) {
+  if (value.includes("..") || value.includes("%") || value.includes("/") || value.includes("\\") || CONTROL.test(value)) {
     throw new NflStatsSecurityError(`Path parameter "${name}" contains a forbidden sequence`);
   }
 }
 
-/** Rejects header names and values that could inject extra header lines. */
+/** Rejects a header name or value that could inject extra header lines. */
 export function assertSafeHeader(name: string, value: string): void {
-  if (!HEADER_NAME.test(name)) {
-    throw new NflStatsSecurityError("Header name contains forbidden characters");
-  }
-  if (CONTROL_CHAR.test(value)) {
-    throw new NflStatsSecurityError(`Header "${name}" contains a forbidden control character`);
+  if (!TOKEN.test(name) || CONTROL.test(value)) {
+    throw new NflStatsSecurityError(`Header "${name}" is not safe to send`);
   }
 }
 
 /** Validates one query parameter entry. */
 export function assertSafeQueryEntry(key: string, value: string): void {
-  if (isDangerousKey(key)) {
-    throw new NflStatsSecurityError(`Query parameter "${key}" is not allowed`);
-  }
-  if (!HEADER_NAME.test(key)) {
-    throw new NflStatsSecurityError("Query parameter name contains forbidden characters");
-  }
-  if (CONTROL_CHAR.test(value)) {
-    throw new NflStatsSecurityError(`Query parameter "${key}" contains a forbidden control character`);
+  if (isDangerousKey(key) || !TOKEN.test(key) || CONTROL.test(value)) {
+    throw new NflStatsSecurityError(`Query parameter "${key}" is not safe to send`);
   }
 }
 
@@ -107,13 +83,13 @@ function decodeOnce(value: string): string {
  */
 export function normalizeRelativePath(raw: string): string {
   const segments: string[] = [];
-  for (const segment of raw.replace(CONTROL_CHAR_GLOBAL, "").split(/[\\/]+/)) {
+  for (const segment of raw.replace(CONTROL_ALL, "").split(/[\\/]+/)) {
     let probe = segment;
     for (let round = 0; round < 4; round += 1) {
       probe = decodeOnce(probe);
     }
     const normalized = probe.trim();
-    if (normalized.length === 0 || normalized === "." || normalized === "..") {
+    if (normalized === "" || normalized === "." || normalized === "..") {
       continue;
     }
     if (normalized.includes("..") || normalized.includes("/") || normalized.includes("\\")) {
@@ -170,21 +146,18 @@ export function redactValue(value: unknown, secrets: readonly (string | undefine
  * collections so a hostile caller cannot exhaust the parser.
  */
 export function assertSafeToolInput(value: unknown, depth = 0): void {
-  if (depth > MAX_INPUT_DEPTH) {
-    throw new NflStatsSecurityError("MCP input exceeds the maximum nesting depth");
+  if (depth > 6) {
+    throw new NflStatsSecurityError("MCP input is nested too deeply");
   }
   if (typeof value === "string") {
-    if (value.length > MAX_INPUT_STRING) {
-      throw new NflStatsSecurityError("MCP input string exceeds the maximum length");
-    }
-    if (CONTROL_CHAR.test(value)) {
-      throw new NflStatsSecurityError("MCP input contains a forbidden control character");
+    if (value.length > 512 || CONTROL.test(value)) {
+      throw new NflStatsSecurityError("MCP input string is not safe");
     }
     return;
   }
   if (Array.isArray(value)) {
-    if (value.length > MAX_INPUT_ITEMS) {
-      throw new NflStatsSecurityError("MCP input array exceeds the maximum length");
+    if (value.length > 64) {
+      throw new NflStatsSecurityError("MCP input array is too long");
     }
     for (const item of value) {
       assertSafeToolInput(item, depth + 1);
@@ -194,20 +167,15 @@ export function assertSafeToolInput(value: unknown, depth = 0): void {
   if (value === null || typeof value !== "object") {
     return;
   }
-  let entries: Array<[string, unknown]>;
-  try {
-    entries = Object.entries(value as Record<string, unknown>);
-  } catch {
-    throw new NflStatsSecurityError("MCP input could not be inspected");
-  }
-  if (entries.length > MAX_INPUT_KEYS) {
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > 32) {
     throw new NflStatsSecurityError("MCP input object has too many keys");
   }
   for (const [key, item] of entries) {
     if (isDangerousKey(key)) {
       throw new NflStatsSecurityError(`MCP input contains a forbidden key "${key}"`);
     }
-    if (key.length > MAX_KEY_LENGTH || CONTROL_CHAR.test(key)) {
+    if (key.length > 64 || CONTROL.test(key)) {
       throw new NflStatsSecurityError("MCP input contains an invalid key");
     }
     assertSafeToolInput(item, depth + 1);
