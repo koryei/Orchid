@@ -691,6 +691,413 @@ export interface TeamTalent {
   year?: number;
 }
 
+/** Filters accepted by `GET /calendar`. */
+export interface CalendarParams {
+  year: number;
+}
+
+/** Filters accepted by `GET /coaches`. */
+export interface CoachesParams {
+  firstName?: string;
+  lastName?: string;
+  team?: string;
+  year?: number;
+  minYear?: number;
+  maxYear?: number;
+}
+
+/** Filters accepted by `GET /draft/picks`. */
+export interface DraftPicksParams {
+  year?: number;
+  nflTeam?: string;
+  college?: string;
+  conference?: string;
+  position?: string;
+}
+
+/** Filters accepted by `GET /drives`. */
+export interface DrivesParams {
+  seasonType?: string;
+  year: number;
+  week?: number;
+  team?: string;
+  offense?: string;
+  defense?: string;
+  conference?: string;
+  offenseConference?: string;
+  defenseConference?: string;
+  classification?: string;
+}
+
+/** Filters accepted by `GET /games`. */
+export interface GamesParams {
+  year: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  home?: string;
+  away?: string;
+  conference?: string;
+  division?: string;
+  id?: number;
+}
+
+/** Filters accepted by `GET /games/media`. */
+export interface GameMediaParams {
+  year: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  conference?: string;
+  mediaType?: string;
+  classification?: string;
+}
+
+/** Filters accepted by `GET /games/players`. */
+export interface PlayerGameStatsParams {
+  year: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  conference?: string;
+  category?: string;
+  gameId?: number;
+}
+
+/** Filters accepted by `GET /games/teams`. */
+export interface TeamGameStatsParams {
+  year: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  conference?: string;
+  gameId?: number;
+  classification?: string;
+}
+
+/** Filters accepted by `GET /games/weather`. */
+export interface GameWeatherParams {
+  gameId?: number;
+  year?: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  conference?: string;
+  classification?: string;
+}
+
+/** Filters accepted by `GET /lines`. */
+export interface LinesParams {
+  gameId?: number;
+  year?: number;
+  week?: number;
+  seasonType?: string;
+  team?: string;
+  home?: string;
+  away?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /metrics/wp/pregame`. */
+export interface PregameWinProbabilitiesParams {
+  year?: number;
+  week?: number;
+  team?: string;
+  seasonType?: string;
+}
+
+/** Filters accepted by `GET /play/stats`. */
+export interface PlayStatsParams {
+  year?: number;
+  week?: number;
+  team?: string;
+  gameId?: number;
+  athleteId?: number;
+  statTypeId?: number;
+  seasonType?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /player/returning`. */
+export interface ReturningProductionParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /player/search`. */
+export interface PlayerSearchParams {
+  searchTerm: string;
+  position?: string;
+  team?: string;
+  year?: number;
+}
+
+/** Filters accepted by `GET /player/usage`. */
+export interface PlayerUsageParams {
+  year: number;
+  team?: string;
+  conference?: string;
+  position?: string;
+  playerId?: number;
+  excludeGarbageTime?: boolean;
+}
+
+/** Filters accepted by `GET /plays`. */
+export interface PlaysParams {
+  seasonType?: string;
+  year: number;
+  week: number;
+  team?: string;
+  offense?: string;
+  defense?: string;
+  conference?: string;
+  offenseConference?: string;
+  defenseConference?: string;
+  playType?: number;
+  classification?: string;
+}
+
+/** Filters accepted by `GET /ppa/games`. */
+export interface GamePPAParams {
+  year: number;
+  week?: number;
+  team?: string;
+  conference?: string;
+  excludeGarbageTime?: boolean;
+  seasonType?: string;
+}
+
+/** Filters accepted by `GET /ppa/players/games`. */
+export interface PlayerGamePPAParams {
+  year?: number;
+  week?: number;
+  team?: string;
+  position?: string;
+  playerId?: number;
+  threshold?: string;
+  excludeGarbageTime?: boolean;
+  seasonType?: string;
+}
+
+/** Filters accepted by `GET /ppa/players/season`. */
+export interface PlayerSeasonPPAParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+  position?: string;
+  playerId?: number;
+  threshold?: string;
+  excludeGarbageTime?: boolean;
+}
+
+/** Filters accepted by `GET /ppa/predicted`. */
+export interface PredictedPointsParams {
+  down: number;
+  distance: number;
+}
+
+/** Filters accepted by `GET /ppa/teams`. */
+export interface TeamPPAParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+  excludeGarbageTime?: boolean;
+}
+
+/** Filters accepted by `GET /rankings`. */
+export interface RankingsParams {
+  year: number;
+  week?: number;
+  seasonType?: string;
+}
+
+/** Filters accepted by `GET /ratings/elo`. */
+export interface EloRatingsParams {
+  year?: number;
+  week?: number;
+  team?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /ratings/sp`. */
+export interface SPRatingsParams {
+  year?: number;
+  team?: string;
+}
+
+/** Filters accepted by `GET /ratings/sp/conferences`. */
+export interface ConferenceSPRatingsParams {
+  year?: number;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /ratings/srs`. */
+export interface SRSRatingsParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /records`. */
+export interface TeamRecordsParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /recruiting/groups`. */
+export interface RecruitingGroupsParams {
+  startYear?: number;
+  endYear?: number;
+  team?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /recruiting/players`. */
+export interface RecruitingPlayersParams {
+  year?: number;
+  classification?: string;
+  position?: string;
+  state?: string;
+  team?: string;
+}
+
+/** Filters accepted by `GET /recruiting/teams`. */
+export interface RecruitingTeamsParams {
+  year?: number;
+  team?: string;
+}
+
+/** Filters accepted by `GET /roster`. */
+export interface RosterParams {
+  team?: string;
+  year?: number;
+}
+
+/** Filters accepted by `GET /scoreboard`. */
+export interface ScoreboardParams {
+  classification?: string;
+  conference?: string;
+}
+
+/** Filters accepted by `GET /stats/game/advanced`. */
+export interface AdvancedTeamGameStatsParams {
+  year?: number;
+  week?: number;
+  team?: string;
+  opponent?: string;
+  excludeGarbageTime?: boolean;
+  seasonType?: string;
+}
+
+/** Filters accepted by `GET /stats/player/season`. */
+export interface PlayerSeasonStatsParams {
+  year: number;
+  team?: string;
+  conference?: string;
+  startWeek?: number;
+  endWeek?: number;
+  seasonType?: string;
+  category?: string;
+}
+
+/** Filters accepted by `GET /stats/season`. */
+export interface TeamSeasonStatsParams {
+  year?: number;
+  team?: string;
+  conference?: string;
+  startWeek?: number;
+  endWeek?: number;
+}
+
+/** Filters accepted by `GET /stats/season/advanced`. */
+export interface AdvancedTeamSeasonStatsParams {
+  year?: number;
+  team?: string;
+  excludeGarbageTime?: boolean;
+  startWeek?: number;
+  endWeek?: number;
+}
+
+/** Filters accepted by `GET /talent`. */
+export interface TalentParams {
+  year?: number;
+}
+
+/** Filters accepted by `GET /teams`. */
+export interface TeamsParams {
+  conference?: string;
+}
+
+/** Filters accepted by `GET /teams/fbs`. */
+export interface FbsTeamsParams {
+  year?: number;
+}
+
+/** Filters accepted by `GET /teams/matchup`. */
+export interface TeamMatchupParams {
+  team1: string;
+  team2: string;
+  minYear?: number;
+  maxYear?: number;
+}
+
+/** Typed method surface, dispatched from the compact route table. */
+export interface ApiMethods {
+  getCalendar(p: CalendarParams, o?: RequestOptions): Promise<Week[]>;
+  getCoaches(p?: CoachesParams, o?: RequestOptions): Promise<Coach[]>;
+  getConferences(o?: RequestOptions): Promise<Conference[]>;
+  getDraftPicks(p?: DraftPicksParams, o?: RequestOptions): Promise<DraftPick[]>;
+  getNFLPositions(o?: RequestOptions): Promise<DraftPosition[]>;
+  getNFLTeams(o?: RequestOptions): Promise<DraftTeam[]>;
+  getDrives(p: DrivesParams, o?: RequestOptions): Promise<Drive[]>;
+  getAdvancedBoxScore(p: { gameId: number }, o?: RequestOptions): Promise<JsonObject>;
+  getGames(p: GamesParams, o?: RequestOptions): Promise<Game[]>;
+  getGameMedia(p: GameMediaParams, o?: RequestOptions): Promise<GameMedia[]>;
+  getPlayerGameStats(p: PlayerGameStatsParams, o?: RequestOptions): Promise<JsonObject[]>;
+  getTeamGameStats(p: TeamGameStatsParams, o?: RequestOptions): Promise<JsonObject[]>;
+  getGameWeather(p?: GameWeatherParams, o?: RequestOptions): Promise<GameWeather[]>;
+  getLines(p?: LinesParams, o?: RequestOptions): Promise<GameLines[]>;
+  getLivePlays(p: { id: number }, o?: RequestOptions): Promise<JsonObject>;
+  getWinProbabilityData(p: { gameId: number }, o?: RequestOptions): Promise<PlayWP[]>;
+  getPregameWinProbabilities(p?: PregameWinProbabilitiesParams, o?: RequestOptions): Promise<PregameWP[]>;
+  getPlayStatTypes(o?: RequestOptions): Promise<PlayStatType[]>;
+  getPlayStats(p?: PlayStatsParams, o?: RequestOptions): Promise<PlayStat[]>;
+  getPlayTypes(o?: RequestOptions): Promise<PlayType[]>;
+  getTransferPortal(p: { year: number }, o?: RequestOptions): Promise<PortalPlayer[]>;
+  getReturningProduction(p?: ReturningProductionParams, o?: RequestOptions): Promise<ReturningProduction[]>;
+  playerSearch(p: PlayerSearchParams, o?: RequestOptions): Promise<PlayerSearchResult[]>;
+  getPlayerUsage(p: PlayerUsageParams, o?: RequestOptions): Promise<PlayerUsage[]>;
+  getPlays(p: PlaysParams, o?: RequestOptions): Promise<Play[]>;
+  getGamePPA(p: GamePPAParams, o?: RequestOptions): Promise<GamePPA[]>;
+  getPlayerGamePPA(p?: PlayerGamePPAParams, o?: RequestOptions): Promise<PlayerGamePPA[]>;
+  getPlayerSeasonPPA(p?: PlayerSeasonPPAParams, o?: RequestOptions): Promise<PlayerSeasonPPA[]>;
+  getPredictedPoints(p: PredictedPointsParams, o?: RequestOptions): Promise<PredictedPoints[]>;
+  getTeamPPA(p?: TeamPPAParams, o?: RequestOptions): Promise<TeamPPA[]>;
+  getRankings(p: RankingsParams, o?: RequestOptions): Promise<RankingWeek[]>;
+  getEloRatings(p?: EloRatingsParams, o?: RequestOptions): Promise<TeamEloRating[]>;
+  getSPRatings(p?: SPRatingsParams, o?: RequestOptions): Promise<TeamSPRating[]>;
+  getConferenceSPRatings(p?: ConferenceSPRatingsParams, o?: RequestOptions): Promise<ConferenceSPRating[]>;
+  getSRSRatings(p?: SRSRatingsParams, o?: RequestOptions): Promise<TeamSRSRating[]>;
+  getTeamRecords(p?: TeamRecordsParams, o?: RequestOptions): Promise<TeamRecord[]>;
+  getRecruitingGroups(p?: RecruitingGroupsParams, o?: RequestOptions): Promise<PositionGroupRecruitingRating[]>;
+  getRecruitingPlayers(p?: RecruitingPlayersParams, o?: RequestOptions): Promise<Recruit[]>;
+  getRecruitingTeams(p?: RecruitingTeamsParams, o?: RequestOptions): Promise<TeamRecruitingRank[]>;
+  getRoster(p?: RosterParams, o?: RequestOptions): Promise<Player[]>;
+  getScoreboard(p?: ScoreboardParams, o?: RequestOptions): Promise<JsonObject[]>;
+  getStatCategories(o?: RequestOptions): Promise<string[]>;
+  getAdvancedTeamGameStats(p?: AdvancedTeamGameStatsParams, o?: RequestOptions): Promise<JsonObject[]>;
+  getPlayerSeasonStats(p: PlayerSeasonStatsParams, o?: RequestOptions): Promise<PlayerSeasonStat[]>;
+  getTeamSeasonStats(p?: TeamSeasonStatsParams, o?: RequestOptions): Promise<TeamSeasonStat[]>;
+  getAdvancedTeamSeasonStats(p?: AdvancedTeamSeasonStatsParams, o?: RequestOptions): Promise<JsonObject[]>;
+  getTalent(p?: TalentParams, o?: RequestOptions): Promise<TeamTalent[]>;
+  getTeams(p?: TeamsParams, o?: RequestOptions): Promise<Team[]>;
+  getFbsTeams(p?: FbsTeamsParams, o?: RequestOptions): Promise<Team[]>;
+  getTeamMatchup(p: TeamMatchupParams, o?: RequestOptions): Promise<TeamMatchup>;
+  getVenues(o?: RequestOptions): Promise<Venue[]>;
+}
+
 /** Compact `[path, operationId]` route table; every operation is a `GET`. */
 const ROUTES: readonly (readonly [string, string])[] = [
   ["/calendar", "getCalendar"],
@@ -883,497 +1290,6 @@ export class OrchidClient {
     return flight;
   }
 
-  /** `GET /calendar` — calendar of weeks by season. */
-  getCalendar(p: { year: number }, o: RequestOptions = {}): Promise<Week[]> {
-    return this.get<Week[]>("/calendar", p, o);
-  }
-
-  /** `GET /coaches` — coaching records and history. */
-  getCoaches(
-    p: {
-      firstName?: string;
-      lastName?: string;
-      team?: string;
-      year?: number;
-      minYear?: number;
-      maxYear?: number;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<Coach[]> {
-    return this.get<Coach[]>("/coaches", p, o);
-  }
-
-  /** `GET /conferences` — conference list. */
-  getConferences(o: RequestOptions = {}): Promise<Conference[]> {
-    return this.get<Conference[]>("/conferences", {}, o);
-  }
-
-  /** `GET /draft/picks` — list of NFL Draft picks. */
-  getDraftPicks(
-    p: { year?: number; nflTeam?: string; college?: string; conference?: string; position?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<DraftPick[]> {
-    return this.get<DraftPick[]>("/draft/picks", p, o);
-  }
-
-  /** `GET /draft/positions` — list of NFL positions. */
-  getNFLPositions(o: RequestOptions = {}): Promise<DraftPosition[]> {
-    return this.get<DraftPosition[]>("/draft/positions", {}, o);
-  }
-
-  /** `GET /draft/teams` — list of NFL teams. */
-  getNFLTeams(o: RequestOptions = {}): Promise<DraftTeam[]> {
-    return this.get<DraftTeam[]>("/draft/teams", {}, o);
-  }
-
-  /** `GET /drives` — drive data and results. */
-  getDrives(
-    p: {
-      seasonType?: string;
-      year: number;
-      week?: number;
-      team?: string;
-      offense?: string;
-      defense?: string;
-      conference?: string;
-      offenseConference?: string;
-      defenseConference?: string;
-      classification?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<Drive[]> {
-    return this.get<Drive[]>("/drives", p, o);
-  }
-
-  /** `GET /game/box/advanced` — advanced box score data. */
-  getAdvancedBoxScore(p: { gameId: number }, o: RequestOptions = {}): Promise<JsonObject> {
-    return this.get<JsonObject>("/game/box/advanced", p, o);
-  }
-
-  /** `GET /games` — games and results. */
-  getGames(
-    p: {
-      year: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      home?: string;
-      away?: string;
-      conference?: string;
-      division?: string;
-      id?: number;
-    },
-    o: RequestOptions = {}
-  ): Promise<Game[]> {
-    return this.get<Game[]>("/games", p, o);
-  }
-
-  /** `GET /games/media` — game media information and schedules. */
-  getGameMedia(
-    p: {
-      year: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      conference?: string;
-      mediaType?: string;
-      classification?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<GameMedia[]> {
-    return this.get<GameMedia[]>("/games/media", p, o);
-  }
-
-  /** `GET /games/players` — player stats broken down by game. */
-  getPlayerGameStats(
-    p: {
-      year: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      conference?: string;
-      category?: string;
-      gameId?: number;
-    },
-    o: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.get<JsonObject[]>("/games/players", p, o);
-  }
-
-  /** `GET /games/teams` — team stats broken down by game. */
-  getTeamGameStats(
-    p: {
-      year: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      conference?: string;
-      gameId?: number;
-      classification?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.get<JsonObject[]>("/games/teams", p, o);
-  }
-
-  /** `GET /games/weather` — weather information for the hour of kickoff. */
-  getGameWeather(
-    p: {
-      gameId?: number;
-      year?: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      conference?: string;
-      classification?: string;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<GameWeather[]> {
-    return this.get<GameWeather[]>("/games/weather", p, o);
-  }
-
-  /** `GET /lines` — closing betting lines. */
-  getLines(
-    p: {
-      gameId?: number;
-      year?: number;
-      week?: number;
-      seasonType?: string;
-      team?: string;
-      home?: string;
-      away?: string;
-      conference?: string;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<GameLines[]> {
-    return this.get<GameLines[]>("/lines", p, o);
-  }
-
-  /** `GET /live/plays` — live metrics and play-by-play. */
-  getLivePlays(p: { id: number }, o: RequestOptions = {}): Promise<JsonObject> {
-    return this.get<JsonObject>("/live/plays", p, o);
-  }
-
-  /** `GET /metrics/wp` — win probability chart data. */
-  getWinProbabilityData(p: { gameId: number }, o: RequestOptions = {}): Promise<PlayWP[]> {
-    return this.get<PlayWP[]>("/metrics/wp", p, o);
-  }
-
-  /** `GET /metrics/wp/pregame` — pregame win probabilities. */
-  getPregameWinProbabilities(
-    p: { year?: number; week?: number; team?: string; seasonType?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<PregameWP[]> {
-    return this.get<PregameWP[]>("/metrics/wp/pregame", p, o);
-  }
-
-  /** `GET /play/stat/types` — types of player play stats. */
-  getPlayStatTypes(o: RequestOptions = {}): Promise<PlayStatType[]> {
-    return this.get<PlayStatType[]>("/play/stat/types", {}, o);
-  }
-
-  /** `GET /play/stats` — play stats by play. */
-  getPlayStats(
-    p: {
-      year?: number;
-      week?: number;
-      team?: string;
-      gameId?: number;
-      athleteId?: number;
-      statTypeId?: number;
-      seasonType?: string;
-      conference?: string;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<PlayStat[]> {
-    return this.get<PlayStat[]>("/play/stats", p, o);
-  }
-
-  /** `GET /play/types` — types of plays. */
-  getPlayTypes(o: RequestOptions = {}): Promise<PlayType[]> {
-    return this.get<PlayType[]>("/play/types", {}, o);
-  }
-
-  /** `GET /player/portal` — transfer portal by season. */
-  getTransferPortal(p: { year: number }, o: RequestOptions = {}): Promise<PortalPlayer[]> {
-    return this.get<PortalPlayer[]>("/player/portal", p, o);
-  }
-
-  /** `GET /player/returning` — returning production metrics. */
-  getReturningProduction(
-    p: { year?: number; team?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<ReturningProduction[]> {
-    return this.get<ReturningProduction[]>("/player/returning", p, o);
-  }
-
-  /** `GET /player/search` — search for player information. */
-  playerSearch(
-    p: { searchTerm: string; position?: string; team?: string; year?: number },
-    o: RequestOptions = {}
-  ): Promise<PlayerSearchResult[]> {
-    return this.get<PlayerSearchResult[]>("/player/search", p, o);
-  }
-
-  /** `GET /player/usage` — player usage metrics by season. */
-  getPlayerUsage(
-    p: {
-      year: number;
-      team?: string;
-      conference?: string;
-      position?: string;
-      playerId?: number;
-      excludeGarbageTime?: boolean;
-    },
-    o: RequestOptions = {}
-  ): Promise<PlayerUsage[]> {
-    return this.get<PlayerUsage[]>("/player/usage", p, o);
-  }
-
-  /** `GET /plays` — play by play data. */
-  getPlays(
-    p: {
-      seasonType?: string;
-      year: number;
-      week: number;
-      team?: string;
-      offense?: string;
-      defense?: string;
-      conference?: string;
-      offenseConference?: string;
-      defenseConference?: string;
-      playType?: number;
-      classification?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<Play[]> {
-    return this.get<Play[]>("/plays", p, o);
-  }
-
-  /** `GET /ppa/games` — team PPA by game. */
-  getGamePPA(
-    p: {
-      year: number;
-      week?: number;
-      team?: string;
-      conference?: string;
-      excludeGarbageTime?: boolean;
-      seasonType?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<GamePPA[]> {
-    return this.get<GamePPA[]>("/ppa/games", p, o);
-  }
-
-  /** `GET /ppa/players/games` — player PPA by game. */
-  getPlayerGamePPA(
-    p: {
-      year?: number;
-      week?: number;
-      team?: string;
-      position?: string;
-      playerId?: number;
-      threshold?: string;
-      excludeGarbageTime?: boolean;
-      seasonType?: string;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<PlayerGamePPA[]> {
-    return this.get<PlayerGamePPA[]>("/ppa/players/games", p, o);
-  }
-
-  /** `GET /ppa/players/season` — player PPA by season. */
-  getPlayerSeasonPPA(
-    p: {
-      year?: number;
-      team?: string;
-      conference?: string;
-      position?: string;
-      playerId?: number;
-      threshold?: string;
-      excludeGarbageTime?: boolean;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<PlayerSeasonPPA[]> {
-    return this.get<PlayerSeasonPPA[]>("/ppa/players/season", p, o);
-  }
-
-  /** `GET /ppa/predicted` — predicted points. */
-  getPredictedPoints(
-    p: { down: number; distance: number },
-    o: RequestOptions = {}
-  ): Promise<PredictedPoints[]> {
-    return this.get<PredictedPoints[]>("/ppa/predicted", p, o);
-  }
-
-  /** `GET /ppa/teams` — team PPA data. */
-  getTeamPPA(
-    p: { year?: number; team?: string; conference?: string; excludeGarbageTime?: boolean } = {},
-    o: RequestOptions = {}
-  ): Promise<TeamPPA[]> {
-    return this.get<TeamPPA[]>("/ppa/teams", p, o);
-  }
-
-  /** `GET /rankings` — historical polls and rankings. */
-  getRankings(p: { year: number; week?: number; seasonType?: string }, o: RequestOptions = {}): Promise<RankingWeek[]> {
-    return this.get<RankingWeek[]>("/rankings", p, o);
-  }
-
-  /** `GET /ratings/elo` — historical Elo ratings. */
-  getEloRatings(
-    p: { year?: number; week?: number; team?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<TeamEloRating[]> {
-    return this.get<TeamEloRating[]>("/ratings/elo", p, o);
-  }
-
-  /** `GET /ratings/sp` — historical SP+ ratings. */
-  getSPRatings(p: { year?: number; team?: string } = {}, o: RequestOptions = {}): Promise<TeamSPRating[]> {
-    return this.get<TeamSPRating[]>("/ratings/sp", p, o);
-  }
-
-  /** `GET /ratings/sp/conferences` — SP+ ratings by conference. */
-  getConferenceSPRatings(
-    p: { year?: number; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<ConferenceSPRating[]> {
-    return this.get<ConferenceSPRating[]>("/ratings/sp/conferences", p, o);
-  }
-
-  /** `GET /ratings/srs` — historical SRS ratings. */
-  getSRSRatings(
-    p: { year?: number; team?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<TeamSRSRating[]> {
-    return this.get<TeamSRSRating[]>("/ratings/srs", p, o);
-  }
-
-  /** `GET /records` — team records. */
-  getTeamRecords(
-    p: { year?: number; team?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<TeamRecord[]> {
-    return this.get<TeamRecord[]>("/records", p, o);
-  }
-
-  /** `GET /recruiting/groups` — recruit position group ratings. */
-  getRecruitingGroups(
-    p: { startYear?: number; endYear?: number; team?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<PositionGroupRecruitingRating[]> {
-    return this.get<PositionGroupRecruitingRating[]>("/recruiting/groups", p, o);
-  }
-
-  /** `GET /recruiting/players` — player recruiting ratings and rankings. */
-  getRecruitingPlayers(
-    p: { year?: number; classification?: string; position?: string; state?: string; team?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<Recruit[]> {
-    return this.get<Recruit[]>("/recruiting/players", p, o);
-  }
-
-  /** `GET /recruiting/teams` — team recruiting rankings. */
-  getRecruitingTeams(p: { year?: number; team?: string } = {}, o: RequestOptions = {}): Promise<TeamRecruitingRank[]> {
-    return this.get<TeamRecruitingRank[]>("/recruiting/teams", p, o);
-  }
-
-  /** `GET /roster` — team rosters. */
-  getRoster(p: { team?: string; year?: number } = {}, o: RequestOptions = {}): Promise<Player[]> {
-    return this.get<Player[]>("/roster", p, o);
-  }
-
-  /** `GET /scoreboard` — live game results. */
-  getScoreboard(
-    p: { classification?: string; conference?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.get<JsonObject[]>("/scoreboard", p, o);
-  }
-
-  /** `GET /stats/categories` — team stat categories. */
-  getStatCategories(o: RequestOptions = {}): Promise<string[]> {
-    return this.get<string[]>("/stats/categories", {}, o);
-  }
-
-  /** `GET /stats/game/advanced` — advanced team metrics by game. */
-  getAdvancedTeamGameStats(
-    p: {
-      year?: number;
-      week?: number;
-      team?: string;
-      opponent?: string;
-      excludeGarbageTime?: boolean;
-      seasonType?: string;
-    } = {},
-    o: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.get<JsonObject[]>("/stats/game/advanced", p, o);
-  }
-
-  /** `GET /stats/player/season` — player stats by season. */
-  getPlayerSeasonStats(
-    p: {
-      year: number;
-      team?: string;
-      conference?: string;
-      startWeek?: number;
-      endWeek?: number;
-      seasonType?: string;
-      category?: string;
-    },
-    o: RequestOptions = {}
-  ): Promise<PlayerSeasonStat[]> {
-    return this.get<PlayerSeasonStat[]>("/stats/player/season", p, o);
-  }
-
-  /** `GET /stats/season` — team statistics by season. */
-  getTeamSeasonStats(
-    p: { year?: number; team?: string; conference?: string; startWeek?: number; endWeek?: number } = {},
-    o: RequestOptions = {}
-  ): Promise<TeamSeasonStat[]> {
-    return this.get<TeamSeasonStat[]>("/stats/season", p, o);
-  }
-
-  /** `GET /stats/season/advanced` — advanced team metrics by season. */
-  getAdvancedTeamSeasonStats(
-    p: { year?: number; team?: string; excludeGarbageTime?: boolean; startWeek?: number; endWeek?: number } = {},
-    o: RequestOptions = {}
-  ): Promise<JsonObject[]> {
-    return this.get<JsonObject[]>("/stats/season/advanced", p, o);
-  }
-
-  /** `GET /talent` — team talent composite rankings. */
-  getTalent(p: { year?: number } = {}, o: RequestOptions = {}): Promise<TeamTalent[]> {
-    return this.get<TeamTalent[]>("/talent", p, o);
-  }
-
-  /** `GET /teams` — team information. */
-  getTeams(p: { conference?: string } = {}, o: RequestOptions = {}): Promise<Team[]> {
-    return this.get<Team[]>("/teams", p, o);
-  }
-
-  /** `GET /teams/fbs` — FBS team list. */
-  getFbsTeams(p: { year?: number } = {}, o: RequestOptions = {}): Promise<Team[]> {
-    return this.get<Team[]>("/teams/fbs", p, o);
-  }
-
-  /** `GET /teams/matchup` — team matchup history. */
-  getTeamMatchup(
-    p: { team1: string; team2: string; minYear?: number; maxYear?: number },
-    o: RequestOptions = {}
-  ): Promise<TeamMatchup> {
-    return this.get<TeamMatchup>("/teams/matchup", p, o);
-  }
-
-  /** `GET /venues` — arena and venue information. */
-  getVenues(o: RequestOptions = {}): Promise<Venue[]> {
-    return this.get<Venue[]>("/venues", {}, o);
-  }
-
-  private get<T>(path: string, query: QueryParams, options: RequestOptions): Promise<T> {
-    return this.request<T>("GET", path, query, options);
-  }
-
   private async currentToken(): Promise<string | undefined> {
     const provider = this.tokens;
     if (!provider) {
@@ -1484,6 +1400,18 @@ export class OrchidClient {
       throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
     }
   }
+}
+
+/** Typed method surface (declarations only; implementations are table-driven). */
+export interface OrchidClient extends ApiMethods {}
+
+type RouteHandler = (this: OrchidClient, p?: QueryParams, o?: RequestOptions) => Promise<unknown>;
+
+const methods = OrchidClient.prototype as unknown as Record<string, RouteHandler | undefined>;
+for (const [path, operationId] of ROUTES) {
+  methods[operationId] = function (this: OrchidClient, p?: QueryParams, o?: RequestOptions): Promise<unknown> {
+    return this.call("GET", path, p ?? {}, o);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
