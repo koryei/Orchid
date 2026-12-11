@@ -1,1 +1,3 @@
 Scratch note kept for reference; no code depends on this file.
+Red-team round 1: hostile-input guards live in src/guards.ts, credential
+redaction in src/errors.ts, and single-flight token refresh in src/auth.ts.

@@ -7,10 +7,26 @@
  * appended. {@link SDK_ENDPOINTS} is the single source of truth for the
  * method/path table and drives {@link SecurityHubClient.call}.
  *
+ * Hostile input is funnelled through `./guards`: path parameters cannot escape
+ * the path, request paths cannot escape the service origin, headers cannot be
+ * split, payloads cannot pollute prototypes, and errors are redacted by
+ * `./errors` so they never carry authorization material.
+ *
  * Query shapes are declared as type aliases (not interfaces) so they remain
  * assignable to the index-signature typed query parameter of
  * {@link SecurityHubClient.call}.
  */
+import { SecurityHubApiError, toSafeError } from "./errors";
+import {
+  assertSafeHeaders,
+  assertSafeKey,
+  assertSafePayload,
+  expandPathTemplate,
+  resolveSameOriginPath,
+  sanitizeJson,
+} from "./guards";
+
+export { SecurityHubApiError } from "./errors";
 
 /** Free-form JSON object used for request and response payloads. */
 export interface JsonObject {
@@ -51,19 +67,6 @@ export interface SecurityHubClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
-}
-
-/** Error thrown for every non-2xx response. */
-export class SecurityHubApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "SecurityHubApiError";
-    this.status = status;
-    this.body = body;
-  }
 }
 
 /** Default regional endpoint (us-east-1) for the Security Hub API. */
@@ -251,7 +254,8 @@ export function findEndpoint(operationId: string): EndpointSpec | undefined {
 /**
  * Appends query parameters to a path, preserving any `#fragment`.
  *
- * `undefined` values are dropped and array values are repeated.
+ * `undefined` values are dropped, array values are repeated, and keys that
+ * could pollute a prototype are rejected.
  */
 export function appendQuery(path: string, query: QueryParams): string {
   const hashIndex = path.indexOf("#");
@@ -259,6 +263,7 @@ export function appendQuery(path: string, query: QueryParams): string {
   const hash = hashIndex === -1 ? "" : path.slice(hashIndex);
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
+    assertSafeKey(key);
     if (value === undefined) continue;
     if (Array.isArray(value)) {
       for (const item of value) params.append(key, item);
@@ -275,38 +280,17 @@ export function appendQuery(path: string, query: QueryParams): string {
 /**
  * Substitutes `{Name}` placeholders in a path template.
  *
- * Values are validated for path-traversal and header-injection sequences, then
- * percent-encoded, except for characters listed in `safe`.
+ * Values are validated for path-traversal (raw, encoded and double-encoded),
+ * header-injection and control characters, then percent-encoded, except for
+ * characters listed in `safe`.
  */
 export function expandPath(template: string, values: Record<string, string>, safe = ""): string {
-  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) => {
-    const value = values[name];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`missing path parameter: ${name}`);
-    }
-    if (/\.\.|[\\\r\n]/.test(value)) {
-      throw new Error(`unsafe path parameter: ${name}`);
-    }
-    let encoded = encodeURIComponent(value);
-    for (const ch of safe) {
-      encoded = encoded.split(encodeURIComponent(ch)).join(ch);
-    }
-    return encoded;
-  });
+  return expandPathTemplate(template, values, safe);
 }
 
 /** Resolves a relative path against the base URL without escaping its origin. */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  const normalized = path.replace(/\\/g, "/");
-  if (normalized.startsWith("//") || normalized.startsWith("/\\")) {
-    throw new Error(`refusing to resolve a foreign origin path: ${path}`);
-  }
-  const resolved = new URL(normalized, base);
-  if (resolved.origin !== base.origin) {
-    throw new Error(`refusing to resolve a foreign origin path: ${path}`);
-  }
-  return resolved.toString();
+  return resolveSameOriginPath(baseUrl, path);
 }
 
 function parseBody(text: string): unknown {
@@ -349,6 +333,7 @@ export class SecurityHubClient {
 
   constructor(config: SecurityHubClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    assertSafeHeaders(config.headers);
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -382,12 +367,12 @@ export class SecurityHubClient {
   ): Promise<T> {
     const url = this.buildUrl(path);
     const external = options.signal ?? this.signal;
-    const payload =
-      options.body === undefined
-        ? undefined
-        : typeof options.body === "string"
-          ? options.body
-          : JSON.stringify(options.body);
+    if (options.body !== undefined) {
+      assertSafePayload(options.body);
+    }
+    assertSafeHeaders(options.headers);
+    const safeBody = options.body === undefined ? undefined : sanitizeJson(options.body);
+    const payload = safeBody === undefined ? undefined : JSON.stringify(safeBody);
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -428,13 +413,13 @@ export class SecurityHubClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw toSafeError(error);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw toSafeError(lastError);
   }
 
   /** Accepts an invitation to become a member account of an administrator account. */

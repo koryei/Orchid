@@ -37,5 +37,23 @@ export type {
   TagRequest,
   UpdateFindingsRequest,
 } from "./client";
+export { DEFAULT_TOKEN_TTL_MS, TokenCache, TokenRefreshError } from "./auth";
+export type { TokenProvider } from "./auth";
+export { toSafeError } from "./errors";
+export {
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_NODES,
+  REDACTED,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeKey,
+  assertSafePathValue,
+  assertSafePayload,
+  expandPathTemplate,
+  redactSecrets,
+  redactText,
+  resolveSameOriginPath,
+  sanitizeJson,
+} from "./guards";
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 export type { McpTool } from "./mcp";

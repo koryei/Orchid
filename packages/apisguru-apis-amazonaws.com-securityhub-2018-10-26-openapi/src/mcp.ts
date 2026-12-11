@@ -3,9 +3,16 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Input is validated before any network call: the schema rejects unknown
+ * envelope keys, and a shared refinement rejects prototype-polluting keys,
+ * excessively deep nesting and oversized payloads, so a hostile argument can
+ * never reach the transport or blow the stack. Validation errors are redacted
+ * before they are thrown, so they can never echo a credential.
  */
 import { z } from "zod";
 import { SecurityHubClient, type JsonObject, type QueryValue } from "./client";
+import { assertSafePayload, redactText } from "./guards";
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -50,6 +57,7 @@ const accountIds = z
 const nextToken = z
   .string()
   .min(1)
+  .max(4096)
   .optional()
   .describe("Pagination token returned with the previous page of results.");
 const maxResults = z
@@ -908,7 +916,7 @@ const OP_DEFS: readonly OpDef[] = [
     pathParams: { ResourceArn: arn("ARN of the resource.") },
     query: {
       tagKeys: z
-        .array(z.string().min(1))
+        .array(z.string().min(1).max(256))
         .min(1)
         .max(50)
         .describe("Tag keys to remove (up to 50)."),
@@ -944,11 +952,28 @@ const OP_DEFS: readonly OpDef[] = [
   },
 ];
 
+/**
+ * Builds one MCP tool from its operation definition.
+ *
+ * The generated schema refuses unknown envelope keys, and every parsed input is
+ * additionally checked by {@link assertSafePayload} so hostile keys, cycles,
+ * oversized payloads and deep nesting fail validation instead of the transport.
+ */
 function defineTool(def: OpDef): McpTool {
-  const schema = z.object({
+  const envelope = z.object({
     ...(def.pathParams ?? {}),
     ...(def.query ?? {}),
     ...(def.body === undefined ? {} : { body: def.body.optional() }),
+  });
+  const schema = envelope.strict().superRefine((value, ctx) => {
+    try {
+      assertSafePayload(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "unsafe payload",
+      });
+    }
   });
   return {
     name: def.name,
@@ -956,20 +981,27 @@ function defineTool(def: OpDef): McpTool {
     method: def.method,
     path: def.path,
     inputSchema: schema,
-    handler: (input: unknown, client?: SecurityHubClient): Promise<unknown> => {
-      const parsed = schema.parse(input) as Record<string, unknown>;
+    handler: async (input: unknown, client?: SecurityHubClient): Promise<unknown> => {
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        const details = parsed.error.issues
+          .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+          .join("; ");
+        throw new Error(redactText(`Invalid input for MCP tool ${def.name}: ${details}`));
+      }
+      const values = parsed.data as Record<string, unknown>;
       const pathParams: Record<string, string> = {};
       for (const key of Object.keys(def.pathParams ?? {})) {
-        pathParams[key] = String(parsed[key]);
+        pathParams[key] = String(values[key]);
       }
       const query: Record<string, QueryValue> = {};
       for (const key of Object.keys(def.query ?? {})) {
-        const value = parsed[key];
+        const value = values[key];
         if (value !== undefined) {
           query[key] = value as QueryValue;
         }
       }
-      const body = def.body === undefined ? undefined : (parsed.body as JsonObject | undefined);
+      const body = def.body === undefined ? undefined : (values.body as JsonObject | undefined);
       return (client ?? getSharedClient()).call(def.name, { pathParams, query, body });
     },
   };
