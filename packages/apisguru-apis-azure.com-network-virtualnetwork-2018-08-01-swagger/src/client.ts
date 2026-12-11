@@ -2,221 +2,51 @@
  * Zero-dependency TypeScript SDK for the Azure Network Virtual Networks REST API
  * (Microsoft.Network 2018-08-01). Pure Web Standards: fetch, URL, Headers, AbortController.
  */
+import { ENDPOINTS, type EndpointRow } from "./endpoints.js";
+import {
+  MAX_PARAM_LENGTH,
+  UnsafeInputError,
+  assertSafeHeader,
+  assertSafeQueryValue,
+  buildPath,
+  redactSecrets,
+} from "./security.js";
+import type {
+  AccessTokenSource,
+  CheckIPAddressAvailabilityParams,
+  ClientOptions,
+  CreatePeeringParams,
+  CreateSubnetParams,
+  CreateVirtualNetworkParams,
+  IPAddressAvailabilityResult,
+  PeeringScope,
+  ResourceGroupScope,
+  SdkEndpoint,
+  Subnet,
+  SubnetListResult,
+  SubnetScope,
+  SubscriptionScope,
+  UpdateVirtualNetworkParams,
+  VirtualNetwork,
+  VirtualNetworkListResult,
+  VirtualNetworkListUsageResult,
+  VirtualNetworkPeering,
+  VirtualNetworkPeeringListResult,
+  VirtualNetworkScope,
+} from "./types.js";
 
-export interface SdkEndpoint {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export * from "./types.js";
+export { UnsafeInputError, buildPath, parseSafeJson, redactSecrets, sanitizePathParam } from "./security.js";
 
-export interface Resource {
-  id?: string;
-  name?: string;
-  type?: string;
-  location?: string;
-  tags?: Record<string, string>;
-}
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ENDPOINTS.map((row: EndpointRow) => ({
+  method: row.method,
+  path: row.path,
+  operationId: row.operationId,
+}));
 
-export interface AddressSpace {
-  addressPrefixes?: string[];
-}
-
-export interface DhcpOptions {
-  dnsServers?: string[];
-}
-
-export interface ServiceEndpointPropertiesFormat {
-  locations?: string[];
-  provisioningState?: string;
-  service?: string;
-}
-
-export interface SubResource {
-  id?: string;
-}
-
-export interface DelegationProperties {
-  actions?: string[];
-  provisioningState?: string;
-  serviceName?: string;
-}
-
-export interface Delegation extends SubResource {
-  etag?: string;
-  name?: string;
-  properties?: DelegationProperties;
-}
-
-export interface ResourceNavigationLinkProperties {
-  link?: string;
-  linkedResourceType?: string;
-  provisioningState?: string;
-}
-
-export interface ResourceNavigationLink extends SubResource {
-  etag?: string;
-  name?: string;
-  properties?: ResourceNavigationLinkProperties;
-}
-
-export interface ServiceAssociationLink extends SubResource {
-  etag?: string;
-  name?: string;
-  properties?: ResourceNavigationLinkProperties;
-}
-
-export interface SubnetPropertiesFormat {
-  addressPrefix?: string;
-  addressPrefixes?: string[];
-  delegations?: Delegation[];
-  ipConfigurationProfiles?: SubResource[];
-  ipConfigurations?: SubResource[];
-  networkSecurityGroup?: SubResource;
-  provisioningState?: string;
-  purpose?: string;
-  resourceNavigationLinks?: ResourceNavigationLink[];
-  routeTable?: SubResource;
-  serviceAssociationLinks?: ServiceAssociationLink[];
-  serviceEndpointPolicies?: SubResource[];
-  serviceEndpoints?: ServiceEndpointPropertiesFormat[];
-}
-
-export interface Subnet extends SubResource {
-  etag?: string;
-  name?: string;
-  properties?: SubnetPropertiesFormat;
-}
-
-export interface SubnetListResult {
-  nextLink?: string;
-  value?: Subnet[];
-}
-
-export type VirtualNetworkPeeringState = "Initiated" | "Connected" | "Disconnected";
-
-export interface VirtualNetworkPeeringPropertiesFormat {
-  allowForwardedTraffic?: boolean;
-  allowGatewayTransit?: boolean;
-  allowVirtualNetworkAccess?: boolean;
-  peeringState?: VirtualNetworkPeeringState;
-  provisioningState?: string;
-  remoteAddressSpace?: AddressSpace;
-  remoteVirtualNetwork?: SubResource;
-  useRemoteGateways?: boolean;
-}
-
-export interface VirtualNetworkPeering extends SubResource {
-  etag?: string;
-  name?: string;
-  properties?: VirtualNetworkPeeringPropertiesFormat;
-}
-
-export interface VirtualNetworkPeeringListResult {
-  nextLink?: string;
-  value?: VirtualNetworkPeering[];
-}
-
-export interface VirtualNetworkPropertiesFormat {
-  addressSpace?: AddressSpace;
-  ddosProtectionPlan?: SubResource;
-  dhcpOptions?: DhcpOptions;
-  enableDdosProtection?: boolean;
-  enableVmProtection?: boolean;
-  provisioningState?: string;
-  resourceGuid?: string;
-  subnets?: Subnet[];
-  virtualNetworkPeerings?: VirtualNetworkPeering[];
-}
-
-export interface VirtualNetwork extends Resource {
-  etag?: string;
-  properties?: VirtualNetworkPropertiesFormat;
-}
-
-export interface VirtualNetworkListResult {
-  nextLink?: string;
-  value?: VirtualNetwork[];
-}
-
-export interface VirtualNetworkUsageName {
-  localizedValue?: string;
-  value?: string;
-}
-
-export interface VirtualNetworkUsage {
-  currentValue?: number;
-  id?: string;
-  limit?: number;
-  name?: VirtualNetworkUsageName;
-  unit?: string;
-}
-
-export interface VirtualNetworkListUsageResult {
-  nextLink?: string;
-  value?: VirtualNetworkUsage[];
-}
-
-export interface IPAddressAvailabilityResult {
-  available?: boolean;
-  availableIPAddresses?: string[];
-}
-
-export interface TagsObject {
-  tags?: Record<string, string>;
-}
-
-export interface RetryOptions {
-  maxRetries?: number;
-  baseDelayMs?: number;
-  timeoutMs?: number;
-}
-
-export interface ClientOptions extends RetryOptions {
-  baseUrl?: string;
-  fetch?: typeof globalThis.fetch;
-  headers?: Record<string, string>;
-  apiVersion?: string;
-}
-
-export interface SubscriptionScope {
-  subscriptionId: string;
-}
-
-export interface ResourceGroupScope extends SubscriptionScope {
-  resourceGroupName: string;
-}
-
-export interface VirtualNetworkScope extends ResourceGroupScope {
-  virtualNetworkName: string;
-}
-
-export interface SubnetScope extends VirtualNetworkScope {
-  subnetName: string;
-}
-
-export interface PeeringScope extends VirtualNetworkScope {
-  virtualNetworkPeeringName: string;
-}
-
-export interface CreateVirtualNetworkParams extends VirtualNetworkScope {
-  body: VirtualNetwork;
-}
-
-export interface UpdateVirtualNetworkParams extends VirtualNetworkScope {
-  body: TagsObject;
-}
-
-export interface CheckIPAddressAvailabilityParams extends VirtualNetworkScope {
-  ipAddress: string;
-}
-
-export interface CreateSubnetParams extends SubnetScope {
-  body: Subnet;
-}
-
-export interface CreatePeeringParams extends PeeringScope {
-  body: VirtualNetworkPeering;
-}
+const DEFAULT_BASE_URL = "https://management.azure.com";
+const DEFAULT_API_VERSION = "2018-08-01";
+const ALLOWED_HOST_SUFFIXES = ["azure.com", "azure.net", "localhost", "test", "invalid"] as const;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -230,130 +60,88 @@ export class ApiError extends Error {
   }
 }
 
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks",
-    operationId: "VirtualNetworks_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
-    operationId: "VirtualNetworks_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability",
-    operationId: "VirtualNetworks_CheckIPAddressAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets",
-    operationId: "Subnets_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-    operationId: "Subnets_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages",
-    operationId: "VirtualNetworks_ListUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings",
-    operationId: "VirtualNetworkPeerings_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-    operationId: "VirtualNetworkPeerings_CreateOrUpdate",
-  },
-];
-
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-08-01";
-
-export function sanitizePathParam(value: string): string {
-  const raw = String(value);
-  if (
-    raw.length === 0 ||
-    raw.includes("..") ||
-    raw.includes("\\") ||
-    /[\r\n\u0000]/.test(raw) ||
-    /%2e/i.test(raw)
-  ) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return raw
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
-export function buildPath(template: string, params: Record<string, string>): string {
-  const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = params[key];
-    if (value === undefined) {
-      throw new Error(`Missing required path parameter: ${key}`);
-    }
-    return sanitizePathParam(value);
-  });
-  const normalized = resolved.replace(/\/{2,}/g, "/");
-  return normalized.startsWith("/") ? normalized : `/${normalized}`;
-}
-
 function requireValue(name: string, value: string): string {
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${name} is required`);
+    throw new UnsafeInputError(`${name} is required`);
+  }
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new UnsafeInputError(`${name} is too long`);
   }
   return value;
 }
 
+function requireBody<T>(body: T | undefined | null): T {
+  if (body === undefined || body === null) {
+    throw new UnsafeInputError("body is required");
+  }
+  return body;
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Resolves the base URL and refuses anything that is not http(s) or an allow-listed host. */
+function resolveBase(baseUrl: string): URL {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new UnsafeInputError("Invalid base URL");
+  }
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new UnsafeInputError(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username || base.password) {
+    throw new UnsafeInputError("Base URL must not embed credentials");
+  }
+  const host = base.hostname.toLowerCase();
+  const allowed = ALLOWED_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  if (!allowed) {
+    throw new UnsafeInputError("Base URL host is not allow-listed (SSRF blocked)");
+  }
+  return base;
+}
+
+/** Single-flight token refresh: concurrent callers share one in-flight provider promise. */
+class TokenCache {
+  private readonly source: AccessTokenSource | undefined;
+  private inflight: Promise<string> | null = null;
+  private cached: string | null = null;
+  private refreshes = 0;
+
+  constructor(source: AccessTokenSource | undefined) {
+    this.source = source;
+  }
+
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  async get(): Promise<string | null> {
+    if (this.source === undefined) return null;
+    if (typeof this.source === "string") return this.source;
+    if (this.cached !== null) return this.cached;
+    if (this.inflight === null) {
+      this.refreshes += 1;
+      this.inflight = this.source()
+        .then((token) => {
+          if (typeof token !== "string" || token.length === 0) {
+            throw new UnsafeInputError("Token provider returned an empty token");
+          }
+          this.cached = token;
+          return token;
+        })
+        .catch((error: unknown) => {
+          const detail = redactSecrets(error instanceof Error ? error.message : "unknown error");
+          throw new UnsafeInputError(`Token refresh failed: ${detail}`);
+        })
+        .finally(() => {
+          this.inflight = null;
+        });
+    }
+    return this.inflight;
+  }
 }
 
 export class VirtualNetworkClient {
@@ -364,34 +152,67 @@ export class VirtualNetworkClient {
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
   private readonly apiVersion: string;
+  private readonly tokens: TokenCache;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = resolveBase(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = base.origin + base.pathname.replace(/\/+$/, "");
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.headers = options.headers ?? {};
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 20;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.tokens = new TokenCache(options.accessToken);
+  }
+
+  /** Number of token provider invocations (single-flight dedupe is observable). */
+  get tokenRefreshCount(): number {
+    return this.tokens.refreshCount;
   }
 
   private buildUrl(path: string, query: Record<string, string | number | undefined>): string {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    if (!path.startsWith("/") || path.includes("://") || path.startsWith("//")) {
+      throw new UnsafeInputError("Refusing to build a URL from a non-absolute or absolute-override path");
     }
     const basePath = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${basePath}${path}`);
     if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryValue(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url.toString();
+  }
+
+  /** One generic request driver: every endpoint row goes through it. */
+  private async call<T>(
+    operationId: string,
+    params: object,
+    query: Record<string, string | number | undefined> = {},
+    body?: unknown
+  ): Promise<T> {
+    const row = ENDPOINTS.find((entry) => entry.operationId === operationId);
+    if (!row) {
+      throw new UnsafeInputError(`Unknown operation: ${operationId}`);
+    }
+    const source = params as unknown as Record<string, unknown>;
+    const pathParams: Record<string, string> = {};
+    for (const key of row.pathParams) {
+      const value = source[key];
+      if (typeof value !== "string") {
+        throw new UnsafeInputError(`${key} is required`);
+      }
+      pathParams[key] = requireValue(key, value);
+    }
+    return this.request<T>(row.method, buildPath(row.path, pathParams), query, body);
   }
 
   private async request<T>(
@@ -407,10 +228,13 @@ export class VirtualNetworkClient {
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.headers)) {
-        if (/[\r\n]/.test(value)) {
-          throw new Error("Invalid CRLF sequence in header value");
-        }
+        assertSafeHeader(key, value);
         headers.set(key, value);
+      }
+      const token = await this.tokens.get();
+      if (token !== null) {
+        assertSafeHeader("authorization", `Bearer ${token}`);
+        headers.set("Authorization", `Bearer ${token}`);
       }
       if (payload !== undefined) {
         headers.set("Content-Type", "application/json");
@@ -452,6 +276,9 @@ export class VirtualNetworkClient {
         throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
         lastError = error;
+        if (error instanceof UnsafeInputError) {
+          throw error;
+        }
         if (error instanceof ApiError && error.status < 500 && error.status !== 429) {
           throw error;
         }
@@ -469,76 +296,33 @@ export class VirtualNetworkClient {
 
   /** Gets all virtual networks in a subscription. */
   async listAllVirtualNetworks(params: SubscriptionScope): Promise<VirtualNetworkListResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    return this.request<VirtualNetworkListResult | undefined>(
-      "GET",
-      buildPath("/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks", { subscriptionId }),
-      {}
-    );
+    return this.call<VirtualNetworkListResult | undefined>("VirtualNetworks_ListAll", params);
   }
 
   /** Gets all virtual networks in a resource group. */
   async listVirtualNetworks(params: ResourceGroupScope): Promise<VirtualNetworkListResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    return this.request<VirtualNetworkListResult | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks",
-        { subscriptionId, resourceGroupName }
-      ),
-      {}
-    );
+    return this.call<VirtualNetworkListResult | undefined>("VirtualNetworks_List", params);
   }
 
   /** Deletes the specified virtual network. */
   async deleteVirtualNetwork(params: VirtualNetworkScope): Promise<void> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    await this.request<undefined>(
-      "DELETE",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      {}
-    );
+    await this.call<undefined>("VirtualNetworks_Delete", params);
   }
 
   /** Gets the specified virtual network by resource group. */
   async getVirtualNetwork(
     params: VirtualNetworkScope & { expand?: string }
   ): Promise<VirtualNetwork | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    return this.request<VirtualNetwork | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      { $expand: params.expand }
-    );
+    return this.call<VirtualNetwork | undefined>("VirtualNetworks_Get", params, { $expand: params.expand });
   }
 
   /** Updates a virtual network tags. */
   async updateVirtualNetworkTags(params: UpdateVirtualNetworkParams): Promise<VirtualNetwork | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    if (params.body === undefined || params.body === null) {
-      throw new Error("body is required");
-    }
-    return this.request<VirtualNetwork | undefined>(
-      "PATCH",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
+    return this.call<VirtualNetwork | undefined>(
+      "VirtualNetworks_UpdateTags",
+      params,
       {},
-      params.body
+      requireBody(params.body)
     );
   }
 
@@ -546,20 +330,11 @@ export class VirtualNetworkClient {
   async createOrUpdateVirtualNetwork(
     params: CreateVirtualNetworkParams
   ): Promise<VirtualNetwork | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    if (params.body === undefined || params.body === null) {
-      throw new Error("body is required");
-    }
-    return this.request<VirtualNetwork | undefined>(
-      "PUT",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
+    return this.call<VirtualNetwork | undefined>(
+      "VirtualNetworks_CreateOrUpdate",
+      params,
       {},
-      params.body
+      requireBody(params.body)
     );
   }
 
@@ -567,168 +342,64 @@ export class VirtualNetworkClient {
   async checkIPAddressAvailability(
     params: CheckIPAddressAvailabilityParams
   ): Promise<IPAddressAvailabilityResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const ipAddress = requireValue("ipAddress", params.ipAddress);
-    return this.request<IPAddressAvailabilityResult | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      { ipAddress }
+    return this.call<IPAddressAvailabilityResult | undefined>(
+      "VirtualNetworks_CheckIPAddressAvailability",
+      params,
+      { ipAddress: requireValue("ipAddress", params.ipAddress) }
     );
   }
 
   /** Gets all subnets in a virtual network. */
   async listSubnets(params: VirtualNetworkScope): Promise<SubnetListResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    return this.request<SubnetListResult | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      {}
-    );
+    return this.call<SubnetListResult | undefined>("Subnets_List", params);
   }
 
   /** Deletes the specified subnet. */
   async deleteSubnet(params: SubnetScope): Promise<void> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const subnetName = requireValue("subnetName", params.subnetName);
-    await this.request<undefined>(
-      "DELETE",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, subnetName }
-      ),
-      {}
-    );
+    await this.call<undefined>("Subnets_Delete", params);
   }
 
   /** Gets the specified subnet by virtual network and resource group. */
   async getSubnet(params: SubnetScope & { expand?: string }): Promise<Subnet | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const subnetName = requireValue("subnetName", params.subnetName);
-    return this.request<Subnet | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, subnetName }
-      ),
-      { $expand: params.expand }
-    );
+    return this.call<Subnet | undefined>("Subnets_Get", params, { $expand: params.expand });
   }
 
   /** Creates or updates a subnet in the specified virtual network. */
   async createOrUpdateSubnet(params: CreateSubnetParams): Promise<Subnet | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const subnetName = requireValue("subnetName", params.subnetName);
-    if (params.body === undefined || params.body === null) {
-      throw new Error("body is required");
-    }
-    return this.request<Subnet | undefined>(
-      "PUT",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, subnetName }
-      ),
-      {},
-      params.body
-    );
+    return this.call<Subnet | undefined>("Subnets_CreateOrUpdate", params, {}, requireBody(params.body));
   }
 
   /** Lists usage stats for a virtual network. */
   async listVirtualNetworkUsage(params: VirtualNetworkScope): Promise<VirtualNetworkListUsageResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    return this.request<VirtualNetworkListUsageResult | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      {}
-    );
+    return this.call<VirtualNetworkListUsageResult | undefined>("VirtualNetworks_ListUsage", params);
   }
 
   /** Gets all virtual network peerings in a virtual network. */
-  async listVirtualNetworkPeerings(params: VirtualNetworkScope): Promise<VirtualNetworkPeeringListResult | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    return this.request<VirtualNetworkPeeringListResult | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings",
-        { subscriptionId, resourceGroupName, virtualNetworkName }
-      ),
-      {}
-    );
+  async listVirtualNetworkPeerings(
+    params: VirtualNetworkScope
+  ): Promise<VirtualNetworkPeeringListResult | undefined> {
+    return this.call<VirtualNetworkPeeringListResult | undefined>("VirtualNetworkPeerings_List", params);
   }
 
   /** Deletes the specified virtual network peering. */
   async deleteVirtualNetworkPeering(params: PeeringScope): Promise<void> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const virtualNetworkPeeringName = requireValue("virtualNetworkPeeringName", params.virtualNetworkPeeringName);
-    await this.request<undefined>(
-      "DELETE",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, virtualNetworkPeeringName }
-      ),
-      {}
-    );
+    await this.call<undefined>("VirtualNetworkPeerings_Delete", params);
   }
 
   /** Gets the specified virtual network peering. */
   async getVirtualNetworkPeering(params: PeeringScope): Promise<VirtualNetworkPeering | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const virtualNetworkPeeringName = requireValue("virtualNetworkPeeringName", params.virtualNetworkPeeringName);
-    return this.request<VirtualNetworkPeering | undefined>(
-      "GET",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, virtualNetworkPeeringName }
-      ),
-      {}
-    );
+    return this.call<VirtualNetworkPeering | undefined>("VirtualNetworkPeerings_Get", params);
   }
 
   /** Creates or updates a peering in the specified virtual network. */
   async createOrUpdateVirtualNetworkPeering(
     params: CreatePeeringParams
   ): Promise<VirtualNetworkPeering | undefined> {
-    const subscriptionId = requireValue("subscriptionId", params.subscriptionId);
-    const resourceGroupName = requireValue("resourceGroupName", params.resourceGroupName);
-    const virtualNetworkName = requireValue("virtualNetworkName", params.virtualNetworkName);
-    const virtualNetworkPeeringName = requireValue("virtualNetworkPeeringName", params.virtualNetworkPeeringName);
-    if (params.body === undefined || params.body === null) {
-      throw new Error("body is required");
-    }
-    return this.request<VirtualNetworkPeering | undefined>(
-      "PUT",
-      buildPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName, virtualNetworkPeeringName }
-      ),
+    return this.call<VirtualNetworkPeering | undefined>(
+      "VirtualNetworkPeerings_CreateOrUpdate",
+      params,
       {},
-      params.body
+      requireBody(params.body)
     );
   }
 
@@ -740,10 +411,14 @@ export class VirtualNetworkClient {
       collected.push(...(page.value ?? []));
       const next = page.nextLink;
       if (!next) break;
+      const nextUrl = new URL(next);
+      if (nextUrl.origin !== new URL(this.baseUrl).origin) {
+        throw new UnsafeInputError("nextLink origin mismatch (SSRF blocked)");
+      }
       page = await this.request<VirtualNetworkListResult | undefined>(
         "GET",
-        new URL(next).pathname,
-        Object.fromEntries(new URL(next).searchParams.entries())
+        nextUrl.pathname,
+        Object.fromEntries(nextUrl.searchParams.entries())
       );
     }
     return collected;

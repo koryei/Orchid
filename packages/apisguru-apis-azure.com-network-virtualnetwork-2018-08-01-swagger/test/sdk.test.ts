@@ -202,10 +202,10 @@ describe("path handling", () => {
     expect(sanitizePathParam("/subscriptions/abc/resourceGroups/rg")).toBe(
       "/subscriptions/abc/resourceGroups/rg"
     );
-    expect(() => sanitizePathParam("../../etc/passwd")).toThrow("Unsafe path parameter");
+    expect(() => sanitizePathParam("../../etc/passwd")).toThrow("path traversal");
     expect(() => sanitizePathParam("a%2eb")).toThrow("Unsafe path parameter");
-    expect(() => sanitizePathParam("a\r\nb")).toThrow("Unsafe path parameter");
-    expect(() => sanitizePathParam("")).toThrow("Unsafe path parameter");
+    expect(() => sanitizePathParam("a\r\nb")).toThrow("control characters");
+    expect(() => sanitizePathParam("")).toThrow("empty value");
   });
 });
 
@@ -433,7 +433,11 @@ describe("VirtualNetworkClient", () => {
 
   test("listAllVirtualNetworksPaged follows the nextLink cursor", async () => {
     const mock = makeFetch([
-      jsonResponse({ value: [VIRTUAL_NETWORK], nextLink: "https://management.azure.com/subscriptions/sub-1/providers/Microsoft.Network/virtualNetworks?page=2" }),
+      jsonResponse({
+        value: [VIRTUAL_NETWORK],
+        nextLink:
+          "https://management.azure.com/subscriptions/sub-1/providers/Microsoft.Network/virtualNetworks?page=2",
+      }),
       jsonResponse({ value: [{ ...VIRTUAL_NETWORK, name: "vnet2" }] }),
     ]);
     const client = createClient({ fetch: mock.fetch });
@@ -509,7 +513,7 @@ describe("VirtualNetworkClient", () => {
         resourceGroupName: "../../admin",
         virtualNetworkName: "vnet",
       })
-    ).rejects.toThrow("Unsafe path parameter");
+    ).rejects.toThrow("path traversal");
     expect(mock.calls.length).toBe(0);
   });
 
@@ -522,13 +526,8 @@ describe("VirtualNetworkClient", () => {
     );
   });
 
-  test("rejects a non-http base URL protocol", async () => {
-    const mock = makeFetch([jsonResponse({})]);
-    const client = createClient({ fetch: mock.fetch, baseUrl: "file:///etc/passwd" });
-
-    await expect(client.listAllVirtualNetworks({ subscriptionId: "sub-1" })).rejects.toThrow(
-      "Unsupported protocol"
-    );
+  test("rejects a non-http base URL protocol", () => {
+    expect(() => createClient({ baseUrl: "file:///etc/passwd" })).toThrow("Unsupported protocol");
   });
 });
 
@@ -660,17 +659,17 @@ describe("MCP tool handlers", () => {
 describe("Zod schemas", () => {
   test("VirtualNetworksListInput rejects unknown properties", () => {
     expect(
-      VirtualNetworksListInput.safeParse({ subscriptionId: "s", resourceGroupName: "rg", unexpected: true }).success
+      VirtualNetworksListInput?.safeParse({ subscriptionId: "s", resourceGroupName: "rg", unexpected: true }).success
     ).toBe(false);
   });
 
   test("VirtualNetworksListInput rejects an empty resource group", () => {
-    expect(VirtualNetworksListInput.safeParse({ subscriptionId: "s", resourceGroupName: "" }).success).toBe(false);
+    expect(VirtualNetworksListInput?.safeParse({ subscriptionId: "s", resourceGroupName: "" }).success).toBe(false);
   });
 
   test("SubnetsCreateOrUpdateInput requires the body", () => {
     expect(
-      SubnetsCreateOrUpdateInput.safeParse({
+      SubnetsCreateOrUpdateInput?.safeParse({
         subscriptionId: "s",
         resourceGroupName: "rg",
         virtualNetworkName: "v",
@@ -678,7 +677,7 @@ describe("Zod schemas", () => {
       }).success
     ).toBe(false);
     expect(
-      SubnetsCreateOrUpdateInput.safeParse({
+      SubnetsCreateOrUpdateInput?.safeParse({
         subscriptionId: "s",
         resourceGroupName: "rg",
         virtualNetworkName: "v",
