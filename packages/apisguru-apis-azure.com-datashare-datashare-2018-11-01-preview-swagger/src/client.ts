@@ -57,73 +57,121 @@ export const API_PATHS = {
 
 const P = API_PATHS;
 
+/** Key of a path template in {@link API_PATHS}. */
+type PathKey = keyof typeof P;
+
 /**
- * Compact manifest of every operation: `METHOD pathKey operationId`, comma
- * separated, so the 50 entries share their boilerplate.
+ * Compact route table of every operation: `METHOD pathKey operationId
+ * methodName`, comma separated, so the 50 entries share their boilerplate.
  */
 const MANIFEST =
-  "GET listInvitations ConsumerInvitations_ListInvitations," +
-  "POST rejectInvitation ConsumerInvitations_RejectInvitation," +
-  "GET getInvitation ConsumerInvitations_Get," +
-  "GET operations Operations_List," +
-  "GET accountsBySubscription Accounts_ListBySubscription," +
-  "GET accountsByResourceGroup Accounts_ListByResourceGroup," +
-  "DELETE account Accounts_Delete," +
-  "GET account Accounts_Get," +
-  "PATCH account Accounts_Update," +
-  "PUT account Accounts_Create," +
-  "GET shareSubscriptions ShareSubscriptions_ListByAccount," +
-  "DELETE shareSubscription ShareSubscriptions_Delete," +
-  "GET shareSubscription ShareSubscriptions_Get," +
-  "PUT shareSubscription ShareSubscriptions_Create," +
-  "GET consumerSourceDataSets ConsumerSourceDataSets_ListByShareSubscription," +
-  "POST synchronize ShareSubscriptions_Synchronize," +
-  "POST cancelSynchronization ShareSubscriptions_CancelSynchronization," +
-  "GET dataSetMappings DataSetMappings_ListByShareSubscription," +
-  "DELETE dataSetMapping DataSetMappings_Delete," +
-  "GET dataSetMapping DataSetMappings_Get," +
-  "PUT dataSetMapping DataSetMappings_Create," +
-  "POST sourceShareSynchronizationSettings ShareSubscriptions_ListSourceShareSynchronizationSettings," +
-  "POST shareSubscriptionSynchronizationDetails ShareSubscriptions_ListSynchronizationDetails," +
-  "POST shareSubscriptionSynchronizations ShareSubscriptions_ListSynchronizations," +
-  "GET triggers Triggers_ListByShareSubscription," +
-  "DELETE trigger Triggers_Delete," +
-  "GET trigger Triggers_Get," +
-  "PUT trigger Triggers_Create," +
-  "GET shares Shares_ListByAccount," +
-  "DELETE share Shares_Delete," +
-  "GET share Shares_Get," +
-  "PUT share Shares_Create," +
-  "GET dataSets DataSets_ListByShare," +
-  "DELETE dataSet DataSets_Delete," +
-  "GET dataSet DataSets_Get," +
-  "PUT dataSet DataSets_Create," +
-  "GET invitations Invitations_ListByShare," +
-  "DELETE invitation Invitations_Delete," +
-  "GET invitation Invitations_Get," +
-  "PUT invitation Invitations_Create," +
-  "POST shareSynchronizationDetails Shares_ListSynchronizationDetails," +
-  "POST shareSynchronizations Shares_ListSynchronizations," +
-  "GET providerShareSubscriptions ProviderShareSubscriptions_ListByShare," +
-  "GET providerShareSubscription ProviderShareSubscriptions_GetByShare," +
-  "POST reinstate ProviderShareSubscriptions_Reinstate," +
-  "POST revoke ProviderShareSubscriptions_Revoke," +
-  "GET synchronizationSettings SynchronizationSettings_ListByShare," +
-  "DELETE synchronizationSetting SynchronizationSettings_Delete," +
-  "GET synchronizationSetting SynchronizationSettings_Get," +
-  "PUT synchronizationSetting SynchronizationSettings_Create";
+  "GET listInvitations ConsumerInvitations_ListInvitations listConsumerInvitations," +
+  "POST rejectInvitation ConsumerInvitations_RejectInvitation rejectConsumerInvitation," +
+  "GET getInvitation ConsumerInvitations_Get getConsumerInvitation," +
+  "GET operations Operations_List operationsList," +
+  "GET accountsBySubscription Accounts_ListBySubscription accountsListBySubscription," +
+  "GET accountsByResourceGroup Accounts_ListByResourceGroup accountsListByResourceGroup," +
+  "DELETE account Accounts_Delete accountsDelete," +
+  "GET account Accounts_Get accountsGet," +
+  "PATCH account Accounts_Update accountsUpdate," +
+  "PUT account Accounts_Create accountsCreate," +
+  "GET shareSubscriptions ShareSubscriptions_ListByAccount shareSubscriptionsListByAccount," +
+  "DELETE shareSubscription ShareSubscriptions_Delete shareSubscriptionsDelete," +
+  "GET shareSubscription ShareSubscriptions_Get shareSubscriptionsGet," +
+  "PUT shareSubscription ShareSubscriptions_Create shareSubscriptionsCreate," +
+  "GET consumerSourceDataSets ConsumerSourceDataSets_ListByShareSubscription consumerSourceDataSetsList," +
+  "POST synchronize ShareSubscriptions_Synchronize shareSubscriptionsSynchronize," +
+  "POST cancelSynchronization ShareSubscriptions_CancelSynchronization shareSubscriptionsCancelSynchronization," +
+  "GET dataSetMappings DataSetMappings_ListByShareSubscription dataSetMappingsList," +
+  "DELETE dataSetMapping DataSetMappings_Delete dataSetMappingsDelete," +
+  "GET dataSetMapping DataSetMappings_Get dataSetMappingsGet," +
+  "PUT dataSetMapping DataSetMappings_Create dataSetMappingsCreate," +
+  "POST sourceShareSynchronizationSettings ShareSubscriptions_ListSourceShareSynchronizationSettings shareSubscriptionsListSourceShareSynchronizationSettings," +
+  "POST shareSubscriptionSynchronizationDetails ShareSubscriptions_ListSynchronizationDetails shareSubscriptionsListSynchronizationDetails," +
+  "POST shareSubscriptionSynchronizations ShareSubscriptions_ListSynchronizations shareSubscriptionsListSynchronizations," +
+  "GET triggers Triggers_ListByShareSubscription triggersList," +
+  "DELETE trigger Triggers_Delete triggersDelete," +
+  "GET trigger Triggers_Get triggersGet," +
+  "PUT trigger Triggers_Create triggersCreate," +
+  "GET shares Shares_ListByAccount sharesListByAccount," +
+  "DELETE share Shares_Delete sharesDelete," +
+  "GET share Shares_Get sharesGet," +
+  "PUT share Shares_Create sharesCreate," +
+  "GET dataSets DataSets_ListByShare dataSetsList," +
+  "DELETE dataSet DataSets_Delete dataSetsDelete," +
+  "GET dataSet DataSets_Get dataSetsGet," +
+  "PUT dataSet DataSets_Create dataSetsCreate," +
+  "GET invitations Invitations_ListByShare invitationsList," +
+  "DELETE invitation Invitations_Delete invitationsDelete," +
+  "GET invitation Invitations_Get invitationsGet," +
+  "PUT invitation Invitations_Create invitationsCreate," +
+  "POST shareSynchronizationDetails Shares_ListSynchronizationDetails sharesListSynchronizationDetails," +
+  "POST shareSynchronizations Shares_ListSynchronizations sharesListSynchronizations," +
+  "GET providerShareSubscriptions ProviderShareSubscriptions_ListByShare providerShareSubscriptionsList," +
+  "GET providerShareSubscription ProviderShareSubscriptions_GetByShare providerShareSubscriptionsGet," +
+  "POST reinstate ProviderShareSubscriptions_Reinstate providerShareSubscriptionsReinstate," +
+  "POST revoke ProviderShareSubscriptions_Revoke providerShareSubscriptionsRevoke," +
+  "GET synchronizationSettings SynchronizationSettings_ListByShare synchronizationSettingsList," +
+  "DELETE synchronizationSetting SynchronizationSettings_Delete synchronizationSettingsDelete," +
+  "GET synchronizationSetting SynchronizationSettings_Get synchronizationSettingsGet," +
+  "PUT synchronizationSetting SynchronizationSettings_Create synchronizationSettingsCreate";
+
+/** One decoded route table entry. */
+interface Route {
+  readonly method: string;
+  readonly key: PathKey;
+  readonly operationId: string;
+  readonly name: string;
+}
+
+const ROUTES: readonly Route[] = MANIFEST.split(",").map((entry) => {
+  const [method = "", key = "", operationId = "", name = ""] = entry.split(" ");
+  return { method, key: key as PathKey, operationId, name };
+});
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = MANIFEST.split(",").map((entry) => {
-  const [method = "", key = "", operationId = ""] = entry.split(" ");
-  return { method, path: P[key as keyof typeof P], operationId };
-});
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => ({
+  method: route.method,
+  path: P[route.key],
+  operationId: route.operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Per-call options. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+/** Query parameters shared by every operation. */
+interface Opt {
+  apiVersion?: string;
+}
+
+/** Query parameters of the paged list operations. */
+type Pager = Opt & { skipToken?: string };
+
+/** Common path parameters of the account scoped operations. */
+export interface AccountScope {
+  subscriptionId: string;
+  resourceGroupName: string;
+  accountName: string;
+  apiVersion?: string;
+}
+
+/** Path parameters of the share subscription scoped operations. */
+export interface ShareSubscriptionScope extends AccountScope {
+  shareSubscriptionName: string;
+}
+
+/** Path parameters of the share scoped operations. */
+export interface ShareScope extends AccountScope {
+  shareName: string;
+}
 
 /** Provisioning state shared by most DataShare resources. */
 export type ProvisioningState = "Succeeded" | "Creating" | "Deleting" | "Moving" | "Failed";
@@ -536,29 +584,6 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
-/** Common path parameters of the account scoped operations. */
-export interface AccountScope {
-  subscriptionId: string;
-  resourceGroupName: string;
-  accountName: string;
-  apiVersion?: string;
-}
-
-/** Path parameters of the share subscription scoped operations. */
-export interface ShareSubscriptionScope extends AccountScope {
-  shareSubscriptionName: string;
-}
-
-/** Path parameters of the share scoped operations. */
-export interface ShareScope extends AccountScope {
-  shareName: string;
-}
-
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -576,9 +601,6 @@ const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2018-11-01-preview";
 const RETRYABLE = [429, 502, 503, 504];
 const UNSAFE = ["__proto__", "constructor", "prototype"];
-const MAX_SEGMENT = 512;
-const MAX_RETRIES = 10;
-const MAX_TIMEOUT = 600_000;
 
 /** Control characters (CR, LF, NUL, ...) are never valid in headers or paths. */
 const CONTROL = /\p{Cc}/u;
@@ -601,7 +623,10 @@ export function redactSecrets(text: string, secrets: readonly string[] = []): st
   }
   return out
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
-    .replace(/((?:access_token|refresh_token|id_token|client_secret|password|sig|api[-_]?key)=)[^&\s"',;]+/gi, "$1[REDACTED]");
+    .replace(
+      /((?:access_token|refresh_token|id_token|client_secret|password|sig|api[-_]?key)=)[^&\s"',;]+/gi,
+      "$1[REDACTED]"
+    );
 }
 
 /** Serialize a JSON body while rejecting prototype-polluting keys. */
@@ -624,6 +649,7 @@ export function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
+/** True for strings carrying traversal segments or path separators. */
 function unsafeText(value: string): boolean {
   return value.includes("..") || value.includes("/") || value.includes("\\") || value.includes("\0");
 }
@@ -632,16 +658,11 @@ function unsafeText(value: string): boolean {
 function hidesTraversal(value: string): boolean {
   let decoded = value;
   for (let pass = 0; pass < 3; pass += 1) {
-    let next: string;
     try {
-      next = decodeURIComponent(decoded);
+      decoded = decodeURIComponent(decoded);
     } catch {
       return true;
     }
-    if (next === decoded) {
-      return false;
-    }
-    decoded = next;
     if (unsafeText(decoded)) {
       return true;
     }
@@ -654,7 +675,7 @@ export function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  if (value.length > MAX_SEGMENT) {
+  if (value.length > 512) {
     throw new Error(`Path parameter too long: ${label}`);
   }
   if (unsafeText(value) || CONTROL.test(value) || hidesTraversal(value)) {
@@ -684,15 +705,194 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** One call bag: path parameters plus optional paging, version and body. */
-interface Call {
-  readonly apiVersion?: string;
-  readonly skipToken?: string;
-  readonly body?: unknown;
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** One generated operation method. */
+type OperationFn = (params?: Record<string, unknown>, options?: RequestOptions) => Promise<unknown>;
+
+/**
+ * Typed operation surface of {@link OrchidClient}: one method per OpenAPI
+ * operation. The declarations are erased at compile time and the
+ * implementations are generated from {@link ROUTES} at runtime.
+ */
+export interface Operations {
+  /** `GET /providers/Microsoft.DataShare/ListInvitations` */
+  listConsumerInvitations(p?: Pager, o?: RequestOptions): Promise<ConsumerInvitationList>;
+  /** `POST /providers/Microsoft.DataShare/locations/{location}/RejectInvitation` */
+  rejectConsumerInvitation(
+    p: { location: string; body: ConsumerInvitation; apiVersion?: string },
+    o?: RequestOptions
+  ): Promise<ConsumerInvitation>;
+  /** `GET /providers/Microsoft.DataShare/locations/{location}/consumerInvitations/{invitationId}` */
+  getConsumerInvitation(
+    p: { location: string; invitationId: string; apiVersion?: string },
+    o?: RequestOptions
+  ): Promise<ConsumerInvitation>;
+  /** `GET /providers/Microsoft.DataShare/operations` */
+  operationsList(p?: Opt, o?: RequestOptions): Promise<OperationList>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataShare/accounts` */
+  accountsListBySubscription(
+    p: { subscriptionId: string } & Pager,
+    o?: RequestOptions
+  ): Promise<AccountList>;
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.DataShare/accounts` */
+  accountsListByResourceGroup(
+    p: { subscriptionId: string; resourceGroupName: string } & Pager,
+    o?: RequestOptions
+  ): Promise<AccountList>;
+  /** `DELETE .../accounts/{accountName}` */
+  accountsDelete(p: AccountScope, o?: RequestOptions): Promise<OperationResponse | undefined>;
+  /** `GET .../accounts/{accountName}` */
+  accountsGet(p: AccountScope, o?: RequestOptions): Promise<Account>;
+  /** `PATCH .../accounts/{accountName}` */
+  accountsUpdate(p: AccountScope & { body: AccountUpdateParameters }, o?: RequestOptions): Promise<Account>;
+  /** `PUT .../accounts/{accountName}` */
+  accountsCreate(p: AccountScope & { body: Account }, o?: RequestOptions): Promise<Account>;
+  /** `GET .../shareSubscriptions` */
+  shareSubscriptionsListByAccount(p: AccountScope & Pager, o?: RequestOptions): Promise<ShareSubscriptionList>;
+  /** `DELETE .../shareSubscriptions/{shareSubscriptionName}` */
+  shareSubscriptionsDelete(p: ShareSubscriptionScope, o?: RequestOptions): Promise<OperationResponse | undefined>;
+  /** `GET .../shareSubscriptions/{shareSubscriptionName}` */
+  shareSubscriptionsGet(p: ShareSubscriptionScope, o?: RequestOptions): Promise<ShareSubscription>;
+  /** `PUT .../shareSubscriptions/{shareSubscriptionName}` */
+  shareSubscriptionsCreate(
+    p: ShareSubscriptionScope & { body: ShareSubscription },
+    o?: RequestOptions
+  ): Promise<ShareSubscription>;
+  /** `GET .../shareSubscriptions/{shareSubscriptionName}/ConsumerSourceDataSets` */
+  consumerSourceDataSetsList(
+    p: ShareSubscriptionScope & Pager,
+    o?: RequestOptions
+  ): Promise<ConsumerSourceDataSetList>;
+  /** `POST .../shareSubscriptions/{shareSubscriptionName}/Synchronize` */
+  shareSubscriptionsSynchronize(
+    p: ShareSubscriptionScope & { body: Synchronize },
+    o?: RequestOptions
+  ): Promise<ShareSubscriptionSynchronization>;
+  /** `POST .../shareSubscriptions/{shareSubscriptionName}/cancelSynchronization` */
+  shareSubscriptionsCancelSynchronization(
+    p: ShareSubscriptionScope & { body: ShareSubscriptionSynchronization },
+    o?: RequestOptions
+  ): Promise<ShareSubscriptionSynchronization>;
+  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSourceShareSynchronizationSettings` */
+  shareSubscriptionsListSourceShareSynchronizationSettings(
+    p: ShareSubscriptionScope & Pager,
+    o?: RequestOptions
+  ): Promise<SourceShareSynchronizationSettingList>;
+  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizationDetails` */
+  shareSubscriptionsListSynchronizationDetails(
+    p: ShareSubscriptionScope & Pager & { body?: ShareSubscriptionSynchronization },
+    o?: RequestOptions
+  ): Promise<SynchronizationDetailsList>;
+  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizations` */
+  shareSubscriptionsListSynchronizations(
+    p: ShareSubscriptionScope & Pager,
+    o?: RequestOptions
+  ): Promise<ShareSubscriptionSynchronizationList>;
+  /** `GET .../shareSubscriptions/{shareSubscriptionName}/dataSetMappings` */
+  dataSetMappingsList(p: ShareSubscriptionScope & Pager, o?: RequestOptions): Promise<DataSetMappingList>;
+  /** `DELETE .../dataSetMappings/{dataSetMappingName}` */
+  dataSetMappingsDelete(p: ShareSubscriptionScope & { dataSetMappingName: string }, o?: RequestOptions): Promise<void>;
+  /** `GET .../dataSetMappings/{dataSetMappingName}` */
+  dataSetMappingsGet(
+    p: ShareSubscriptionScope & { dataSetMappingName: string },
+    o?: RequestOptions
+  ): Promise<DataSetMapping>;
+  /** `PUT .../dataSetMappings/{dataSetMappingName}` */
+  dataSetMappingsCreate(
+    p: ShareSubscriptionScope & { dataSetMappingName: string; body: DataSetMapping },
+    o?: RequestOptions
+  ): Promise<DataSetMapping>;
+  /** `GET .../shareSubscriptions/{shareSubscriptionName}/triggers` */
+  triggersList(p: ShareSubscriptionScope & Pager, o?: RequestOptions): Promise<TriggerList>;
+  /** `DELETE .../triggers/{triggerName}` */
+  triggersDelete(
+    p: ShareSubscriptionScope & { triggerName: string },
+    o?: RequestOptions
+  ): Promise<OperationResponse | undefined>;
+  /** `GET .../triggers/{triggerName}` */
+  triggersGet(p: ShareSubscriptionScope & { triggerName: string }, o?: RequestOptions): Promise<Trigger>;
+  /** `PUT .../triggers/{triggerName}` */
+  triggersCreate(p: ShareSubscriptionScope & { triggerName: string; body: Trigger }, o?: RequestOptions): Promise<Trigger>;
+  /** `GET .../accounts/{accountName}/shares` */
+  sharesListByAccount(p: AccountScope & Pager, o?: RequestOptions): Promise<ShareList>;
+  /** `DELETE .../shares/{shareName}` */
+  sharesDelete(p: ShareScope, o?: RequestOptions): Promise<OperationResponse | undefined>;
+  /** `GET .../shares/{shareName}` */
+  sharesGet(p: ShareScope, o?: RequestOptions): Promise<Share>;
+  /** `PUT .../shares/{shareName}` */
+  sharesCreate(p: ShareScope & { body: Share }, o?: RequestOptions): Promise<Share>;
+  /** `POST .../shares/{shareName}/listSynchronizationDetails` */
+  sharesListSynchronizationDetails(
+    p: ShareScope & Pager & { body: ShareSynchronization },
+    o?: RequestOptions
+  ): Promise<SynchronizationDetailsList>;
+  /** `POST .../shares/{shareName}/listSynchronizations` */
+  sharesListSynchronizations(p: ShareScope & Pager, o?: RequestOptions): Promise<ShareSynchronizationList>;
+  /** `GET .../shares/{shareName}/providerShareSubscriptions` */
+  providerShareSubscriptionsList(p: ShareScope & Pager, o?: RequestOptions): Promise<ProviderShareSubscriptionList>;
+  /** `GET .../providerShareSubscriptions/{providerShareSubscriptionId}` */
+  providerShareSubscriptionsGet(
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o?: RequestOptions
+  ): Promise<ProviderShareSubscription>;
+  /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/reinstate` */
+  providerShareSubscriptionsReinstate(
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o?: RequestOptions
+  ): Promise<ProviderShareSubscription>;
+  /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/revoke` */
+  providerShareSubscriptionsRevoke(
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o?: RequestOptions
+  ): Promise<ProviderShareSubscription>;
+  /** `GET .../shares/{shareName}/synchronizationSettings` */
+  synchronizationSettingsList(p: ShareScope & Pager, o?: RequestOptions): Promise<SynchronizationSettingList>;
+  /** `DELETE .../synchronizationSettings/{synchronizationSettingName}` */
+  synchronizationSettingsDelete(
+    p: ShareScope & { synchronizationSettingName: string },
+    o?: RequestOptions
+  ): Promise<OperationResponse | undefined>;
+  /** `GET .../synchronizationSettings/{synchronizationSettingName}` */
+  synchronizationSettingsGet(
+    p: ShareScope & { synchronizationSettingName: string },
+    o?: RequestOptions
+  ): Promise<SynchronizationSetting>;
+  /** `PUT .../synchronizationSettings/{synchronizationSettingName}` */
+  synchronizationSettingsCreate(
+    p: ShareScope & { synchronizationSettingName: string; body: SynchronizationSetting },
+    o?: RequestOptions
+  ): Promise<SynchronizationSetting>;
+  /** `GET .../shares/{shareName}/dataSets` */
+  dataSetsList(p: ShareScope & Pager, o?: RequestOptions): Promise<DataSetList>;
+  /** `DELETE .../dataSets/{dataSetName}` */
+  dataSetsDelete(p: ShareScope & { dataSetName: string }, o?: RequestOptions): Promise<void>;
+  /** `GET .../dataSets/{dataSetName}` */
+  dataSetsGet(p: ShareScope & { dataSetName: string }, o?: RequestOptions): Promise<DataSet>;
+  /** `PUT .../dataSets/{dataSetName}` */
+  dataSetsCreate(p: ShareScope & { dataSetName: string; body: DataSet }, o?: RequestOptions): Promise<DataSet>;
+  /** `GET .../shares/{shareName}/invitations` */
+  invitationsList(p: ShareScope & Pager, o?: RequestOptions): Promise<InvitationList>;
+  /** `DELETE .../invitations/{invitationName}` */
+  invitationsDelete(p: ShareScope & { invitationName: string }, o?: RequestOptions): Promise<void>;
+  /** `GET .../invitations/{invitationName}` */
+  invitationsGet(p: ShareScope & { invitationName: string }, o?: RequestOptions): Promise<Invitation>;
+  /** `PUT .../invitations/{invitationName}` */
+  invitationsCreate(
+    p: ShareScope & { invitationName: string; body: Invitation },
+    o?: RequestOptions
+  ): Promise<Invitation>;
 }
 
 /**
  * Typed client for the Azure DataShare management API.
+ *
+ * The 50 OpenAPI operations are generated from {@link ROUTES} at construction
+ * time and typed through the {@link Operations} interface.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -702,7 +902,7 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
-  private readonly accessTokenProvider: (() => Promise<string>) | undefined;
+  private readonly provider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -715,12 +915,18 @@ export class OrchidClient {
     this.baseUrl = options.baseUrl ?? BASE_URL;
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
-    this.accessTokenProvider = options.accessTokenProvider;
+    this.provider = options.accessTokenProvider;
     this.headers = options.headers ?? {};
-    this.timeoutMs = clamp(options.timeoutMs ?? 15_000, 1, MAX_TIMEOUT);
-    this.maxRetries = clamp(options.maxRetries ?? 2, 0, MAX_RETRIES);
+    this.timeoutMs = clamp(options.timeoutMs ?? 15_000, 1, 600_000);
+    this.maxRetries = clamp(options.maxRetries ?? 2, 0, 10);
     this.baseDelayMs = clamp(options.baseDelayMs ?? 50, 0, 60_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const methods: Record<string, OperationFn> = {};
+    for (const route of ROUTES) {
+      methods[route.name] = (params = {}, callOptions = {}) =>
+        this.request(route.method, P[route.key], params, callOptions);
+    }
+    Object.assign(this, methods);
   }
 
   /**
@@ -728,21 +934,20 @@ export class OrchidClient {
    * in-flight promise so parallel requests cannot race the OAuth flow.
    */
   private async resolveToken(): Promise<string | undefined> {
-    if (this.accessTokenProvider === undefined) {
+    const provider = this.provider;
+    if (provider === undefined) {
       return this.accessToken;
     }
     if (this.cachedToken !== undefined) {
       return this.cachedToken;
     }
-    const inFlight = this.tokenPromise;
-    if (inFlight !== undefined) {
-      return inFlight;
-    }
-    const refresh = this.accessTokenProvider().then((token: string) => {
-      this.cachedToken = token;
-      this.tokenPromise = undefined;
-      return token;
-    });
+    const refresh =
+      this.tokenPromise ??
+      provider().then((token: string) => {
+        this.cachedToken = token;
+        this.tokenPromise = undefined;
+        return token;
+      });
     this.tokenPromise = refresh;
     return refresh;
   }
@@ -755,24 +960,16 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const baseUrl = new URL(base);
-    const origin = baseUrl.origin;
-    if (!origin.startsWith("http:") && !origin.startsWith("https:")) {
-      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
-    }
-    if (baseUrl.username !== "" || baseUrl.password !== "") {
-      throw new Error("Credentials in the base URL are not allowed");
-    }
     if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || CONTROL.test(path)) {
       throw new Error("Invalid endpoint path");
     }
+    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const url = new URL(`${base}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in the base URL are not allowed");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       assertSafeKey(key);
@@ -787,358 +984,7 @@ export class OrchidClient {
     return url;
   }
 
-  // --- OpenAPI operations (100% parity) ------------------------------------
-
-  /**
-   * Dispatch one OpenAPI operation: `bag` carries the path parameters, the
-   * optional `skipToken` / `apiVersion` query values and an optional `body`.
-   */
-  private call<T>(method: string, template: string, bag: Call & object, options: RequestOptions): Promise<T> {
-    return this.request<T>(method, template, bag as Record<string, unknown>, options);
-  }
-
-  /** `GET /providers/Microsoft.DataShare/ListInvitations` */
-  listConsumerInvitations(
-    p: { skipToken?: string; apiVersion?: string } = {},
-    o: RequestOptions = {}
-  ): Promise<ConsumerInvitationList> {
-    return this.call("GET", P.listInvitations, p, o);
-  }
-
-  /** `POST /providers/Microsoft.DataShare/locations/{location}/RejectInvitation` */
-  rejectConsumerInvitation(
-    p: { location: string; body: ConsumerInvitation; apiVersion?: string },
-    o: RequestOptions = {}
-  ): Promise<ConsumerInvitation> {
-    return this.call("POST", P.rejectInvitation, p, o);
-  }
-
-  /** `GET /providers/Microsoft.DataShare/locations/{location}/consumerInvitations/{invitationId}` */
-  getConsumerInvitation(
-    p: { location: string; invitationId: string; apiVersion?: string },
-    o: RequestOptions = {}
-  ): Promise<ConsumerInvitation> {
-    return this.call("GET", P.getInvitation, p, o);
-  }
-
-  /** `GET /providers/Microsoft.DataShare/operations` */
-  operationsList(p: { apiVersion?: string } = {}, o: RequestOptions = {}): Promise<OperationList> {
-    return this.call("GET", P.operations, p, o);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataShare/accounts` */
-  accountsListBySubscription(
-    p: { subscriptionId: string; skipToken?: string; apiVersion?: string },
-    o: RequestOptions = {}
-  ): Promise<AccountList> {
-    return this.call("GET", P.accountsBySubscription, p, o);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.DataShare/accounts` */
-  accountsListByResourceGroup(
-    p: { subscriptionId: string; resourceGroupName: string; skipToken?: string; apiVersion?: string },
-    o: RequestOptions = {}
-  ): Promise<AccountList> {
-    return this.call("GET", P.accountsByResourceGroup, p, o);
-  }
-
-  /** `DELETE .../accounts/{accountName}` */
-  accountsDelete(p: AccountScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
-    return this.call("DELETE", P.account, p, o);
-  }
-
-  /** `GET .../accounts/{accountName}` */
-  accountsGet(p: AccountScope, o: RequestOptions = {}): Promise<Account> {
-    return this.call("GET", P.account, p, o);
-  }
-
-  /** `PATCH .../accounts/{accountName}` */
-  accountsUpdate(p: AccountScope & { body: AccountUpdateParameters }, o: RequestOptions = {}): Promise<Account> {
-    return this.call("PATCH", P.account, p, o);
-  }
-
-  /** `PUT .../accounts/{accountName}` */
-  accountsCreate(p: AccountScope & { body: Account }, o: RequestOptions = {}): Promise<Account> {
-    return this.call("PUT", P.account, p, o);
-  }
-
-  /** `GET .../shareSubscriptions` */
-  shareSubscriptionsListByAccount(
-    p: AccountScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<ShareSubscriptionList> {
-    return this.call("GET", P.shareSubscriptions, p, o);
-  }
-
-  /** `DELETE .../shareSubscriptions/{shareSubscriptionName}` */
-  shareSubscriptionsDelete(p: ShareSubscriptionScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
-    return this.call("DELETE", P.shareSubscription, p, o);
-  }
-
-  /** `GET .../shareSubscriptions/{shareSubscriptionName}` */
-  shareSubscriptionsGet(p: ShareSubscriptionScope, o: RequestOptions = {}): Promise<ShareSubscription> {
-    return this.call("GET", P.shareSubscription, p, o);
-  }
-
-  /** `PUT .../shareSubscriptions/{shareSubscriptionName}` */
-  shareSubscriptionsCreate(
-    p: ShareSubscriptionScope & { body: ShareSubscription },
-    o: RequestOptions = {}
-  ): Promise<ShareSubscription> {
-    return this.call("PUT", P.shareSubscription, p, o);
-  }
-
-  /** `GET .../shareSubscriptions/{shareSubscriptionName}/ConsumerSourceDataSets` */
-  consumerSourceDataSetsList(
-    p: ShareSubscriptionScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<ConsumerSourceDataSetList> {
-    return this.call("GET", P.consumerSourceDataSets, p, o);
-  }
-
-  /** `POST .../shareSubscriptions/{shareSubscriptionName}/Synchronize` */
-  shareSubscriptionsSynchronize(
-    p: ShareSubscriptionScope & { body: Synchronize },
-    o: RequestOptions = {}
-  ): Promise<ShareSubscriptionSynchronization> {
-    return this.call("POST", P.synchronize, p, o);
-  }
-
-  /** `POST .../shareSubscriptions/{shareSubscriptionName}/cancelSynchronization` */
-  shareSubscriptionsCancelSynchronization(
-    p: ShareSubscriptionScope & { body: ShareSubscriptionSynchronization },
-    o: RequestOptions = {}
-  ): Promise<ShareSubscriptionSynchronization> {
-    return this.call("POST", P.cancelSynchronization, p, o);
-  }
-
-  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSourceShareSynchronizationSettings` */
-  shareSubscriptionsListSourceShareSynchronizationSettings(
-    p: ShareSubscriptionScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<SourceShareSynchronizationSettingList> {
-    return this.call("POST", P.sourceShareSynchronizationSettings, p, o);
-  }
-
-  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizationDetails` */
-  shareSubscriptionsListSynchronizationDetails(
-    p: ShareSubscriptionScope & { skipToken?: string; body?: ShareSubscriptionSynchronization },
-    o: RequestOptions = {}
-  ): Promise<SynchronizationDetailsList> {
-    return this.call("POST", P.shareSubscriptionSynchronizationDetails, p, o);
-  }
-
-  /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizations` */
-  shareSubscriptionsListSynchronizations(
-    p: ShareSubscriptionScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<ShareSubscriptionSynchronizationList> {
-    return this.call("POST", P.shareSubscriptionSynchronizations, p, o);
-  }
-
-  /** `GET .../shareSubscriptions/{shareSubscriptionName}/dataSetMappings` */
-  dataSetMappingsList(
-    p: ShareSubscriptionScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<DataSetMappingList> {
-    return this.call("GET", P.dataSetMappings, p, o);
-  }
-
-  /** `DELETE .../dataSetMappings/{dataSetMappingName}` */
-  dataSetMappingsDelete(
-    p: ShareSubscriptionScope & { dataSetMappingName: string },
-    o: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("DELETE", P.dataSetMapping, p, o);
-  }
-
-  /** `GET .../dataSetMappings/{dataSetMappingName}` */
-  dataSetMappingsGet(
-    p: ShareSubscriptionScope & { dataSetMappingName: string },
-    o: RequestOptions = {}
-  ): Promise<DataSetMapping> {
-    return this.call("GET", P.dataSetMapping, p, o);
-  }
-
-  /** `PUT .../dataSetMappings/{dataSetMappingName}` */
-  dataSetMappingsCreate(
-    p: ShareSubscriptionScope & { dataSetMappingName: string; body: DataSetMapping },
-    o: RequestOptions = {}
-  ): Promise<DataSetMapping> {
-    return this.call("PUT", P.dataSetMapping, p, o);
-  }
-
-  /** `GET .../shareSubscriptions/{shareSubscriptionName}/triggers` */
-  triggersList(p: ShareSubscriptionScope & { skipToken?: string }, o: RequestOptions = {}): Promise<TriggerList> {
-    return this.call("GET", P.triggers, p, o);
-  }
-
-  /** `DELETE .../triggers/{triggerName}` */
-  triggersDelete(
-    p: ShareSubscriptionScope & { triggerName: string },
-    o: RequestOptions = {}
-  ): Promise<OperationResponse | undefined> {
-    return this.call("DELETE", P.trigger, p, o);
-  }
-
-  /** `GET .../triggers/{triggerName}` */
-  triggersGet(p: ShareSubscriptionScope & { triggerName: string }, o: RequestOptions = {}): Promise<Trigger> {
-    return this.call("GET", P.trigger, p, o);
-  }
-
-  /** `PUT .../triggers/{triggerName}` */
-  triggersCreate(
-    p: ShareSubscriptionScope & { triggerName: string; body: Trigger },
-    o: RequestOptions = {}
-  ): Promise<Trigger> {
-    return this.call("PUT", P.trigger, p, o);
-  }
-
-  /** `GET .../accounts/{accountName}/shares` */
-  sharesListByAccount(p: AccountScope & { skipToken?: string }, o: RequestOptions = {}): Promise<ShareList> {
-    return this.call("GET", P.shares, p, o);
-  }
-
-  /** `DELETE .../shares/{shareName}` */
-  sharesDelete(p: ShareScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
-    return this.call("DELETE", P.share, p, o);
-  }
-
-  /** `GET .../shares/{shareName}` */
-  sharesGet(p: ShareScope, o: RequestOptions = {}): Promise<Share> {
-    return this.call("GET", P.share, p, o);
-  }
-
-  /** `PUT .../shares/{shareName}` */
-  sharesCreate(p: ShareScope & { body: Share }, o: RequestOptions = {}): Promise<Share> {
-    return this.call("PUT", P.share, p, o);
-  }
-
-  /** `POST .../shares/{shareName}/listSynchronizationDetails` */
-  sharesListSynchronizationDetails(
-    p: ShareScope & { skipToken?: string; body: ShareSynchronization },
-    o: RequestOptions = {}
-  ): Promise<SynchronizationDetailsList> {
-    return this.call("POST", P.shareSynchronizationDetails, p, o);
-  }
-
-  /** `POST .../shares/{shareName}/listSynchronizations` */
-  sharesListSynchronizations(
-    p: ShareScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<ShareSynchronizationList> {
-    return this.call("POST", P.shareSynchronizations, p, o);
-  }
-
-  /** `GET .../shares/{shareName}/providerShareSubscriptions` */
-  providerShareSubscriptionsList(
-    p: ShareScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<ProviderShareSubscriptionList> {
-    return this.call("GET", P.providerShareSubscriptions, p, o);
-  }
-
-  /** `GET .../providerShareSubscriptions/{providerShareSubscriptionId}` */
-  providerShareSubscriptionsGet(
-    p: ShareScope & { providerShareSubscriptionId: string },
-    o: RequestOptions = {}
-  ): Promise<ProviderShareSubscription> {
-    return this.call("GET", P.providerShareSubscription, p, o);
-  }
-
-  /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/reinstate` */
-  providerShareSubscriptionsReinstate(
-    p: ShareScope & { providerShareSubscriptionId: string },
-    o: RequestOptions = {}
-  ): Promise<ProviderShareSubscription> {
-    return this.call("POST", P.reinstate, p, o);
-  }
-
-  /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/revoke` */
-  providerShareSubscriptionsRevoke(
-    p: ShareScope & { providerShareSubscriptionId: string },
-    o: RequestOptions = {}
-  ): Promise<ProviderShareSubscription> {
-    return this.call("POST", P.revoke, p, o);
-  }
-
-  /** `GET .../shares/{shareName}/synchronizationSettings` */
-  synchronizationSettingsList(
-    p: ShareScope & { skipToken?: string },
-    o: RequestOptions = {}
-  ): Promise<SynchronizationSettingList> {
-    return this.call("GET", P.synchronizationSettings, p, o);
-  }
-
-  /** `DELETE .../synchronizationSettings/{synchronizationSettingName}` */
-  synchronizationSettingsDelete(
-    p: ShareScope & { synchronizationSettingName: string },
-    o: RequestOptions = {}
-  ): Promise<OperationResponse | undefined> {
-    return this.call("DELETE", P.synchronizationSetting, p, o);
-  }
-
-  /** `GET .../synchronizationSettings/{synchronizationSettingName}` */
-  synchronizationSettingsGet(
-    p: ShareScope & { synchronizationSettingName: string },
-    o: RequestOptions = {}
-  ): Promise<SynchronizationSetting> {
-    return this.call("GET", P.synchronizationSetting, p, o);
-  }
-
-  /** `PUT .../synchronizationSettings/{synchronizationSettingName}` */
-  synchronizationSettingsCreate(
-    p: ShareScope & { synchronizationSettingName: string; body: SynchronizationSetting },
-    o: RequestOptions = {}
-  ): Promise<SynchronizationSetting> {
-    return this.call("PUT", P.synchronizationSetting, p, o);
-  }
-
-  /** `GET .../shares/{shareName}/dataSets` */
-  dataSetsList(p: ShareScope & { skipToken?: string }, o: RequestOptions = {}): Promise<DataSetList> {
-    return this.call("GET", P.dataSets, p, o);
-  }
-
-  /** `DELETE .../dataSets/{dataSetName}` */
-  dataSetsDelete(p: ShareScope & { dataSetName: string }, o: RequestOptions = {}): Promise<void> {
-    return this.call("DELETE", P.dataSet, p, o);
-  }
-
-  /** `GET .../dataSets/{dataSetName}` */
-  dataSetsGet(p: ShareScope & { dataSetName: string }, o: RequestOptions = {}): Promise<DataSet> {
-    return this.call("GET", P.dataSet, p, o);
-  }
-
-  /** `PUT .../dataSets/{dataSetName}` */
-  dataSetsCreate(p: ShareScope & { dataSetName: string; body: DataSet }, o: RequestOptions = {}): Promise<DataSet> {
-    return this.call("PUT", P.dataSet, p, o);
-  }
-
-  /** `GET .../shares/{shareName}/invitations` */
-  invitationsList(p: ShareScope & { skipToken?: string }, o: RequestOptions = {}): Promise<InvitationList> {
-    return this.call("GET", P.invitations, p, o);
-  }
-
-  /** `DELETE .../invitations/{invitationName}` */
-  invitationsDelete(p: ShareScope & { invitationName: string }, o: RequestOptions = {}): Promise<void> {
-    return this.call("DELETE", P.invitation, p, o);
-  }
-
-  /** `GET .../invitations/{invitationName}` */
-  invitationsGet(p: ShareScope & { invitationName: string }, o: RequestOptions = {}): Promise<Invitation> {
-    return this.call("GET", P.invitation, p, o);
-  }
-
-  /** `PUT .../invitations/{invitationName}` */
-  invitationsCreate(
-    p: ShareScope & { invitationName: string; body: Invitation },
-    o: RequestOptions = {}
-  ): Promise<Invitation> {
-    return this.call("PUT", P.invitation, p, o);
-  }
-
-  // --- Transport ------------------------------------------------------------
-
+  /** Interpolate path parameters, then dispatch with retries and timeouts. */
   private async request<T>(
     method: string,
     template: string,
@@ -1153,16 +999,16 @@ export class OrchidClient {
       return encodeSegment(value, key);
     });
     const version = bag.apiVersion;
+    const skipToken = bag.skipToken;
     const url = this.buildUrl(path, {
       "api-version": typeof version === "string" ? version : this.apiVersion,
-      $skipToken: bag.skipToken as string | undefined,
+      $skipToken: typeof skipToken === "string" ? skipToken : undefined,
     });
     const body = bag.body;
     const token = await this.resolveToken();
-    const secrets: string[] = token === undefined ? [] : [token];
-    let lastError: unknown = null;
+    const secrets = token === undefined ? [] : [token];
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1184,7 +1030,6 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const parsed = parseBody(await response.text(), response.ok);
-
         if (response.ok) {
           return parsed as T;
         }
@@ -1192,7 +1037,7 @@ export class OrchidClient {
         const delay =
           Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs;
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await this.sleep(delay * (attempt + 1));
+          await sleep(delay * (attempt + 1));
           continue;
         }
         throw new ApiError(
@@ -1204,30 +1049,20 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await this.sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw new Error(error instanceof Error ? redactSecrets(error.message, secrets) : "Request failed");
         }
-        throw new Error(error instanceof Error ? redactSecrets(error.message, secrets) : "Request failed");
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message, secrets));
-    }
-    throw new Error(`Request failed: ${method} ${template}`);
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    });
   }
 }
+
+/** The generated operation methods are part of the public client type. */
+export interface OrchidClient extends Operations {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
