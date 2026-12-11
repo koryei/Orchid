@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS } from "./client";
+import { assertSafeValue, isSafeSegment, redactAuth } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,6 +37,12 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2017-06-15-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest path parameter accepted by a tool schema. */
+export const MAX_PARAM_LENGTH = 1_024;
+
+/** Linear-time allow list for the api-version query parameter. */
+const SAFE_VERSION = /^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/;
+
 /** One-line description of every path parameter used by the API. */
 const PARAM_DOC: Readonly<Record<string, string>> = {
   subscriptionId: "Subscription credentials that uniquely identify the Microsoft Azure subscription",
@@ -68,24 +75,66 @@ export function takesBody(method: string, operationId: string): boolean {
   return method === "PUT" || method === "PATCH" || operationId.includes("RegenerateKey");
 }
 
+function safeSegmentSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine((value) => isSafeSegment(value), {
+      message: "must be a single URL path segment without traversal sequences",
+    })
+    .describe(PARAM_DOC[name] ?? name);
+}
+
+/** Reject prototype pollution, excessive nesting and oversized payloads. */
+function safePayloadSchema(): z.ZodTypeAny {
+  return z
+    .unknown()
+    .describe("JSON request body sent with the operation")
+    .refine(
+      (body) => {
+        try {
+          assertSafeValue(body);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "must not contain prototype keys, deep nesting or oversized values" }
+    );
+}
+
 /** Build the strict Zod input schema of one operation from its path template. */
 export function inputSchemaFor(method: string, path: string, operationId: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams(path)) {
-    shape[name] = z.string().min(1).describe(PARAM_DOC[name] ?? name);
+    shape[name] = safeSegmentSchema(name);
   }
   if (takesBody(method, operationId)) {
-    shape.body = z.unknown().describe("JSON request body sent with the operation");
+    shape.body = safePayloadSchema();
   }
   shape.apiVersion = z
     .string()
     .min(1)
+    .max(64)
+    .regex(SAFE_VERSION, "must be a dotted API version")
     .optional()
     .describe("Client API version query parameter, e.g. 2017-06-15-preview");
   const base = z.object(shape).strict();
   return takesBody(method, operationId)
     ? base.refine((value) => value.body !== undefined, { message: "body: Required" })
     : base;
+}
+
+/**
+ * Extra runtime guard applied to every tool call, beyond the Zod schema:
+ * rejects hostile inputs even when a caller bypasses the schema.
+ */
+export function checkToolInput(input: unknown): void {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("Tool input must be a JSON object");
+  }
+  assertSafeValue(input);
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -102,7 +151,8 @@ function errorResult(error: unknown): McpToolResult {
       isError: true,
     };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactAuth(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -110,11 +160,22 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Shape a rejected input as a tool error, never echoing credentials. */
+function invalidInputResult(error: unknown): McpToolResult {
+  const raw = error instanceof Error ? error.message : "invalid input";
+  return { content: [{ type: "text", text: `Invalid input: ${redactAuth(raw)}` }], isError: true };
+}
+
 async function run(
   schema: z.ZodTypeAny,
   input: unknown,
   execute: (parsed: Record<string, unknown>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    checkToolInput(input);
+  } catch (error) {
+    return invalidInputResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(parsed.error);

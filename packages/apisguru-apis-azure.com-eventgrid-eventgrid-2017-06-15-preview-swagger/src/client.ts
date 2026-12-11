@@ -4,6 +4,15 @@
  * function is derived from that row, so the bundle stays tiny.
  */
 
+import {
+  assertSafeHeader,
+  assertSafeSegment,
+  assertSafeValue,
+  assertPayloadSize,
+  redactAuth,
+  redactSecrets,
+} from "./guard";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -316,6 +325,7 @@ function seg(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  assertSafeSegment(value, label);
   return encodeURIComponent(value);
 }
 
@@ -324,7 +334,7 @@ function scopeSeg(scope: string): string {
   if (parts.length === 0) {
     throw new Error("Missing required path parameter: scope");
   }
-  return `/${parts.map((part) => encodeURIComponent(part)).join("/")}`;
+  return `/${parts.map((part) => seg(part, "scope")).join("/")}`;
 }
 
 /**
@@ -376,6 +386,9 @@ export class OrchidClient {
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
+    for (const [name, value] of Object.entries(this.headers)) {
+      assertSafeHeader(name, value);
+    }
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -392,10 +405,16 @@ export class OrchidClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (!url.pathname.startsWith(new URL(base).pathname.replace(/\/+$/, ""))) {
+      throw new Error("URL path escaped the API root (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      assertSafeHeader(key, text);
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -406,6 +425,11 @@ export class OrchidClient {
     if (spec === undefined) {
       throw new Error(`Unknown endpoint: ${key}`);
     }
+    assertSafeValue(params);
+    if (params.body !== undefined) {
+      assertSafeValue(params.body);
+      assertPayloadSize(params.body);
+    }
     return this.call<T>(
       spec.method,
       fillPath(spec.path, params),
@@ -413,6 +437,12 @@ export class OrchidClient {
       params.body,
       options
     );
+  }
+
+  /** Scrub credentials from any message before it leaves the client. */
+  private redact(message: string): string {
+    const secrets = this.accessToken === undefined ? [] : [this.accessToken];
+    return redactAuth(redactSecrets(message, secrets));
   }
 
   private async call<T>(
@@ -430,10 +460,16 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers(this.headers);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.headers)) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${this.accessToken.replace(/[\r\n]/g, "")}`);
+          const token = this.accessToken.replace(/[\r\n]/g, "");
+          assertSafeHeader("Authorization", token);
+          headers.set("Authorization", `Bearer ${token}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -450,9 +486,17 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        const lastAttempt = attempt >= this.maxRetries;
+        if (error instanceof ApiError || lastAttempt) {
+          if (error instanceof Error && !(error instanceof ApiError)) {
+            throw new Error(this.redact(error.message));
+          }
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
