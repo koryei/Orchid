@@ -11,6 +11,7 @@ import {
   SKU_SIZES,
   SKU_TIERS,
   VALIDATION_STATES,
+  redactSecrets,
   type ClientOptions,
   type OperationListResult,
   type PeerAsn,
@@ -59,32 +60,47 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-peering-2019-03-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const apiVersion = z
-  .string()
+/** Maximum nesting depth accepted for an MCP tool input (denial-of-service guard). */
+export const MAX_INPUT_DEPTH = 32;
+
+/** Maximum accepted length of any string field (denial-of-service guard). */
+const MAX_STRING = 1024;
+
+/** Maximum accepted number of entries in any record or array. */
+const MAX_ITEMS = 256;
+
+/** Bounded string: rejects oversized payloads before they can be parsed further. */
+const boundedString = z.string().max(MAX_STRING);
+
+/** Bounded, control-character free string used for URL path segments. */
+const segmentString = boundedString.regex(/^[^\u0000-\u001f\u007f]*$/, "Control characters are not allowed");
+
+const apiVersion = boundedString
   .min(1)
   .optional()
   .describe("api-version query parameter, defaults to 2019-03-01-preview");
 
-const subscriptionId = z
-  .string()
+const subscriptionId = boundedString
   .min(1)
   .optional()
   .describe("Azure subscription id; falls back to the client default");
 
-const resourceGroupName = z.string().min(1).describe("Name of the Azure resource group");
-const peeringName = z.string().min(1).describe("Name of the peering resource");
-const peerAsnName = z.string().min(1).describe("Name of the peer ASN resource");
+const resourceGroupName = segmentString.min(1).describe("Name of the Azure resource group");
+const peeringName = segmentString.min(1).describe("Name of the peering resource");
+const peerAsnName = segmentString.min(1).describe("Name of the peer ASN resource");
 const kindEnum = z.enum(PEERING_KINDS);
+
+const tagRecord = z.record(boundedString);
 
 const bgpSessionSchema = z
   .object({
     maxPrefixesAdvertisedV4: z.number().int().optional().describe("Max prefixes advertised over IPv4"),
     maxPrefixesAdvertisedV6: z.number().int().optional().describe("Max prefixes advertised over IPv6"),
-    md5AuthenticationKey: z.string().optional().describe("MD5 authentication key of the session"),
-    peerSessionIPv4Address: z.string().optional().describe("IPv4 session address on the peer's end"),
-    peerSessionIPv6Address: z.string().optional().describe("IPv6 session address on the peer's end"),
-    sessionPrefixV4: z.string().optional().describe("IPv4 prefix containing both ends' addresses"),
-    sessionPrefixV6: z.string().optional().describe("IPv6 prefix containing both ends' addresses"),
+    md5AuthenticationKey: boundedString.optional().describe("MD5 authentication key of the session"),
+    peerSessionIPv4Address: boundedString.optional().describe("IPv4 session address on the peer's end"),
+    peerSessionIPv6Address: boundedString.optional().describe("IPv6 session address on the peer's end"),
+    sessionPrefixV4: boundedString.optional().describe("IPv4 prefix containing both ends' addresses"),
+    sessionPrefixV6: boundedString.optional().describe("IPv6 prefix containing both ends' addresses"),
     sessionStateV4: z.enum(SESSION_STATES).optional(),
     sessionStateV6: z.enum(SESSION_STATES).optional(),
   })
@@ -92,7 +108,7 @@ const bgpSessionSchema = z
   .describe("The properties that define a BGP session");
 
 const subResourceSchema = z
-  .object({ id: z.string().optional().describe("Identifier of the referenced resource") })
+  .object({ id: boundedString.optional().describe("Identifier of the referenced resource") })
   .strict()
   .describe("The sub resource");
 
@@ -120,7 +136,7 @@ const peeringPropertiesSchema = z
   .object({
     direct: z
       .object({
-        connections: z.array(directConnectionSchema).optional(),
+        connections: z.array(directConnectionSchema).max(MAX_ITEMS).optional(),
         peerAsn: subResourceSchema.optional(),
         useForPeeringService: z.boolean().optional(),
       })
@@ -129,13 +145,13 @@ const peeringPropertiesSchema = z
       .describe("The properties that define a direct peering"),
     exchange: z
       .object({
-        connections: z.array(exchangeConnectionSchema).optional(),
+        connections: z.array(exchangeConnectionSchema).max(MAX_ITEMS).optional(),
         peerAsn: subResourceSchema.optional(),
       })
       .strict()
       .optional()
       .describe("The properties that define an exchange peering"),
-    peeringLocation: z.string().optional().describe("The location of the peering"),
+    peeringLocation: boundedString.optional().describe("The location of the peering"),
     provisioningState: z.enum(PROVISIONING_STATES).optional(),
   })
   .strict()
@@ -153,14 +169,14 @@ const peeringSkuSchema = z
 
 const peeringSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: boundedString.optional(),
+    name: boundedString.optional(),
+    type: boundedString.optional(),
     kind: kindEnum.describe("The kind of the peering"),
-    location: z.string().min(1).describe("The location of the resource"),
+    location: segmentString.min(1).describe("The location of the resource"),
     properties: peeringPropertiesSchema.optional(),
     sku: peeringSkuSchema.describe("The SKU of the peering"),
-    tags: z.record(z.string()).optional().describe("The resource tags"),
+    tags: tagRecord.optional().describe("The resource tags"),
   })
   .strict()
   .describe("Peering is a logical representation of a set of connections to the Microsoft Cloud Edge");
@@ -170,12 +186,12 @@ const peerAsnPropertiesSchema = z
     peerAsn: z.number().int().optional().describe("The Autonomous System Number of the peer"),
     peerContactInfo: z
       .object({
-        emails: z.array(z.string()).optional(),
-        phone: z.array(z.string()).optional(),
+        emails: z.array(boundedString).max(MAX_ITEMS).optional(),
+        phone: z.array(boundedString).max(MAX_ITEMS).optional(),
       })
       .strict()
       .optional(),
-    peerName: z.string().optional().describe("The name of the peer"),
+    peerName: boundedString.optional().describe("The name of the peer"),
     validationState: z.enum(VALIDATION_STATES).optional(),
   })
   .strict()
@@ -183,9 +199,9 @@ const peerAsnPropertiesSchema = z
 
 const peerAsnSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: boundedString.optional(),
+    name: boundedString.optional(),
+    type: boundedString.optional(),
     properties: peerAsnPropertiesSchema.optional(),
   })
   .strict()
@@ -193,7 +209,7 @@ const peerAsnSchema = z
 
 const resourceTagsSchema = z
   .object({
-    tags: z.record(z.string()).optional().describe("Tags, a dictionary of ARM tag descriptors"),
+    tags: tagRecord.optional().describe("Tags, a dictionary of ARM tag descriptors"),
   })
   .strict()
   .describe("The resource tags");
@@ -203,7 +219,7 @@ const operationsListSchema = z.object({ apiVersion }).strict();
 const legacyPeeringsListSchema = z
   .object({
     subscriptionId,
-    peeringLocation: z.string().min(1).describe("The location of the peering"),
+    peeringLocation: segmentString.min(1).describe("The location of the peering"),
     kind: kindEnum.describe("The kind of the peering"),
     apiVersion,
   })
@@ -239,13 +255,49 @@ const peeringsCreateOrUpdateSchema = z
   .object({ subscriptionId, resourceGroupName, peeringName, body: peeringSchema, apiVersion })
   .strict();
 
+/** Iterative depth probe: rejects deeply nested inputs without recursive descent. */
+function exceedsLimits(value: unknown, limit: number): boolean {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    const { node, depth } = current;
+    if (depth > limit) {
+      return true;
+    }
+    if (Array.isArray(node)) {
+      if (node.length > MAX_ITEMS) {
+        return true;
+      }
+      for (const entry of node) {
+        stack.push({ node: entry, depth: depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      const entries = Object.entries(node as Record<string, unknown>);
+      if (entries.length > MAX_ITEMS) {
+        return true;
+      }
+      for (const [key, entry] of entries) {
+        stack.push({ node: key, depth: depth + 1 });
+        stack.push({ node: entry, depth: depth + 1 });
+      }
+    } else if (typeof node === "string" && node.length > MAX_STRING) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
+  const text = typeof data === "string" ? redactSecrets(data) : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -253,22 +305,19 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+/** Reject hostile input shapes before Zod ever walks the payload. */
+function guardInput(input: unknown): McpToolResult | null {
+  if (exceedsLimits(input, MAX_INPUT_DEPTH)) {
+    return {
+      content: [{ type: "text", text: `Input exceeds the maximum depth of ${MAX_INPUT_DEPTH} or size limits` }],
+      isError: true,
+    };
   }
-  try {
-    return textResult(await execute(parsed));
-  } catch (error) {
-    return errorResult(error);
-  }
+  return null;
+}
+
+function failure(error: unknown): McpToolResult {
+  return errorResult(error);
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -281,8 +330,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/providers/Microsoft.Peering/operations",
       operationId: "Operations_List",
       inputSchema: operationsListSchema,
-      handler: (input) =>
-        run(operationsListSchema, input, async (parsed): Promise<OperationListResult> => client.operationsList(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = operationsListSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: OperationListResult = await client.operationsList(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "legacy_peerings_list",
@@ -291,12 +354,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/legacyPeerings",
       operationId: "LegacyPeerings_List",
       inputSchema: legacyPeeringsListSchema,
-      handler: (input) =>
-        run(
-          legacyPeeringsListSchema,
-          input,
-          async (parsed): Promise<PeeringListResult> => client.legacyPeeringsList(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = legacyPeeringsListSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeeringListResult = await client.legacyPeeringsList(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peer_asns_list_by_subscription",
@@ -305,12 +378,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns",
       operationId: "PeerAsns_ListBySubscription",
       inputSchema: peerAsnsListSchema,
-      handler: (input) =>
-        run(
-          peerAsnsListSchema,
-          input,
-          async (parsed): Promise<PeerAsnListResult> => client.peerAsnsListBySubscription(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peerAsnsListSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeerAsnListResult = await client.peerAsnsListBySubscription(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peer_asns_delete",
@@ -319,7 +402,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
       operationId: "PeerAsns_Delete",
       inputSchema: peerAsnNameSchema,
-      handler: (input) => run(peerAsnNameSchema, input, async (parsed): Promise<void> => client.peerAsnsDelete(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peerAsnNameSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          await client.peerAsnsDelete(parsed.data);
+          return textResult(null);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peer_asns_get",
@@ -328,7 +426,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
       operationId: "PeerAsns_Get",
       inputSchema: peerAsnNameSchema,
-      handler: (input) => run(peerAsnNameSchema, input, async (parsed): Promise<PeerAsn> => client.peerAsnsGet(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peerAsnNameSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeerAsn = await client.peerAsnsGet(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peer_asns_create_or_update",
@@ -337,12 +450,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
       operationId: "PeerAsns_CreateOrUpdate",
       inputSchema: peerAsnsCreateOrUpdateSchema,
-      handler: (input) =>
-        run(
-          peerAsnsCreateOrUpdateSchema,
-          input,
-          async (parsed): Promise<PeerAsn> => client.peerAsnsCreateOrUpdate(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peerAsnsCreateOrUpdateSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeerAsn = await client.peerAsnsCreateOrUpdate(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peering_locations_list",
@@ -351,12 +474,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringLocations",
       operationId: "PeeringLocations_List",
       inputSchema: peeringLocationsListSchema,
-      handler: (input) =>
-        run(
-          peeringLocationsListSchema,
-          input,
-          async (parsed): Promise<PeeringLocationListResult> => client.peeringLocationsList(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringLocationsListSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeeringLocationListResult = await client.peeringLocationsList(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_list_by_subscription",
@@ -365,12 +498,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerings",
       operationId: "Peerings_ListBySubscription",
       inputSchema: peeringsListBySubscriptionSchema,
-      handler: (input) =>
-        run(
-          peeringsListBySubscriptionSchema,
-          input,
-          async (parsed): Promise<PeeringListResult> => client.peeringsListBySubscription(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringsListBySubscriptionSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeeringListResult = await client.peeringsListBySubscription(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_list_by_resource_group",
@@ -379,12 +522,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings",
       operationId: "Peerings_ListByResourceGroup",
       inputSchema: peeringsListByResourceGroupSchema,
-      handler: (input) =>
-        run(
-          peeringsListByResourceGroupSchema,
-          input,
-          async (parsed): Promise<PeeringListResult> => client.peeringsListByResourceGroup(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringsListByResourceGroupSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: PeeringListResult = await client.peeringsListByResourceGroup(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_delete",
@@ -393,7 +546,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
       operationId: "Peerings_Delete",
       inputSchema: peeringNameSchema,
-      handler: (input) => run(peeringNameSchema, input, async (parsed): Promise<void> => client.peeringsDelete(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringNameSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          await client.peeringsDelete(parsed.data);
+          return textResult(null);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_get",
@@ -402,7 +570,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
       operationId: "Peerings_Get",
       inputSchema: peeringNameSchema,
-      handler: (input) => run(peeringNameSchema, input, async (parsed): Promise<Peering> => client.peeringsGet(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringNameSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: Peering = await client.peeringsGet(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_update",
@@ -411,8 +594,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
       operationId: "Peerings_Update",
       inputSchema: peeringsUpdateSchema,
-      handler: (input) =>
-        run(peeringsUpdateSchema, input, async (parsed): Promise<Peering> => client.peeringsUpdate(parsed)),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringsUpdateSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: Peering = await client.peeringsUpdate(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
     {
       name: "peerings_create_or_update",
@@ -421,12 +618,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
       operationId: "Peerings_CreateOrUpdate",
       inputSchema: peeringsCreateOrUpdateSchema,
-      handler: (input) =>
-        run(
-          peeringsCreateOrUpdateSchema,
-          input,
-          async (parsed): Promise<Peering> => client.peeringsCreateOrUpdate(parsed)
-        ),
+      handler: async (input): Promise<McpToolResult> => {
+        const blocked = guardInput(input);
+        if (blocked) {
+          return blocked;
+        }
+        const parsed = peeringsCreateOrUpdateSchema.safeParse(input);
+        if (!parsed.success) {
+          return failure(parsed.error);
+        }
+        try {
+          const result: Peering = await client.peeringsCreateOrUpdate(parsed.data);
+          return textResult(result);
+        } catch (error) {
+          return failure(error);
+        }
+      },
     },
   ];
 }
@@ -443,7 +650,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
