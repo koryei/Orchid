@@ -1,0 +1,1 @@
+Endpoint table note: rows are [method, path, operationId] and cover 100% of the OpenAPI operations.
