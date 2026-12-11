@@ -7,6 +7,13 @@ import {
   type OperationId,
   type QueryValue,
 } from "./client";
+import {
+  containsUnsafeKey,
+  isSafeJsonValue,
+  isSafeParam,
+  redactSecrets,
+  sanitizeQueryEntry,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -53,7 +60,6 @@ const SERVER_VERSION = "2020-01-01";
 /** Shape metadata of one operation: parameters, body and summary. */
 interface OperationMeta {
   readonly summary: string;
-  readonly pathParams?: readonly string[];
   readonly query?: readonly string[];
   readonly requiredQuery?: readonly string[];
   readonly body?: boolean;
@@ -95,41 +101,24 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
   },
   CreateSampleFindings: { summary: "Create sample findings.", body: true },
   DeclineInvitations: { summary: "Decline membership invitations.", body: true },
-  DeleteAllowList: {
-    summary: "Delete an allow list.",
-    pathParams: ["id"],
-    query: ["ignoreJobChecks"],
-  },
-  GetAllowList: { summary: "Retrieve the settings and status of an allow list.", pathParams: ["id"] },
-  UpdateAllowList: { summary: "Update the settings of an allow list.", pathParams: ["id"], body: true },
-  DeleteCustomDataIdentifier: {
-    summary: "Soft delete a custom data identifier.",
-    pathParams: ["id"],
-  },
-  GetCustomDataIdentifier: {
-    summary: "Retrieve a custom data identifier.",
-    pathParams: ["id"],
-  },
-  DeleteFindingsFilter: { summary: "Delete a findings filter.", pathParams: ["id"] },
-  GetFindingsFilter: { summary: "Retrieve a findings filter.", pathParams: ["id"] },
-  UpdateFindingsFilter: { summary: "Update a findings filter.", pathParams: ["id"], body: true },
+  DeleteAllowList: { summary: "Delete an allow list.", query: ["ignoreJobChecks"] },
+  GetAllowList: { summary: "Retrieve the settings and status of an allow list." },
+  UpdateAllowList: { summary: "Update the settings of an allow list.", body: true },
+  DeleteCustomDataIdentifier: { summary: "Soft delete a custom data identifier." },
+  GetCustomDataIdentifier: { summary: "Retrieve a custom data identifier." },
+  DeleteFindingsFilter: { summary: "Delete a findings filter." },
+  GetFindingsFilter: { summary: "Retrieve a findings filter." },
+  UpdateFindingsFilter: { summary: "Update a findings filter.", body: true },
   DeleteInvitations: { summary: "Delete membership invitations.", body: true },
-  DeleteMember: { summary: "Delete an administrator/member association.", pathParams: ["id"] },
-  GetMember: { summary: "Retrieve an associated account.", pathParams: ["id"] },
+  DeleteMember: { summary: "Delete an administrator/member association." },
+  GetMember: { summary: "Retrieve an associated account." },
   DescribeBuckets: {
     summary: "Query statistics about monitored S3 buckets.",
     query: ["maxResults", "nextToken"],
     body: true,
   },
-  DescribeClassificationJob: {
-    summary: "Retrieve the status and settings of a classification job.",
-    pathParams: ["jobId"],
-  },
-  UpdateClassificationJob: {
-    summary: "Change the status of a classification job.",
-    pathParams: ["jobId"],
-    body: true,
-  },
+  DescribeClassificationJob: { summary: "Retrieve the status and settings of a classification job." },
+  UpdateClassificationJob: { summary: "Change the status of a classification job.", body: true },
   DescribeOrganizationConfiguration: { summary: "Retrieve the organization configuration." },
   UpdateOrganizationConfiguration: { summary: "Update the organization configuration.", body: true },
   DisableMacie: { summary: "Disable Macie and delete its settings and resources." },
@@ -143,10 +132,7 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
   },
   DisassociateFromAdministratorAccount: { summary: "Disassociate from the administrator account." },
   DisassociateFromMasterAccount: { summary: "Disassociate from the master account (deprecated)." },
-  DisassociateMember: {
-    summary: "Disassociate a member account from the administrator.",
-    pathParams: ["id"],
-  },
+  DisassociateMember: { summary: "Disassociate a member account from the administrator." },
   EnableOrganizationAdminAccount: { summary: "Designate a delegated administrator account.", body: true },
   ListOrganizationAdminAccounts: {
     summary: "List delegated administrator accounts.",
@@ -168,12 +154,8 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
     summary: "Create or update the classification export configuration.",
     body: true,
   },
-  GetClassificationScope: { summary: "Retrieve the classification scope.", pathParams: ["id"] },
-  UpdateClassificationScope: {
-    summary: "Update the classification scope.",
-    pathParams: ["id"],
-    body: true,
-  },
+  GetClassificationScope: { summary: "Retrieve the classification scope." },
+  UpdateClassificationScope: { summary: "Update the classification scope.", body: true },
   GetFindingStatistics: { summary: "Query aggregated statistics about findings.", body: true },
   GetFindings: { summary: "Retrieve the details of one or more findings.", body: true },
   GetFindingsPublicationConfiguration: {
@@ -198,21 +180,13 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
   },
   GetRevealConfiguration: { summary: "Retrieve the sensitive data reveal configuration." },
   UpdateRevealConfiguration: { summary: "Update the sensitive data reveal configuration.", body: true },
-  GetSensitiveDataOccurrences: {
-    summary: "Retrieve occurrences of sensitive data for a finding.",
-    pathParams: ["findingId"],
-  },
+  GetSensitiveDataOccurrences: { summary: "Retrieve occurrences of sensitive data for a finding." },
   GetSensitiveDataOccurrencesAvailability: {
     summary: "Check whether sensitive data can be retrieved for a finding.",
-    pathParams: ["findingId"],
   },
-  GetSensitivityInspectionTemplate: {
-    summary: "Retrieve the sensitivity inspection template.",
-    pathParams: ["id"],
-  },
+  GetSensitivityInspectionTemplate: { summary: "Retrieve the sensitivity inspection template." },
   UpdateSensitivityInspectionTemplate: {
     summary: "Update the sensitivity inspection template.",
-    pathParams: ["id"],
     body: true,
   },
   GetUsageStatistics: {
@@ -262,11 +236,8 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
     summary: "List sensitivity inspection templates.",
     query: ["maxResults", "nextToken"],
   },
-  ListTagsForResource: {
-    summary: "List the tags of a resource.",
-    pathParams: ["resourceArn"],
-  },
-  TagResource: { summary: "Add or update tags on a resource.", pathParams: ["resourceArn"], body: true },
+  ListTagsForResource: { summary: "List the tags of a resource." },
+  TagResource: { summary: "Add or update tags on a resource.", body: true },
   SearchResources: {
     summary: "Query information about monitored Amazon Web Services resources.",
     query: ["maxResults", "nextToken"],
@@ -275,38 +246,78 @@ const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
   TestCustomDataIdentifier: { summary: "Test a custom data identifier.", body: true },
   UntagResource: {
     summary: "Remove tags from a resource.",
-    pathParams: ["resourceArn"],
     query: ["tagKeys"],
     requiredQuery: ["tagKeys"],
   },
-  UpdateMemberSession: {
-    summary: "Suspend or re-enable Macie for a member account.",
-    pathParams: ["id"],
-    body: true,
-  },
+  UpdateMemberSession: { summary: "Suspend or re-enable Macie for a member account.", body: true },
 };
 
 function toToolName(operationId: string): string {
   return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 }
 
+/** Path placeholders of an endpoint template, in declaration order. */
+function pathParamNames(pathTemplate: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of pathTemplate.split("#")[0]?.matchAll(/\{([^}]+)\}/g) ?? []) {
+    const name = match[1];
+    if (name && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  for (const fragment of pathTemplate.split("#").slice(1)) {
+    if (fragment && !names.includes(fragment)) {
+      names.push(fragment);
+    }
+  }
+  return names;
+}
+
+/**
+ * A path/query parameter schema.
+ *
+ * The string is bounded and must not contain dot-segments, control characters
+ * or an over-long value, so traversal and CRLF payloads are refused by the
+ * schema before a handler ever runs.
+ */
+const safeParam = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine(isSafeParam, { message: "Unsafe parameter value (traversal or control characters)" });
+
 function paramSchema(name: string, required: boolean): z.ZodTypeAny {
   const description = PARAM_DESCRIPTIONS[name] ?? `The ${name} parameter.`;
   if (name === "tagKeys") {
-    return z.array(z.string().min(1)).min(1).describe(description);
+    return z.array(safeParam).min(1).describe(description);
   }
   if (required) {
-    return z.string().min(1).describe(description);
+    return safeParam.describe(description);
   }
-  return z.union([z.string(), z.number(), z.boolean()]).optional().describe(description);
+  return z
+    .union([safeParam, z.number(), z.boolean()])
+    .optional()
+    .describe(description);
 }
 
-function buildSchema(meta: OperationMeta): z.ZodTypeAny {
+/**
+ * A JSON request body schema.
+ *
+ * Enforces the size, depth and prototype-pollution budgets of
+ * `isSafeJsonValue` so a hostile payload cannot exhaust the process.
+ */
+const safeBody = z.unknown().refine(isSafeJsonValue, {
+  message: "Unsafe JSON body (too large, too deep, or prototype-polluting keys)",
+});
+
+function buildSchema(pathTemplate: string, meta: OperationMeta): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of meta.pathParams ?? []) {
+  for (const name of pathParamNames(pathTemplate)) {
     shape[name] = z
       .string()
       .min(1)
+      .max(2048)
+      .refine(isSafeParam, { message: "Unsafe path parameter" })
       .describe(PARAM_DESCRIPTIONS[name] ?? `The ${name} path parameter.`);
   }
   const requiredQuery = new Set(meta.requiredQuery ?? []);
@@ -314,9 +325,9 @@ function buildSchema(meta: OperationMeta): z.ZodTypeAny {
     shape[name] = paramSchema(name, requiredQuery.has(name));
   }
   if (meta.body) {
-    shape.body = z
-      .record(z.unknown())
-      .describe("JSON request body accepted by the operation, as documented by the OpenAPI schema.");
+    shape.body = safeBody.describe(
+      "JSON request body accepted by the operation, as documented by the OpenAPI schema."
+    );
   }
   return z.object(shape).strict();
 }
@@ -338,7 +349,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -358,14 +369,16 @@ function findEndpoint(operationId: OperationId): { method: string; path: string 
  * Build the semantic MCP tool catalogue bound to a specific SDK client.
  *
  * Exactly one tool is produced per OpenAPI operation, so the catalogue covers
- * 100% of the endpoints declared in {@link SDK_ENDPOINTS}.
+ * 100% of the endpoints declared in {@link SDK_ENDPOINTS}. Every tool validates
+ * its input against a strict Zod schema and refuses prototype-polluting
+ * payloads before dispatching to the SDK client.
  */
 export function createMcpTools(client: MacieClient): readonly McpTool[] {
   return OPERATION_IDS.map((operationId) => {
     const endpoint = findEndpoint(operationId);
     const meta = OPERATIONS[operationId];
-    const schema = buildSchema(meta);
-    const pathParamNames = meta.pathParams ?? [];
+    const schema = buildSchema(endpoint.path, meta);
+    const pathNames = pathParamNames(endpoint.path);
     const queryNames = meta.query ?? [];
     return {
       name: toToolName(operationId),
@@ -375,6 +388,9 @@ export function createMcpTools(client: MacieClient): readonly McpTool[] {
       operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        if (containsUnsafeKey(input)) {
+          return errorResult(new Error("Unsafe input: prototype-polluting key"));
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
           return errorResult(
@@ -387,7 +403,7 @@ export function createMcpTools(client: MacieClient): readonly McpTool[] {
         }
         const data = parsed.data as Record<string, unknown>;
         const pathParams: Record<string, string> = {};
-        for (const name of pathParamNames) {
+        for (const name of pathNames) {
           const value = data[name];
           if (typeof value === "string") {
             pathParams[name] = value;
@@ -396,8 +412,13 @@ export function createMcpTools(client: MacieClient): readonly McpTool[] {
         const query: Record<string, QueryValue> = {};
         for (const name of queryNames) {
           const value = toQueryValue(data[name]);
-          if (value !== undefined) {
-            query[name] = value;
+          if (value === undefined) {
+            continue;
+          }
+          if (Array.isArray(value)) {
+            query[name] = value.map((entry) => sanitizeQueryEntry(name, entry)[1]);
+          } else {
+            query[name] = sanitizeQueryEntry(name, String(value))[1];
           }
         }
         try {

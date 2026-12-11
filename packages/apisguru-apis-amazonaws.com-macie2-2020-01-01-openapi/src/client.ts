@@ -6,7 +6,22 @@
  * query parameters and JSON request bodies; every operation is implemented
  * one-to-one here. Pure Web Standards only: `fetch`, `URL`, `Headers` and
  * `AbortController`.
+ *
+ * Every outbound value is funnelled through `./security` so hostile input is
+ * refused before it reaches the network: origin overrides (SSRF), encoded path
+ * traversal, prototype-polluting JSON keys, CRLF header injection, oversized
+ * or deeply nested payloads, and credential leakage into error messages.
  */
+
+import {
+  assertSafeBaseUrl,
+  encodePathSegment,
+  isUnsafeKey,
+  redactSecrets,
+  sanitizeHeader,
+  sanitizeQueryEntry,
+  serializeJsonBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -222,7 +237,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -231,33 +246,6 @@ export class ApiError extends Error {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-
-/** Reject CR/LF sequences so header values cannot be injected. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/** Encode one path parameter, rejecting traversal and separator payloads. */
-function encodePathParam(value: string | number | boolean): string {
-  const raw = String(value);
-  const lower = raw.toLowerCase();
-  if (
-    raw.length === 0 ||
-    raw.includes("..") ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    raw.includes("\0") ||
-    lower.includes("%2e") ||
-    lower.includes("%2f") ||
-    lower.includes("%5c")
-  ) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -274,6 +262,24 @@ function parseBody(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/** Build the outgoing header list, validating every name and value. */
+function buildHeaders(
+  base: Readonly<Record<string, string>>,
+  extra: Readonly<Record<string, string>>,
+  hasPayload: boolean
+): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries({ ...base, ...extra })) {
+    const [name, safeValue] = sanitizeHeader(key, value);
+    headers.set(name, safeValue);
+  }
+  headers.set("Accept", "application/json");
+  if (hasPayload) {
+    headers.set("Content-Type", "application/json");
+  }
+  return headers;
 }
 
 /**
@@ -295,6 +301,7 @@ export class MacieClient {
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
     this.baseUrl = options.baseUrl ?? `https://${SERVICE_NAME}.${this.region}.amazonaws.com`;
+    assertSafeBaseUrl(this.baseUrl);
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -305,38 +312,43 @@ export class MacieClient {
   /**
    * Build a same-origin URL for a known endpoint path.
    *
-   * Path templates are expanded with {@link encodePathParam} and any
+   * Path templates are expanded with {@link encodePathSegment} and any
    * `#fragment` marker carried by the OpenAPI path is dropped from the request
    * target (its values travel as query parameters).
    */
   buildUrl(pathTemplate: string, pathParams?: PathParams, query?: Query): URL {
-    const base = new URL(this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = assertSafeBaseUrl(this.baseUrl);
     const rawPath = pathTemplate.split("#")[0] ?? pathTemplate;
     const resolved = rawPath.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodePathParam(value);
+      return encodePathSegment(value);
     });
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.hostname !== base.hostname) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.pathname !== relative && decodeURIComponent(url.pathname) !== relative) {
+      throw new Error("URL path escaped the endpoint template (traversal blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
+      if (isUnsafeKey(key)) {
+        throw new Error(`Unsafe query parameter: ${key}`);
+      }
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          const [safeKey, safeValue] = sanitizeQueryEntry(key, String(item));
+          url.searchParams.append(safeKey, safeValue);
         }
       } else {
-        url.searchParams.set(key, String(value));
+        const [safeKey, safeValue] = sanitizeQueryEntry(key, String(value));
+        url.searchParams.set(safeKey, safeValue);
       }
     }
     return url;
@@ -349,7 +361,7 @@ export class MacieClient {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     const url = this.buildUrl(endpoint.path, options.pathParams, options.query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = options.body === undefined ? undefined : serializeJsonBody(options.body);
     const extraHeaders = options.headers ?? {};
     const signal = options.signal;
 
@@ -359,14 +371,7 @@ export class MacieClient {
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
+        const headers = buildHeaders(this.headers, extraHeaders, payload !== undefined);
         const response = await this.fetchFn(url, {
           method: endpoint.method,
           headers,
@@ -399,7 +404,8 @@ export class MacieClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
@@ -593,11 +599,7 @@ export class MacieClient {
   getSensitivityInspectionTemplate(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
     return this.request("GetSensitivityInspectionTemplate", { ...options, pathParams });
   }
-  updateSensitivityInspectionTemplate(
-    pathParams: PathParams,
-    body: Json,
-    options?: RequestOptions
-  ): Promise<Json> {
+  updateSensitivityInspectionTemplate(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
     return this.request("UpdateSensitivityInspectionTemplate", { ...options, pathParams, body });
   }
   getUsageStatistics(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
