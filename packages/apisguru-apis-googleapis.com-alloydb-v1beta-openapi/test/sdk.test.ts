@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike, type Method } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 
 interface Recorded {
@@ -32,6 +32,16 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
+}
+
+/** Reach one of the table-driven methods by name. */
+function sdk(client: OrchidClient, name: string): Method {
+  const table = client as unknown as Record<string, Method>;
+  const found = table[name];
+  if (!found) {
+    throw new Error(`missing SDK method ${name}`);
+  }
+  return found;
 }
 
 interface SpecDoc {
@@ -79,6 +89,12 @@ describe("endpoint manifest", () => {
       expect(tool.inputSchema.safeParse({ bogusField: 1 }).success).toBe(false);
     }
   });
+
+  test("tool names are unique and derived from the operation ids", () => {
+    const names = MCP_TOOLS.map((tool) => tool.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain("clusters_instances_get_connection_info");
+  });
 });
 
 describe("OrchidClient request mapping", () => {
@@ -86,7 +102,7 @@ describe("OrchidClient request mapping", () => {
     const payload = { clusters: [{ name: CLUSTER }], nextPageToken: "next" };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = new OrchidClient({ fetch });
-    const result = await client.projectsLocationsClustersList(PARENT, {
+    const result = await sdk(client, "projectsLocationsClustersList")(PARENT, {
       pageSize: 10,
       pageToken: "tok",
       filter: "name:primary",
@@ -109,7 +125,7 @@ describe("OrchidClient request mapping", () => {
   test("creates a backup with a JSON body and query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: OPERATION }));
     const client = createClient({ fetch });
-    const operation = await client.projectsLocationsBackupsCreate(
+    const operation = await sdk(client, "projectsLocationsBackupsCreate")(
       PARENT,
       { clusterName: CLUSTER, displayName: "nightly" },
       { backupId: "b1", requestId: "req-1", validateOnly: true }
@@ -130,9 +146,9 @@ describe("OrchidClient request mapping", () => {
       call === 1 ? json({ name: OPERATION, done: false }) : json({})
     );
     const client = new OrchidClient({ fetch });
-    const operation = await client.projectsLocationsOperationsGet(OPERATION, { view: "INSTANCE_VIEW_FULL" });
+    const operation = await sdk(client, "projectsLocationsOperationsGet")(OPERATION, { view: "INSTANCE_VIEW_FULL" });
     expect(operation.done).toBe(false);
-    const empty = await client.projectsLocationsOperationsDelete(OPERATION, { requestId: "req-2" });
+    const empty = await sdk(client, "projectsLocationsOperationsDelete")(OPERATION, { requestId: "req-2" });
     expect(empty).toEqual({});
     const getUrl = new URL(calls[0]?.url ?? "");
     expect(getUrl.pathname).toBe(`/v1beta/${OPERATION}`);
@@ -144,7 +160,7 @@ describe("OrchidClient request mapping", () => {
   test("patches a user with an update mask and per-call access token", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: `${CLUSTER}/users/app` }));
     const client = new OrchidClient({ fetch });
-    await client.projectsLocationsClustersUsersPatch(
+    await sdk(client, "projectsLocationsClustersUsersPatch")(
       `${CLUSTER}/users/app`,
       { databaseRoles: ["app"] },
       { updateMask: "databaseRoles", allowMissing: true, accessToken: "call-token" }
@@ -160,7 +176,7 @@ describe("OrchidClient request mapping", () => {
   test("sends the bearer token header and default API key", async () => {
     const { fetch, calls } = mockFetch(() => json({ supportedDatabaseFlags: [] }));
     const client = new OrchidClient({ fetch, accessToken: "secret-token", apiKey: "api-key" });
-    await client.projectsLocationsSupportedDatabaseFlagsList(PARENT);
+    await sdk(client, "projectsLocationsSupportedDatabaseFlagsList")(PARENT);
     expect(calls[0]?.headers.get("Authorization")).toBe("Bearer secret-token");
     expect(new URL(calls[0]?.url ?? "").searchParams.get("key")).toBe("api-key");
   });
@@ -168,12 +184,25 @@ describe("OrchidClient request mapping", () => {
   test("percent-encodes path parameters and rejects missing ones", async () => {
     const { fetch, calls } = mockFetch(() => json({ instances: [] }));
     const client = new OrchidClient({ fetch });
-    await client.projectsLocationsClustersInstancesList(`${PARENT}/clusters/a b?c`, { pageSize: 1 });
+    const list = sdk(client, "projectsLocationsClustersInstancesList");
+    await list(`${PARENT}/clusters/a b?c`, { pageSize: 1 });
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe(`/v1beta/${PARENT}/clusters/a%20b%3Fc/instances`);
-    await expect(client.projectsLocationsClustersInstancesList("")).rejects.toThrow(
-      "Missing required path parameter"
-    );
+    await expect(list("")).rejects.toThrow("Missing required path parameter");
+  });
+
+  test("every table-driven method is present on the client", () => {
+    const client = new OrchidClient();
+    for (const endpoint of SDK_ENDPOINTS) {
+      const name = endpoint.operationId
+        .split(".")
+        .slice(1)
+        .reduce(
+          (acc, part, index) => (index === 0 ? part : acc + part.charAt(0).toUpperCase() + part.slice(1)),
+          ""
+        );
+      expect(typeof sdk(client, name)).toBe("function");
+    }
   });
 });
 
@@ -183,14 +212,14 @@ describe("OrchidClient resilience and hardening", () => {
       call === 1 ? json({ error: "rate" }, 429, { "Retry-After": "0" }) : json({ locations: [] })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.projectsLocationsList(PARENT)).resolves.toEqual({ locations: [] });
+    await expect(sdk(client, "projectsLocationsList")(PARENT)).resolves.toEqual({ locations: [] });
     expect(calls).toHaveLength(2);
   });
 
   test("surfaces ApiError after exhausting retries on 503", async () => {
     const { fetch, calls } = mockFetch(() => json({ error: "down" }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.projectsLocationsList(PARENT).catch((err: unknown) => err);
+    const error = await sdk(client, "projectsLocationsList")(PARENT).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -202,14 +231,14 @@ describe("OrchidClient resilience and hardening", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ error: "unauthorized" }, 401));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.projectsLocationsOperationsCancel(OPERATION)).rejects.toThrow("HTTP 401");
+    await expect(sdk(client, "projectsLocationsOperationsCancel")(OPERATION)).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.projectsLocationsList(PARENT)).rejects.toThrow("Malformed JSON response");
+    await expect(sdk(client, "projectsLocationsList")(PARENT)).rejects.toThrow("Malformed JSON response");
   });
 
   test("aborts via the caller signal", async () => {
@@ -220,7 +249,9 @@ describe("OrchidClient resilience and hardening", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.projectsLocationsList(PARENT, {}, { signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(sdk(client, "projectsLocationsList")(PARENT, {}, { signal: controller.signal })).rejects.toThrow(
+      "aborted"
+    );
   });
 
   test("rejects non-HTTP base URLs", () => {
@@ -231,7 +262,17 @@ describe("OrchidClient resilience and hardening", () => {
   test("rejects CRLF header injection", async () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Trace": "a\r\nInjected: 1" } });
-    await expect(client.projectsLocationsList(PARENT)).rejects.toThrow("Invalid CRLF sequence");
+    await expect(sdk(client, "projectsLocationsList")(PARENT)).rejects.toThrow("Invalid CRLF sequence");
+  });
+
+  test("direct calls accept a path, params, body and options", async () => {
+    const { fetch, calls } = mockFetch(() => json({ ok: true }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    const result = await client.call("POST", "/v1beta/x:restart", { requestId: "r1" }, { a: 1 });
+    expect(result).toEqual({ ok: true });
+    expect(calls[0]?.method).toBe("POST");
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ a: 1 });
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("requestId")).toBe("r1");
   });
 });
 
@@ -239,22 +280,26 @@ describe("MCP server", () => {
   test("handler executes the SDK call for a real operation", async () => {
     const { fetch, calls } = mockFetch(() => json({ connectionInfo: { ipAddress: "10.0.0.1" } }));
     const tools = createMcpTools(new OrchidClient({ fetch }));
-    const tool = tools.find((entry) => entry.name === "instances_get_connection_info");
+    const tool = tools.find((entry) => entry.name === "clusters_instances_get_connection_info");
     if (!tool) {
-      throw new Error("instances_get_connection_info tool missing");
+      throw new Error("clusters_instances_get_connection_info tool missing");
     }
     const result = await tool.handler({ parent: INSTANCE, requestId: "req-3" });
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toBe("{\"connectionInfo\":{\"ipAddress\":\"10.0.0.1\"}}");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(`/v1beta/${INSTANCE}/connectionInfo`);
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("requestId")).toBe("req-3");
   });
 
   test("write handlers forward the body and report HTTP failures as tool errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ error: "denied" }, 403));
     const server = createMcpServer(new OrchidClient({ fetch }));
-    const failure = await server.callTool("instances_restart", { name: INSTANCE, body: { validateOnly: true } });
+    const failure = await server.callTool("clusters_instances_restart", {
+      name: INSTANCE,
+      body: { validateOnly: true },
+    });
     expect(failure.isError).toBe(true);
-    expect(failure.content[0]?.text.startsWith("403:")).toBe(true);
+    expect(failure.content[0]?.text.startsWith("HTTP 403")).toBe(true);
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ validateOnly: true });
   });
 
@@ -265,10 +310,18 @@ describe("MCP server", () => {
     expect(result.isError).toBe(true);
   });
 
+  test("missing path parameters are rejected by the schema", async () => {
+    const { fetch } = mockFetch(() => json({}));
+    const server = createMcpServer(new OrchidClient({ fetch }));
+    const result = await server.callTool("backups_list", {});
+    expect(result.isError).toBe(true);
+  });
+
   test("unknown tools return an error result", async () => {
     const server = createMcpServer(new OrchidClient({ fetch: mockFetch(() => json({})).fetch }));
     const result = await server.callTool("does_not_exist", {});
     expect(result.isError).toBe(true);
     expect(server.listTools()).toHaveLength(MCP_TOOLS.length);
+    expect(server.name).toBe("apisguru-apis-googleapis.com-alloydb-v1beta-openapi");
   });
 });
