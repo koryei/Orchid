@@ -9,7 +9,8 @@
  * and auth-token leakage in errors.
  *
  * Bundle shape: the 54 OpenAPI operations live in one compact route table and
- * every resource method indexes it, keeping the gzipped bundle under 5 KB.
+ * the client methods are installed from that table at load time, so no
+ * per-method boilerplate ships in the bundle.
  */
 import type {
   Binding,
@@ -143,76 +144,6 @@ export class PayloadTooLargeError extends Error {
     this.name = "PayloadTooLargeError";
   }
 }
-
-/**
- * Compact route table: one `METHOD path operationId` row per OpenAPI operation.
- *
- * Paths share long prefixes and the rows sit next to each other, so a single
- * table compresses far better than 54 separate object literals.
- */
-const ROUTE_TABLE = `GET /v2/Credentials ListCredential
-POST /v2/Credentials CreateCredential
-DELETE /v2/Credentials/{Sid} DeleteCredential
-GET /v2/Credentials/{Sid} FetchCredential
-POST /v2/Credentials/{Sid} UpdateCredential
-GET /v2/Services ListService
-POST /v2/Services CreateService
-GET /v2/Services/{ServiceSid}/Bindings ListBinding
-DELETE /v2/Services/{ServiceSid}/Bindings/{Sid} DeleteBinding
-GET /v2/Services/{ServiceSid}/Bindings/{Sid} FetchBinding
-GET /v2/Services/{ServiceSid}/Channels ListChannel
-POST /v2/Services/{ServiceSid}/Channels CreateChannel
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites ListInvite
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites CreateInvite
-DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} DeleteInvite
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} FetchInvite
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members ListMember
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members CreateMember
-DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} DeleteMember
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} FetchMember
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} UpdateMember
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages ListMessage
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages CreateMessage
-DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} DeleteMessage
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} FetchMessage
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} UpdateMessage
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks ListChannelWebhook
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks CreateChannelWebhook
-DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} DeleteChannelWebhook
-GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} FetchChannelWebhook
-POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} UpdateChannelWebhook
-DELETE /v2/Services/{ServiceSid}/Channels/{Sid} DeleteChannel
-GET /v2/Services/{ServiceSid}/Channels/{Sid} FetchChannel
-POST /v2/Services/{ServiceSid}/Channels/{Sid} UpdateChannel
-GET /v2/Services/{ServiceSid}/Roles ListRole
-POST /v2/Services/{ServiceSid}/Roles CreateRole
-DELETE /v2/Services/{ServiceSid}/Roles/{Sid} DeleteRole
-GET /v2/Services/{ServiceSid}/Roles/{Sid} FetchRole
-POST /v2/Services/{ServiceSid}/Roles/{Sid} UpdateRole
-GET /v2/Services/{ServiceSid}/Users ListUser
-POST /v2/Services/{ServiceSid}/Users CreateUser
-DELETE /v2/Services/{ServiceSid}/Users/{Sid} DeleteUser
-GET /v2/Services/{ServiceSid}/Users/{Sid} FetchUser
-POST /v2/Services/{ServiceSid}/Users/{Sid} UpdateUser
-GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings ListUserBinding
-DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} DeleteUserBinding
-GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} FetchUserBinding
-GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels ListUserChannel
-DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} DeleteUserChannel
-GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} FetchUserChannel
-POST /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} UpdateUserChannel
-DELETE /v2/Services/{Sid} DeleteService
-GET /v2/Services/{Sid} FetchService
-POST /v2/Services/{Sid} UpdateService`;
-
-/** Parsed operations, in route-table order. */
-const OPS: EndpointSpec[] = ROUTE_TABLE.split("\n").map((row) => {
-  const [method, path, operationId] = row.split(" ") as [string, string, string];
-  return { method, path, operationId };
-});
-
-/** Manifest of every OpenAPI operation implemented by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS;
 
 /** Generic paging query accepted by every list operation. */
 export interface PageQuery {
@@ -435,6 +366,228 @@ export interface UpdateUserChannelForm {
   LastConsumedMessageIndex?: number | null;
   LastConsumptionTimestamp?: string;
   NotificationLevel?: NotificationLevel;
+}
+
+/**
+ * Compact route table: one `METHOD path operationId` row per OpenAPI operation.
+ *
+ * Paths share long prefixes and the rows sit next to each other, so a single
+ * table compresses far better than 54 separate object literals.
+ */
+const ROUTE_TABLE = `GET /v2/Credentials ListCredential
+POST /v2/Credentials CreateCredential
+DELETE /v2/Credentials/{Sid} DeleteCredential
+GET /v2/Credentials/{Sid} FetchCredential
+POST /v2/Credentials/{Sid} UpdateCredential
+GET /v2/Services ListService
+POST /v2/Services CreateService
+GET /v2/Services/{ServiceSid}/Bindings ListBinding
+DELETE /v2/Services/{ServiceSid}/Bindings/{Sid} DeleteBinding
+GET /v2/Services/{ServiceSid}/Bindings/{Sid} FetchBinding
+GET /v2/Services/{ServiceSid}/Channels ListChannel
+POST /v2/Services/{ServiceSid}/Channels CreateChannel
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites ListInvite
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites CreateInvite
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} DeleteInvite
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} FetchInvite
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members ListMember
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members CreateMember
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} DeleteMember
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} FetchMember
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} UpdateMember
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages ListMessage
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages CreateMessage
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} DeleteMessage
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} FetchMessage
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} UpdateMessage
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks ListChannelWebhook
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks CreateChannelWebhook
+DELETE /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} DeleteChannelWebhook
+GET /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} FetchChannelWebhook
+POST /v2/Services/{ServiceSid}/Channels/{ChannelSid}/Webhooks/{Sid} UpdateChannelWebhook
+DELETE /v2/Services/{ServiceSid}/Channels/{Sid} DeleteChannel
+GET /v2/Services/{ServiceSid}/Channels/{Sid} FetchChannel
+POST /v2/Services/{ServiceSid}/Channels/{Sid} UpdateChannel
+GET /v2/Services/{ServiceSid}/Roles ListRole
+POST /v2/Services/{ServiceSid}/Roles CreateRole
+DELETE /v2/Services/{ServiceSid}/Roles/{Sid} DeleteRole
+GET /v2/Services/{ServiceSid}/Roles/{Sid} FetchRole
+POST /v2/Services/{ServiceSid}/Roles/{Sid} UpdateRole
+GET /v2/Services/{ServiceSid}/Users ListUser
+POST /v2/Services/{ServiceSid}/Users CreateUser
+DELETE /v2/Services/{ServiceSid}/Users/{Sid} DeleteUser
+GET /v2/Services/{ServiceSid}/Users/{Sid} FetchUser
+POST /v2/Services/{ServiceSid}/Users/{Sid} UpdateUser
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings ListUserBinding
+DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} DeleteUserBinding
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Bindings/{Sid} FetchUserBinding
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels ListUserChannel
+DELETE /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} DeleteUserChannel
+GET /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} FetchUserChannel
+POST /v2/Services/{ServiceSid}/Users/{UserSid}/Channels/{ChannelSid} UpdateUserChannel
+DELETE /v2/Services/{Sid} DeleteService
+GET /v2/Services/{Sid} FetchService
+POST /v2/Services/{Sid} UpdateService`;
+
+/** Parsed operations, in route-table order. */
+const OPS: EndpointSpec[] = ROUTE_TABLE.split("\n").map((row) => {
+  const [method, path, operationId] = row.split(" ") as [string, string, string];
+  return { method, path, operationId };
+});
+
+/** Manifest of every OpenAPI operation implemented by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS;
+
+/** Typed surface of every OpenAPI operation exposed by {@link IpMessagingClient}. */
+export interface IpMessagingApi {
+  listCredentials(query?: PageQuery, options?: RequestOptions): Promise<CredentialPage>;
+  createCredential(form: CreateCredentialForm, options?: RequestOptions): Promise<Credential>;
+  deleteCredential(sid: string, options?: RequestOptions): Promise<void>;
+  fetchCredential(sid: string, options?: RequestOptions): Promise<Credential>;
+  updateCredential(sid: string, form: UpdateCredentialForm, options?: RequestOptions): Promise<Credential>;
+  listServices(query?: PageQuery, options?: RequestOptions): Promise<ServicePage>;
+  createService(form: CreateServiceForm, options?: RequestOptions): Promise<Service>;
+  listBindings(serviceSid: string, query?: ListBindingsQuery, options?: RequestOptions): Promise<BindingPage>;
+  deleteBinding(serviceSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchBinding(serviceSid: string, sid: string, options?: RequestOptions): Promise<Binding>;
+  listChannels(serviceSid: string, query?: ListChannelsQuery, options?: RequestOptions): Promise<ChannelPage>;
+  createChannel(serviceSid: string, form: CreateChannelForm, options?: RequestOptions): Promise<Channel>;
+  listInvites(
+    serviceSid: string,
+    channelSid: string,
+    query?: ListInvitesQuery,
+    options?: RequestOptions,
+  ): Promise<InvitePage>;
+  createInvite(
+    serviceSid: string,
+    channelSid: string,
+    form: CreateInviteForm,
+    options?: RequestOptions,
+  ): Promise<Invite>;
+  deleteInvite(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchInvite(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<Invite>;
+  listMembers(
+    serviceSid: string,
+    channelSid: string,
+    query?: ListMembersQuery,
+    options?: RequestOptions,
+  ): Promise<MemberPage>;
+  createMember(
+    serviceSid: string,
+    channelSid: string,
+    form: CreateMemberForm,
+    options?: RequestOptions,
+  ): Promise<Member>;
+  deleteMember(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchMember(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<Member>;
+  updateMember(
+    serviceSid: string,
+    channelSid: string,
+    sid: string,
+    form: UpdateMemberForm,
+    options?: RequestOptions,
+  ): Promise<Member>;
+  listMessages(
+    serviceSid: string,
+    channelSid: string,
+    query?: ListMessagesQuery,
+    options?: RequestOptions,
+  ): Promise<MessagePage>;
+  createMessage(
+    serviceSid: string,
+    channelSid: string,
+    form: CreateMessageForm,
+    options?: RequestOptions,
+  ): Promise<Message>;
+  deleteMessage(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchMessage(serviceSid: string, channelSid: string, sid: string, options?: RequestOptions): Promise<Message>;
+  updateMessage(
+    serviceSid: string,
+    channelSid: string,
+    sid: string,
+    form: UpdateMessageForm,
+    options?: RequestOptions,
+  ): Promise<Message>;
+  listChannelWebhooks(
+    serviceSid: string,
+    channelSid: string,
+    query?: PageQuery,
+    options?: RequestOptions,
+  ): Promise<ChannelWebhookPage>;
+  createChannelWebhook(
+    serviceSid: string,
+    channelSid: string,
+    form: CreateChannelWebhookForm,
+    options?: RequestOptions,
+  ): Promise<ChannelWebhook>;
+  deleteChannelWebhook(
+    serviceSid: string,
+    channelSid: string,
+    sid: string,
+    options?: RequestOptions,
+  ): Promise<void>;
+  fetchChannelWebhook(
+    serviceSid: string,
+    channelSid: string,
+    sid: string,
+    options?: RequestOptions,
+  ): Promise<ChannelWebhook>;
+  updateChannelWebhook(
+    serviceSid: string,
+    channelSid: string,
+    sid: string,
+    form: UpdateChannelWebhookForm,
+    options?: RequestOptions,
+  ): Promise<ChannelWebhook>;
+  deleteChannel(serviceSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchChannel(serviceSid: string, sid: string, options?: RequestOptions): Promise<Channel>;
+  updateChannel(serviceSid: string, sid: string, form: UpdateChannelForm, options?: RequestOptions): Promise<Channel>;
+  listRoles(serviceSid: string, query?: PageQuery, options?: RequestOptions): Promise<RolePage>;
+  createRole(serviceSid: string, form: CreateRoleForm, options?: RequestOptions): Promise<Role>;
+  deleteRole(serviceSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchRole(serviceSid: string, sid: string, options?: RequestOptions): Promise<Role>;
+  updateRole(serviceSid: string, sid: string, form: UpdateRoleForm, options?: RequestOptions): Promise<Role>;
+  listUsers(serviceSid: string, query?: PageQuery, options?: RequestOptions): Promise<UserPage>;
+  createUser(serviceSid: string, form: CreateUserForm, options?: RequestOptions): Promise<User>;
+  deleteUser(serviceSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchUser(serviceSid: string, sid: string, options?: RequestOptions): Promise<User>;
+  updateUser(serviceSid: string, sid: string, form: UpdateUserForm, options?: RequestOptions): Promise<User>;
+  listUserBindings(
+    serviceSid: string,
+    userSid: string,
+    query?: ListUserBindingsQuery,
+    options?: RequestOptions,
+  ): Promise<UserBindingPage>;
+  deleteUserBinding(serviceSid: string, userSid: string, sid: string, options?: RequestOptions): Promise<void>;
+  fetchUserBinding(serviceSid: string, userSid: string, sid: string, options?: RequestOptions): Promise<UserBinding>;
+  listUserChannels(
+    serviceSid: string,
+    userSid: string,
+    query?: PageQuery,
+    options?: RequestOptions,
+  ): Promise<UserChannelPage>;
+  deleteUserChannel(
+    serviceSid: string,
+    userSid: string,
+    channelSid: string,
+    options?: RequestOptions,
+  ): Promise<void>;
+  fetchUserChannel(
+    serviceSid: string,
+    userSid: string,
+    channelSid: string,
+    options?: RequestOptions,
+  ): Promise<UserChannel>;
+  updateUserChannel(
+    serviceSid: string,
+    userSid: string,
+    channelSid: string,
+    form: UpdateUserChannelForm,
+    options?: RequestOptions,
+  ): Promise<UserChannel>;
+  deleteService(sid: string, options?: RequestOptions): Promise<void>;
+  fetchService(sid: string, options?: RequestOptions): Promise<Service>;
+  updateService(sid: string, form: UpdateServiceForm, options?: RequestOptions): Promise<Service>;
 }
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
@@ -785,489 +938,42 @@ export class IpMessagingClient {
 
     throw lastError instanceof Error ? lastError : new Error("Request failed");
   }
+}
 
-  /** Dispatch route-table operation `n` (position in {@link SDK_ENDPOINTS}). */
-  private op<T>(n: number, options: RequestOptions): Promise<T> {
-    return this.request<T>(OPS[n] as EndpointSpec, options);
-  }
+/** The runtime methods are installed from the route table (see below). */
+export interface IpMessagingClient extends IpMessagingApi {}
 
-  /** List push credentials. */
-  listCredentials(query: PageQuery = {}, options: RequestOptions = {}): Promise<CredentialPage> {
-    return this.op<CredentialPage>(0, { ...options, query });
-  }
+/** Signature of an installed route-table method. */
+type InstalledMethod = (this: IpMessagingClient, ...args: unknown[]) => Promise<unknown>;
 
-  /** Create a push credential. */
-  createCredential(form: CreateCredentialForm, options: RequestOptions = {}): Promise<Credential> {
-    return this.op<Credential>(1, { ...options, form });
-  }
+const PROTO = IpMessagingClient.prototype as unknown as Record<string, InstalledMethod>;
 
-  /** Delete a push credential. */
-  deleteCredential(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(2, { ...options, pathParams: { Sid: sid } });
-  }
+/**
+ * Install one SDK method per route-table row.
+ *
+ * The argument shape is derived from the row itself: path placeholders become
+ * positional path parameters (in path order), `List*` operations take a query
+ * object, `Create*`/`Update*` operations take a form body, and the final
+ * argument is always the per-call {@link RequestOptions}.
+ */
+for (const [index, spec] of OPS.entries()) {
+  const keys = [...spec.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] as string);
+  const verb = spec.operationId.charAt(0);
+  const takesPayload = verb === "L" || verb === "C" || verb === "U";
+  const name = `${verb.toLowerCase()}${spec.operationId.slice(1)}${verb === "L" ? "s" : ""}`;
 
-  /** Fetch a push credential. */
-  fetchCredential(sid: string, options: RequestOptions = {}): Promise<Credential> {
-    return this.op<Credential>(3, { ...options, pathParams: { Sid: sid } });
-  }
-
-  /** Update a push credential. */
-  updateCredential(sid: string, form: UpdateCredentialForm, options: RequestOptions = {}): Promise<Credential> {
-    return this.op<Credential>(4, { ...options, pathParams: { Sid: sid }, form });
-  }
-
-  /** List services. */
-  listServices(query: PageQuery = {}, options: RequestOptions = {}): Promise<ServicePage> {
-    return this.op<ServicePage>(5, { ...options, query });
-  }
-
-  /** Create a service. */
-  createService(form: CreateServiceForm, options: RequestOptions = {}): Promise<Service> {
-    return this.op<Service>(6, { ...options, form });
-  }
-
-  /** List bindings of a service. */
-  listBindings(serviceSid: string, query: ListBindingsQuery = {}, options: RequestOptions = {}): Promise<BindingPage> {
-    return this.op<BindingPage>(7, { ...options, pathParams: { ServiceSid: serviceSid }, query });
-  }
-
-  /** Delete a service binding. */
-  deleteBinding(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(8, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Fetch a service binding. */
-  fetchBinding(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Binding> {
-    return this.op<Binding>(9, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** List channels of a service. */
-  listChannels(serviceSid: string, query: ListChannelsQuery = {}, options: RequestOptions = {}): Promise<ChannelPage> {
-    return this.op<ChannelPage>(10, { ...options, pathParams: { ServiceSid: serviceSid }, query });
-  }
-
-  /** Create a channel in a service. */
-  createChannel(serviceSid: string, form: CreateChannelForm, options: RequestOptions = {}): Promise<Channel> {
-    return this.op<Channel>(11, { ...options, pathParams: { ServiceSid: serviceSid }, form });
-  }
-
-  /** List invites of a channel. */
-  listInvites(
-    serviceSid: string,
-    channelSid: string,
-    query: ListInvitesQuery = {},
-    options: RequestOptions = {},
-  ): Promise<InvitePage> {
-    return this.op<InvitePage>(12, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query,
-    });
-  }
-
-  /** Invite an identity to a channel. */
-  createInvite(
-    serviceSid: string,
-    channelSid: string,
-    form: CreateInviteForm,
-    options: RequestOptions = {},
-  ): Promise<Invite> {
-    return this.op<Invite>(13, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form,
-    });
-  }
-
-  /** Delete a channel invite. */
-  deleteInvite(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(14, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Fetch a channel invite. */
-  fetchInvite(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Invite> {
-    return this.op<Invite>(15, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** List members of a channel. */
-  listMembers(
-    serviceSid: string,
-    channelSid: string,
-    query: ListMembersQuery = {},
-    options: RequestOptions = {},
-  ): Promise<MemberPage> {
-    return this.op<MemberPage>(16, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query,
-    });
-  }
-
-  /** Add a member to a channel. */
-  createMember(
-    serviceSid: string,
-    channelSid: string,
-    form: CreateMemberForm,
-    options: RequestOptions = {},
-  ): Promise<Member> {
-    return this.op<Member>(17, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form,
-    });
-  }
-
-  /** Remove a member from a channel. */
-  deleteMember(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(18, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Fetch a channel member. */
-  fetchMember(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Member> {
-    return this.op<Member>(19, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Update a channel member. */
-  updateMember(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    form: UpdateMemberForm,
-    options: RequestOptions = {},
-  ): Promise<Member> {
-    return this.op<Member>(20, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** List messages of a channel. */
-  listMessages(
-    serviceSid: string,
-    channelSid: string,
-    query: ListMessagesQuery = {},
-    options: RequestOptions = {},
-  ): Promise<MessagePage> {
-    return this.op<MessagePage>(21, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query,
-    });
-  }
-
-  /** Send a message to a channel. */
-  createMessage(
-    serviceSid: string,
-    channelSid: string,
-    form: CreateMessageForm,
-    options: RequestOptions = {},
-  ): Promise<Message> {
-    return this.op<Message>(22, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form,
-    });
-  }
-
-  /** Delete a message. */
-  deleteMessage(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(23, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Fetch a message. */
-  fetchMessage(serviceSid: string, channelSid: string, sid: string, options: RequestOptions = {}): Promise<Message> {
-    return this.op<Message>(24, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Update a message. */
-  updateMessage(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    form: UpdateMessageForm,
-    options: RequestOptions = {},
-  ): Promise<Message> {
-    return this.op<Message>(25, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** List webhooks configured on a channel. */
-  listChannelWebhooks(
-    serviceSid: string,
-    channelSid: string,
-    query: PageQuery = {},
-    options: RequestOptions = {},
-  ): Promise<ChannelWebhookPage> {
-    return this.op<ChannelWebhookPage>(26, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query,
-    });
-  }
-
-  /** Create a webhook on a channel. */
-  createChannelWebhook(
-    serviceSid: string,
-    channelSid: string,
-    form: CreateChannelWebhookForm,
-    options: RequestOptions = {},
-  ): Promise<ChannelWebhook> {
-    return this.op<ChannelWebhook>(27, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form,
-    });
-  }
-
-  /** Delete a channel webhook. */
-  deleteChannelWebhook(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    options: RequestOptions = {},
-  ): Promise<void> {
-    return this.op<void>(28, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Fetch a channel webhook. */
-  fetchChannelWebhook(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    options: RequestOptions = {},
-  ): Promise<ChannelWebhook> {
-    return this.op<ChannelWebhook>(29, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-    });
-  }
-
-  /** Update a channel webhook. */
-  updateChannelWebhook(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    form: UpdateChannelWebhookForm,
-    options: RequestOptions = {},
-  ): Promise<ChannelWebhook> {
-    return this.op<ChannelWebhook>(30, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** Delete a channel. */
-  deleteChannel(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(31, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Fetch a channel. */
-  fetchChannel(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Channel> {
-    return this.op<Channel>(32, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Update a channel. */
-  updateChannel(
-    serviceSid: string,
-    sid: string,
-    form: UpdateChannelForm,
-    options: RequestOptions = {},
-  ): Promise<Channel> {
-    return this.op<Channel>(33, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** List roles of a service. */
-  listRoles(serviceSid: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<RolePage> {
-    return this.op<RolePage>(34, { ...options, pathParams: { ServiceSid: serviceSid }, query });
-  }
-
-  /** Create a role in a service. */
-  createRole(serviceSid: string, form: CreateRoleForm, options: RequestOptions = {}): Promise<Role> {
-    return this.op<Role>(35, { ...options, pathParams: { ServiceSid: serviceSid }, form });
-  }
-
-  /** Delete a role. */
-  deleteRole(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(36, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Fetch a role. */
-  fetchRole(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<Role> {
-    return this.op<Role>(37, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Update a role's permissions. */
-  updateRole(serviceSid: string, sid: string, form: UpdateRoleForm, options: RequestOptions = {}): Promise<Role> {
-    return this.op<Role>(38, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** List users of a service. */
-  listUsers(serviceSid: string, query: PageQuery = {}, options: RequestOptions = {}): Promise<UserPage> {
-    return this.op<UserPage>(39, { ...options, pathParams: { ServiceSid: serviceSid }, query });
-  }
-
-  /** Create a user in a service. */
-  createUser(serviceSid: string, form: CreateUserForm, options: RequestOptions = {}): Promise<User> {
-    return this.op<User>(40, { ...options, pathParams: { ServiceSid: serviceSid }, form });
-  }
-
-  /** Delete a user. */
-  deleteUser(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(41, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Fetch a user. */
-  fetchUser(serviceSid: string, sid: string, options: RequestOptions = {}): Promise<User> {
-    return this.op<User>(42, { ...options, pathParams: { ServiceSid: serviceSid, Sid: sid } });
-  }
-
-  /** Update a user. */
-  updateUser(serviceSid: string, sid: string, form: UpdateUserForm, options: RequestOptions = {}): Promise<User> {
-    return this.op<User>(43, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form,
-    });
-  }
-
-  /** List bindings of a user. */
-  listUserBindings(
-    serviceSid: string,
-    userSid: string,
-    query: ListUserBindingsQuery = {},
-    options: RequestOptions = {},
-  ): Promise<UserBindingPage> {
-    return this.op<UserBindingPage>(44, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid },
-      query,
-    });
-  }
-
-  /** Delete a user binding. */
-  deleteUserBinding(serviceSid: string, userSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(45, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid, Sid: sid },
-    });
-  }
-
-  /** Fetch a user binding. */
-  fetchUserBinding(
-    serviceSid: string,
-    userSid: string,
-    sid: string,
-    options: RequestOptions = {},
-  ): Promise<UserBinding> {
-    return this.op<UserBinding>(46, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid, Sid: sid },
-    });
-  }
-
-  /** List channels a user participates in. */
-  listUserChannels(
-    serviceSid: string,
-    userSid: string,
-    query: PageQuery = {},
-    options: RequestOptions = {},
-  ): Promise<UserChannelPage> {
-    return this.op<UserChannelPage>(47, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid },
-      query,
-    });
-  }
-
-  /** Remove a user from a channel. */
-  deleteUserChannel(
-    serviceSid: string,
-    userSid: string,
-    channelSid: string,
-    options: RequestOptions = {},
-  ): Promise<void> {
-    return this.op<void>(48, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
-    });
-  }
-
-  /** Fetch a user's channel membership. */
-  fetchUserChannel(
-    serviceSid: string,
-    userSid: string,
-    channelSid: string,
-    options: RequestOptions = {},
-  ): Promise<UserChannel> {
-    return this.op<UserChannel>(49, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
-    });
-  }
-
-  /** Update a user's channel membership. */
-  updateUserChannel(
-    serviceSid: string,
-    userSid: string,
-    channelSid: string,
-    form: UpdateUserChannelForm,
-    options: RequestOptions = {},
-  ): Promise<UserChannel> {
-    return this.op<UserChannel>(50, {
-      ...options,
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid, ChannelSid: channelSid },
-      form,
-    });
-  }
-
-  /** Delete a service. */
-  deleteService(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.op<void>(51, { ...options, pathParams: { Sid: sid } });
-  }
-
-  /** Fetch a service. */
-  fetchService(sid: string, options: RequestOptions = {}): Promise<Service> {
-    return this.op<Service>(52, { ...options, pathParams: { Sid: sid } });
-  }
-
-  /** Update a service configuration. */
-  updateService(sid: string, form: UpdateServiceForm, options: RequestOptions = {}): Promise<Service> {
-    return this.op<Service>(53, { ...options, pathParams: { Sid: sid }, form });
-  }
+  PROTO[name] = function (this: IpMessagingClient, ...args: unknown[]): Promise<unknown> {
+    const pathParams: PathParams = {};
+    for (let i = 0; i < keys.length; i += 1) {
+      pathParams[keys[i] as string] = args[i] as string;
+    }
+    const rest = keys.length + (takesPayload ? 1 : 0);
+    const options: RequestOptions = { ...(args[rest] as RequestOptions | undefined) };
+    if (keys.length > 0) options.pathParams = pathParams;
+    if (verb === "L") options.query = (args[keys.length] ?? {}) as QueryValues;
+    else if (takesPayload) options.form = args[keys.length] as FormValues;
+    return this.request(OPS[index] as EndpointSpec, options);
+  };
 }
 
 /** Create an {@link IpMessagingClient}. */
