@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type JsonValue } from "./client";
+import { ApiError, OrchidClient, ROUTES, type JsonValue } from "./client";
 import { assertSafeStructure, MAX_INPUT_DEPTH } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
@@ -36,8 +36,9 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-postmarkapp.com-server-1.0.0-swagger";
 const SERVER_VERSION = "0.0.1";
+const PARAM = /\{([^}]+)\}/g;
 
-/** Recursive JSON value schema shared by the free-form request/response bodies. */
+/** Recursive JSON value schema shared by the free-form request bodies. */
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
 );
@@ -169,18 +170,14 @@ const statsRange = {
   todate: z.string().optional().describe("End date, e.g. 2014-02-01."),
 };
 
-const statsRangeSchema = z.object(statsRange).strict();
+const page = {
+  count: z.number().int().min(0).describe("Number of records to return."),
+  offset: z.number().int().min(0).describe("Number of records to skip."),
+};
 
-const pageSchema = z
-  .object({
-    count: z.number().int().min(0).describe("Number of records to return."),
-    offset: z.number().int().min(0).describe("Number of records to skip."),
-  })
-  .strict();
+const pageSchema = z.object(page).strict();
 
 const bounceIdSchema = z.object({ bounceid: z.number().int().describe("The bounce ID.") }).strict();
-
-const messageIdSchema = z.object({ messageid: z.string().min(1).describe("The message ID.") }).strict();
 
 const templateKeySchema = z
   .object({ templateIdOrAlias: z.string().min(1).describe("Template ID or alias.") })
@@ -188,8 +185,7 @@ const templateKeySchema = z
 
 const inboundQuerySchema = z
   .object({
-    count: z.number().int().min(0),
-    offset: z.number().int().min(0),
+    ...page,
     recipient: z.string().optional(),
     fromemail: z.string().optional(),
     subject: z.string().optional(),
@@ -203,8 +199,7 @@ const inboundQuerySchema = z
 
 const outboundQuerySchema = z
   .object({
-    count: z.number().int().min(0),
-    offset: z.number().int().min(0),
+    ...page,
     recipient: z.string().optional(),
     fromemail: z.string().optional(),
     tag: z.string().optional(),
@@ -216,8 +211,7 @@ const outboundQuerySchema = z
 
 const eventSearchSchema = z
   .object({
-    count: z.number().int().min(0),
-    offset: z.number().int().min(0),
+    ...page,
     recipient: z.string().optional(),
     tag: z.string().optional(),
     client_name: z.string().optional(),
@@ -230,14 +224,6 @@ const eventSearchSchema = z
     country: z.string().optional(),
     region: z.string().optional(),
     city: z.string().optional(),
-  })
-  .strict();
-
-const messageEventSchema = z
-  .object({
-    messageid: z.string().min(1),
-    count: z.number().int().min(1).max(500),
-    offset: z.number().int().min(0),
   })
   .strict();
 
@@ -254,6 +240,103 @@ export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown
 /** Maximum nesting depth accepted by {@link parseToolInput}. */
 export const MAX_TOOL_INPUT_DEPTH = MAX_INPUT_DEPTH;
 
+/** Hand-written schemas for the operations whose input shape matters most. */
+const SCHEMA_OVERRIDES: Readonly<Record<string, z.ZodTypeAny>> = {
+  getBounces: z
+    .object({
+      ...page,
+      type: bounceTypeSchema.optional().describe("Filter by bounce type."),
+      inactive: z.boolean().optional().describe("Filter by deactivated addresses."),
+      emailFilter: z.string().optional().describe("Filter by email address."),
+      messageID: z.string().optional().describe("Filter by message ID."),
+      tag: z.string().optional(),
+      todate: z.string().optional(),
+      fromdate: z.string().optional(),
+    })
+    .strict(),
+  sendEmail: z.object({ body: sendEmailBody }).strict(),
+  sendEmailBatch: z.object({ body: z.array(sendEmailBody).min(1) }).strict(),
+  sendEmailWithTemplate: z.object({ body: emailWithTemplateBody }).strict(),
+  sendEmailBatchWithTemplates: z
+    .object({ body: z.object({ Messages: z.array(emailWithTemplateBody).min(1) }).strict() })
+    .strict(),
+  testTemplateContent: z.object({ body: templateValidationSchema }).strict(),
+  editCurrentServerConfiguration: z.object({ body: serverConfigurationEditSchema }).strict(),
+  createTemplate: z.object({ body: templateRequestSchema }).strict(),
+  updateTemplate: z.object({ templateIdOrAlias: z.string().min(1), body: templateRequestSchema }).strict(),
+  getSingleBounce: bounceIdSchema,
+  activateBounce: bounceIdSchema,
+  getBounceDump: bounceIdSchema,
+  getSingleTemplate: templateKeySchema,
+  deleteTemplate: templateKeySchema,
+  deleteInboundRule: z.object({ triggerid: z.number().int().describe("Inbound rule ID.") }).strict(),
+  searchInboundMessages: inboundQuerySchema,
+  searchOutboundMessages: outboundQuerySchema,
+  searchClicksForOutboundMessages: eventSearchSchema,
+  searchOpensForOutboundMessages: eventSearchSchema,
+  createInboundRule: z.object({ body: z.object({ Rule: z.string().min(1) }).strict() }).strict(),
+};
+
+/** Route flag of an endpoint row: `Q` query, `B` body, `-` neither. */
+function flagOf(row: string): string {
+  return row.split(" ")[2] ?? "-";
+}
+
+/** `getDeliveryStats` becomes `get_delivery_stats`. */
+function toolName(operationId: string): string {
+  return operationId.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`).replace(/^_/, "");
+}
+
+/**
+ * Build a tool schema from the route itself: one required string per path
+ * parameter, pagination for query endpoints, a JSON body for body endpoints.
+ * {@link SCHEMA_OVERRIDES} replaces it where the API needs a richer shape.
+ */
+function schemaFor(path: string, flag: string): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const match of path.matchAll(PARAM)) {
+    shape[match[1] ?? ""] = z.string().min(1).describe("Path parameter.");
+  }
+  if (flag === "Q") {
+    Object.assign(shape, path.startsWith("/stats") ? statsRange : page);
+  } else if (flag === "B") {
+    shape["body"] = jsonValue.describe("JSON request body.");
+  }
+  return z.object(shape).strict();
+}
+
+/** Positional arguments of a generated operation method. */
+function callArgs(path: string, flag: string, input: Record<string, unknown>): unknown[] {
+  const names = [...path.matchAll(PARAM)].map((match) => match[1] ?? "");
+  const args: unknown[] = names.map((name) => input[name]);
+  if (flag === "Q") {
+    const query: Record<string, unknown> = { ...input };
+    for (const name of names) {
+      delete query[name];
+    }
+    args.push(query);
+  } else if (flag === "B") {
+    args.push(input["body"]);
+  }
+  return args;
+}
+
+/** Operations whose MCP input is flatter than the SDK method signature. */
+const INVOKE_OVERRIDES: Readonly<
+  Record<string, (client: OrchidClient, input: Record<string, unknown>) => Promise<unknown>>
+> = {
+  getClicksForSingleOutboundMessage: (client, input) =>
+    client.getClicksForSingleOutboundMessage(String(input["messageid"]), {
+      count: Number(input["count"]),
+      offset: Number(input["offset"]),
+    }),
+  getOpensForSingleOutboundMessage: (client, input) =>
+    client.getOpensForSingleOutboundMessage(String(input["messageid"]), {
+      count: Number(input["count"]),
+      offset: Number(input["offset"]),
+    }),
+};
+
 interface ToolDefinition {
   readonly name: string;
   readonly description: string;
@@ -264,516 +347,36 @@ interface ToolDefinition {
   readonly invoke: (client: OrchidClient, input: unknown) => Promise<unknown>;
 }
 
-function defineTool<S extends z.ZodTypeAny>(
-  meta: { name: string; description: string; method: string; path: string; operationId: string },
-  schema: S,
-  execute: (client: OrchidClient, input: z.infer<S>) => Promise<unknown>
-): ToolDefinition {
+const TOOL_DEFINITIONS: readonly ToolDefinition[] = ROUTES.map((row) => {
+  const [method = "", path = "", , operationId = ""] = row.split(" ");
+  const flag = flagOf(row);
+  const inputSchema = SCHEMA_OVERRIDES[operationId] ?? schemaFor(path, flag);
   return {
-    ...meta,
-    inputSchema: schema,
-    invoke: async (client, input) => {
-      const parsed = parseToolInput(schema, input);
-      return execute(client, parsed);
+    name: toolName(operationId),
+    description: `${method} ${path} (${operationId}).`,
+    method,
+    path,
+    operationId,
+    inputSchema,
+    invoke: (client: OrchidClient, input: unknown): Promise<unknown> => {
+      const parsed = parseToolInput(inputSchema, input) as Record<string, unknown>;
+      const override = INVOKE_OVERRIDES[operationId];
+      if (override) {
+        return override(client, parsed);
+      }
+      const target = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      const call = target[operationId];
+      if (!call) {
+        throw new Error(`Unknown operation: ${operationId}`);
+      }
+      return call.apply(client, callArgs(path, flag, parsed));
     },
   };
-}
-
-const emptySchema = z.object({}).strict();
-
-const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
-  defineTool(
-    {
-      name: "get_bounces",
-      description: "Search the bounces recorded for this server, filtered by type, tag, address or date.",
-      method: "GET",
-      path: "/bounces",
-      operationId: "getBounces",
-    },
-    z
-      .object({
-        count: z.number().int().min(0).max(500).describe("Bounces per request, max 500."),
-        offset: z.number().int().min(0).describe("Bounces to skip."),
-        type: bounceTypeSchema.optional().describe("Filter by bounce type."),
-        inactive: z.boolean().optional().describe("Filter by deactivated addresses."),
-        emailFilter: z.string().optional().describe("Filter by email address."),
-        messageID: z.string().optional().describe("Filter by message ID."),
-        tag: z.string().optional().describe("Filter by tag."),
-        todate: z.string().optional().describe("Upper date bound, e.g. 2014-02-01."),
-        fromdate: z.string().optional().describe("Lower date bound, e.g. 2014-02-01."),
-      })
-      .strict(),
-    (client, input) => client.getBounces(input)
-  ),
-  defineTool(
-    {
-      name: "get_single_bounce",
-      description: "Retrieve the details of one bounce by its ID.",
-      method: "GET",
-      path: "/bounces/{bounceid}",
-      operationId: "getSingleBounce",
-    },
-    bounceIdSchema,
-    (client, input) => client.getSingleBounce(input.bounceid)
-  ),
-  defineTool(
-    {
-      name: "activate_bounce",
-      description: "Reactivate a deactivated bounce so the address can receive mail again.",
-      method: "PUT",
-      path: "/bounces/{bounceid}/activate",
-      operationId: "activateBounce",
-    },
-    bounceIdSchema,
-    (client, input) => client.activateBounce(input.bounceid)
-  ),
-  defineTool(
-    {
-      name: "get_bounce_dump",
-      description: "Return the raw SMTP dump of a bounce.",
-      method: "GET",
-      path: "/bounces/{bounceid}/dump",
-      operationId: "getBounceDump",
-    },
-    bounceIdSchema,
-    (client, input) => client.getBounceDump(input.bounceid)
-  ),
-  defineTool(
-    {
-      name: "get_delivery_stats",
-      description: "Delivery statistics for this server, including bounce counts by type.",
-      method: "GET",
-      path: "/deliverystats",
-      operationId: "getDeliveryStats",
-    },
-    emptySchema,
-    (client) => client.getDeliveryStats()
-  ),
-  defineTool(
-    {
-      name: "send_email",
-      description: "Send a single transactional email through this server.",
-      method: "POST",
-      path: "/email",
-      operationId: "sendEmail",
-    },
-    z.object({ body: sendEmailBody }).strict(),
-    (client, input) => client.sendEmail(input.body)
-  ),
-  defineTool(
-    {
-      name: "send_email_batch",
-      description: "Send a batch of up to 500 emails in one request.",
-      method: "POST",
-      path: "/email/batch",
-      operationId: "sendEmailBatch",
-    },
-    z.object({ body: z.array(sendEmailBody).min(1) }).strict(),
-    (client, input) => client.sendEmailBatch(input.body)
-  ),
-  defineTool(
-    {
-      name: "send_email_batch_with_templates",
-      description: "Send a batch of templated emails.",
-      method: "POST",
-      path: "/email/batchWithTemplates",
-      operationId: "sendEmailBatchWithTemplates",
-    },
-    z.object({ body: z.object({ Messages: z.array(emailWithTemplateBody).min(1) }).strict() }).strict(),
-    (client, input) => client.sendEmailBatchWithTemplates(input.body)
-  ),
-  defineTool(
-    {
-      name: "send_email_with_template",
-      description: "Send a single email rendered from a stored template.",
-      method: "POST",
-      path: "/email/withTemplate",
-      operationId: "sendEmailWithTemplate",
-    },
-    z.object({ body: emailWithTemplateBody }).strict(),
-    (client, input) => client.sendEmailWithTemplate(input.body)
-  ),
-  defineTool(
-    {
-      name: "search_inbound_messages",
-      description: "Search inbound messages received by this server.",
-      method: "GET",
-      path: "/messages/inbound",
-      operationId: "searchInboundMessages",
-    },
-    inboundQuerySchema,
-    (client, input) => client.searchInboundMessages(input)
-  ),
-  defineTool(
-    {
-      name: "bypass_rules_for_inbound_message",
-      description: "Bypass the inbound rules for a blocked inbound message.",
-      method: "PUT",
-      path: "/messages/inbound/{messageid}/bypass",
-      operationId: "bypassRulesForInboundMessage",
-    },
-    messageIdSchema,
-    (client, input) => client.bypassRulesForInboundMessage(input.messageid)
-  ),
-  defineTool(
-    {
-      name: "get_inbound_message_details",
-      description: "Full details, headers and bodies of one inbound message.",
-      method: "GET",
-      path: "/messages/inbound/{messageid}/details",
-      operationId: "getInboundMessageDetails",
-    },
-    messageIdSchema,
-    (client, input) => client.getInboundMessageDetails(input.messageid)
-  ),
-  defineTool(
-    {
-      name: "retry_inbound_message_processing",
-      description: "Retry processing of a failed inbound message.",
-      method: "PUT",
-      path: "/messages/inbound/{messageid}/retry",
-      operationId: "retryInboundMessageProcessing",
-    },
-    messageIdSchema,
-    (client, input) => client.retryInboundMessageProcessing(input.messageid)
-  ),
-  defineTool(
-    {
-      name: "search_outbound_messages",
-      description: "Search outbound messages sent by this server.",
-      method: "GET",
-      path: "/messages/outbound",
-      operationId: "searchOutboundMessages",
-    },
-    outboundQuerySchema,
-    (client, input) => client.searchOutboundMessages(input)
-  ),
-  defineTool(
-    {
-      name: "search_clicks_for_outbound_messages",
-      description: "Search click events across outbound messages.",
-      method: "GET",
-      path: "/messages/outbound/clicks",
-      operationId: "searchClicksForOutboundMessages",
-    },
-    eventSearchSchema,
-    (client, input) => client.searchClicksForOutboundMessages(input)
-  ),
-  defineTool(
-    {
-      name: "get_clicks_for_single_outbound_message",
-      description: "Click statistics for one outbound message.",
-      method: "GET",
-      path: "/messages/outbound/clicks/{messageid}",
-      operationId: "getClicksForSingleOutboundMessage",
-    },
-    messageEventSchema,
-    (client, input) =>
-      client.getClicksForSingleOutboundMessage(input.messageid, { count: input.count, offset: input.offset })
-  ),
-  defineTool(
-    {
-      name: "search_opens_for_outbound_messages",
-      description: "Search open events across outbound messages.",
-      method: "GET",
-      path: "/messages/outbound/opens",
-      operationId: "searchOpensForOutboundMessages",
-    },
-    eventSearchSchema,
-    (client, input) => client.searchOpensForOutboundMessages(input)
-  ),
-  defineTool(
-    {
-      name: "get_opens_for_single_outbound_message",
-      description: "Open statistics for one outbound message.",
-      method: "GET",
-      path: "/messages/outbound/opens/{messageid}",
-      operationId: "getOpensForSingleOutboundMessage",
-    },
-    messageEventSchema,
-    (client, input) =>
-      client.getOpensForSingleOutboundMessage(input.messageid, { count: input.count, offset: input.offset })
-  ),
-  defineTool(
-    {
-      name: "get_outbound_message_details",
-      description: "Details and events of one outbound message.",
-      method: "GET",
-      path: "/messages/outbound/{messageid}/details",
-      operationId: "getOutboundMessageDetails",
-    },
-    messageIdSchema,
-    (client, input) => client.getOutboundMessageDetails(input.messageid)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_message_dump",
-      description: "Raw source dump of one outbound message.",
-      method: "GET",
-      path: "/messages/outbound/{messageid}/dump",
-      operationId: "getOutboundMessageDump",
-    },
-    messageIdSchema,
-    (client, input) => client.getOutboundMessageDump(input.messageid)
-  ),
-  defineTool(
-    {
-      name: "get_current_server_configuration",
-      description: "Read the configuration of the current server.",
-      method: "GET",
-      path: "/server",
-      operationId: "getCurrentServerConfiguration",
-    },
-    emptySchema,
-    (client) => client.getCurrentServerConfiguration()
-  ),
-  defineTool(
-    {
-      name: "edit_current_server_configuration",
-      description: "Update the settings of the current server.",
-      method: "PUT",
-      path: "/server",
-      operationId: "editCurrentServerConfiguration",
-    },
-    z.object({ body: serverConfigurationEditSchema }).strict(),
-    (client, input) => client.editCurrentServerConfiguration(input.body)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_overview_statistics",
-      description: "Outbound overview statistics such as sent, bounced and opened counts.",
-      method: "GET",
-      path: "/stats/outbound",
-      operationId: "getOutboundOverviewStatistics",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundOverviewStatistics(input)
-  ),
-  defineTool(
-    {
-      name: "get_bounce_counts",
-      description: "Bounce counts grouped by day and bounce category.",
-      method: "GET",
-      path: "/stats/outbound/bounces",
-      operationId: "getBounceCounts",
-    },
-    statsRangeSchema,
-    (client, input) => client.getBounceCounts(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_click_counts",
-      description: "Click counts for outbound messages.",
-      method: "GET",
-      path: "/stats/outbound/clicks",
-      operationId: "getOutboundClickCounts",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundClickCounts(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_click_counts_by_browser_family",
-      description: "Click counts grouped by browser family.",
-      method: "GET",
-      path: "/stats/outbound/clicks/browserfamilies",
-      operationId: "getOutboundClickCountsByBrowserFamily",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundClickCountsByBrowserFamily(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_click_counts_by_location",
-      description: "Click counts grouped by geographic location.",
-      method: "GET",
-      path: "/stats/outbound/clicks/location",
-      operationId: "getOutboundClickCountsByLocation",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundClickCountsByLocation(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_click_counts_by_platform",
-      description: "Click counts grouped by platform.",
-      method: "GET",
-      path: "/stats/outbound/clicks/platforms",
-      operationId: "getOutboundClickCountsByPlatform",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundClickCountsByPlatform(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_open_counts",
-      description: "Open counts for outbound messages.",
-      method: "GET",
-      path: "/stats/outbound/opens",
-      operationId: "getOutboundOpenCounts",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundOpenCounts(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_open_counts_by_email_client",
-      description: "Open counts grouped by email client.",
-      method: "GET",
-      path: "/stats/outbound/opens/emailclients",
-      operationId: "getOutboundOpenCountsByEmailClient",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundOpenCountsByEmailClient(input)
-  ),
-  defineTool(
-    {
-      name: "get_outbound_open_counts_by_platform",
-      description: "Open counts grouped by platform.",
-      method: "GET",
-      path: "/stats/outbound/opens/platforms",
-      operationId: "getOutboundOpenCountsByPlatform",
-    },
-    statsRangeSchema,
-    (client, input) => client.getOutboundOpenCountsByPlatform(input)
-  ),
-  defineTool(
-    {
-      name: "get_sent_counts",
-      description: "Number of emails sent per day.",
-      method: "GET",
-      path: "/stats/outbound/sends",
-      operationId: "getSentCounts",
-    },
-    statsRangeSchema,
-    (client, input) => client.getSentCounts(input)
-  ),
-  defineTool(
-    {
-      name: "get_spam_complaints",
-      description: "Spam complaint counts per day.",
-      method: "GET",
-      path: "/stats/outbound/spam",
-      operationId: "getSpamComplaints",
-    },
-    statsRangeSchema,
-    (client, input) => client.getSpamComplaints(input)
-  ),
-  defineTool(
-    {
-      name: "get_tracked_email_counts",
-      description: "Tracked email counts per day.",
-      method: "GET",
-      path: "/stats/outbound/tracked",
-      operationId: "getTrackedEmailCounts",
-    },
-    statsRangeSchema,
-    (client, input) => client.getTrackedEmailCounts(input)
-  ),
-  defineTool(
-    {
-      name: "list_templates",
-      description: "List the templates associated with this server.",
-      method: "GET",
-      path: "/templates",
-      operationId: "listTemplates",
-    },
-    pageSchema,
-    (client, input) => client.listTemplates(input)
-  ),
-  defineTool(
-    {
-      name: "create_template",
-      description: "Create a new email template on this server.",
-      method: "POST",
-      path: "/templates",
-      operationId: "createTemplate",
-    },
-    z.object({ body: templateRequestSchema }).strict(),
-    (client, input) => client.createTemplate(input.body)
-  ),
-  defineTool(
-    {
-      name: "test_template_content",
-      description: "Validate template content and render a test preview.",
-      method: "POST",
-      path: "/templates/validate",
-      operationId: "testTemplateContent",
-    },
-    z.object({ body: templateValidationSchema }).strict(),
-    (client, input) => client.testTemplateContent(input.body)
-  ),
-  defineTool(
-    {
-      name: "delete_template",
-      description: "Delete a template by ID or alias.",
-      method: "DELETE",
-      path: "/templates/{templateIdOrAlias}",
-      operationId: "deleteTemplate",
-    },
-    templateKeySchema,
-    (client, input) => client.deleteTemplate(input.templateIdOrAlias)
-  ),
-  defineTool(
-    {
-      name: "get_single_template",
-      description: "Retrieve a template by ID or alias.",
-      method: "GET",
-      path: "/templates/{templateIdOrAlias}",
-      operationId: "getSingleTemplate",
-    },
-    templateKeySchema,
-    (client, input) => client.getSingleTemplate(input.templateIdOrAlias)
-  ),
-  defineTool(
-    {
-      name: "update_template",
-      description: "Update a template by ID or alias.",
-      method: "PUT",
-      path: "/templates/{templateIdOrAlias}",
-      operationId: "updateTemplate",
-    },
-    z.object({ templateIdOrAlias: z.string().min(1), body: templateRequestSchema }).strict(),
-    (client, input) => client.updateTemplate(input.templateIdOrAlias, input.body)
-  ),
-  defineTool(
-    {
-      name: "list_inbound_rules",
-      description: "List the inbound rule triggers of this server.",
-      method: "GET",
-      path: "/triggers/inboundrules",
-      operationId: "listInboundRules",
-    },
-    pageSchema,
-    (client, input) => client.listInboundRules(input)
-  ),
-  defineTool(
-    {
-      name: "create_inbound_rule",
-      description: "Create an inbound rule trigger for a webhook address.",
-      method: "POST",
-      path: "/triggers/inboundrules",
-      operationId: "createInboundRule",
-    },
-    z.object({ body: z.object({ Rule: z.string().min(1).describe("Webhook URL to trigger.") }).strict() }).strict(),
-    (client, input) => client.createInboundRule(input.body)
-  ),
-  defineTool(
-    {
-      name: "delete_inbound_rule",
-      description: "Delete a single inbound rule trigger by ID.",
-      method: "DELETE",
-      path: "/triggers/inboundrules/{triggerid}",
-      operationId: "deleteInboundRule",
-    },
-    z.object({ triggerid: z.number().int().describe("Inbound rule ID.") }).strict(),
-    (client, input) => client.deleteInboundRule(input.triggerid)
-  ),
-];
+});
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: text ?? "" }] };
 }
 
 function errorResult(error: unknown): McpToolResult {

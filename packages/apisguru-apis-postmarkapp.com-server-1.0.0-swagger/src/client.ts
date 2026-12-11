@@ -3,10 +3,9 @@
  * (`apisguru-apis-postmarkapp.com-server-1.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every outbound request is hardened: the origin cannot be overridden, dot
- * segments are refused, headers are CRLF-checked, payloads are depth- and
- * size-bounded, prototype polluting keys are rejected and error messages never
- * contain credentials.
+ * Every operation is described by one compact row of {@link ROUTES} and the
+ * typed methods are installed from that table, which keeps the bundle tiny
+ * while preserving 100% of the OpenAPI operations.
  */
 import {
   assertPayloadSize,
@@ -24,51 +23,54 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/bounces", operationId: "getBounces" },
-  { method: "GET", path: "/bounces/{bounceid}", operationId: "getSingleBounce" },
-  { method: "PUT", path: "/bounces/{bounceid}/activate", operationId: "activateBounce" },
-  { method: "GET", path: "/bounces/{bounceid}/dump", operationId: "getBounceDump" },
-  { method: "GET", path: "/deliverystats", operationId: "getDeliveryStats" },
-  { method: "POST", path: "/email", operationId: "sendEmail" },
-  { method: "POST", path: "/email/batch", operationId: "sendEmailBatch" },
-  { method: "POST", path: "/email/batchWithTemplates", operationId: "sendEmailBatchWithTemplates" },
-  { method: "POST", path: "/email/withTemplate", operationId: "sendEmailWithTemplate" },
-  { method: "GET", path: "/messages/inbound", operationId: "searchInboundMessages" },
-  { method: "PUT", path: "/messages/inbound/{messageid}/bypass", operationId: "bypassRulesForInboundMessage" },
-  { method: "GET", path: "/messages/inbound/{messageid}/details", operationId: "getInboundMessageDetails" },
-  { method: "PUT", path: "/messages/inbound/{messageid}/retry", operationId: "retryInboundMessageProcessing" },
-  { method: "GET", path: "/messages/outbound", operationId: "searchOutboundMessages" },
-  { method: "GET", path: "/messages/outbound/clicks", operationId: "searchClicksForOutboundMessages" },
-  { method: "GET", path: "/messages/outbound/clicks/{messageid}", operationId: "getClicksForSingleOutboundMessage" },
-  { method: "GET", path: "/messages/outbound/opens", operationId: "searchOpensForOutboundMessages" },
-  { method: "GET", path: "/messages/outbound/opens/{messageid}", operationId: "getOpensForSingleOutboundMessage" },
-  { method: "GET", path: "/messages/outbound/{messageid}/details", operationId: "getOutboundMessageDetails" },
-  { method: "GET", path: "/messages/outbound/{messageid}/dump", operationId: "getOutboundMessageDump" },
-  { method: "GET", path: "/server", operationId: "getCurrentServerConfiguration" },
-  { method: "PUT", path: "/server", operationId: "editCurrentServerConfiguration" },
-  { method: "GET", path: "/stats/outbound", operationId: "getOutboundOverviewStatistics" },
-  { method: "GET", path: "/stats/outbound/bounces", operationId: "getBounceCounts" },
-  { method: "GET", path: "/stats/outbound/clicks", operationId: "getOutboundClickCounts" },
-  { method: "GET", path: "/stats/outbound/clicks/browserfamilies", operationId: "getOutboundClickCountsByBrowserFamily" },
-  { method: "GET", path: "/stats/outbound/clicks/location", operationId: "getOutboundClickCountsByLocation" },
-  { method: "GET", path: "/stats/outbound/clicks/platforms", operationId: "getOutboundClickCountsByPlatform" },
-  { method: "GET", path: "/stats/outbound/opens", operationId: "getOutboundOpenCounts" },
-  { method: "GET", path: "/stats/outbound/opens/emailclients", operationId: "getOutboundOpenCountsByEmailClient" },
-  { method: "GET", path: "/stats/outbound/opens/platforms", operationId: "getOutboundOpenCountsByPlatform" },
-  { method: "GET", path: "/stats/outbound/sends", operationId: "getSentCounts" },
-  { method: "GET", path: "/stats/outbound/spam", operationId: "getSpamComplaints" },
-  { method: "GET", path: "/stats/outbound/tracked", operationId: "getTrackedEmailCounts" },
-  { method: "GET", path: "/templates", operationId: "listTemplates" },
-  { method: "POST", path: "/templates", operationId: "createTemplate" },
-  { method: "POST", path: "/templates/validate", operationId: "testTemplateContent" },
-  { method: "DELETE", path: "/templates/{templateIdOrAlias}", operationId: "deleteTemplate" },
-  { method: "GET", path: "/templates/{templateIdOrAlias}", operationId: "getSingleTemplate" },
-  { method: "PUT", path: "/templates/{templateIdOrAlias}", operationId: "updateTemplate" },
-  { method: "GET", path: "/triggers/inboundrules", operationId: "listInboundRules" },
-  { method: "POST", path: "/triggers/inboundrules", operationId: "createInboundRule" },
-  { method: "DELETE", path: "/triggers/inboundrules/{triggerid}", operationId: "deleteInboundRule" },
+/**
+ * Every operation as `<METHOD> <path> <flag> <operationId>`, where the flag is
+ * `Q` for query parameters, `B` for a JSON body and `-` for neither.
+ */
+export const ROUTES: readonly string[] = [
+  "GET /bounces Q getBounces",
+  "GET /bounces/{bounceid} - getSingleBounce",
+  "PUT /bounces/{bounceid}/activate - activateBounce",
+  "GET /bounces/{bounceid}/dump - getBounceDump",
+  "GET /deliverystats - getDeliveryStats",
+  "POST /email B sendEmail",
+  "POST /email/batch B sendEmailBatch",
+  "POST /email/batchWithTemplates B sendEmailBatchWithTemplates",
+  "POST /email/withTemplate B sendEmailWithTemplate",
+  "GET /messages/inbound Q searchInboundMessages",
+  "PUT /messages/inbound/{messageid}/bypass - bypassRulesForInboundMessage",
+  "GET /messages/inbound/{messageid}/details - getInboundMessageDetails",
+  "PUT /messages/inbound/{messageid}/retry - retryInboundMessageProcessing",
+  "GET /messages/outbound Q searchOutboundMessages",
+  "GET /messages/outbound/clicks Q searchClicksForOutboundMessages",
+  "GET /messages/outbound/clicks/{messageid} Q getClicksForSingleOutboundMessage",
+  "GET /messages/outbound/opens Q searchOpensForOutboundMessages",
+  "GET /messages/outbound/opens/{messageid} Q getOpensForSingleOutboundMessage",
+  "GET /messages/outbound/{messageid}/details - getOutboundMessageDetails",
+  "GET /messages/outbound/{messageid}/dump - getOutboundMessageDump",
+  "GET /server - getCurrentServerConfiguration",
+  "PUT /server B editCurrentServerConfiguration",
+  "GET /stats/outbound Q getOutboundOverviewStatistics",
+  "GET /stats/outbound/bounces Q getBounceCounts",
+  "GET /stats/outbound/clicks Q getOutboundClickCounts",
+  "GET /stats/outbound/clicks/browserfamilies Q getOutboundClickCountsByBrowserFamily",
+  "GET /stats/outbound/clicks/location Q getOutboundClickCountsByLocation",
+  "GET /stats/outbound/clicks/platforms Q getOutboundClickCountsByPlatform",
+  "GET /stats/outbound/opens Q getOutboundOpenCounts",
+  "GET /stats/outbound/opens/emailclients Q getOutboundOpenCountsByEmailClient",
+  "GET /stats/outbound/opens/platforms Q getOutboundOpenCountsByPlatform",
+  "GET /stats/outbound/sends Q getSentCounts",
+  "GET /stats/outbound/spam Q getSpamComplaints",
+  "GET /stats/outbound/tracked Q getTrackedEmailCounts",
+  "GET /templates Q listTemplates",
+  "POST /templates B createTemplate",
+  "POST /templates/validate B testTemplateContent",
+  "DELETE /templates/{templateIdOrAlias} - deleteTemplate",
+  "GET /templates/{templateIdOrAlias} - getSingleTemplate",
+  "PUT /templates/{templateIdOrAlias} B updateTemplate",
+  "GET /triggers/inboundrules Q listInboundRules",
+  "POST /triggers/inboundrules B createInboundRule",
+  "DELETE /triggers/inboundrules/{triggerid} - deleteInboundRule",
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -107,19 +109,6 @@ export interface ClientOptions {
 /** Per-call options. */
 export interface RequestOptions {
   signal?: AbortSignal;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
 }
 
 /** Standard Postmark error envelope. */
@@ -403,9 +392,36 @@ export type InboundRuleList = { TotalCount?: number; InboundRules?: InboundRule[
 /** Response of `GET /bounces/{bounceid}/dump` and the outbound dump. */
 export type MessageDumpResponse = { Body?: string };
 
+/** Error thrown for non-2xx responses or malformed payloads. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** Request inputs assembled by the route dispatcher. */
+interface CallParts {
+  pathParams?: Record<string, string | number>;
+  query?: Record<string, QueryValue>;
+  body?: unknown;
+}
+
 const DEFAULT_BASE_URL = "https://api.postmarkapp.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
+const PARAM = /\{([^}]+)\}/g;
+
+/** Every operation of the OpenAPI document, parsed from {@link ROUTES}. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((row) => {
+  const [method, path, , operationId] = row.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+});
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -425,13 +441,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-/** Extra request inputs used by {@link OrchidClient}. */
-export interface RequestInit_ {
-  pathParams?: Record<string, string | number>;
-  query?: Record<string, QueryValue>;
-  body?: unknown;
 }
 
 /**
@@ -509,337 +518,33 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /bounces` — search the bounces of the server. */
-  async getBounces(params: BouncesListParams, options: RequestOptions = {}): Promise<BounceSearchResponse> {
-    return this.request<BounceSearchResponse>("GET", "/bounces", { query: params }, options);
-  }
-
-  /** `GET /bounces/{bounceid}` — retrieve a single bounce. */
-  async getSingleBounce(bounceid: number, options: RequestOptions = {}): Promise<BounceInfo> {
-    return this.request<BounceInfo>("GET", "/bounces/{bounceid}", { pathParams: { bounceid } }, options);
-  }
-
-  /** `PUT /bounces/{bounceid}/activate` — reactivate a bounce. */
-  async activateBounce(bounceid: number, options: RequestOptions = {}): Promise<BounceActivationResponse> {
-    return this.request<BounceActivationResponse>(
-      "PUT",
-      "/bounces/{bounceid}/activate",
-      { pathParams: { bounceid } },
-      options
-    );
-  }
-
-  /** `GET /bounces/{bounceid}/dump` — raw SMTP dump of a bounce. */
-  async getBounceDump(bounceid: number, options: RequestOptions = {}): Promise<MessageDumpResponse> {
-    return this.request<MessageDumpResponse>("GET", "/bounces/{bounceid}/dump", { pathParams: { bounceid } }, options);
-  }
-
-  /** `GET /deliverystats` — delivery statistics for the server. */
-  async getDeliveryStats(options: RequestOptions = {}): Promise<DeliveryStatsResponse> {
-    return this.request<DeliveryStatsResponse>("GET", "/deliverystats", {}, options);
-  }
-
-  /** `POST /email` — send a single email. */
-  async sendEmail(body: SendEmailRequest, options: RequestOptions = {}): Promise<SendEmailResponse> {
-    return this.request<SendEmailResponse>("POST", "/email", { body }, options);
-  }
-
-  /** `POST /email/batch` — send a batch of emails. */
-  async sendEmailBatch(body: SendEmailRequest[], options: RequestOptions = {}): Promise<SendEmailResponse[]> {
-    return this.request<SendEmailResponse[]>("POST", "/email/batch", { body }, options);
-  }
-
-  /** `POST /email/batchWithTemplates` — send a templated batch. */
-  async sendEmailBatchWithTemplates(
-    body: SendEmailTemplatedBatchRequest,
-    options: RequestOptions = {}
-  ): Promise<SendEmailResponse[]> {
-    return this.request<SendEmailResponse[]>("POST", "/email/batchWithTemplates", { body }, options);
-  }
-
-  /** `POST /email/withTemplate` — send an email rendered from a template. */
-  async sendEmailWithTemplate(
-    body: EmailWithTemplateRequest,
-    options: RequestOptions = {}
-  ): Promise<SendEmailResponse> {
-    return this.request<SendEmailResponse>("POST", "/email/withTemplate", { body }, options);
-  }
-
-  /** `GET /messages/inbound` — search inbound messages. */
-  async searchInboundMessages(
-    params: InboundSearchParams,
-    options: RequestOptions = {}
-  ): Promise<InboundSearchResponse> {
-    return this.request<InboundSearchResponse>("GET", "/messages/inbound", { query: params }, options);
-  }
-
-  /** `PUT /messages/inbound/{messageid}/bypass` — bypass inbound rules. */
-  async bypassRulesForInboundMessage(messageid: string, options: RequestOptions = {}): Promise<StandardResponse> {
-    return this.request<StandardResponse>(
-      "PUT",
-      "/messages/inbound/{messageid}/bypass",
-      { pathParams: { messageid } },
-      options
-    );
-  }
-
-  /** `GET /messages/inbound/{messageid}/details` — inbound message details. */
-  async getInboundMessageDetails(messageid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/messages/inbound/{messageid}/details",
-      { pathParams: { messageid } },
-      options
-    );
-  }
-
-  /** `PUT /messages/inbound/{messageid}/retry` — retry inbound processing. */
-  async retryInboundMessageProcessing(messageid: string, options: RequestOptions = {}): Promise<StandardResponse> {
-    return this.request<StandardResponse>(
-      "PUT",
-      "/messages/inbound/{messageid}/retry",
-      { pathParams: { messageid } },
-      options
-    );
-  }
-
-  /** `GET /messages/outbound` — search outbound messages. */
-  async searchOutboundMessages(
-    params: OutboundSearchParams,
-    options: RequestOptions = {}
-  ): Promise<OutboundSearchResponse> {
-    return this.request<OutboundSearchResponse>("GET", "/messages/outbound", { query: params }, options);
-  }
-
-  /** `GET /messages/outbound/clicks` — search click events. */
-  async searchClicksForOutboundMessages(
-    params: EventSearchParams,
-    options: RequestOptions = {}
-  ): Promise<MessageClickSearchResponse> {
-    return this.request<MessageClickSearchResponse>("GET", "/messages/outbound/clicks", { query: params }, options);
-  }
-
-  /** `GET /messages/outbound/clicks/{messageid}` — clicks of one message. */
-  async getClicksForSingleOutboundMessage(
-    messageid: string,
-    params: MessageEventParams,
-    options: RequestOptions = {}
-  ): Promise<MessageClickSearchResponse> {
-    return this.request<MessageClickSearchResponse>(
-      "GET",
-      "/messages/outbound/clicks/{messageid}",
-      { pathParams: { messageid }, query: params },
-      options
-    );
-  }
-
-  /** `GET /messages/outbound/opens` — search open events. */
-  async searchOpensForOutboundMessages(
-    params: EventSearchParams,
-    options: RequestOptions = {}
-  ): Promise<MessageOpenSearchResponse> {
-    return this.request<MessageOpenSearchResponse>("GET", "/messages/outbound/opens", { query: params }, options);
-  }
-
-  /** `GET /messages/outbound/opens/{messageid}` — opens of one message. */
-  async getOpensForSingleOutboundMessage(
-    messageid: string,
-    params: MessageEventParams,
-    options: RequestOptions = {}
-  ): Promise<MessageOpenSearchResponse> {
-    return this.request<MessageOpenSearchResponse>(
-      "GET",
-      "/messages/outbound/opens/{messageid}",
-      { pathParams: { messageid }, query: params },
-      options
-    );
-  }
-
-  /** `GET /messages/outbound/{messageid}/details` — outbound message details. */
-  async getOutboundMessageDetails(messageid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/messages/outbound/{messageid}/details",
-      { pathParams: { messageid } },
-      options
-    );
-  }
-
-  /** `GET /messages/outbound/{messageid}/dump` — outbound message dump. */
-  async getOutboundMessageDump(messageid: string, options: RequestOptions = {}): Promise<MessageDumpResponse> {
-    return this.request<MessageDumpResponse>(
-      "GET",
-      "/messages/outbound/{messageid}/dump",
-      { pathParams: { messageid } },
-      options
-    );
-  }
-
-  /** `GET /server` — current server configuration. */
-  async getCurrentServerConfiguration(options: RequestOptions = {}): Promise<ServerConfiguration> {
-    return this.request<ServerConfiguration>("GET", "/server", {}, options);
-  }
-
-  /** `PUT /server` — edit the current server configuration. */
-  async editCurrentServerConfiguration(
-    body: ServerConfigurationEdit,
-    options: RequestOptions = {}
-  ): Promise<ServerConfiguration> {
-    return this.request<ServerConfiguration>("PUT", "/server", { body }, options);
-  }
-
-  /** `GET /stats/outbound` — outbound overview statistics. */
-  async getOutboundOverviewStatistics(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/bounces` — bounce counts. */
-  async getBounceCounts(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/bounces", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/clicks` — click counts. */
-  async getOutboundClickCounts(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/clicks", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/clicks/browserfamilies` — clicks by browser family. */
-  async getOutboundClickCountsByBrowserFamily(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/clicks/browserfamilies", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/clicks/location` — clicks by location. */
-  async getOutboundClickCountsByLocation(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/clicks/location", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/clicks/platforms` — clicks by platform. */
-  async getOutboundClickCountsByPlatform(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/clicks/platforms", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/opens` — open counts. */
-  async getOutboundOpenCounts(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/opens", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/opens/emailclients` — opens by email client. */
-  async getOutboundOpenCountsByEmailClient(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/opens/emailclients", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/opens/platforms` — opens by platform. */
-  async getOutboundOpenCountsByPlatform(
-    params: StatsRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/opens/platforms", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/sends` — sent counts. */
-  async getSentCounts(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/sends", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/spam` — spam complaint counts. */
-  async getSpamComplaints(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/spam", { query: params }, options);
-  }
-
-  /** `GET /stats/outbound/tracked` — tracked email counts. */
-  async getTrackedEmailCounts(params: StatsRangeParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/stats/outbound/tracked", { query: params }, options);
-  }
-
-  /** `GET /templates` — list templates of the server. */
-  async listTemplates(params: PageParams, options: RequestOptions = {}): Promise<TemplateListing> {
-    return this.request<TemplateListing>("GET", "/templates", { query: params }, options);
-  }
-
-  /** `POST /templates` — create a template. */
-  async createTemplate(body: TemplateRequest, options: RequestOptions = {}): Promise<TemplateRecord> {
-    return this.request<TemplateRecord>("POST", "/templates", { body }, options);
-  }
-
-  /** `POST /templates/validate` — validate template content. */
-  async testTemplateContent(
-    body: TemplateValidationRequest,
-    options: RequestOptions = {}
-  ): Promise<TemplateValidation> {
-    return this.request<TemplateValidation>("POST", "/templates/validate", { body }, options);
-  }
-
-  /** `DELETE /templates/{templateIdOrAlias}` — delete a template. */
-  async deleteTemplate(templateIdOrAlias: string, options: RequestOptions = {}): Promise<TemplateDetail> {
-    return this.request<TemplateDetail>(
-      "DELETE",
-      "/templates/{templateIdOrAlias}",
-      { pathParams: { templateIdOrAlias } },
-      options
-    );
-  }
-
-  /** `GET /templates/{templateIdOrAlias}` — retrieve a template. */
-  async getSingleTemplate(templateIdOrAlias: string, options: RequestOptions = {}): Promise<TemplateDetail> {
-    return this.request<TemplateDetail>(
-      "GET",
-      "/templates/{templateIdOrAlias}",
-      { pathParams: { templateIdOrAlias } },
-      options
-    );
-  }
-
-  /** `PUT /templates/{templateIdOrAlias}` — update a template. */
-  async updateTemplate(
-    templateIdOrAlias: string,
-    body: TemplateRequest,
-    options: RequestOptions = {}
-  ): Promise<TemplateRecord> {
-    return this.request<TemplateRecord>(
-      "PUT",
-      "/templates/{templateIdOrAlias}",
-      { pathParams: { templateIdOrAlias }, body },
-      options
-    );
-  }
-
-  /** `GET /triggers/inboundrules` — list inbound rules. */
-  async listInboundRules(params: PageParams, options: RequestOptions = {}): Promise<InboundRuleList> {
-    return this.request<InboundRuleList>("GET", "/triggers/inboundrules", { query: params }, options);
-  }
-
-  /** `POST /triggers/inboundrules` — create an inbound rule. */
-  async createInboundRule(body: { Rule: string }, options: RequestOptions = {}): Promise<InboundRule> {
-    return this.request<InboundRule>("POST", "/triggers/inboundrules", { body }, options);
-  }
-
-  /** `DELETE /triggers/inboundrules/{triggerid}` — delete an inbound rule. */
-  async deleteInboundRule(triggerid: number, options: RequestOptions = {}): Promise<StandardResponse> {
-    return this.request<StandardResponse>(
-      "DELETE",
-      "/triggers/inboundrules/{triggerid}",
-      { pathParams: { triggerid } },
-      options
-    );
+  /**
+   * Dispatch one route row `<method> <path> <flag>` with the positional
+   * arguments the generated method received: path parameters first, then the
+   * query object or the body, then the per-call options.
+   */
+  dispatch(row: string, args: readonly unknown[]): Promise<unknown> {
+    const [method = "", path = "", flag = "-"] = row.split(" ");
+    const parts: CallParts = {};
+    const names = [...path.matchAll(PARAM)].map((match) => match[1] ?? "");
+    if (names.length > 0) {
+      const pathParams: Record<string, string | number> = {};
+      names.forEach((name, index) => {
+        pathParams[name] = args[index] as string | number;
+      });
+      parts.pathParams = pathParams;
+    }
+    if (flag === "Q") {
+      parts.query = (args[names.length] ?? {}) as Record<string, QueryValue>;
+    } else if (flag === "B") {
+      parts.body = args[names.length];
+    }
+    const options = (args[names.length + (flag === "-" ? 0 : 1)] ?? {}) as RequestOptions;
+    return this.request(method, path, parts, options);
   }
 
   private fillPath(path: string, params: Record<string, string | number> | undefined): string {
-    return path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    return path.replace(PARAM, (_match, key: string) => {
       const value = params?.[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
@@ -862,12 +567,11 @@ export class OrchidClient {
   private async request<T>(
     method: string,
     path: string,
-    init: RequestInit_ = {},
+    init: CallParts = {},
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(this.fillPath(path, init.pathParams), init.query);
     const payload = this.serialize(init.body);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -910,7 +614,6 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -922,9 +625,6 @@ export class OrchidClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw this.redactError(lastError, method, path);
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
@@ -947,9 +647,84 @@ export class OrchidClient {
   }
 }
 
+/** A generated operation method. */
+type Operation = (this: OrchidClient, ...args: unknown[]) => Promise<unknown>;
+
+for (const row of ROUTES) {
+  const operationId = row.split(" ")[3] ?? "";
+  const operation: Operation = function generated(this: OrchidClient, ...args: unknown[]) {
+    return this.dispatch(row, args);
+  };
+  Object.defineProperty(OrchidClient.prototype, operationId, {
+    value: operation,
+    writable: true,
+    configurable: true,
+  });
+}
+
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
 
 export * from "./index-tail";
+
+/**
+ * Typed surface of the generated operations. This interface merges into
+ * {@link OrchidClient} at compile time only: the runtime methods are the
+ * table-driven closures installed above, so the declarations cost nothing in
+ * the bundle while keeping every call fully typed.
+ */
+export interface OrchidClient {
+  getBounces(params: BouncesListParams, options?: RequestOptions): Promise<BounceSearchResponse>;
+  getSingleBounce(bounceid: number, options?: RequestOptions): Promise<BounceInfo>;
+  activateBounce(bounceid: number, options?: RequestOptions): Promise<BounceActivationResponse>;
+  getBounceDump(bounceid: number, options?: RequestOptions): Promise<MessageDumpResponse>;
+  getDeliveryStats(options?: RequestOptions): Promise<DeliveryStatsResponse>;
+  sendEmail(body: SendEmailRequest, options?: RequestOptions): Promise<SendEmailResponse>;
+  sendEmailBatch(body: SendEmailRequest[], options?: RequestOptions): Promise<SendEmailResponse[]>;
+  sendEmailBatchWithTemplates(body: SendEmailTemplatedBatchRequest, options?: RequestOptions): Promise<SendEmailResponse[]>;
+  sendEmailWithTemplate(body: EmailWithTemplateRequest, options?: RequestOptions): Promise<SendEmailResponse>;
+  searchInboundMessages(params: InboundSearchParams, options?: RequestOptions): Promise<InboundSearchResponse>;
+  bypassRulesForInboundMessage(messageid: string, options?: RequestOptions): Promise<StandardResponse>;
+  getInboundMessageDetails(messageid: string, options?: RequestOptions): Promise<JsonObject>;
+  retryInboundMessageProcessing(messageid: string, options?: RequestOptions): Promise<StandardResponse>;
+  searchOutboundMessages(params: OutboundSearchParams, options?: RequestOptions): Promise<OutboundSearchResponse>;
+  searchClicksForOutboundMessages(params: EventSearchParams, options?: RequestOptions): Promise<MessageClickSearchResponse>;
+  getClicksForSingleOutboundMessage(
+    messageid: string,
+    params: MessageEventParams,
+    options?: RequestOptions
+  ): Promise<MessageClickSearchResponse>;
+  searchOpensForOutboundMessages(params: EventSearchParams, options?: RequestOptions): Promise<MessageOpenSearchResponse>;
+  getOpensForSingleOutboundMessage(
+    messageid: string,
+    params: MessageEventParams,
+    options?: RequestOptions
+  ): Promise<MessageOpenSearchResponse>;
+  getOutboundMessageDetails(messageid: string, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundMessageDump(messageid: string, options?: RequestOptions): Promise<MessageDumpResponse>;
+  getCurrentServerConfiguration(options?: RequestOptions): Promise<ServerConfiguration>;
+  editCurrentServerConfiguration(body: ServerConfigurationEdit, options?: RequestOptions): Promise<ServerConfiguration>;
+  getOutboundOverviewStatistics(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getBounceCounts(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundClickCounts(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundClickCountsByBrowserFamily(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundClickCountsByLocation(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundClickCountsByPlatform(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundOpenCounts(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundOpenCountsByEmailClient(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getOutboundOpenCountsByPlatform(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getSentCounts(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getSpamComplaints(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  getTrackedEmailCounts(params?: StatsRangeParams, options?: RequestOptions): Promise<JsonObject>;
+  listTemplates(params: PageParams, options?: RequestOptions): Promise<TemplateListing>;
+  createTemplate(body: TemplateRequest, options?: RequestOptions): Promise<TemplateRecord>;
+  testTemplateContent(body: TemplateValidationRequest, options?: RequestOptions): Promise<TemplateValidation>;
+  deleteTemplate(templateIdOrAlias: string, options?: RequestOptions): Promise<TemplateDetail>;
+  getSingleTemplate(templateIdOrAlias: string, options?: RequestOptions): Promise<TemplateDetail>;
+  updateTemplate(templateIdOrAlias: string, body: TemplateRequest, options?: RequestOptions): Promise<TemplateRecord>;
+  listInboundRules(params: PageParams, options?: RequestOptions): Promise<InboundRuleList>;
+  createInboundRule(body: { Rule: string }, options?: RequestOptions): Promise<InboundRule>;
+  deleteInboundRule(triggerid: number, options?: RequestOptions): Promise<StandardResponse>;
+}
