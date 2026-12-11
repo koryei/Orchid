@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TokenProvider,
   createClient,
   type ApiCollection,
   type ApiContract,

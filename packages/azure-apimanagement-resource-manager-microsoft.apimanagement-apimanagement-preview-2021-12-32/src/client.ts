@@ -210,6 +210,62 @@ export interface ErrorBodyContract {
   readonly message?: string;
 }
 
+/**
+ * Single-flight token provider.
+ *
+ * Concurrent callers share one in-flight refresh, so a rotating OAuth token is
+ * fetched exactly once per expiry window even under a thundering herd.
+ */
+export class TokenProvider {
+  private readonly source: () => string | Promise<string>;
+  private pending: Promise<string> | null = null;
+  private value: string | null = null;
+  private refreshes = 0;
+
+  constructor(source: () => string | Promise<string>) {
+    this.source = source;
+  }
+
+  /** Number of times the underlying source actually ran. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  /** Cached token, if one has been resolved already. */
+  get cached(): string | null {
+    return this.value;
+  }
+
+  /** Resolve the token, coalescing concurrent refreshes into a single call. */
+  async get(): Promise<string> {
+    if (this.value !== null) {
+      return this.value;
+    }
+    if (this.pending === null) {
+      this.refreshes += 1;
+      this.pending = Promise.resolve()
+        .then(() => this.source())
+        .then(
+          (token) => {
+            this.value = token;
+            this.pending = null;
+            return token;
+          },
+          (error: unknown) => {
+            this.pending = null;
+            throw error;
+          }
+        );
+    }
+    return this.pending;
+  }
+
+  /** Drop the cached token so the next call refreshes exactly once. */
+  invalidate(): void {
+    this.value = null;
+  }
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -226,6 +282,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff wait in milliseconds (default 2000). */
+  maxDelayMs?: number;
+  /** Injectable sleep used by backoff (default a real timer). */
+  sleep?: (ms: number) => Promise<void>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -299,12 +359,19 @@ export interface EntityTagged<T> {
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryAfterMs?: number;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfterMs?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryAfterMs = retryAfterMs;
+  }
+
+  /** Whether the failure is transient and could be retried by a caller. */
+  get retryable(): boolean {
+    return RETRYABLE.has(this.status);
   }
 }
 
@@ -333,6 +400,22 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Parse a `Retry-After` header expressed as seconds or an HTTP date. */
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null || header.trim() === "") {
+    return undefined;
+  }
+  const trimmed = header.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, date - Date.now());
+}
+
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
@@ -354,8 +437,14 @@ function pick(source: object, key: string): PathValue | undefined {
     : undefined;
 }
 
+/** Query parameters that are omitted when unset or blank. */
 function paging(params: PagingParams): Record<string, QueryValue> {
   return { $filter: params.$filter, $top: params.$top, $skip: params.$skip };
+}
+
+/** Whether an abort signal has already been aborted. */
+function aborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 /**
@@ -372,22 +461,33 @@ function paging(params: PagingParams): Record<string, QueryValue> {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly v: string;
-  private readonly token: ClientOptions["accessToken"];
+  private readonly tokens: TokenProvider | null;
   private readonly h: Readonly<Record<string, string>>;
   private readonly t: number;
   private readonly r: number;
   private readonly d: number;
+  private readonly m: number;
+  private readonly wait: (ms: number) => Promise<void>;
   private readonly f: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
     this.v = options.apiVersion ?? API_VERSION;
-    this.token = options.accessToken;
+    const token = options.accessToken;
+    this.tokens =
+      token === undefined ? null : new TokenProvider(typeof token === "function" ? token : () => token);
     this.h = options.headers ?? {};
     this.t = options.timeoutMs ?? 15_000;
     this.r = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
+    this.m = options.maxDelayMs ?? 2_000;
+    this.wait = options.sleep ?? sleep;
     this.f = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Single-flight token provider, or `null` when no credential is configured. */
+  get tokenProvider(): TokenProvider | null {
+    return this.tokens;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -630,7 +730,11 @@ export class OrchidClient {
       "api-version": options.apiVersion ?? this.v,
     });
     const response = await this.send(method, url, options, body);
-    return parseBody(await response.text(), true, response.status) as T;
+    if (response.status === 204 || response.status === 205) {
+      return undefined as T;
+    }
+    const text = await response.text();
+    return parseBody(text, true, response.status) as T;
   }
 
   private async send(
@@ -639,58 +743,62 @@ export class OrchidClient {
     options: RequestOptions,
     body: unknown
   ): Promise<Response> {
-    let last: unknown = null;
+    if (aborted(options.signal)) {
+      throw new Error("The operation was aborted");
+    }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.h)) {
+      headers.set(key, clean(value));
+    }
+    headers.set("Accept", "application/json");
+    if (options.ifMatch !== undefined) {
+      headers.set("If-Match", clean(options.ifMatch));
+    }
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    const bearer = this.tokens === null ? "" : await this.tokens.get();
+    if (bearer) {
+      headers.set("Authorization", clean(`Bearer ${bearer}`));
+    }
 
-    for (let attempt = 0; attempt <= this.r; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.h)) {
-          headers.set(key, clean(value));
-        }
-        headers.set("Accept", "application/json");
-        if (options.ifMatch !== undefined) {
-          headers.set("If-Match", clean(options.ifMatch));
-        }
-        const bearer = typeof this.token === "function" ? await this.token() : this.token;
-        if (bearer) {
-          headers.set("Authorization", clean(`Bearer ${bearer}`));
-        }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
-
         const response = await this.f(url, init);
         if (response.ok) {
           return response;
         }
         const parsed = parseBody(await response.text(), false, response.status);
+        const retryAfter = retryAfterMs(response.headers.get("Retry-After"));
         if (RETRYABLE.has(response.status) && attempt < this.r) {
-          const after = Number(response.headers.get("Retry-After") ?? "0");
-          const wait =
-            Number.isFinite(after) && after > 0
-              ? Math.min(after * 1000, 2_000)
-              : this.d * (attempt + 1);
-          await sleep(wait);
+          const backoff = retryAfter !== undefined && retryAfter > 0 ? retryAfter : this.d * 2 ** attempt;
+          await this.wait(Math.min(backoff, this.m));
           continue;
         }
         throw new ApiError(
           `HTTP ${response.status} for ${method} ${url.pathname}`,
           response.status,
-          parsed
+          parsed,
+          retryAfter
         );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        last = error;
+        if (aborted(options.signal)) {
+          throw error;
+        }
         if (attempt < this.r) {
-          await sleep(this.d * (attempt + 1));
+          await this.wait(Math.min(this.d * 2 ** attempt, this.m));
           continue;
         }
         throw error;
@@ -699,8 +807,6 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    throw last instanceof Error ? last : new Error(`Request failed: ${method} ${url.pathname}`);
   }
 }
 
