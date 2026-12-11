@@ -47,6 +47,7 @@ export {
   type ScoutingObservationSummary,
   type ScoutingObservations,
   type ScoutingTag,
+  type TokenProvider,
   type UploadContentType,
   type UploadRequest,
   type UploadStatus,

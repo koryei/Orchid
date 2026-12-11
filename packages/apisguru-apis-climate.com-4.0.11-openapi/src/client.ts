@@ -73,6 +73,9 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** Supplies a fresh OAuth2 access token; concurrent callers share one refresh. */
+export type TokenProvider = () => Promise<string>;
+
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
@@ -347,6 +350,8 @@ export interface ClientOptions {
   apiKey?: string;
   /** OAuth2 bearer access token sent as the `Authorization` header. */
   accessToken?: string;
+  /** OAuth2 token provider; concurrent requests share a single-flight refresh. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -355,6 +360,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -419,9 +426,37 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error ? signal.reason : new Error("Request aborted");
+  }
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = (): void => {
+      cleanup();
+      reject(new Error("Request aborted"));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, ms);
+    if (signal) {
+      if (signal.aborted) {
+        cleanup();
+        reject(new Error("Request aborted"));
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 
@@ -468,20 +503,26 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiKey: string | undefined;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private token: string | undefined;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiKey = options.apiKey;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -504,34 +545,32 @@ export class OrchidClient {
     return url;
   }
 
+  /** OAuth2 token currently cached by the client (after a refresh). */
+  get currentToken(): string | undefined {
+    return this.token ?? this.accessToken;
+  }
+
   /** `POST /v4/boundaries` — upload a boundary geometry. */
   async uploadBoundary(body: BoundaryUpload, options: RequestOptions = {}): Promise<UploadedBoundaryId> {
-    return this.requestJson<UploadedBoundaryId>(
-      "POST",
-      fillPath("/v4/boundaries", {}),
-      { json: body, signal: options.signal }
-    );
+    return this.requestJson<UploadedBoundaryId>("POST", "/v4/boundaries", {
+      json: body,
+      signal: options.signal,
+    });
   }
 
   /** `POST /v4/boundaries/query` — retrieve boundaries in batch. */
   async fetchBoundaries(body: BoundariesQuery, options: RequestOptions = {}): Promise<Boundaries> {
-    return this.requestJson<Boundaries>(
-      "POST",
-      "/v4/boundaries/query",
-      { json: body, signal: options.signal }
-    );
+    return this.requestJson<Boundaries>("POST", "/v4/boundaries/query", {
+      json: body,
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/boundaries/{boundaryId}` — retrieve one boundary by ID. */
-  async fetchBoundaryById(
-    boundaryId: string,
-    options: RequestOptions = {}
-  ): Promise<Boundary> {
-    return this.requestJson<Boundary>(
-      "GET",
-      fillPath("/v4/boundaries/{boundaryId}", { boundaryId }),
-      { signal: options.signal }
-    );
+  async fetchBoundaryById(boundaryId: string, options: RequestOptions = {}): Promise<Boundary> {
+    return this.requestJson<Boundary>("GET", fillPath("/v4/boundaries/{boundaryId}", { boundaryId }), {
+      signal: options.signal,
+    });
   }
 
   /** `POST /v4/exports` — initiate a new export request. */
@@ -545,23 +584,17 @@ export class OrchidClient {
     params: DownloadParams = {},
     options: RequestOptions = {}
   ): Promise<BinaryResponse> {
-    return this.requestBinary(
-      "GET",
-      fillPath("/v4/exports/{exportId}/contents", { exportId }),
-      {
-        headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-        signal: options.signal,
-      }
-    );
+    return this.requestBinary("GET", fillPath("/v4/exports/{exportId}/contents", { exportId }), {
+      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/exports/{exportId}/status` — check the status of an export. */
   async fetchExportStatusById(exportId: string, options: RequestOptions = {}): Promise<ExportStatus> {
-    return this.requestJson<ExportStatus>(
-      "GET",
-      fillPath("/v4/exports/{exportId}/status", { exportId }),
-      { signal: options.signal }
-    );
+    return this.requestJson<ExportStatus>("GET", fillPath("/v4/exports/{exportId}/status", { exportId }), {
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/farmOrganizations/{farmOrganizationType}/{farmOrganizationId}`. */
@@ -623,14 +656,10 @@ export class OrchidClient {
     params: DownloadParams = {},
     options: RequestOptions = {}
   ): Promise<BinaryResponse> {
-    return this.requestBinary(
-      "GET",
-      fillPath("/v4/layers/asApplied/{activityId}/contents", { activityId }),
-      {
-        headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-        signal: options.signal,
-      }
-    );
+    return this.requestBinary("GET", fillPath("/v4/layers/asApplied/{activityId}/contents", { activityId }), {
+      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/layers/asHarvested` — list harvest activities. */
@@ -651,14 +680,10 @@ export class OrchidClient {
     params: DownloadParams = {},
     options: RequestOptions = {}
   ): Promise<BinaryResponse> {
-    return this.requestBinary(
-      "GET",
-      fillPath("/v4/layers/asHarvested/{activityId}/contents", { activityId }),
-      {
-        headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-        signal: options.signal,
-      }
-    );
+    return this.requestBinary("GET", fillPath("/v4/layers/asHarvested/{activityId}/contents", { activityId }), {
+      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/layers/asPlanted` — list planting activities. */
@@ -679,14 +704,10 @@ export class OrchidClient {
     params: DownloadParams = {},
     options: RequestOptions = {}
   ): Promise<BinaryResponse> {
-    return this.requestBinary(
-      "GET",
-      fillPath("/v4/layers/asPlanted/{activityId}/contents", { activityId }),
-      {
-        headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
-        signal: options.signal,
-      }
-    );
+    return this.requestBinary("GET", fillPath("/v4/layers/asPlanted/{activityId}/contents", { activityId }), {
+      headers: { Accept: params.accept ?? DEFAULT_BINARY_ACCEPT, Range: params.range },
+      signal: options.signal,
+    });
   }
 
   /** `GET /v4/layers/scoutingObservations` — list scouting observations. */
@@ -721,9 +742,7 @@ export class OrchidClient {
   ): Promise<ScoutingObservationAttachments> {
     return this.requestJson<ScoutingObservationAttachments>(
       "GET",
-      fillPath("/v4/layers/scoutingObservations/{scoutingObservationId}/attachments", {
-        scoutingObservationId,
-      }),
+      fillPath("/v4/layers/scoutingObservations/{scoutingObservationId}/attachments", { scoutingObservationId }),
       {
         headers: { "X-Next-Token": params.xNextToken, "X-Limit": this.limitHeader(params.xLimit) },
         signal: options.signal,
@@ -785,10 +804,7 @@ export class OrchidClient {
   }
 
   /** `POST /v4/uploads/status/query` — retrieve upload statuses in batch. */
-  async fetchUploadStatuses(
-    body: UploadStatusQuery,
-    options: RequestOptions = {}
-  ): Promise<UploadStatuses> {
+  async fetchUploadStatuses(body: UploadStatusQuery, options: RequestOptions = {}): Promise<UploadStatuses> {
     return this.requestJson<UploadStatuses>("POST", "/v4/uploads/status/query", {
       json: body,
       signal: options.signal,
@@ -796,11 +812,7 @@ export class OrchidClient {
   }
 
   /** `PUT /v4/uploads/{uploadId}` — send a chunk of upload data. */
-  async chunkedUpload(
-    uploadId: string,
-    data: BodyInit,
-    params: ChunkedUploadParams
-  ): Promise<void> {
+  async chunkedUpload(uploadId: string, data: BodyInit, params: ChunkedUploadParams): Promise<void> {
     await this.send("PUT", fillPath("/v4/uploads/{uploadId}", { uploadId }), {
       headers: {
         "Content-Range": params.contentRange,
@@ -813,11 +825,35 @@ export class OrchidClient {
 
   /** `GET /v4/uploads/{uploadId}/status` — retrieve the status of an upload. */
   async fetchUploadStatusById(uploadId: string, options: RequestOptions = {}): Promise<UploadStatus> {
-    return this.requestJson<UploadStatus>(
-      "GET",
-      fillPath("/v4/uploads/{uploadId}/status", { uploadId }),
-      { signal: options.signal }
-    );
+    return this.requestJson<UploadStatus>("GET", fillPath("/v4/uploads/{uploadId}/status", { uploadId }), {
+      signal: options.signal,
+    });
+  }
+
+  /**
+   * Force an OAuth2 token refresh.
+   *
+   * Single-flight: every concurrent caller (and every 401 retry issued while a
+   * refresh is running) awaits the same in-flight promise, so a burst of
+   * requests can never trigger more than one token exchange.
+   */
+  refreshToken(): Promise<string> {
+    if (this.pendingToken !== null) {
+      return this.pendingToken;
+    }
+    if (!this.tokenProvider) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    const pending = this.tokenProvider()
+      .then((value) => {
+        this.token = sanitizeHeaderValue(value);
+        return this.token;
+      })
+      .finally(() => {
+        this.pendingToken = null;
+      });
+    this.pendingToken = pending;
+    return pending;
   }
 
   private limitHeader(limit: number | undefined): string | undefined {
@@ -877,29 +913,16 @@ export class OrchidClient {
   private async send(method: string, path: string, options: SendOptions): Promise<Response> {
     const url = this.buildUrl(path, options.query);
     let lastError: unknown = null;
+    let attemptedRefresh = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      throwIfAborted(options.signal);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey !== undefined) {
-          headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
-        }
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          if (value !== undefined) {
-            headers.set(key, sanitizeHeaderValue(value));
-          }
-        }
-
+        const headers = await this.buildHeaders(options.headers);
         let body: BodyInit | undefined = options.body;
         if (options.json !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -915,9 +938,16 @@ export class OrchidClient {
         if (response.ok) {
           return response;
         }
+        if (response.status === 401 && this.tokenProvider !== undefined && !attemptedRefresh) {
+          attemptedRefresh = true;
+          await response.text();
+          await this.refreshToken();
+          attempt -= 1;
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await response.text();
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         const text = await response.text();
@@ -926,9 +956,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw error;
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw error;
@@ -944,10 +977,40 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  private async buildHeaders(extra: Record<string, string | undefined> | undefined): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    if (this.apiKey !== undefined) {
+      headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
+    }
+    let token = this.token ?? this.accessToken;
+    if (token === undefined && this.tokenProvider !== undefined) {
+      token = await this.refreshToken();
+    }
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    }
+    for (const [key, value] of Object.entries(extra ?? {})) {
+      if (value !== undefined) {
+        headers.set(key, sanitizeHeaderValue(value));
+      }
+    }
+    return headers;
+  }
+
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After");
+    if (raw !== null && raw.length > 0) {
+      const seconds = Number(raw);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, this.maxDelayMs);
+      }
+      const date = Date.parse(raw);
+      if (Number.isFinite(date)) {
+        return Math.min(Math.max(date - Date.now(), 0), this.maxDelayMs);
+      }
     }
     return this.baseDelayMs * (attempt + 1);
   }
