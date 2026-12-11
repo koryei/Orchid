@@ -1,14 +1,14 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Event Hubs management API
- * (`apisguru-apis-azure.com-eventhub-eventhub-2017-04-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Event Hubs management API.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every caller-supplied value (base URL, path parameters, query values,
  * headers, payloads, tokens) is validated by `./security` before it is used.
  *
- * Bundle discipline: every path template is declared once, the endpoint
- * manifest is derived from those same constants, headers are built once per
- * client, and all operations funnel through one positional dispatch core.
+ * Bundle discipline: one compact route table drives both the `SDK_ENDPOINTS`
+ * manifest and the prototype methods, so a new operation costs one table row
+ * instead of a hand-written wrapper. All operations funnel through a single
+ * positional dispatch core.
  */
 
 import {
@@ -29,93 +29,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-const P = "/providers/Microsoft.EventHub";
-const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
-const NAMESPACES = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}${P}/namespaces/{namespaceName}`;
-const EVENT_HUBS = `${NAMESPACES}/eventhubs`;
-const CONSUMER_GROUPS = `${EVENT_HUBS}/{eventHubName}/consumergroups`;
-const NAMESPACE_RULES = `${NAMESPACES}/AuthorizationRules`;
-const EVENT_HUB_RULES = `${EVENT_HUBS}/{eventHubName}/authorizationRules`;
-const DISASTER_RECOVERY = `${NAMESPACES}/disasterRecoveryConfigs`;
-const DISASTER_RECOVERY_RULES = `${DISASTER_RECOVERY}/{alias}/AuthorizationRules`;
-const OPERATIONS = `${P}/operations`;
-const CHECK_NAME = `${SUBSCRIPTIONS}${P}/CheckNameAvailability`;
-const NAMESPACE_COLLECTION = `${SUBSCRIPTIONS}${P}/namespaces`;
-const REGIONS = `${SUBSCRIPTIONS}${P}/sku/{sku}/regions`;
-const GROUP_NAMESPACE_COLLECTION = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}${P}/namespaces`;
-const RULE = "{authorizationRuleName}";
-const NAMESPACE_RULE = `${NAMESPACE_RULES}/${RULE}`;
-const NAMESPACE_KEYS = `${NAMESPACE_RULE}/listKeys`;
-const NAMESPACE_REGENERATE = `${NAMESPACE_RULE}/regenerateKeys`;
-const ALIAS = `${DISASTER_RECOVERY}/{alias}`;
-const ALIAS_RULE = `${DISASTER_RECOVERY_RULES}/${RULE}`;
-const ALIAS_KEYS = `${ALIAS_RULE}/listKeys`;
-const BREAK_PAIRING = `${ALIAS}/breakPairing`;
-const FAIL_OVER = `${ALIAS}/failover`;
-const CHECK_ALIAS_NAME = `${DISASTER_RECOVERY}/CheckNameAvailability`;
-const EVENT_HUB = `${EVENT_HUBS}/{eventHubName}`;
-const EVENT_HUB_RULE = `${EVENT_HUB_RULES}/${RULE}`;
-const EVENT_HUB_KEYS = `${EVENT_HUB_RULE}/ListKeys`;
-const EVENT_HUB_REGENERATE = `${EVENT_HUB_RULE}/regenerateKeys`;
-const CONSUMER_GROUP = `${CONSUMER_GROUPS}/{consumerGroupName}`;
-const MESSAGING_PLAN = `${NAMESPACES}/messagingplan`;
-const NETWORK_RULE_SETS = `${NAMESPACES}/networkRuleSets`;
-const NETWORK_RULE_SET = `${NETWORK_RULE_SETS}/default`;
-
-/** Compact `[method, path, operationId]` manifest of the OpenAPI document. */
-const TABLE: readonly (readonly [string, string, string])[] = [
-  ["GET", OPERATIONS, "Operations_List"],
-  ["POST", CHECK_NAME, "Namespaces_CheckNameAvailability"],
-  ["GET", NAMESPACE_COLLECTION, "Namespaces_List"],
-  ["GET", REGIONS, "Regions_ListBySku"],
-  ["GET", GROUP_NAMESPACE_COLLECTION, "Namespaces_ListByResourceGroup"],
-  ["DELETE", NAMESPACES, "Namespaces_Delete"],
-  ["GET", NAMESPACES, "Namespaces_Get"],
-  ["PATCH", NAMESPACES, "Namespaces_Update"],
-  ["PUT", NAMESPACES, "Namespaces_CreateOrUpdate"],
-  ["GET", NAMESPACE_RULES, "Namespaces_ListAuthorizationRules"],
-  ["DELETE", NAMESPACE_RULE, "Namespaces_DeleteAuthorizationRule"],
-  ["GET", NAMESPACE_RULE, "Namespaces_GetAuthorizationRule"],
-  ["PUT", NAMESPACE_RULE, "Namespaces_CreateOrUpdateAuthorizationRule"],
-  ["POST", NAMESPACE_KEYS, "Namespaces_ListKeys"],
-  ["POST", NAMESPACE_REGENERATE, "Namespaces_RegenerateKeys"],
-  ["GET", DISASTER_RECOVERY, "DisasterRecoveryConfigs_List"],
-  ["POST", CHECK_ALIAS_NAME, "DisasterRecoveryConfigs_CheckNameAvailability"],
-  ["DELETE", ALIAS, "DisasterRecoveryConfigs_Delete"],
-  ["GET", ALIAS, "DisasterRecoveryConfigs_Get"],
-  ["PUT", ALIAS, "DisasterRecoveryConfigs_CreateOrUpdate"],
-  ["GET", DISASTER_RECOVERY_RULES, "DisasterRecoveryConfigs_ListAuthorizationRules"],
-  ["GET", ALIAS_RULE, "DisasterRecoveryConfigs_GetAuthorizationRule"],
-  ["POST", ALIAS_KEYS, "DisasterRecoveryConfigs_ListKeys"],
-  ["POST", BREAK_PAIRING, "DisasterRecoveryConfigs_BreakPairing"],
-  ["POST", FAIL_OVER, "DisasterRecoveryConfigs_FailOver"],
-  ["GET", EVENT_HUBS, "EventHubs_ListByNamespace"],
-  ["DELETE", EVENT_HUB, "EventHubs_Delete"],
-  ["GET", EVENT_HUB, "EventHubs_Get"],
-  ["PUT", EVENT_HUB, "EventHubs_CreateOrUpdate"],
-  ["GET", EVENT_HUB_RULES, "EventHubs_ListAuthorizationRules"],
-  ["DELETE", EVENT_HUB_RULE, "EventHubs_DeleteAuthorizationRule"],
-  ["GET", EVENT_HUB_RULE, "EventHubs_GetAuthorizationRule"],
-  ["PUT", EVENT_HUB_RULE, "EventHubs_CreateOrUpdateAuthorizationRule"],
-  ["POST", EVENT_HUB_KEYS, "EventHubs_ListKeys"],
-  ["POST", EVENT_HUB_REGENERATE, "EventHubs_RegenerateKeys"],
-  ["GET", CONSUMER_GROUPS, "ConsumerGroups_ListByEventHub"],
-  ["DELETE", CONSUMER_GROUP, "ConsumerGroups_Delete"],
-  ["GET", CONSUMER_GROUP, "ConsumerGroups_Get"],
-  ["PUT", CONSUMER_GROUP, "ConsumerGroups_CreateOrUpdate"],
-  ["GET", MESSAGING_PLAN, "Namespaces_GetMessagingPlan"],
-  ["GET", NETWORK_RULE_SETS, "Namespaces_ListNetworkRuleSets"],
-  ["GET", NETWORK_RULE_SET, "Namespaces_GetNetworkRuleSet"],
-  ["PUT", NETWORK_RULE_SET, "Namespaces_CreateOrUpdateNetworkRuleSet"],
-];
-
-/** 100% of the operations defined in the Event Hubs OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -452,9 +365,108 @@ export class TimeoutError extends Error {
   }
 }
 
+const P = "/providers/Microsoft.EventHub";
+const S = "/subscriptions/{subscriptionId}";
+const N = `${S}/resourceGroups/{resourceGroupName}${P}/namespaces/{namespaceName}`;
+const H = `${N}/eventhubs`;
+const HUB = `${H}/{eventHubName}`;
+const RULE = `${N}/AuthorizationRules/{authorizationRuleName}`;
+const D = `${N}/disasterRecoveryConfigs`;
+const ALIAS = `${D}/{alias}`;
+const ALIAS_RULE = `${ALIAS}/AuthorizationRules/{authorizationRuleName}`;
+const HUB_RULE = `${HUB}/authorizationRules/{authorizationRuleName}`;
+const GROUP = `${HUB}/consumergroups/{consumerGroupName}`;
+const NETWORK = `${N}/networkRuleSets`;
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-04-01";
 const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+
+/** Argument shape of a route: 0 = plain, 1 = JSON body, 2 = paged list. */
+const PLAIN = 0;
+const BODY = 1;
+const PAGED = 2;
+
+/**
+ * Single source of truth: `[methodName, httpMethod, pathTemplate, shape, operationId]`.
+ * Every row becomes one prototype method and one `SDK_ENDPOINTS` entry.
+ */
+const ROUTES: readonly (readonly [string, string, string, number, string])[] = [
+  ["listOperations", "GET", `${P}/operations`, PLAIN, "Operations_List"],
+  ["checkNameAvailability", "POST", `${S}${P}/CheckNameAvailability`, BODY, "Namespaces_CheckNameAvailability"],
+  ["listNamespaces", "GET", `${S}${P}/namespaces`, PLAIN, "Namespaces_List"],
+  ["listRegionsBySku", "GET", `${S}${P}/sku/{sku}/regions`, PLAIN, "Regions_ListBySku"],
+  [
+    "listNamespacesByResourceGroup",
+    "GET",
+    `${S}/resourceGroups/{resourceGroupName}${P}/namespaces`,
+    PLAIN,
+    "Namespaces_ListByResourceGroup",
+  ],
+  ["deleteNamespace", "DELETE", N, PLAIN, "Namespaces_Delete"],
+  ["getNamespace", "GET", N, PLAIN, "Namespaces_Get"],
+  ["updateNamespace", "PATCH", N, BODY, "Namespaces_Update"],
+  ["createOrUpdateNamespace", "PUT", N, BODY, "Namespaces_CreateOrUpdate"],
+  ["listNamespaceAuthorizationRules", "GET", `${N}/AuthorizationRules`, PLAIN, "Namespaces_ListAuthorizationRules"],
+  ["deleteNamespaceAuthorizationRule", "DELETE", RULE, PLAIN, "Namespaces_DeleteAuthorizationRule"],
+  ["getNamespaceAuthorizationRule", "GET", RULE, PLAIN, "Namespaces_GetAuthorizationRule"],
+  ["createOrUpdateNamespaceAuthorizationRule", "PUT", RULE, BODY, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["listNamespaceKeys", "POST", `${RULE}/listKeys`, PLAIN, "Namespaces_ListKeys"],
+  ["regenerateNamespaceKeys", "POST", `${RULE}/regenerateKeys`, BODY, "Namespaces_RegenerateKeys"],
+  ["listDisasterRecoveryConfigs", "GET", D, PLAIN, "DisasterRecoveryConfigs_List"],
+  [
+    "checkDisasterRecoveryNameAvailability",
+    "POST",
+    `${D}/CheckNameAvailability`,
+    BODY,
+    "DisasterRecoveryConfigs_CheckNameAvailability",
+  ],
+  ["deleteDisasterRecoveryConfig", "DELETE", ALIAS, PLAIN, "DisasterRecoveryConfigs_Delete"],
+  ["getDisasterRecoveryConfig", "GET", ALIAS, PLAIN, "DisasterRecoveryConfigs_Get"],
+  ["createOrUpdateDisasterRecoveryConfig", "PUT", ALIAS, BODY, "DisasterRecoveryConfigs_CreateOrUpdate"],
+  [
+    "listDisasterRecoveryAuthorizationRules",
+    "GET",
+    `${ALIAS}/AuthorizationRules`,
+    PLAIN,
+    "DisasterRecoveryConfigs_ListAuthorizationRules",
+  ],
+  [
+    "getDisasterRecoveryAuthorizationRule",
+    "GET",
+    ALIAS_RULE,
+    PLAIN,
+    "DisasterRecoveryConfigs_GetAuthorizationRule",
+  ],
+  ["listDisasterRecoveryKeys", "POST", `${ALIAS_RULE}/listKeys`, PLAIN, "DisasterRecoveryConfigs_ListKeys"],
+  ["breakPairing", "POST", `${ALIAS}/breakPairing`, PLAIN, "DisasterRecoveryConfigs_BreakPairing"],
+  ["failOverDisasterRecovery", "POST", `${ALIAS}/failover`, PLAIN, "DisasterRecoveryConfigs_FailOver"],
+  ["listEventHubs", "GET", H, PAGED, "EventHubs_ListByNamespace"],
+  ["deleteEventHub", "DELETE", HUB, PLAIN, "EventHubs_Delete"],
+  ["getEventHub", "GET", HUB, PLAIN, "EventHubs_Get"],
+  ["createOrUpdateEventHub", "PUT", HUB, BODY, "EventHubs_CreateOrUpdate"],
+  ["listEventHubAuthorizationRules", "GET", `${HUB}/authorizationRules`, PLAIN, "EventHubs_ListAuthorizationRules"],
+  ["deleteEventHubAuthorizationRule", "DELETE", HUB_RULE, PLAIN, "EventHubs_DeleteAuthorizationRule"],
+  ["getEventHubAuthorizationRule", "GET", HUB_RULE, PLAIN, "EventHubs_GetAuthorizationRule"],
+  ["createOrUpdateEventHubAuthorizationRule", "PUT", HUB_RULE, BODY, "EventHubs_CreateOrUpdateAuthorizationRule"],
+  ["listEventHubKeys", "POST", `${HUB_RULE}/ListKeys`, PLAIN, "EventHubs_ListKeys"],
+  ["regenerateEventHubKeys", "POST", `${HUB_RULE}/regenerateKeys`, BODY, "EventHubs_RegenerateKeys"],
+  ["listConsumerGroups", "GET", `${HUB}/consumergroups`, PAGED, "ConsumerGroups_ListByEventHub"],
+  ["deleteConsumerGroup", "DELETE", GROUP, PLAIN, "ConsumerGroups_Delete"],
+  ["getConsumerGroup", "GET", GROUP, PLAIN, "ConsumerGroups_Get"],
+  ["createOrUpdateConsumerGroup", "PUT", GROUP, BODY, "ConsumerGroups_CreateOrUpdate"],
+  ["getMessagingPlan", "GET", `${N}/messagingplan`, PLAIN, "Namespaces_GetMessagingPlan"],
+  ["listNetworkRuleSets", "GET", NETWORK, PLAIN, "Namespaces_ListNetworkRuleSets"],
+  ["getNetworkRuleSet", "GET", `${NETWORK}/default`, PLAIN, "Namespaces_GetNetworkRuleSet"],
+  ["createOrUpdateNetworkRuleSet", "PUT", `${NETWORK}/default`, BODY, "Namespaces_CreateOrUpdateNetworkRuleSet"],
+];
+
+/** 100% of the operations defined in the Event Hubs OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, path, , operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -504,7 +516,9 @@ function abortReason(signal: AbortSignal, method: string, path: string): Error {
  * const namespaces = await client.listNamespaces("sub-id");
  */
 export class EventHubClient {
+  /** API root used to build every request URL. */
   readonly baseUrl: string;
+  /** `api-version` query value sent with every request. */
   readonly apiVersion: string;
   private readonly o: string;
   private readonly t: string | TokenProvider | undefined;
@@ -537,6 +551,31 @@ export class EventHubClient {
     this.bd = options.baseDelayMs ?? 50;
     this.md = options.maxDelayMs ?? 30_000;
     this.f = options.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Generate one prototype method per route: path parameters are positional
+   * (in template order), then the optional JSON body or paging object, then
+   * the per-call options.
+   */
+  static {
+    const proto = EventHubClient.prototype as unknown as Record<string, unknown>;
+    for (const [name, method, path, shape] of ROUTES) {
+      const slots = path.split("{").length - 1;
+      proto[name] = function (this: EventHubClient, ...args: unknown[]): Promise<unknown> {
+        const rest = args.slice(slots);
+        const paged = shape === PAGED ? ((rest[0] ?? {}) as ListOptions) : undefined;
+        const options = (rest[shape === PLAIN ? 0 : 1] ?? {}) as RequestOptions;
+        return this.send(
+          method,
+          path,
+          args.slice(0, slots) as string[],
+          options,
+          shape === BODY ? rest[0] : undefined,
+          paged === undefined ? undefined : { $skip: paged.skip, $top: paged.top }
+        );
+      };
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -706,588 +745,350 @@ export class EventHubClient {
       }
     }
   }
+}
 
+/**
+ * Typed surface of {@link EventHubClient}. Every method is generated at class
+ * initialisation from the route table; this declaration only states its types.
+ */
+export interface EventHubClient {
   /** `GET /providers/Microsoft.EventHub/operations` - list every Event Hub REST operation. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send("GET", OPERATIONS, [], options);
-  }
-
+  listOperations(options?: RequestOptions): Promise<OperationListResult>;
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/CheckNameAvailability`. */
-  async checkNameAvailability(
+  checkNameAvailability(
     subscriptionId: string,
     body: CheckNameAvailabilityParameter,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.send("POST", CHECK_NAME, [subscriptionId], options, body);
-  }
-
+    options?: RequestOptions
+  ): Promise<CheckNameAvailabilityResult>;
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces`. */
-  async listNamespaces(subscriptionId: string, options: RequestOptions = {}): Promise<EHNamespaceListResult> {
-    return this.send("GET", NAMESPACE_COLLECTION, [subscriptionId], options);
-  }
-
+  listNamespaces(subscriptionId: string, options?: RequestOptions): Promise<EHNamespaceListResult>;
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/sku/{sku}/regions`. */
-  async listRegionsBySku(
+  listRegionsBySku(
     subscriptionId: string,
     sku: string,
-    options: RequestOptions = {}
-  ): Promise<MessagingRegionsListResult> {
-    return this.send("GET", REGIONS, [subscriptionId, sku], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<MessagingRegionsListResult>;
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`. */
-  async listNamespacesByResourceGroup(
+  listNamespacesByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<EHNamespaceListResult> {
-    return this.send("GET", GROUP_NAMESPACE_COLLECTION, [subscriptionId, resourceGroupName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<EHNamespaceListResult>;
   /** `DELETE .../namespaces/{namespaceName}` - deletes a namespace and every child resource. */
-  async deleteNamespace(
+  deleteNamespace(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("DELETE", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../namespaces/{namespaceName}`. */
-  async getNamespace(
+  getNamespace(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.send("GET", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
   /** `PATCH .../namespaces/{namespaceName}` - updates namespace tags and SKU. */
-  async updateNamespace(
+  updateNamespace(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     body: EHNamespace,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.send("PATCH", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options, body);
-  }
-
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
   /** `PUT .../namespaces/{namespaceName}` - creates or updates a namespace. */
-  async createOrUpdateNamespace(
+  createOrUpdateNamespace(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     body: EHNamespace,
-    options: RequestOptions = {}
-  ): Promise<EHNamespace> {
-    return this.send("PUT", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options, body);
-  }
-
+    options?: RequestOptions
+  ): Promise<EHNamespace>;
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules`. */
-  async listNamespaceAuthorizationRules(
+  listNamespaceAuthorizationRules(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRuleListResult> {
-    return this.send("GET", NAMESPACE_RULES, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRuleListResult>;
   /** `DELETE .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
-  async deleteNamespaceAuthorizationRule(
+  deleteNamespaceAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send(
-      "DELETE",
-      NAMESPACE_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
-  async getNamespaceAuthorizationRule(
+  getNamespaceAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRule> {
-    return this.send(
-      "GET",
-      NAMESPACE_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRule>;
   /** `PUT .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
-  async createOrUpdateNamespaceAuthorizationRule(
+  createOrUpdateNamespaceAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     authorizationRuleName: string,
     body: AuthorizationRule,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRule> {
-    return this.send(
-      "PUT",
-      NAMESPACE_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRule>;
   /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/listKeys`. */
-  async listNamespaceKeys(
+  listNamespaceKeys(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.send(
-      "POST",
-      NAMESPACE_KEYS,
-      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AccessKeys>;
   /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async regenerateNamespaceKeys(
+  regenerateNamespaceKeys(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     authorizationRuleName: string,
     body: RegenerateAccessKeyParameters,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.send(
-      "POST",
-      NAMESPACE_REGENERATE,
-      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AccessKeys>;
   /** `GET .../namespaces/{namespaceName}/disasterRecoveryConfigs`. */
-  async listDisasterRecoveryConfigs(
+  listDisasterRecoveryConfigs(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<ArmDisasterRecoveryListResult> {
-    return this.send("GET", DISASTER_RECOVERY, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<ArmDisasterRecoveryListResult>;
   /** `POST .../disasterRecoveryConfigs/CheckNameAvailability`. */
-  async checkDisasterRecoveryNameAvailability(
+  checkDisasterRecoveryNameAvailability(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     body: CheckNameAvailabilityParameter,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.send(
-      "POST",
-      CHECK_ALIAS_NAME,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<CheckNameAvailabilityResult>;
   /** `DELETE .../disasterRecoveryConfigs/{alias}`. */
-  async deleteDisasterRecoveryConfig(
+  deleteDisasterRecoveryConfig(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("DELETE", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../disasterRecoveryConfigs/{alias}`. */
-  async getDisasterRecoveryConfig(
+  getDisasterRecoveryConfig(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
-    options: RequestOptions = {}
-  ): Promise<ArmDisasterRecovery> {
-    return this.send("GET", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<ArmDisasterRecovery>;
   /** `PUT .../disasterRecoveryConfigs/{alias}`. */
-  async createOrUpdateDisasterRecoveryConfig(
+  createOrUpdateDisasterRecoveryConfig(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
     body: ArmDisasterRecovery,
-    options: RequestOptions = {}
-  ): Promise<ArmDisasterRecovery> {
-    return this.send("PUT", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options, body);
-  }
-
+    options?: RequestOptions
+  ): Promise<ArmDisasterRecovery>;
   /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules`. */
-  async listDisasterRecoveryAuthorizationRules(
+  listDisasterRecoveryAuthorizationRules(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRuleListResult> {
-    return this.send(
-      "GET",
-      DISASTER_RECOVERY_RULES,
-      [subscriptionId, resourceGroupName, namespaceName, alias],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRuleListResult>;
   /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}`. */
-  async getDisasterRecoveryAuthorizationRule(
+  getDisasterRecoveryAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRule> {
-    return this.send(
-      "GET",
-      ALIAS_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRule>;
   /** `POST .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}/listKeys`. */
-  async listDisasterRecoveryKeys(
+  listDisasterRecoveryKeys(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.send(
-      "POST",
-      ALIAS_KEYS,
-      [subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AccessKeys>;
   /** `POST .../disasterRecoveryConfigs/{alias}/breakPairing`. */
-  async breakPairing(
+  breakPairing(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("POST", BREAK_PAIRING, [subscriptionId, resourceGroupName, namespaceName, alias], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `POST .../disasterRecoveryConfigs/{alias}/failover`. */
-  async failOverDisasterRecovery(
+  failOverDisasterRecovery(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     alias: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("POST", FAIL_OVER, [subscriptionId, resourceGroupName, namespaceName, alias], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../namespaces/{namespaceName}/eventhubs`. */
-  async listEventHubs(
+  listEventHubs(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<EventHubListResult> {
-    return this.send(
-      "GET",
-      EVENT_HUBS,
-      [subscriptionId, resourceGroupName, namespaceName],
-      options,
-      undefined,
-      { $skip: list.skip, $top: list.top }
-    );
-  }
-
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<EventHubListResult>;
   /** `DELETE .../eventhubs/{eventHubName}`. */
-  async deleteEventHub(
+  deleteEventHub(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send("DELETE", EVENT_HUB, [subscriptionId, resourceGroupName, namespaceName, eventHubName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../eventhubs/{eventHubName}`. */
-  async getEventHub(
+  getEventHub(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
-    options: RequestOptions = {}
-  ): Promise<Eventhub> {
-    return this.send("GET", EVENT_HUB, [subscriptionId, resourceGroupName, namespaceName, eventHubName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<Eventhub>;
   /** `PUT .../eventhubs/{eventHubName}`. */
-  async createOrUpdateEventHub(
+  createOrUpdateEventHub(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     body: Eventhub,
-    options: RequestOptions = {}
-  ): Promise<Eventhub> {
-    return this.send(
-      "PUT",
-      EVENT_HUB,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<Eventhub>;
   /** `GET .../eventhubs/{eventHubName}/authorizationRules`. */
-  async listEventHubAuthorizationRules(
+  listEventHubAuthorizationRules(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRuleListResult> {
-    return this.send(
-      "GET",
-      EVENT_HUB_RULES,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRuleListResult>;
   /** `DELETE .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteEventHubAuthorizationRule(
+  deleteEventHubAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send(
-      "DELETE",
-      EVENT_HUB_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  async getEventHubAuthorizationRule(
+  getEventHubAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRule> {
-    return this.send(
-      "GET",
-      EVENT_HUB_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRule>;
   /** `PUT .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
-  async createOrUpdateEventHubAuthorizationRule(
+  createOrUpdateEventHubAuthorizationRule(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     authorizationRuleName: string,
     body: AuthorizationRule,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationRule> {
-    return this.send(
-      "PUT",
-      EVENT_HUB_RULE,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AuthorizationRule>;
   /** `POST .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
-  async listEventHubKeys(
+  listEventHubKeys(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     authorizationRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.send(
-      "POST",
-      EVENT_HUB_KEYS,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AccessKeys>;
   /** `POST .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async regenerateEventHubKeys(
+  regenerateEventHubKeys(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     authorizationRuleName: string,
     body: RegenerateAccessKeyParameters,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.send(
-      "POST",
-      EVENT_HUB_REGENERATE,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<AccessKeys>;
   /** `GET .../eventhubs/{eventHubName}/consumergroups`. */
-  async listConsumerGroups(
+  listConsumerGroups(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<ConsumerGroupListResult> {
-    return this.send(
-      "GET",
-      CONSUMER_GROUPS,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
-      options,
-      undefined,
-      { $skip: list.skip, $top: list.top }
-    );
-  }
-
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<ConsumerGroupListResult>;
   /** `DELETE .../consumergroups/{consumerGroupName}`. */
-  async deleteConsumerGroup(
+  deleteConsumerGroup(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     consumerGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send(
-      "DELETE",
-      CONSUMER_GROUP,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET .../consumergroups/{consumerGroupName}`. */
-  async getConsumerGroup(
+  getConsumerGroup(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     consumerGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ConsumerGroup> {
-    return this.send(
-      "GET",
-      CONSUMER_GROUP,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
-      options
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<ConsumerGroup>;
   /** `PUT .../consumergroups/{consumerGroupName}`. */
-  async createOrUpdateConsumerGroup(
+  createOrUpdateConsumerGroup(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     eventHubName: string,
     consumerGroupName: string,
     body: ConsumerGroup,
-    options: RequestOptions = {}
-  ): Promise<ConsumerGroup> {
-    return this.send(
-      "PUT",
-      CONSUMER_GROUP,
-      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
-      options,
-      body
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<ConsumerGroup>;
   /** `GET .../namespaces/{namespaceName}/messagingplan`. */
-  async getMessagingPlan(
+  getMessagingPlan(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<MessagingPlan> {
-    return this.send("GET", MESSAGING_PLAN, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<MessagingPlan>;
   /** `GET .../namespaces/{namespaceName}/networkRuleSets`. */
-  async listNetworkRuleSets(
+  listNetworkRuleSets(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkRuleSetListResult> {
-    return this.send("GET", NETWORK_RULE_SETS, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<NetworkRuleSetListResult>;
   /** `GET .../namespaces/{namespaceName}/networkRuleSets/default`. */
-  async getNetworkRuleSet(
+  getNetworkRuleSet(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkRuleSet> {
-    return this.send("GET", NETWORK_RULE_SET, [subscriptionId, resourceGroupName, namespaceName], options);
-  }
-
+    options?: RequestOptions
+  ): Promise<NetworkRuleSet>;
   /** `PUT .../namespaces/{namespaceName}/networkRuleSets/default`. */
-  async createOrUpdateNetworkRuleSet(
+  createOrUpdateNetworkRuleSet(
     subscriptionId: string,
     resourceGroupName: string,
     namespaceName: string,
     body: NetworkRuleSet,
-    options: RequestOptions = {}
-  ): Promise<NetworkRuleSet> {
-    return this.send("PUT", NETWORK_RULE_SET, [subscriptionId, resourceGroupName, namespaceName], options, body);
-  }
+    options?: RequestOptions
+  ): Promise<NetworkRuleSet>;
 }
 
 /** Convenience factory mirroring `new EventHubClient(options)`. */
