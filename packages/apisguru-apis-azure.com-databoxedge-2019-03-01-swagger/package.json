@@ -1,0 +1,19 @@
+{
+  "name": "@factory/apisguru-apis-azure.com-databoxedge-2019-03-01-swagger",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Azure DataBoxEdge management API (2019-03-01).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
