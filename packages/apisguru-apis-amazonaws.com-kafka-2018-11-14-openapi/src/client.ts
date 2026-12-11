@@ -126,201 +126,119 @@ export type KafkaVersionStatus = "ACTIVE" | "DEPRECATED";
 export type ClientBroker = "TLS" | "TLS_PLAINTEXT" | "PLAINTEXT";
 
 /** Details for SASL/SCRAM client authentication. */
-export interface Scram {
+export interface Scram extends JsonObject {
   Enabled?: boolean;
 }
 
 /** Details for IAM access control. */
-export interface Iam {
+export interface Iam extends JsonObject {
   Enabled?: boolean;
 }
 
 /** Details for client authentication using SASL. */
-export interface Sasl {
+export interface Sasl extends JsonObject {
   Scram?: Scram;
   Iam?: Iam;
 }
 
 /** Details for client authentication using TLS. */
-export interface Tls {
+export interface Tls extends JsonObject {
   CertificateAuthorityArnList?: string[];
   Enabled?: boolean;
 }
 
 /** Contains information about unauthenticated traffic to the cluster. */
-export interface Unauthenticated {
+export interface Unauthenticated extends JsonObject {
   Enabled?: boolean;
 }
 
 /** Includes all client authentication information. */
-export interface ClientAuthentication {
+export interface ClientAuthentication extends JsonObject {
   Sasl?: Sasl;
   Tls?: Tls;
   Unauthenticated?: Unauthenticated;
 }
 
-/** Includes all client authentication information for VPC connectivity. */
-export interface VpcConnectivityClientAuthentication {
-  Sasl?: VpcConnectivitySasl;
-  Tls?: VpcConnectivityTls;
-}
-
-/** Details for SASL client authentication for VPC connectivity. */
-export interface VpcConnectivitySasl {
-  Scram?: VpcConnectivityScram;
-  Iam?: VpcConnectivityIam;
-}
-
-/** Details for TLS client authentication for VPC connectivity. */
-export interface VpcConnectivityTls {
-  Enabled?: boolean;
-}
-
-/** Details for SASL/SCRAM client authentication for VPC connectivity. */
-export interface VpcConnectivityScram {
-  Enabled?: boolean;
-}
-
-/** Details for IAM access control for VPC connectivity. */
-export interface VpcConnectivityIam {
-  Enabled?: boolean;
-}
-
-/** Includes all client authentication information for serverless clusters. */
-export interface ServerlessClientAuthentication {
-  Sasl?: ServerlessSasl;
-}
-
-/** Details for client authentication using SASL on serverless clusters. */
-export interface ServerlessSasl {
-  Iam?: Iam;
-}
-
 /** Public access control for brokers. */
-export interface PublicAccess {
+export interface PublicAccess extends JsonObject {
   Type?: string;
 }
 
 /** VPC connectivity access control for brokers. */
-export interface VpcConnectivity {
-  ClientAuthentication?: VpcConnectivityClientAuthentication;
+export interface VpcConnectivity extends JsonObject {
+  ClientAuthentication?: JsonObject;
 }
 
 /** Information about the broker access configuration. */
-export interface ConnectivityInfo {
+export interface ConnectivityInfo extends JsonObject {
   PublicAccess?: PublicAccess;
   VpcConnectivity?: VpcConnectivity;
 }
 
 /** The data-volume encryption details. */
-export interface EncryptionAtRest {
+export interface EncryptionAtRest extends JsonObject {
   DataVolumeKMSKeyId: string;
 }
 
 /** The settings for encrypting data in transit. */
-export interface EncryptionInTransit {
+export interface EncryptionInTransit extends JsonObject {
   ClientBroker?: ClientBroker;
   InCluster?: boolean;
 }
 
 /** Includes encryption-related information for the cluster. */
-export interface EncryptionInfo {
+export interface EncryptionInfo extends JsonObject {
   EncryptionAtRest?: EncryptionAtRest;
   EncryptionInTransit?: EncryptionInTransit;
 }
 
-/** Indicates whether the JMX Exporter is enabled. */
-export interface JmxExporterInfo {
-  EnabledInBroker: boolean;
-}
-
-/** Indicates whether the Node Exporter is enabled. */
-export interface NodeExporterInfo {
-  EnabledInBroker: boolean;
-}
-
-/** Prometheus settings. */
-export interface PrometheusInfo {
-  JmxExporter?: JmxExporterInfo;
-  NodeExporter?: NodeExporterInfo;
+/** Prometheus settings of a cluster request. */
+export interface PrometheusInfo extends JsonObject {
+  JmxExporter?: JsonObject;
+  NodeExporter?: JsonObject;
 }
 
 /** JMX and Node monitoring for the MSK cluster. */
-export interface OpenMonitoringInfo {
+export interface OpenMonitoringInfo extends JsonObject {
   Prometheus: PrometheusInfo;
 }
 
-/** Indicates whether the JMX Exporter is running. */
-export interface JmxExporter {
-  EnabledInBroker: boolean;
-}
-
-/** Indicates whether the Node Exporter is running. */
-export interface NodeExporter {
-  EnabledInBroker: boolean;
-}
-
-/** Prometheus export settings of a running cluster. */
-export interface Prometheus {
-  JmxExporter?: JmxExporter;
-  NodeExporter?: NodeExporter;
-}
-
 /** JMX and Node monitoring of a running MSK cluster. */
-export interface OpenMonitoring {
-  Prometheus: Prometheus;
-}
-
-/** CloudWatch Logs destination for broker logs. */
-export interface CloudWatchLogs {
-  Enabled: boolean;
-  LogGroup?: string;
-}
-
-/** Firehose destination for broker logs. */
-export interface Firehose {
-  DeliveryStream?: string;
-  Enabled: boolean;
-}
-
-/** S3 destination for broker logs. */
-export interface S3 {
-  Bucket?: string;
-  Enabled: boolean;
-  Prefix?: string;
+export interface OpenMonitoring extends JsonObject {
+  Prometheus: JsonObject;
 }
 
 /** Broker log destinations. */
-export interface BrokerLogs {
-  CloudWatchLogs?: CloudWatchLogs;
-  Firehose?: Firehose;
-  S3?: S3;
+export interface BrokerLogs extends JsonObject {
+  CloudWatchLogs?: JsonObject;
+  Firehose?: JsonObject;
+  S3?: JsonObject;
 }
 
 /** Log delivery information for a cluster. */
-export interface LoggingInfo {
+export interface LoggingInfo extends JsonObject {
   BrokerLogs: BrokerLogs;
 }
 
 /** Contains information about provisioned throughput for EBS volumes. */
-export interface ProvisionedThroughput {
+export interface ProvisionedThroughput extends JsonObject {
   Enabled?: boolean;
   VolumeThroughput?: number;
 }
 
 /** EBS volume information of the brokers. */
-export interface EBSStorageInfo {
+export interface EBSStorageInfo extends JsonObject {
   ProvisionedThroughput?: ProvisionedThroughput;
   VolumeSize?: number;
 }
 
 /** Contains information about storage volumes attached to MSK broker nodes. */
-export interface StorageInfo {
+export interface StorageInfo extends JsonObject {
   EbsStorageInfo?: EBSStorageInfo;
 }
 
 /** Describes the setup to be used for Apache Kafka broker nodes in a cluster. */
-export interface BrokerNodeGroupInfo {
+export interface BrokerNodeGroupInfo extends JsonObject {
   BrokerAZDistribution?: "DEFAULT";
   ClientSubnets: string[];
   InstanceType: string;
@@ -331,20 +249,20 @@ export interface BrokerNodeGroupInfo {
 }
 
 /** Specifies the configuration to use for the brokers. */
-export interface ConfigurationInfo {
+export interface ConfigurationInfo extends JsonObject {
   Arn: string;
   Revision: number;
 }
 
 /** Describes a configuration revision. */
-export interface ConfigurationRevision {
+export interface ConfigurationRevision extends JsonObject {
   CreationTime: Timestamp;
   Description?: string;
   Revision: number;
 }
 
 /** Represents an MSK configuration. */
-export interface Configuration {
+export interface Configuration extends JsonObject {
   Arn: string;
   CreationTime: Timestamp;
   Description: string;
@@ -355,14 +273,14 @@ export interface Configuration {
 }
 
 /** Information about the current software installed on the cluster. */
-export interface BrokerSoftwareInfo {
+export interface BrokerSoftwareInfo extends JsonObject {
   ConfigurationArn?: string;
   ConfigurationRevision?: number;
   KafkaVersion?: string;
 }
 
 /** Information about a broker node. */
-export interface BrokerNodeInfo {
+export interface BrokerNodeInfo extends JsonObject {
   AttachedENIId?: string;
   BrokerId?: number;
   ClientSubnet?: string;
@@ -372,7 +290,7 @@ export interface BrokerNodeInfo {
 }
 
 /** Zookeeper node information. */
-export interface ZookeeperNodeInfo {
+export interface ZookeeperNodeInfo extends JsonObject {
   AttachedENIId?: string;
   ClientVpcIpAddress?: string;
   Endpoints?: string[];
@@ -381,7 +299,7 @@ export interface ZookeeperNodeInfo {
 }
 
 /** The node information object. */
-export interface NodeInfo {
+export interface NodeInfo extends JsonObject {
   AddedToClusterTime?: string;
   BrokerNodeInfo?: BrokerNodeInfo;
   InstanceType?: string;
@@ -391,36 +309,38 @@ export interface NodeInfo {
 }
 
 /** State information about the cluster. */
-export interface StateInfo {
+export interface StateInfo extends JsonObject {
   Code?: string;
   Message?: string;
 }
 
 /** Returns information about an error state of the cluster. */
-export interface ErrorInfo {
+export interface ErrorInfo extends JsonObject {
   ErrorCode?: string;
   ErrorString?: string;
 }
 
-/** Step taken during a cluster operation. */
-export interface ClusterOperationStepInfo {
-  StepStatus?: string;
-}
-
 /** One step of a cluster operation. */
-export interface ClusterOperationStep {
-  StepInfo?: ClusterOperationStepInfo;
+export interface ClusterOperationStep extends JsonObject {
+  StepInfo?: JsonObject;
   StepName?: string;
 }
 
 /** Description of the requester that calls the API operation. */
-export interface UserIdentity {
+export interface UserIdentity extends JsonObject {
   Type?: "AWSACCOUNT" | "AWSSERVICE";
   PrincipalId?: string;
 }
 
+/** EBS volume upgrade information for one broker. */
+export interface BrokerEBSVolumeInfo extends JsonObject {
+  KafkaBrokerNodeId: string;
+  ProvisionedThroughput?: ProvisionedThroughput;
+  VolumeSizeGB?: number;
+}
+
 /** Information about cluster attributes that can be updated via update APIs. */
-export interface MutableClusterInfo {
+export interface MutableClusterInfo extends JsonObject {
   BrokerEBSVolumeInfo?: BrokerEBSVolumeInfo[];
   ConfigurationInfo?: ConfigurationInfo;
   NumberOfBrokerNodes?: number;
@@ -435,15 +355,8 @@ export interface MutableClusterInfo {
   StorageMode?: StorageMode;
 }
 
-/** EBS volume upgrade information for one broker. */
-export interface BrokerEBSVolumeInfo {
-  KafkaBrokerNodeId: string;
-  ProvisionedThroughput?: ProvisionedThroughput;
-  VolumeSizeGB?: number;
-}
-
 /** Description of a VPC connection attached to a cluster operation. */
-export interface VpcConnectionInfo {
+export interface VpcConnectionInfo extends JsonObject {
   VpcConnectionArn?: string;
   Owner?: string;
   UserIdentity?: UserIdentity;
@@ -451,7 +364,7 @@ export interface VpcConnectionInfo {
 }
 
 /** Returns information about a cluster operation. */
-export interface ClusterOperationInfo {
+export interface ClusterOperationInfo extends JsonObject {
   ClientRequestId?: string;
   ClusterArn?: string;
   CreationTime?: Timestamp;
@@ -467,28 +380,15 @@ export interface ClusterOperationInfo {
 }
 
 /** Description of the VPC connection for serverless cluster operations. */
-export interface VpcConnectionInfoServerless {
+export interface VpcConnectionInfoServerless extends JsonObject {
   CreationTime?: Timestamp;
   Owner?: string;
   UserIdentity?: UserIdentity;
   VpcConnectionArn?: string;
 }
 
-/** Returns information about a provisioned cluster operation. */
-export interface ClusterOperationV2Provisioned {
-  OperationSteps?: ClusterOperationStep[];
-  SourceClusterInfo?: MutableClusterInfo;
-  TargetClusterInfo?: MutableClusterInfo;
-  VpcConnectionInfo?: VpcConnectionInfo;
-}
-
-/** Returns information about a serverless cluster operation. */
-export interface ClusterOperationV2Serverless {
-  VpcConnectionInfo?: VpcConnectionInfoServerless;
-}
-
 /** Returns information about a cluster operation (v2 API). */
-export interface ClusterOperationV2 {
+export interface ClusterOperationV2 extends JsonObject {
   ClusterArn?: string;
   ClusterType?: ClusterType;
   StartTime?: Timestamp;
@@ -497,12 +397,12 @@ export interface ClusterOperationV2 {
   OperationArn?: string;
   OperationState?: string;
   OperationType?: string;
-  Provisioned?: ClusterOperationV2Provisioned;
-  Serverless?: ClusterOperationV2Serverless;
+  Provisioned?: JsonObject;
+  Serverless?: JsonObject;
 }
 
 /** Summary of a cluster operation (v2 API). */
-export interface ClusterOperationV2Summary {
+export interface ClusterOperationV2Summary extends JsonObject {
   ClusterArn?: string;
   ClusterType?: ClusterType;
   StartTime?: Timestamp;
@@ -513,7 +413,7 @@ export interface ClusterOperationV2Summary {
 }
 
 /** Client VPC connection object. */
-export interface ClientVpcConnection {
+export interface ClientVpcConnection extends JsonObject {
   Authentication?: string;
   CreationTime?: Timestamp;
   State?: VpcConnectionState;
@@ -522,7 +422,7 @@ export interface ClientVpcConnection {
 }
 
 /** VPC connection object. */
-export interface VpcConnection {
+export interface VpcConnection extends JsonObject {
   VpcConnectionArn: string;
   TargetClusterArn: string;
   CreationTime?: Timestamp;
@@ -532,32 +432,32 @@ export interface VpcConnection {
 }
 
 /** Source Apache Kafka versions and compatible target versions. */
-export interface CompatibleKafkaVersion {
+export interface CompatibleKafkaVersion extends JsonObject {
   SourceVersion?: string;
   TargetVersions?: string[];
 }
 
 /** An Apache Kafka version with its lifecycle status. */
-export interface KafkaVersion {
+export interface KafkaVersion extends JsonObject {
   Version?: string;
   Status?: KafkaVersionStatus;
 }
 
 /** Error info for a scram secret associate/disassociate failure. */
-export interface UnprocessedScramSecret {
+export interface UnprocessedScramSecret extends JsonObject {
   ErrorCode?: string;
   ErrorMessage?: string;
   SecretArn?: string;
 }
 
 /** Information about a VPC configuration of a serverless cluster. */
-export interface VpcConfig {
+export interface VpcConfig extends JsonObject {
   SubnetIds: string[];
   SecurityGroupIds?: string[];
 }
 
 /** Provisioned cluster request payload. */
-export interface ProvisionedRequest {
+export interface ProvisionedRequest extends JsonObject {
   BrokerNodeGroupInfo: BrokerNodeGroupInfo;
   ClientAuthentication?: ClientAuthentication;
   ConfigurationInfo?: ConfigurationInfo;
@@ -571,20 +471,14 @@ export interface ProvisionedRequest {
 }
 
 /** Serverless cluster request payload. */
-export interface ServerlessRequest {
+export interface ServerlessRequest extends JsonObject {
   VpcConfigs: VpcConfig[];
-  ClientAuthentication?: ServerlessClientAuthentication;
+  ClientAuthentication?: JsonObject;
 }
 
 /** Information about a provisioned cluster. */
-export interface Provisioned {
+export interface Provisioned extends JsonObject {
   BrokerNodeGroupInfo: BrokerNodeGroupInfo;
-  CurrentBrokerSoftwareInfo?: BrokerSoftwareInfo;
-  ClientAuthentication?: ClientAuthentication;
-  EncryptionInfo?: EncryptionInfo;
-  EnhancedMonitoring?: EnhancedMonitoring;
-  OpenMonitoring?: OpenMonitoringInfo;
-  LoggingInfo?: LoggingInfo;
   NumberOfBrokerNodes: number;
   ZookeeperConnectString?: string;
   ZookeeperConnectStringTls?: string;
@@ -592,13 +486,12 @@ export interface Provisioned {
 }
 
 /** Information about a serverless cluster. */
-export interface Serverless {
+export interface Serverless extends JsonObject {
   VpcConfigs: VpcConfig[];
-  ClientAuthentication?: ServerlessClientAuthentication;
 }
 
 /** Returns information about a cluster (v2 API). */
-export interface Cluster {
+export interface Cluster extends JsonObject {
   ActiveOperationArn?: string;
   ClusterType?: ClusterType;
   ClusterArn?: string;
@@ -613,19 +506,15 @@ export interface Cluster {
 }
 
 /** Returns information about a cluster (v1 API). */
-export interface ClusterInfo {
+export interface ClusterInfo extends JsonObject {
   ActiveOperationArn?: string;
   BrokerNodeGroupInfo?: BrokerNodeGroupInfo;
   ClientAuthentication?: ClientAuthentication;
   ClusterArn?: string;
   ClusterName?: string;
   CreationTime?: Timestamp;
-  CurrentBrokerSoftwareInfo?: BrokerSoftwareInfo;
   CurrentVersion?: string;
-  EncryptionInfo?: EncryptionInfo;
   EnhancedMonitoring?: EnhancedMonitoring;
-  OpenMonitoring?: OpenMonitoring;
-  LoggingInfo?: LoggingInfo;
   NumberOfBrokerNodes?: number;
   State?: ClusterState;
   StateInfo?: StateInfo;
@@ -633,6 +522,124 @@ export interface ClusterInfo {
   ZookeeperConnectString?: string;
   ZookeeperConnectStringTls?: string;
   StorageMode?: StorageMode;
+}
+
+/**
+ * Wire definition of every OpenAPI operation, encoded as
+ * `"<METHOD> <path template>"` so the whole route table stays one compact
+ * literal that drives both {@link SDK_ENDPOINTS} and {@link KafkaClient.call}.
+ */
+const OPERATIONS = {
+  BatchAssociateScramSecret: "POST /v1/clusters/{clusterArn}/scram-secrets",
+  BatchDisassociateScramSecret: "PATCH /v1/clusters/{clusterArn}/scram-secrets",
+  ListScramSecrets: "GET /v1/clusters/{clusterArn}/scram-secrets",
+  CreateCluster: "POST /v1/clusters",
+  ListClusters: "GET /v1/clusters",
+  CreateClusterV2: "POST /api/v2/clusters",
+  ListClustersV2: "GET /api/v2/clusters",
+  CreateConfiguration: "POST /v1/configurations",
+  ListConfigurations: "GET /v1/configurations",
+  CreateVpcConnection: "POST /v1/vpc-connection",
+  DeleteCluster: "DELETE /v1/clusters/{clusterArn}",
+  DescribeCluster: "GET /v1/clusters/{clusterArn}",
+  DeleteClusterPolicy: "DELETE /v1/clusters/{clusterArn}/policy",
+  GetClusterPolicy: "GET /v1/clusters/{clusterArn}/policy",
+  PutClusterPolicy: "PUT /v1/clusters/{clusterArn}/policy",
+  DeleteConfiguration: "DELETE /v1/configurations/{arn}",
+  DescribeConfiguration: "GET /v1/configurations/{arn}",
+  UpdateConfiguration: "PUT /v1/configurations/{arn}",
+  DeleteVpcConnection: "DELETE /v1/vpc-connection/{arn}",
+  DescribeVpcConnection: "GET /v1/vpc-connection/{arn}",
+  DescribeClusterV2: "GET /api/v2/clusters/{clusterArn}",
+  DescribeClusterOperation: "GET /v1/operations/{clusterOperationArn}",
+  DescribeClusterOperationV2: "GET /api/v2/operations/{clusterOperationArn}",
+  DescribeConfigurationRevision: "GET /v1/configurations/{arn}/revisions/{revision}",
+  GetBootstrapBrokers: "GET /v1/clusters/{clusterArn}/bootstrap-brokers",
+  GetCompatibleKafkaVersions: "GET /v1/compatible-kafka-versions",
+  ListClusterOperations: "GET /v1/clusters/{clusterArn}/operations",
+  ListClusterOperationsV2: "GET /api/v2/clusters/{clusterArn}/operations",
+  ListConfigurationRevisions: "GET /v1/configurations/{arn}/revisions",
+  ListKafkaVersions: "GET /v1/kafka-versions",
+  ListNodes: "GET /v1/clusters/{clusterArn}/nodes",
+  ListTagsForResource: "GET /v1/tags/{resourceArn}",
+  TagResource: "POST /v1/tags/{resourceArn}",
+  ListClientVpcConnections: "GET /v1/clusters/{clusterArn}/client-vpc-connections",
+  ListVpcConnections: "GET /v1/vpc-connections",
+  RejectClientVpcConnection: "PUT /v1/clusters/{clusterArn}/client-vpc-connection",
+  RebootBroker: "PUT /v1/clusters/{clusterArn}/reboot-broker",
+  UntagResource: "DELETE /v1/tags/{resourceArn}#tagKeys",
+  UpdateBrokerCount: "PUT /v1/clusters/{clusterArn}/nodes/count",
+  UpdateBrokerType: "PUT /v1/clusters/{clusterArn}/nodes/type",
+  UpdateBrokerStorage: "PUT /v1/clusters/{clusterArn}/nodes/storage",
+  UpdateConnectivity: "PUT /v1/clusters/{clusterArn}/connectivity",
+  UpdateClusterConfiguration: "PUT /v1/clusters/{clusterArn}/configuration",
+  UpdateClusterKafkaVersion: "PUT /v1/clusters/{clusterArn}/version",
+  UpdateMonitoring: "PUT /v1/clusters/{clusterArn}/monitoring",
+  UpdateSecurity: "PATCH /v1/clusters/{clusterArn}/security",
+  UpdateStorage: "PUT /v1/clusters/{clusterArn}/storage",
+} as const;
+
+/** Identifier of one OpenAPI operation. */
+export type OperationId = keyof typeof OPERATIONS;
+
+/** Splits a compact operation definition into its method and path template. */
+function splitDef(def: string): [string, string] {
+  const at = def.indexOf(" ");
+  return [def.slice(0, at), def.slice(at + 1)];
+}
+
+/** Every operation of the OpenAPI document, in specification order. */
+export const OPERATION_IDS = Object.keys(OPERATIONS) as OperationId[];
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => {
+  const [method, path] = splitDef(OPERATIONS[operationId]);
+  return { method, path, operationId };
+});
+
+/** HTTP status codes worth retrying. */
+const RETRYABLE = [429, 500, 502, 503, 504];
+
+/** Encodes one path segment, refusing traversal values. */
+function encodeSegment(value: string | number | boolean): string {
+  const raw = String(value);
+  if (raw === "." || raw === "..") {
+    throw new Error(`Unsafe path segment: ${raw}`);
+  }
+  return encodeURIComponent(raw);
+}
+
+/** Parses a response body, tolerating empty and non-JSON payloads. */
+function parseBody(text: string): unknown {
+  if (!text.trim()) {
+    return {};
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+/** Extracts the API error code from a parsed error body. */
+function errorCode(body: unknown): string | undefined {
+  const message = body !== null && typeof body === "object" ? (body as JsonObject)["message"] : undefined;
+  return typeof message === "string" && message ? message : undefined;
+}
+
+/** Waits for the given number of milliseconds. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Backoff delay of one retry, honouring a server supplied Retry-After. */
+function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : baseDelayMs * (attempt + 1);
 }
 
 /** Request body of BatchAssociateScramSecret. */
@@ -1008,124 +1015,6 @@ export interface UpdateStorageInput extends JsonObject {
 
 /** Result of an operation whose response carries no body. */
 export type EmptyResult = JsonObject;
-
-/**
- * Wire definition of every OpenAPI operation, encoded as
- * `"<METHOD> <path template>"` so the whole route table stays one compact
- * literal that drives both {@link SDK_ENDPOINTS} and {@link KafkaClient.call}.
- */
-const OPERATIONS = {
-  BatchAssociateScramSecret: "POST /v1/clusters/{clusterArn}/scram-secrets",
-  BatchDisassociateScramSecret: "PATCH /v1/clusters/{clusterArn}/scram-secrets",
-  ListScramSecrets: "GET /v1/clusters/{clusterArn}/scram-secrets",
-  CreateCluster: "POST /v1/clusters",
-  ListClusters: "GET /v1/clusters",
-  CreateClusterV2: "POST /api/v2/clusters",
-  ListClustersV2: "GET /api/v2/clusters",
-  CreateConfiguration: "POST /v1/configurations",
-  ListConfigurations: "GET /v1/configurations",
-  CreateVpcConnection: "POST /v1/vpc-connection",
-  DeleteCluster: "DELETE /v1/clusters/{clusterArn}",
-  DescribeCluster: "GET /v1/clusters/{clusterArn}",
-  DeleteClusterPolicy: "DELETE /v1/clusters/{clusterArn}/policy",
-  GetClusterPolicy: "GET /v1/clusters/{clusterArn}/policy",
-  PutClusterPolicy: "PUT /v1/clusters/{clusterArn}/policy",
-  DeleteConfiguration: "DELETE /v1/configurations/{arn}",
-  DescribeConfiguration: "GET /v1/configurations/{arn}",
-  UpdateConfiguration: "PUT /v1/configurations/{arn}",
-  DeleteVpcConnection: "DELETE /v1/vpc-connection/{arn}",
-  DescribeVpcConnection: "GET /v1/vpc-connection/{arn}",
-  DescribeClusterV2: "GET /api/v2/clusters/{clusterArn}",
-  DescribeClusterOperation: "GET /v1/operations/{clusterOperationArn}",
-  DescribeClusterOperationV2: "GET /api/v2/operations/{clusterOperationArn}",
-  DescribeConfigurationRevision: "GET /v1/configurations/{arn}/revisions/{revision}",
-  GetBootstrapBrokers: "GET /v1/clusters/{clusterArn}/bootstrap-brokers",
-  GetCompatibleKafkaVersions: "GET /v1/compatible-kafka-versions",
-  ListClusterOperations: "GET /v1/clusters/{clusterArn}/operations",
-  ListClusterOperationsV2: "GET /api/v2/clusters/{clusterArn}/operations",
-  ListConfigurationRevisions: "GET /v1/configurations/{arn}/revisions",
-  ListKafkaVersions: "GET /v1/kafka-versions",
-  ListNodes: "GET /v1/clusters/{clusterArn}/nodes",
-  ListTagsForResource: "GET /v1/tags/{resourceArn}",
-  TagResource: "POST /v1/tags/{resourceArn}",
-  ListClientVpcConnections: "GET /v1/clusters/{clusterArn}/client-vpc-connections",
-  ListVpcConnections: "GET /v1/vpc-connections",
-  RejectClientVpcConnection: "PUT /v1/clusters/{clusterArn}/client-vpc-connection",
-  RebootBroker: "PUT /v1/clusters/{clusterArn}/reboot-broker",
-  UntagResource: "DELETE /v1/tags/{resourceArn}#tagKeys",
-  UpdateBrokerCount: "PUT /v1/clusters/{clusterArn}/nodes/count",
-  UpdateBrokerType: "PUT /v1/clusters/{clusterArn}/nodes/type",
-  UpdateBrokerStorage: "PUT /v1/clusters/{clusterArn}/nodes/storage",
-  UpdateConnectivity: "PUT /v1/clusters/{clusterArn}/connectivity",
-  UpdateClusterConfiguration: "PUT /v1/clusters/{clusterArn}/configuration",
-  UpdateClusterKafkaVersion: "PUT /v1/clusters/{clusterArn}/version",
-  UpdateMonitoring: "PUT /v1/clusters/{clusterArn}/monitoring",
-  UpdateSecurity: "PATCH /v1/clusters/{clusterArn}/security",
-  UpdateStorage: "PUT /v1/clusters/{clusterArn}/storage",
-} as const;
-
-/** Identifier of one OpenAPI operation. */
-export type OperationId = keyof typeof OPERATIONS;
-
-/** Splits a compact operation definition into its method and path template. */
-function splitDef(def: string): [string, string] {
-  const at = def.indexOf(" ");
-  return [def.slice(0, at), def.slice(at + 1)];
-}
-
-/** Every operation of the OpenAPI document, in specification order. */
-export const OPERATION_IDS = Object.keys(OPERATIONS) as OperationId[];
-
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => {
-  const [method, path] = splitDef(OPERATIONS[operationId]);
-  return { method, path, operationId };
-});
-
-/** HTTP status codes worth retrying. */
-const RETRYABLE = [429, 500, 502, 503, 504];
-
-/** Encodes one path segment, refusing traversal values. */
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (raw === "." || raw === "..") {
-    throw new Error(`Unsafe path segment: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-/** Parses a response body, tolerating empty and non-JSON payloads. */
-function parseBody(text: string): unknown {
-  if (!text.trim()) {
-    return {};
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-/** Extracts the API error code from a parsed error body. */
-function errorCode(body: unknown): string | undefined {
-  const message = body !== null && typeof body === "object" ? (body as JsonObject)["message"] : undefined;
-  return typeof message === "string" && message ? message : undefined;
-}
-
-/** Waits for the given number of milliseconds. */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** Backoff delay of one retry, honouring a server supplied Retry-After. */
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  return Number.isFinite(seconds) && seconds > 0
-    ? Math.min(seconds * 1000, 2000)
-    : baseDelayMs * (attempt + 1);
-}
 
 /**
  * Client for Amazon Managed Streaming for Apache Kafka.
