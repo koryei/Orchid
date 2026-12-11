@@ -60,6 +60,21 @@ export {
 } from "./client.js";
 
 export {
+  SingleFlightTokenSource,
+  type SingleFlightTokenOptions,
+  type TokenSource,
+} from "./auth.js";
+
+export {
+  createResilientClient,
+  createResilientFetch,
+  parseRetryAfter,
+  type ResilientClientOptions,
+  type ResilientFetchOptions,
+  type RetryInfo,
+} from "./resilient.js";
+
+export {
   MCP_TOOLS,
   CertificatesCreateOrUpdateInput,
   CertificatesDeleteInput,
