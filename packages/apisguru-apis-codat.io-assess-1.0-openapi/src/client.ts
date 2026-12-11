@@ -12,37 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/companies/{companyId}/reports/enhancedBalanceSheet/accounts", operationId: "get-accounts-for-enhanced-balance-sheet" },
-  { method: "GET", path: "/companies/{companyId}/reports/enhancedCashFlow/transactions", operationId: "get-enhanced-cash-flow-transactions" },
-  { method: "GET", path: "/companies/{companyId}/reports/enhancedInvoices", operationId: "get-enhanced-invoices-report" },
-  { method: "GET", path: "/companies/{companyId}/reports/enhancedProfitAndLoss/accounts", operationId: "get-accounts-for-enhanced-profit-and-loss" },
-  { method: "GET", path: "/data/assess/accounts/categories", operationId: "list-available-account-categories" },
-  { method: "GET", path: "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/details", operationId: "get-data-integrity-details" },
-  { method: "GET", path: "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/status", operationId: "get-data-integrity-status" },
-  { method: "GET", path: "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/summaries", operationId: "get-data-integrity-summaries" },
-  { method: "GET", path: "/data/companies/{companyId}/assess/excel", operationId: "get-excel-report-generation-status" },
-  { method: "POST", path: "/data/companies/{companyId}/assess/excel", operationId: "generate-excel-report" },
-  { method: "GET", path: "/data/companies/{companyId}/assess/excel/download", operationId: "get-excel-report" },
-  { method: "POST", path: "/data/companies/{companyId}/assess/excel/download", operationId: "download-excel-report" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/accountingMetrics/marketing", operationId: "get-accounting-marketing-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories", operationId: "list-accounts-categories" },
-  { method: "PATCH", path: "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories", operationId: "update-accounts-categories" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories", operationId: "get-account-category" },
-  { method: "PATCH", path: "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories", operationId: "update-account-category" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/customerRetention", operationId: "get-commerce-customer-retention-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/lifetimeValue", operationId: "get-commerce-lifetime-value-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/orders", operationId: "get-commerce-orders-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/refunds", operationId: "get-commerce-refunds-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/revenue", operationId: "get-commerce-revenue-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/enhancedBalanceSheet", operationId: "get-enhanced-balance-sheet" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/enhancedProfitAndLoss", operationId: "get-enhanced-profit-and-loss" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/financialMetrics", operationId: "get-enhanced-financial-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/mrr", operationId: "get-recurring-revenue-metrics" },
-  { method: "GET", path: "/data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/process", operationId: "request-recurring-revenue-metrics" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -417,21 +386,83 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.codat.io";
-const RETRYABLE_STATUS = new Set<number>([408, 429, 502, 503, 504]);
+const RETRYABLE = [408, 429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const reports = "/companies/{companyId}/reports";
+const data = "/data/companies/{companyId}/assess";
+const integrity = `${data}/dataTypes/{dataType}/dataIntegrity`;
+const excel = `${data}/excel`;
+const assess = `/data/companies/{companyId}/connections/{connectionId}/assess`;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+/** Every path template of the API, declared exactly once. */
+const R = [
+  `${reports}/enhancedBalanceSheet/accounts`,
+  `${reports}/enhancedCashFlow/transactions`,
+  `${reports}/enhancedInvoices`,
+  `${reports}/enhancedProfitAndLoss/accounts`,
+  "/data/assess/accounts/categories",
+  `${integrity}/details`,
+  `${integrity}/status`,
+  `${integrity}/summaries`,
+  excel,
+  `${excel}/download`,
+  `${assess}/accountingMetrics/marketing`,
+  `${assess}/accounts/categories`,
+  `${assess}/accounts/{accountId}/categories`,
+  `${assess}/commerceMetrics/customerRetention`,
+  `${assess}/commerceMetrics/lifetimeValue`,
+  `${assess}/commerceMetrics/orders`,
+  `${assess}/commerceMetrics/refunds`,
+  `${assess}/commerceMetrics/revenue`,
+  `${assess}/enhancedBalanceSheet`,
+  `${assess}/enhancedProfitAndLoss`,
+  `${assess}/financialMetrics`,
+  `${assess}/subscriptions/mrr`,
+  `${assess}/subscriptions/process`,
+];
+
+/**
+ * `[HTTP method, path index, SDK method]` for every operation of the document.
+ * The OpenAPI `operationId` is the kebab-case form of the SDK method name.
+ */
+const OPS: readonly (readonly [string, number, string])[] = [
+  ["GET", 0, "getAccountsForEnhancedBalanceSheet"],
+  ["GET", 1, "getEnhancedCashFlowTransactions"],
+  ["GET", 2, "getEnhancedInvoicesReport"],
+  ["GET", 3, "getAccountsForEnhancedProfitAndLoss"],
+  ["GET", 4, "listAvailableAccountCategories"],
+  ["GET", 5, "getDataIntegrityDetails"],
+  ["GET", 6, "getDataIntegrityStatus"],
+  ["GET", 7, "getDataIntegritySummaries"],
+  ["GET", 8, "getExcelReportGenerationStatus"],
+  ["POST", 8, "generateExcelReport"],
+  ["GET", 9, "getExcelReport"],
+  ["POST", 9, "downloadExcelReport"],
+  ["GET", 10, "getAccountingMarketingMetrics"],
+  ["GET", 11, "listAccountsCategories"],
+  ["PATCH", 11, "updateAccountsCategories"],
+  ["GET", 12, "getAccountCategory"],
+  ["PATCH", 12, "updateAccountCategory"],
+  ["GET", 13, "getCommerceCustomerRetentionMetrics"],
+  ["GET", 14, "getCommerceLifetimeValueMetrics"],
+  ["GET", 15, "getCommerceOrdersMetrics"],
+  ["GET", 16, "getCommerceRefundsMetrics"],
+  ["GET", 17, "getCommerceRevenueMetrics"],
+  ["GET", 18, "getEnhancedBalanceSheet"],
+  ["GET", 19, "getEnhancedProfitAndLoss"],
+  ["GET", 20, "getEnhancedFinancialMetrics"],
+  ["GET", 21, "getRecurringRevenueMetrics"],
+  ["GET", 22, "requestRecurringRevenueMetrics"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, route, name]) => ({
+  method,
+  path: R[route] ?? "",
+  operationId: name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`),
+}));
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function fillPath(template: string, values: Record<string, string>): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
@@ -442,6 +473,8 @@ function fillPath(template: string, values: Record<string, string>): string {
     return encodeURIComponent(value);
   });
 }
+
+const NONE: Record<string, never> = {};
 
 /**
  * Typed client for the Codat Assess API.
@@ -456,34 +489,32 @@ function fillPath(template: string, values: Record<string, string>): string {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly H: Readonly<Record<string, string>>;
+  private readonly T: number;
+  private readonly N: number;
+  private readonly D: number;
+  private readonly F: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? (options.apiKey ? { Authorization: options.apiKey } : {});
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? "https://api.codat.io";
+    this.H = options.headers ?? (options.apiKey ? { Authorization: options.apiKey } : {});
+    this.T = options.timeoutMs ?? 15_000;
+    this.N = options.maxRetries ?? 2;
+    this.D = options.baseDelayMs ?? 50;
+    this.F = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, params?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(params ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -497,8 +528,7 @@ export class OrchidClient {
     params: DateRangeQuery,
     options: RequestOptions = {}
   ): Promise<EnhancedReport> {
-    const path = fillPath("/companies/{companyId}/reports/enhancedBalanceSheet/accounts", { companyId });
-    return this.request<EnhancedReport>("GET", path, params, options);
+    return this.call<EnhancedReport>(0, { companyId }, params, options);
   }
 
   /** `GET /companies/{companyId}/reports/enhancedCashFlow/transactions` */
@@ -507,8 +537,7 @@ export class OrchidClient {
     params: PagingQuery,
     options: RequestOptions = {}
   ): Promise<EnhancedCashFlowTransactions> {
-    const path = fillPath("/companies/{companyId}/reports/enhancedCashFlow/transactions", { companyId });
-    return this.request<EnhancedCashFlowTransactions>("GET", path, params, options);
+    return this.call<EnhancedCashFlowTransactions>(1, { companyId }, params, options);
   }
 
   /** `GET /companies/{companyId}/reports/enhancedInvoices` */
@@ -517,8 +546,7 @@ export class OrchidClient {
     params: PagingQuery,
     options: RequestOptions = {}
   ): Promise<EnhancedInvoicesReport> {
-    const path = fillPath("/companies/{companyId}/reports/enhancedInvoices", { companyId });
-    return this.request<EnhancedInvoicesReport>("GET", path, params, options);
+    return this.call<EnhancedInvoicesReport>(2, { companyId }, params, options);
   }
 
   /** `GET /companies/{companyId}/reports/enhancedProfitAndLoss/accounts` */
@@ -527,13 +555,12 @@ export class OrchidClient {
     params: DateRangeQuery,
     options: RequestOptions = {}
   ): Promise<EnhancedReport> {
-    const path = fillPath("/companies/{companyId}/reports/enhancedProfitAndLoss/accounts", { companyId });
-    return this.request<EnhancedReport>("GET", path, params, options);
+    return this.call<EnhancedReport>(3, { companyId }, params, options);
   }
 
   /** `GET /data/assess/accounts/categories` */
   listAvailableAccountCategories(options: RequestOptions = {}): Promise<Categories> {
-    return this.request<Categories>("GET", "/data/assess/accounts/categories", {}, options);
+    return this.call<Categories>(4, NONE, NONE, options);
   }
 
   /** `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/details` */
@@ -543,11 +570,7 @@ export class OrchidClient {
     params: OrderedPagingQuery,
     options: RequestOptions = {}
   ): Promise<Details> {
-    const path = fillPath(
-      "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/details",
-      { companyId, dataType }
-    );
-    return this.request<Details>("GET", path, params, options);
+    return this.call<Details>(5, { companyId, dataType }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/status` */
@@ -556,11 +579,7 @@ export class OrchidClient {
     dataType: DataIntegrityDataType,
     options: RequestOptions = {}
   ): Promise<Status> {
-    const path = fillPath(
-      "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/status",
-      { companyId, dataType }
-    );
-    return this.request<Status>("GET", path, {}, options);
+    return this.call<Status>(6, { companyId, dataType }, NONE, options);
   }
 
   /** `GET /data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/summaries` */
@@ -570,11 +589,7 @@ export class OrchidClient {
     params: { query?: string } = {},
     options: RequestOptions = {}
   ): Promise<Summaries> {
-    const path = fillPath(
-      "/data/companies/{companyId}/assess/dataTypes/{dataType}/dataIntegrity/summaries",
-      { companyId, dataType }
-    );
-    return this.request<Summaries>("GET", path, params, options);
+    return this.call<Summaries>(7, { companyId, dataType }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/assess/excel` */
@@ -583,8 +598,7 @@ export class OrchidClient {
     params: ExcelQuery,
     options: RequestOptions = {}
   ): Promise<ExcelStatus> {
-    const path = fillPath("/data/companies/{companyId}/assess/excel", { companyId });
-    return this.request<ExcelStatus>("GET", path, params, options);
+    return this.call<ExcelStatus>(8, { companyId }, params, options);
   }
 
   /** `POST /data/companies/{companyId}/assess/excel` */
@@ -593,20 +607,25 @@ export class OrchidClient {
     params: ExcelQuery,
     options: RequestOptions = {}
   ): Promise<ExcelStatus> {
-    const path = fillPath("/data/companies/{companyId}/assess/excel", { companyId });
-    return this.request<ExcelStatus>("POST", path, params, options);
+    return this.call<ExcelStatus>(8, { companyId }, params, options, undefined, "POST");
   }
 
   /** `GET /data/companies/{companyId}/assess/excel/download` */
-  getExcelReport(companyId: string, params: ExcelQuery, options: RequestOptions = {}): Promise<Uint8Array> {
-    const path = fillPath("/data/companies/{companyId}/assess/excel/download", { companyId });
-    return this.requestBinary("GET", path, params, options);
+  getExcelReport(
+    companyId: string,
+    params: ExcelQuery,
+    options: RequestOptions = {}
+  ): Promise<Uint8Array> {
+    return this.bin(9, { companyId }, params, options);
   }
 
   /** `POST /data/companies/{companyId}/assess/excel/download` */
-  downloadExcelReport(companyId: string, params: ExcelQuery, options: RequestOptions = {}): Promise<Uint8Array> {
-    const path = fillPath("/data/companies/{companyId}/assess/excel/download", { companyId });
-    return this.requestBinary("POST", path, params, options);
+  downloadExcelReport(
+    companyId: string,
+    params: ExcelQuery,
+    options: RequestOptions = {}
+  ): Promise<Uint8Array> {
+    return this.bin(9, { companyId }, params, options, "POST");
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/accountingMetrics/marketing` */
@@ -616,11 +635,7 @@ export class OrchidClient {
     params: MarketingQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/accountingMetrics/marketing",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(10, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories` */
@@ -630,11 +645,7 @@ export class OrchidClient {
     params: OrderedPagingQuery,
     options: RequestOptions = {}
   ): Promise<CategorisedAccounts> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories",
-      { companyId, connectionId }
-    );
-    return this.request<CategorisedAccounts>("GET", path, params, options);
+    return this.call<CategorisedAccounts>(11, { companyId, connectionId }, params, options);
   }
 
   /** `PATCH /data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories` */
@@ -644,11 +655,14 @@ export class OrchidClient {
     body: ConfirmCategories,
     options: RequestOptions = {}
   ): Promise<CategorisedAccount[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/categories",
-      { companyId, connectionId }
+    return this.call<CategorisedAccount[]>(
+      11,
+      { companyId, connectionId },
+      NONE,
+      options,
+      body,
+      "PATCH"
     );
-    return this.request<CategorisedAccount[]>("PATCH", path, {}, options, body);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories` */
@@ -658,11 +672,7 @@ export class OrchidClient {
     accountId: string,
     options: RequestOptions = {}
   ): Promise<CategorisedAccount> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories",
-      { companyId, connectionId, accountId }
-    );
-    return this.request<CategorisedAccount>("GET", path, {}, options);
+    return this.call<CategorisedAccount>(12, { companyId, connectionId, accountId }, NONE, options);
   }
 
   /** `PATCH /data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories` */
@@ -673,11 +683,14 @@ export class OrchidClient {
     body: ConfirmCategory,
     options: RequestOptions = {}
   ): Promise<CategorisedAccount> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/accounts/{accountId}/categories",
-      { companyId, connectionId, accountId }
+    return this.call<CategorisedAccount>(
+      12,
+      { companyId, connectionId, accountId },
+      NONE,
+      options,
+      body,
+      "PATCH"
     );
-    return this.request<CategorisedAccount>("PATCH", path, {}, options, body);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/customerRetention` */
@@ -687,11 +700,7 @@ export class OrchidClient {
     params: PeriodQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/customerRetention",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(13, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/lifetimeValue` */
@@ -701,11 +710,7 @@ export class OrchidClient {
     params: PeriodQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/lifetimeValue",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(14, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/orders` */
@@ -715,11 +720,7 @@ export class OrchidClient {
     params: PeriodQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/orders",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(15, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/refunds` */
@@ -729,11 +730,7 @@ export class OrchidClient {
     params: PeriodQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/refunds",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(16, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/revenue` */
@@ -743,11 +740,7 @@ export class OrchidClient {
     params: PeriodQuery,
     options: RequestOptions = {}
   ): Promise<Report[]> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/commerceMetrics/revenue",
-      { companyId, connectionId }
-    );
-    return this.request<Report[]>("GET", path, params, options);
+    return this.call<Report[]>(17, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/enhancedBalanceSheet` */
@@ -757,11 +750,7 @@ export class OrchidClient {
     params: DisplayRangeQuery,
     options: RequestOptions = {}
   ): Promise<Report> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/enhancedBalanceSheet",
-      { companyId, connectionId }
-    );
-    return this.request<Report>("GET", path, params, options);
+    return this.call<Report>(18, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/enhancedProfitAndLoss` */
@@ -771,11 +760,7 @@ export class OrchidClient {
     params: DisplayRangeQuery,
     options: RequestOptions = {}
   ): Promise<Report> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/enhancedProfitAndLoss",
-      { companyId, connectionId }
-    );
-    return this.request<Report>("GET", path, params, options);
+    return this.call<Report>(19, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/financialMetrics` */
@@ -785,11 +770,7 @@ export class OrchidClient {
     params: FinancialMetricsQuery,
     options: RequestOptions = {}
   ): Promise<FinancialMetrics> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/financialMetrics",
-      { companyId, connectionId }
-    );
-    return this.request<FinancialMetrics>("GET", path, params, options);
+    return this.call<FinancialMetrics>(20, { companyId, connectionId }, params, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/mrr` */
@@ -798,11 +779,7 @@ export class OrchidClient {
     connectionId: string,
     options: RequestOptions = {}
   ): Promise<Report> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/mrr",
-      { companyId, connectionId }
-    );
-    return this.request<Report>("GET", path, {}, options);
+    return this.call<Report>(21, { companyId, connectionId }, NONE, options);
   }
 
   /** `GET /data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/process` */
@@ -811,70 +788,72 @@ export class OrchidClient {
     connectionId: string,
     options: RequestOptions = {}
   ): Promise<Report> {
-    const path = fillPath(
-      "/data/companies/{companyId}/connections/{connectionId}/assess/subscriptions/process",
-      { companyId, connectionId }
-    );
-    return this.request<Report>("GET", path, {}, options);
+    return this.call<Report>(22, { companyId, connectionId }, NONE, options);
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
+  private call<T>(
+    route: number,
+    path: Record<string, string>,
+    params: Record<string, QueryValue>,
     options: RequestOptions,
-    body?: unknown
+    body?: unknown,
+    method = "GET"
   ): Promise<T> {
-    const response = await this.send(method, path, query, options, body);
-    const text = await response.text();
-    if (text.length === 0) {
-      return undefined as T;
-    }
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      throw new ApiError("Malformed JSON response", response.status, text);
-    }
+    const resolved = fillPath(R[route] ?? "", path);
+    return this.send(method, resolved, params, options, body).then(async (response) => {
+      const text = await response.text();
+      if (text.length === 0) {
+        return undefined as T;
+      }
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        throw new ApiError("Malformed JSON response", response.status, text);
+      }
+    });
   }
 
-  private async requestBinary(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions
+  private bin(
+    route: number,
+    path: Record<string, string>,
+    params: Record<string, QueryValue>,
+    options: RequestOptions,
+    method = "GET"
   ): Promise<Uint8Array> {
-    const response = await this.send(method, path, query, options);
-    return new Uint8Array(await response.arrayBuffer());
+    const resolved = fillPath(R[route] ?? "", path);
+    return this.send(method, resolved, params, options).then(
+      async (response): Promise<Uint8Array> => new Uint8Array(await response.arrayBuffer())
+    );
   }
 
   private async send(
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
+    resolved: string,
+    params: Record<string, QueryValue>,
     options: RequestOptions,
     body?: unknown
   ): Promise<Response> {
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    const url = this.buildUrl(resolved, params);
+    for (let attempt = 0; ; attempt += 1) {
+      const headers: Record<string, string> = { Accept: "application/json", ...this.H };
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const value of Object.values(headers)) {
+          if (/[\r\n]/.test(value)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
         }
-        headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = {
+          method,
+          headers,
+          signal: options.signal
+            ? AbortSignal.any([options.signal, AbortSignal.timeout(this.T)])
+            : AbortSignal.timeout(this.T),
+        };
         if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
+          headers["Content-Type"] = "application/json";
           init.body = JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, init);
+        const response = await this.F(url, init);
         if (response.ok) {
           return response;
         }
@@ -885,39 +864,23 @@ export class OrchidClient {
         } catch {
           parsed = text;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        if (RETRYABLE.includes(response.status) && attempt < this.N) {
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.D * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${resolved}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.N) {
+          await sleep(this.D * (attempt + 1));
           continue;
         }
         throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
