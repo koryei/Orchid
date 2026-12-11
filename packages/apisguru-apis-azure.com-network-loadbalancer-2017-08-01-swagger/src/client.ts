@@ -26,109 +26,37 @@ const INBOUND_NAT_RULES = `${LOAD_BALANCER}/inboundNatRules`;
 const LOAD_BALANCING_RULES = `${LOAD_BALANCER}/loadBalancingRules`;
 const PROBES = `${LOAD_BALANCER}/probes`;
 
-/** Metadata of one API operation: HTTP verb, path template and spec operation id. */
-interface Operation {
-  readonly method: string;
-  readonly template: string;
-  readonly operationId: string;
-}
+/** One route row: `[HTTP verb, path template]`. The row key is the operation id. */
+type Route = readonly [method: string, template: string];
 
 /**
  * Single source of truth for the SDK: every entry becomes one `SDK_ENDPOINTS`
  * record and one typed method of {@link OrchidClient}.
  */
-const OPERATIONS = {
-  listAllLoadBalancers: {
-    method: "GET",
-    template: SUBSCRIPTION_LOAD_BALANCERS,
-    operationId: "LoadBalancers_ListAll",
-  },
-  listLoadBalancers: { method: "GET", template: LOAD_BALANCERS, operationId: "LoadBalancers_List" },
-  deleteLoadBalancer: {
-    method: "DELETE",
-    template: LOAD_BALANCER,
-    operationId: "LoadBalancers_Delete",
-  },
-  getLoadBalancer: { method: "GET", template: LOAD_BALANCER, operationId: "LoadBalancers_Get" },
-  createOrUpdateLoadBalancer: {
-    method: "PUT",
-    template: LOAD_BALANCER,
-    operationId: "LoadBalancers_CreateOrUpdate",
-  },
-  listBackendAddressPools: {
-    method: "GET",
-    template: BACKEND_POOLS,
-    operationId: "LoadBalancerBackendAddressPools_List",
-  },
-  getBackendAddressPool: {
-    method: "GET",
-    template: `${BACKEND_POOLS}/{backendAddressPoolName}`,
-    operationId: "LoadBalancerBackendAddressPools_Get",
-  },
-  listFrontendIPConfigurations: {
-    method: "GET",
-    template: FRONTEND_CONFIGURATIONS,
-    operationId: "LoadBalancerFrontendIPConfigurations_List",
-  },
-  getFrontendIPConfiguration: {
-    method: "GET",
-    template: `${FRONTEND_CONFIGURATIONS}/{frontendIPConfigurationName}`,
-    operationId: "LoadBalancerFrontendIPConfigurations_Get",
-  },
-  listInboundNatRules: {
-    method: "GET",
-    template: INBOUND_NAT_RULES,
-    operationId: "InboundNatRules_List",
-  },
-  deleteInboundNatRule: {
-    method: "DELETE",
-    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
-    operationId: "InboundNatRules_Delete",
-  },
-  getInboundNatRule: {
-    method: "GET",
-    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
-    operationId: "InboundNatRules_Get",
-  },
-  createOrUpdateInboundNatRule: {
-    method: "PUT",
-    template: `${INBOUND_NAT_RULES}/{inboundNatRuleName}`,
-    operationId: "InboundNatRules_CreateOrUpdate",
-  },
-  listLoadBalancingRules: {
-    method: "GET",
-    template: LOAD_BALANCING_RULES,
-    operationId: "LoadBalancerLoadBalancingRules_List",
-  },
-  getLoadBalancingRule: {
-    method: "GET",
-    template: `${LOAD_BALANCING_RULES}/{loadBalancingRuleName}`,
-    operationId: "LoadBalancerLoadBalancingRules_Get",
-  },
-  listLoadBalancerNetworkInterfaces: {
-    method: "GET",
-    template: `${LOAD_BALANCER}/networkInterfaces`,
-    operationId: "LoadBalancerNetworkInterfaces_List",
-  },
-  listLoadBalancerProbes: {
-    method: "GET",
-    template: PROBES,
-    operationId: "LoadBalancerProbes_List",
-  },
-  getLoadBalancerProbe: {
-    method: "GET",
-    template: `${PROBES}/{probeName}`,
-    operationId: "LoadBalancerProbes_Get",
-  },
-} satisfies Record<string, Operation>;
+const OPERATIONS: Record<string, Route> = {
+  listAllLoadBalancers: ["GET", SUBSCRIPTION_LOAD_BALANCERS],
+  listLoadBalancers: ["GET", LOAD_BALANCERS],
+  deleteLoadBalancer: ["DELETE", LOAD_BALANCER],
+  getLoadBalancer: ["GET", LOAD_BALANCER],
+  createOrUpdateLoadBalancer: ["PUT", LOAD_BALANCER],
+  listBackendAddressPools: ["GET", BACKEND_POOLS],
+  getBackendAddressPool: ["GET", `${BACKEND_POOLS}/{backendAddressPoolName}`],
+  listFrontendIPConfigurations: ["GET", FRONTEND_CONFIGURATIONS],
+  getFrontendIPConfiguration: ["GET", `${FRONTEND_CONFIGURATIONS}/{frontendIPConfigurationName}`],
+  listInboundNatRules: ["GET", INBOUND_NAT_RULES],
+  deleteInboundNatRule: ["DELETE", `${INBOUND_NAT_RULES}/{inboundNatRuleName}`],
+  getInboundNatRule: ["GET", `${INBOUND_NAT_RULES}/{inboundNatRuleName}`],
+  createOrUpdateInboundNatRule: ["PUT", `${INBOUND_NAT_RULES}/{inboundNatRuleName}`],
+  listLoadBalancingRules: ["GET", LOAD_BALANCING_RULES],
+  getLoadBalancingRule: ["GET", `${LOAD_BALANCING_RULES}/{loadBalancingRuleName}`],
+  listLoadBalancerNetworkInterfaces: ["GET", `${LOAD_BALANCER}/networkInterfaces`],
+  listLoadBalancerProbes: ["GET", PROBES],
+  getLoadBalancerProbe: ["GET", `${PROBES}/{probeName}`],
+};
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(OPERATIONS).map(
-  (operation) => ({
-    method: operation.method,
-    path: operation.template,
-    operationId: operation.operationId,
-  })
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(OPERATIONS).map(
+  ([operationId, [method, path]]) => ({ method, path, operationId })
 );
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -422,8 +350,6 @@ interface ScopedOptions extends SubscriptionOptions {
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  name = "ApiError";
-
   constructor(
     message: string,
     readonly status: number,
@@ -435,14 +361,10 @@ export class ApiError extends Error {
 }
 
 /** Error thrown when a single HTTP attempt exceeds the configured timeout. */
-export class TimeoutError extends Error {
-  name = "TimeoutError";
-}
+export class TimeoutError extends Error {}
 
 /** Error thrown when input could escape the API origin or smuggle unsafe data. */
-export class SecurityError extends Error {
-  name = "SecurityError";
-}
+export class SecurityError extends Error {}
 
 /** Typed operation surface of {@link OrchidClient}, one method per OpenAPI operation. */
 export interface OrchidClient {
@@ -474,19 +396,16 @@ export interface OrchidClient {
   getLoadBalancerProbe(options: ChildResourceOptions): Promise<Probe>;
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const RETRYABLE = new Set<number>([429, 502, 503, 504]);
-const MAX_RETRY_DELAY_MS = 2_000;
-const REDACTED = "[REDACTED]";
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const RETRYABLE = [429, 502, 503, 504];
+const MAX_RETRY_DELAY_MS = 2000;
+const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const CRLF = /[\r\n\u0000]/;
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const PLACEHOLDER = /\{([^}]+)\}/g;
 
 function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME.test(name)) {
+  if (CRLF.test(name) || /[\s;,"]/.test(name)) {
     throw new SecurityError(`Invalid header name: ${name.slice(0, 32)}`);
   }
   return name;
@@ -499,18 +418,11 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function validateToken(token: string): string {
-  if (token.length > 8_192) {
-    throw new SecurityError("Bearer token exceeds the maximum length");
-  }
-  return sanitizeHeaderValue(token);
-}
-
 function redact(text: string, secret: string | undefined): string {
   if (secret === undefined || secret.length < 8) {
     return text;
   }
-  return text.replaceAll(secret, REDACTED);
+  return text.replaceAll(secret, "[REDACTED]");
 }
 
 function normalizeBaseUrl(input: string): URL {
@@ -524,10 +436,10 @@ function normalizeBaseUrl(input: string): URL {
     throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
   }
   if (url.username.length > 0 || url.password.length > 0) {
-    throw new SecurityError("Base URL must not embed credentials");
+    throw new SecurityError("Base URL has credentials");
   }
   if (url.search.length > 0 || url.hash.length > 0) {
-    throw new SecurityError("Base URL must not contain a query or fragment");
+    throw new SecurityError("Base URL must not contain a query");
   }
   return url;
 }
@@ -540,15 +452,11 @@ function assertSafeJson(value: unknown, depth = 0): void {
     return;
   }
   for (const [key, child] of Object.entries(value)) {
-    if (UNSAFE_KEYS.has(key)) {
+    if (UNSAFE.has(key)) {
       throw new SecurityError(`Prototype pollution vector rejected: ${key}`);
     }
     assertSafeJson(child, depth + 1);
   }
-}
-
-function safeReviver(key: string, value: unknown): unknown {
-  return UNSAFE_KEYS.has(key) ? undefined : value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -562,7 +470,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text, safeReviver);
+    return JSON.parse(text, (key, value) => (UNSAFE.has(key) ? undefined : value));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", status, text);
@@ -593,17 +501,10 @@ function encodeSegment(value: PathValue): string {
   if (text.length === 0) {
     throw new SecurityError("Path parameter must not be empty");
   }
-  if (text.length > 512) {
-    throw new SecurityError("Path parameter exceeds the maximum length");
-  }
   if (CONTROL_CHARS.test(text) || text.includes("\\") || DOT_SEGMENT.test(text)) {
     throw new SecurityError(`Unsafe path parameter: ${text.slice(0, 32)}`);
   }
-  const encoded = encodeURIComponent(text);
-  if (DOT_SEGMENT.test(encoded)) {
-    throw new SecurityError(`Unsafe path parameter: ${text.slice(0, 32)}`);
-  }
-  return encoded;
+  return encodeURIComponent(text);
 }
 
 /** One HTTP attempt: `[ok, status, body, retryAfterMs]`, before retry / refresh policy. */
@@ -640,7 +541,7 @@ export class OrchidClient {
   private rp: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
-    const base = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    const base = normalizeBaseUrl(options.baseUrl ?? "https://management.azure.com");
     const prefix = base.pathname.replace(/\/$/, "");
     this.o = base.origin;
     this.baseUrl = `${base.origin}${prefix}`;
@@ -654,10 +555,10 @@ export class OrchidClient {
     this.bd = options.baseDelayMs ?? 50;
     this.f = options.fetch ?? globalThis.fetch;
     const methods: Record<string, (options?: ScopedOptions) => Promise<unknown>> = {};
-    for (const [name, operation] of Object.entries(OPERATIONS)) {
+    for (const [name, [method, template]] of Object.entries(OPERATIONS)) {
       methods[name] = (callOptions: ScopedOptions = {}) => {
-        const pending = this.call(operation, callOptions);
-        return operation.method === "DELETE" ? pending.then(() => undefined) : pending;
+        const pending = this.call(method, template, callOptions);
+        return method === "DELETE" ? pending.then(() => undefined) : pending;
       };
     }
     Object.assign(this, methods);
@@ -688,17 +589,14 @@ export class OrchidClient {
       path.includes("\\") ||
       CONTROL_CHARS.test(path)
     ) {
-      throw new SecurityError("Path contains unsafe characters");
+      throw new SecurityError("Unsafe path");
     }
     const url = new URL(`${this.baseUrl}${path}`);
     if (url.origin !== this.o) {
-      throw new SecurityError("URL origin mismatch (SSRF blocked)");
-    }
-    if (url.username.length > 0 || url.password.length > 0) {
-      throw new SecurityError("URL must not embed credentials");
+      throw new SecurityError("Origin mismatch");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (UNSAFE_KEYS.has(key)) {
+      if (UNSAFE.has(key)) {
         throw new SecurityError(`Unsafe query parameter: ${key}`);
       }
       if (value === undefined || value === null || value === "") {
@@ -736,10 +634,10 @@ export class OrchidClient {
   }
 
   /** Single dispatch point shared by every generated operation method. */
-  private async call(operation: Operation, options: ScopedOptions): Promise<unknown> {
+  private async call(method: string, template: string, options: ScopedOptions): Promise<unknown> {
     return this.request(
-      operation.method,
-      this.pathFor(operation.template, options),
+      method,
+      this.pathFor(template, options),
       { "api-version": options.apiVersion ?? this.apiVersion, $expand: options.expand },
       options.body,
       options.signal
@@ -767,18 +665,15 @@ export class OrchidClient {
   private async refreshToken(stale: string | undefined): Promise<string> {
     const auth = this.a;
     if (auth?.refresh === undefined) {
-      throw new SecurityError("No OAuth refresh handler configured");
+      throw new SecurityError("No refresh handler");
     }
     if (this.rp === undefined) {
       this.rp = auth
         .refresh(stale)
         .then((fresh) => {
-          const token = validateToken(fresh);
-          if (token.length === 0) {
-            throw new SecurityError("OAuth refresh returned an empty token");
-          }
-          if (token === stale) {
-            throw new SecurityError("OAuth refresh returned the stale token");
+          const token = sanitizeHeaderValue(fresh);
+          if (token.length === 0 || token === stale) {
+            throw new SecurityError("Rejected refresh token");
           }
           this.t = token;
           return token;
@@ -788,10 +683,6 @@ export class OrchidClient {
         });
     }
     return this.rp;
-  }
-
-  private backoff(attempt: number): number {
-    return this.bd * (attempt + 1);
   }
 
   /** One HTTP attempt guarded by a timeout `AbortController` and the caller signal. */
@@ -820,7 +711,7 @@ export class OrchidClient {
       }
       headers.set("Accept", "application/json");
       if (token !== undefined && token.length > 0) {
-        headers.set("Authorization", `Bearer ${validateToken(token)}`);
+        headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
       }
       let payload: string | undefined;
       if (body !== undefined) {
@@ -873,7 +764,7 @@ export class OrchidClient {
           throw error;
         }
         if (attempt < this.mr) {
-          await sleep(this.backoff(attempt));
+          await sleep(this.bd * (attempt + 1));
           attempt += 1;
           continue;
         }
@@ -891,14 +782,14 @@ export class OrchidClient {
           await this.refreshToken(token);
         } catch (error) {
           throw new SecurityError(
-            redact(error instanceof Error ? error.message : "OAuth refresh failed", token)
+            redact(error instanceof Error ? error.message : "Refresh failed", token)
           );
         }
         continue;
       }
 
-      if (RETRYABLE.has(status) && attempt < this.mr) {
-        await sleep(retry ?? this.backoff(attempt));
+      if (RETRYABLE.includes(status) && attempt < this.mr) {
+        await sleep(retry ?? this.bd * (attempt + 1));
         attempt += 1;
         continue;
       }
