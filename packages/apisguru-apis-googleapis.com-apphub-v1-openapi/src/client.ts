@@ -3,6 +3,16 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
  */
+import {
+  DEFAULT_JSON_LIMITS,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeQuery,
+  encodePathValue,
+  redactError,
+  redactSecrets,
+} from "./security";
 import type {
   Application,
   CancelOperationRequest,
@@ -461,40 +471,10 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 ];
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Encode a Google-style resource name used as a single path parameter.
- * Slashes are preserved as path separators; dot segments are rejected so a
- * caller cannot escape the templated prefix.
- */
-function encodeResourceName(value: string | number | boolean): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  return raw
-    .split("/")
-    .map((segment) => {
-      if (segment === "." || segment === "..") {
-        throw new Error(`Unsafe path segment: ${segment}`);
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
 }
 
 function extractErrorMessage(body: unknown): string | undefined {
@@ -516,20 +496,59 @@ function appendQuery(url: URL, query: Record<string, unknown>): void {
   }
 }
 
+/**
+ * Validate an API origin at construction time: no credentials, no path
+ * prefix, no query and no fragment. This blocks origin-override tricks such
+ * as `https://apphub.googleapis.com@evil.example`.
+ */
+function assertSafeOrigin(url: URL): void {
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("Base URL must not contain credentials");
+  }
+  if (url.search.length > 0 || url.hash.length > 0) {
+    throw new Error("Base URL must not contain a query or fragment");
+  }
+  if (url.pathname.length > 0 && url.pathname !== "/") {
+    throw new Error("Base URL must not contain a path");
+  }
+}
+
+function parseOrigin(baseUrl: string): URL {
+  try {
+    return new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+}
+
 /** Client for the Google Cloud App Hub API. */
 export class AppHubClient {
   readonly baseUrl: string;
   private readonly config: AppHubClientConfig;
+  private readonly origin: string;
 
   constructor(config: AppHubClientConfig = {}) {
     this.config = config;
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const url = parseOrigin(this.baseUrl);
+    assertSafeOrigin(url);
+    this.origin = url.origin;
+  }
+
+  private secrets(): string[] {
+    const token = this.config.token;
+    const values: (string | undefined)[] = [this.config.apiKey];
+    if (typeof token === "string") values.push(token);
+    return values.filter((value): value is string => typeof value === "string" && value.length > 0);
   }
 
   private async authHeader(): Promise<string | undefined> {
     const token = this.config.token;
     if (!token) return undefined;
     const value = typeof token === "function" ? await token() : token;
+    if (/\r|\n/.test(value)) {
+      throw new Error("Invalid CRLF sequence in auth token");
+    }
     return value.length > 0 ? `Bearer ${value}` : undefined;
   }
 
@@ -538,8 +557,9 @@ export class AppHubClient {
     pathParams: Record<string, string | number | boolean>,
     query: Record<string, unknown>,
   ): string {
-    const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
+    const origin = parseOrigin(this.baseUrl);
+    assertSafeOrigin(origin);
+    if (!ALLOWED_PROTOCOLS.has(origin.protocol)) {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
     const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (match: string, key: string) => {
@@ -547,12 +567,13 @@ export class AppHubClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodeResourceName(value);
+      return encodePathValue(value);
     });
     const url = new URL(`${this.baseUrl}${resolved}`);
-    if (url.origin !== origin.origin) {
+    if (url.origin !== this.origin || url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafeQuery(query);
     appendQuery(url, query);
     return url.toString();
   }
@@ -576,18 +597,22 @@ export class AppHubClient {
       query.key = this.config.apiKey;
     }
     const url = this.buildUrl(endpoint, pathParams, query);
+    if (options.body !== undefined) {
+      assertSafeJson(options.body, DEFAULT_JSON_LIMITS);
+    }
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const secrets = this.secrets();
 
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.config.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
       }
       for (const [key, value] of Object.entries(options.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
       }
       const auth = await this.authHeader();
-      if (auth) headers.set("Authorization", sanitizeHeaderValue(auth));
+      if (auth) headers.set("Authorization", assertSafeHeaderValue(auth));
       if (payload !== undefined) headers.set("Content-Type", "application/json");
 
       const controller = new AbortController();
@@ -609,7 +634,11 @@ export class AppHubClient {
             parsed = JSON.parse(text);
           } catch {
             if (response.ok) {
-              throw new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
+              throw new ApiError(
+                `Malformed JSON response (${response.status})`,
+                response.status,
+                redactSecrets(text, secrets),
+              );
             }
             parsed = text;
           }
@@ -623,14 +652,15 @@ export class AppHubClient {
           await sleep(delay);
           continue;
         }
-        const message = extractErrorMessage(parsed) ?? `HTTP ${response.status}`;
+        const message = redactSecrets(extractErrorMessage(parsed) ?? `HTTP ${response.status}`, secrets);
         throw new ApiError(message, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
-          throw error;
+        const redacted = redactError(error, secrets);
+        if (redacted instanceof ApiError && !RETRYABLE_STATUS.has(redacted.status) && redacted.status < 500) {
+          throw redacted;
         }
         if (attempt >= maxRetries) {
-          throw error;
+          throw redacted;
         }
         await sleep(baseDelayMs * (attempt + 1));
       } finally {

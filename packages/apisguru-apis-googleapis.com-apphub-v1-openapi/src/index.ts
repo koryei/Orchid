@@ -36,6 +36,20 @@ export type {
 } from "./client";
 
 export {
+  DEFAULT_JSON_LIMITS,
+  MCP_JSON_LIMITS,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeQuery,
+  encodePathValue,
+  parseBaseUrl,
+  redactError,
+  redactSecrets,
+} from "./security";
+export type { BaseUrl, JsonLimits } from "./security";
+
+export {
   MCP_TOOLS,
   applicationSchema,
   attributesSchema,

@@ -7,36 +7,59 @@
 import { z } from "zod";
 import type { AppHubClient } from "./client";
 import { AppHubClient as AppHubClientImpl } from "./client";
+import { MCP_JSON_LIMITS, assertSafeJson } from "./security";
+
+/** Upper bound for free-form query strings. */
+const MAX_TEXT = 8192;
+
+/** Upper bound for a single path parameter. */
+const MAX_PATH_PARAM = 2048;
+
+/** Upper bound for an array element count in an untrusted payload. */
+const MAX_ARRAY = 500;
+
+function hasNoCrlf(value: string): boolean {
+  return !/[\r\n]/.test(value);
+}
+
+/** Bounded, CRLF-free free-form text. */
+const safeText = z.string().max(MAX_TEXT).refine(hasNoCrlf, "must not contain CRLF");
+
+/** Optional bounded text. */
+const optionalText = safeText.optional();
+
+/** A single resource-name path parameter. */
+const pathParam = z.string().min(1).max(MAX_PATH_PARAM).refine(hasNoCrlf, "must not contain CRLF");
 
 /** Query parameters accepted by every App Hub operation. */
 const commonQueryShape = {
   "$.xgafv": z.enum(["1", "2"]).optional(),
-  access_token: z.string().optional(),
+  access_token: optionalText,
   alt: z.enum(["json", "media", "proto"]).optional(),
-  callback: z.string().optional(),
-  fields: z.string().optional(),
-  key: z.string().optional(),
-  oauth_token: z.string().optional(),
+  callback: optionalText,
+  fields: optionalText,
+  key: optionalText,
+  oauth_token: optionalText,
   prettyPrint: z.boolean().optional(),
-  quotaUser: z.string().optional(),
-  upload_protocol: z.string().optional(),
-  uploadType: z.string().optional(),
+  quotaUser: optionalText,
+  upload_protocol: optionalText,
+  uploadType: optionalText,
 };
 
 /** Standard list paging parameters. */
 const pagingShape = {
-  pageSize: z.number().int().positive().optional(),
-  pageToken: z.string().optional(),
+  pageSize: z.number().int().positive().max(1000).optional(),
+  pageToken: optionalText,
 };
 
 /** Optional request id used for idempotent retries. */
-const requestIdSchema = z.string().uuid().optional();
+const requestIdSchema = z.string().max(64).uuid().optional();
 
 /** Contact information of stakeholders. */
 export const contactInfoSchema = z
   .object({
     displayName: z.string().max(63).optional(),
-    email: z.string().min(1),
+    email: z.string().min(1).max(320),
   })
   .strict();
 
@@ -51,132 +74,143 @@ export const attributesSchema = z
       .object({ type: z.enum(["TYPE_UNSPECIFIED", "PRODUCTION", "STAGING", "TEST", "DEVELOPMENT"]).optional() })
       .strict()
       .optional(),
-    developerOwners: z.array(contactInfoSchema).optional(),
-    operatorOwners: z.array(contactInfoSchema).optional(),
-    businessOwners: z.array(contactInfoSchema).optional(),
+    developerOwners: z.array(contactInfoSchema).max(MAX_ARRAY).optional(),
+    operatorOwners: z.array(contactInfoSchema).max(MAX_ARRAY).optional(),
+    businessOwners: z.array(contactInfoSchema).max(MAX_ARRAY).optional(),
   })
   .strict();
 
 /** Governance boundary for App Hub entities. */
 export const applicationSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     displayName: z.string().max(63).optional(),
     description: z.string().max(2048).optional(),
     attributes: attributesSchema.optional(),
     scope: z.object({ type: z.enum(["TYPE_UNSPECIFIED", "REGIONAL"]).optional() }).strict().optional(),
     state: z.enum(["STATE_UNSPECIFIED", "CREATING", "ACTIVE", "DELETING"]).optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    uid: z.string().max(MAX_TEXT).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
   })
   .strict();
 
 /** App Hub data model for a Service. */
 export const serviceSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     displayName: z.string().max(63).optional(),
     description: z.string().max(2048).optional(),
     attributes: attributesSchema.optional(),
-    discoveredService: z.string().optional(),
+    discoveredService: z.string().max(MAX_TEXT).optional(),
     serviceProperties: z
-      .object({ gcpProject: z.string().optional(), location: z.string().optional(), zone: z.string().optional() })
+      .object({
+        gcpProject: z.string().max(MAX_TEXT).optional(),
+        location: z.string().max(256).optional(),
+        zone: z.string().max(256).optional(),
+      })
       .strict()
       .optional(),
-    serviceReference: z.object({ uri: z.string().optional() }).strict().optional(),
+    serviceReference: z.object({ uri: z.string().max(MAX_TEXT).optional() }).strict().optional(),
     state: z.enum(["STATE_UNSPECIFIED", "CREATING", "ACTIVE", "DELETING", "DETACHED"]).optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    uid: z.string().max(MAX_TEXT).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
   })
   .strict();
 
 /** App Hub data model for a Workload. */
 export const workloadSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().max(MAX_TEXT).optional(),
     displayName: z.string().max(63).optional(),
     description: z.string().max(2048).optional(),
     attributes: attributesSchema.optional(),
-    discoveredWorkload: z.string().optional(),
+    discoveredWorkload: z.string().max(MAX_TEXT).optional(),
     workloadProperties: z
-      .object({ gcpProject: z.string().optional(), location: z.string().optional(), zone: z.string().optional() })
+      .object({
+        gcpProject: z.string().max(MAX_TEXT).optional(),
+        location: z.string().max(256).optional(),
+        zone: z.string().max(256).optional(),
+      })
       .strict()
       .optional(),
-    workloadReference: z.object({ uri: z.string().optional() }).strict().optional(),
+    workloadReference: z.object({ uri: z.string().max(MAX_TEXT).optional() }).strict().optional(),
     state: z.enum(["STATE_UNSPECIFIED", "CREATING", "ACTIVE", "DELETING", "DETACHED"]).optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
-    updateTime: z.string().optional(),
+    uid: z.string().max(MAX_TEXT).optional(),
+    createTime: z.string().max(64).optional(),
+    updateTime: z.string().max(64).optional(),
   })
   .strict();
 
 /** Attachment from a service project to a host project. */
 export const serviceProjectAttachmentSchema = z
   .object({
-    name: z.string().optional(),
-    serviceProject: z.string().optional(),
+    name: z.string().max(MAX_TEXT).optional(),
+    serviceProject: z.string().max(MAX_TEXT).optional(),
     state: z.enum(["STATE_UNSPECIFIED", "CREATING", "ACTIVE", "DELETING"]).optional(),
-    uid: z.string().optional(),
-    createTime: z.string().optional(),
+    uid: z.string().max(MAX_TEXT).optional(),
+    createTime: z.string().max(64).optional(),
   })
   .strict();
 
 /** An Identity and Access Management policy. */
 export const policySchema = z
   .object({
-    version: z.number().int().optional(),
+    version: z.number().int().min(0).max(3).optional(),
     bindings: z
       .array(
         z
           .object({
-            role: z.string().optional(),
-            members: z.array(z.string()).optional(),
+            role: z.string().max(256).optional(),
+            members: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).optional(),
             condition: z
               .object({
-                expression: z.string().optional(),
-                title: z.string().optional(),
-                description: z.string().optional(),
-                location: z.string().optional(),
+                expression: z.string().max(MAX_TEXT).optional(),
+                title: z.string().max(256).optional(),
+                description: z.string().max(MAX_TEXT).optional(),
+                location: z.string().max(256).optional(),
               })
               .strict()
               .optional(),
           })
           .strict(),
       )
+      .max(MAX_ARRAY)
       .optional(),
     auditConfigs: z
       .array(
         z
           .object({
-            service: z.string().optional(),
+            service: z.string().max(256).optional(),
             auditLogConfigs: z
               .array(
                 z
                   .object({
                     logType: z.enum(["LOG_TYPE_UNSPECIFIED", "ADMIN_READ", "DATA_WRITE", "DATA_READ"]).optional(),
-                    exemptedMembers: z.array(z.string()).optional(),
+                    exemptedMembers: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).optional(),
                   })
                   .strict(),
               )
+              .max(MAX_ARRAY)
               .optional(),
           })
           .strict(),
       )
+      .max(MAX_ARRAY)
       .optional(),
-    etag: z.string().optional(),
+    etag: z.string().max(256).optional(),
   })
   .strict();
 
 /** Request message for `SetIamPolicy`. */
 export const setIamPolicyRequestSchema = z
-  .object({ policy: policySchema.optional(), updateMask: z.string().optional() })
+  .object({ policy: policySchema.optional(), updateMask: z.string().max(MAX_TEXT).optional() })
   .strict();
 
 /** Request message for `TestIamPermissions`. */
 export const testIamPermissionsRequestSchema = z
-  .object({ permissions: z.array(z.string()).optional() })
+  .object({ permissions: z.array(z.string().max(256)).max(MAX_ARRAY).optional() })
   .strict();
 
 /** Request message for `CancelOperation`. */
@@ -203,18 +237,18 @@ export interface McpTool {
 }
 
 const deleteServiceProjectAttachmentInput = z
-  .object({ name: z.string().min(1), requestId: requestIdSchema, ...commonQueryShape })
+  .object({ name: pathParam, requestId: requestIdSchema, ...commonQueryShape })
   .strict();
 
 const getServiceProjectAttachmentInput = z
-  .object({ name: z.string().min(1), ...commonQueryShape })
+  .object({ name: pathParam, ...commonQueryShape })
   .strict();
 
 const patchWorkloadInput = z
   .object({
-    name: z.string().min(1),
+    name: pathParam,
     requestId: requestIdSchema,
-    updateMask: z.string().optional(),
+    updateMask: optionalText,
     workload: workloadSchema,
     ...commonQueryShape,
   })
@@ -222,8 +256,8 @@ const patchWorkloadInput = z
 
 const listLocationsInput = z
   .object({
-    name: z.string().min(1),
-    filter: z.string().optional(),
+    name: pathParam,
+    filter: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -231,34 +265,34 @@ const listLocationsInput = z
 
 const listOperationsInput = z
   .object({
-    name: z.string().min(1),
-    filter: z.string().optional(),
+    name: pathParam,
+    filter: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
   .strict();
 
 const cancelOperationInput = z
-  .object({ name: z.string().min(1), body: cancelOperationRequestSchema.optional(), ...commonQueryShape })
+  .object({ name: pathParam, body: cancelOperationRequestSchema.optional(), ...commonQueryShape })
   .strict();
 
 const detachServiceProjectAttachmentInput = z
   .object({
-    name: z.string().min(1),
+    name: pathParam,
     body: detachServiceProjectAttachmentRequestSchema.optional(),
     ...commonQueryShape,
   })
   .strict();
 
 const lookupServiceProjectAttachmentInput = z
-  .object({ name: z.string().min(1), ...commonQueryShape })
+  .object({ name: pathParam, ...commonQueryShape })
   .strict();
 
 const listApplicationsInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -266,8 +300,8 @@ const listApplicationsInput = z
 
 const createApplicationInput = z
   .object({
-    parent: z.string().min(1),
-    applicationId: z.string().optional(),
+    parent: pathParam,
+    applicationId: optionalText,
     requestId: requestIdSchema,
     application: applicationSchema,
     ...commonQueryShape,
@@ -276,9 +310,9 @@ const createApplicationInput = z
 
 const listDiscoveredServicesInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -286,9 +320,9 @@ const listDiscoveredServicesInput = z
 
 const listDiscoveredWorkloadsInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -296,9 +330,9 @@ const listDiscoveredWorkloadsInput = z
 
 const listServiceProjectAttachmentsInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -306,8 +340,8 @@ const listServiceProjectAttachmentsInput = z
 
 const createServiceProjectAttachmentInput = z
   .object({
-    parent: z.string().min(1),
-    serviceProjectAttachmentId: z.string().optional(),
+    parent: pathParam,
+    serviceProjectAttachmentId: optionalText,
     requestId: requestIdSchema,
     serviceProjectAttachment: serviceProjectAttachmentSchema,
     ...commonQueryShape,
@@ -316,9 +350,9 @@ const createServiceProjectAttachmentInput = z
 
 const listServicesInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -326,8 +360,8 @@ const listServicesInput = z
 
 const createServiceInput = z
   .object({
-    parent: z.string().min(1),
-    serviceId: z.string().optional(),
+    parent: pathParam,
+    serviceId: optionalText,
     requestId: requestIdSchema,
     service: serviceSchema,
     ...commonQueryShape,
@@ -336,9 +370,9 @@ const createServiceInput = z
 
 const listWorkloadsInput = z
   .object({
-    parent: z.string().min(1),
-    filter: z.string().optional(),
-    orderBy: z.string().optional(),
+    parent: pathParam,
+    filter: optionalText,
+    orderBy: optionalText,
     ...pagingShape,
     ...commonQueryShape,
   })
@@ -346,8 +380,8 @@ const listWorkloadsInput = z
 
 const createWorkloadInput = z
   .object({
-    parent: z.string().min(1),
-    workloadId: z.string().optional(),
+    parent: pathParam,
+    workloadId: optionalText,
     requestId: requestIdSchema,
     workload: workloadSchema,
     ...commonQueryShape,
@@ -356,18 +390,18 @@ const createWorkloadInput = z
 
 const getIamPolicyInput = z
   .object({
-    resource: z.string().min(1),
-    "options.requestedPolicyVersion": z.number().int().min(0).optional(),
+    resource: pathParam,
+    "options.requestedPolicyVersion": z.number().int().min(0).max(3).optional(),
     ...commonQueryShape,
   })
   .strict();
 
 const setIamPolicyInput = z
-  .object({ resource: z.string().min(1), body: setIamPolicyRequestSchema, ...commonQueryShape })
+  .object({ resource: pathParam, body: setIamPolicyRequestSchema, ...commonQueryShape })
   .strict();
 
 const testIamPermissionsInput = z
-  .object({ resource: z.string().min(1), body: testIamPermissionsRequestSchema, ...commonQueryShape })
+  .object({ resource: pathParam, body: testIamPermissionsRequestSchema, ...commonQueryShape })
   .strict();
 
 /** Manifest of every MCP tool exposed by this server. */
@@ -631,12 +665,18 @@ export function findTool(name: string): McpTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name);
 }
 
-/** Validate tool arguments and run the matching handler. */
+/**
+ * Validate tool arguments and run the matching handler.
+ *
+ * Arguments are first scanned for prototype-pollution keys and
+ * denial-of-service shapes, then validated by the tool's strict Zod schema.
+ */
 export async function callTool(client: AppHubClient, name: string, args: unknown): Promise<unknown> {
   const tool = findTool(name);
   if (!tool) {
     throw new Error(`Unknown MCP tool: ${name}`);
   }
+  assertSafeJson(args, MCP_JSON_LIMITS);
   return tool.handler(client, args);
 }
 
