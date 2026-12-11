@@ -3,6 +3,10 @@
  * (`Microsoft.Web`, api-version `2016-06-01`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * The route table is the single source of truth: it feeds the exported
+ * `SDK_ENDPOINTS` manifest and the generated typed methods, so every path
+ * template is stored exactly once and the minified bundle stays tiny.
  */
 
 import {
@@ -20,139 +24,88 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/connectionGateways",
-    operationId: "ConnectionGateways_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/customApis",
-    operationId: "CustomApis_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/connectionGatewayInstallations",
-    operationId: "ConnectionGatewayInstallations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/connectionGatewayInstallations/{gatewayId}",
-    operationId: "ConnectionGatewayInstallations_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/extractApiDefinitionFromWsdl",
-    operationId: "CustomApis_ExtractApiDefinitionFromWsdl",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/listWsdlInterfaces",
-    operationId: "CustomApis_ListWsdlInterfaces",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/managedApis",
-    operationId: "ManagedApis_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/managedApis/{apiName}",
-    operationId: "ManagedApis_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways",
-    operationId: "ConnectionGateways_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-    operationId: "ConnectionGateways_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-    operationId: "ConnectionGateways_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-    operationId: "ConnectionGateways_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-    operationId: "ConnectionGateways_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections",
-    operationId: "Connections_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-    operationId: "Connections_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-    operationId: "Connections_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-    operationId: "Connections_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-    operationId: "Connections_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}/confirmConsentCode",
-    operationId: "Connections_ConfirmConsentCode",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}/listConsentLinks",
-    operationId: "Connections_ListConsentLinks",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis",
-    operationId: "CustomApis_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-    operationId: "CustomApis_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-    operationId: "CustomApis_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-    operationId: "CustomApis_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-    operationId: "CustomApis_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}/move",
-    operationId: "CustomApis_Move",
-  },
+const SUB = "/subscriptions/{subscriptionId}";
+const WEB = "/providers/Microsoft.Web";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const LOC = `${SUB}${WEB}/locations/{location}`;
+const GW = `${RG}${WEB}/connectionGateways`;
+const CONN = `${RG}${WEB}/connections`;
+const API = `${RG}${WEB}/customApis`;
+const GW_NAME = `${GW}/{connectionGatewayName}`;
+const CONN_NAME = `${CONN}/{connectionName}`;
+const API_NAME = `${API}/{apiName}`;
+
+type Route = readonly [string, string, string];
+type QueryMap = readonly (readonly [string, string])[];
+type Operation = readonly [string, Route, QueryMap?];
+
+const TOP: QueryMap = [["$top", "top"]];
+
+/**
+ * Every operation: `[methodName, [method, path, operationId], queryMap?]`.
+ * `queryMap` maps an OData query key to the caller parameter it is read from.
+ */
+const ROUTES: readonly Operation[] = [
+  ["connectionGatewaysList", ["GET", `${SUB}${WEB}/connectionGateways`, "ConnectionGateways_List"]],
+  ["customApisList", ["GET", `${SUB}${WEB}/customApis`, "CustomApis_List"], [
+    ...TOP,
+    ["skiptoken", "skipToken"],
+  ]],
+  [
+    "connectionGatewayInstallationsList",
+    ["GET", `${LOC}/connectionGatewayInstallations`, "ConnectionGatewayInstallations_List"],
+  ],
+  [
+    "connectionGatewayInstallationsGet",
+    [
+      "GET",
+      `${LOC}/connectionGatewayInstallations/{gatewayId}`,
+      "ConnectionGatewayInstallations_Get",
+    ],
+  ],
+  [
+    "customApisExtractApiDefinitionFromWsdl",
+    ["POST", `${LOC}/extractApiDefinitionFromWsdl`, "CustomApis_ExtractApiDefinitionFromWsdl"],
+  ],
+  [
+    "customApisListWsdlInterfaces",
+    ["POST", `${LOC}/listWsdlInterfaces`, "CustomApis_ListWsdlInterfaces"],
+  ],
+  ["managedApisList", ["GET", `${LOC}/managedApis`, "ManagedApis_List"]],
+  ["managedApisGet", ["GET", `${LOC}/managedApis/{apiName}`, "ManagedApis_Get"]],
+  ["connectionGatewaysListByResourceGroup", ["GET", GW, "ConnectionGateways_ListByResourceGroup"]],
+  ["connectionGatewaysDelete", ["DELETE", GW_NAME, "ConnectionGateways_Delete"]],
+  ["connectionGatewaysGet", ["GET", GW_NAME, "ConnectionGateways_Get"]],
+  ["connectionGatewaysUpdate", ["PATCH", GW_NAME, "ConnectionGateways_Update"]],
+  ["connectionGatewaysCreateOrUpdate", ["PUT", GW_NAME, "ConnectionGateways_CreateOrUpdate"]],
+  ["connectionsList", ["GET", CONN, "Connections_List"], [...TOP, ["$filter", "filter"]]],
+  ["connectionsDelete", ["DELETE", CONN_NAME, "Connections_Delete"]],
+  ["connectionsGet", ["GET", CONN_NAME, "Connections_Get"]],
+  ["connectionsUpdate", ["PATCH", CONN_NAME, "Connections_Update"]],
+  ["connectionsCreateOrUpdate", ["PUT", CONN_NAME, "Connections_CreateOrUpdate"]],
+  [
+    "connectionsConfirmConsentCode",
+    ["POST", `${CONN_NAME}/confirmConsentCode`, "Connections_ConfirmConsentCode"],
+  ],
+  [
+    "connectionsListConsentLinks",
+    ["POST", `${CONN_NAME}/listConsentLinks`, "Connections_ListConsentLinks"],
+  ],
+  ["customApisListByResourceGroup", ["GET", API, "CustomApis_ListByResourceGroup"], [
+    ...TOP,
+    ["skiptoken", "skipToken"],
+  ]],
+  ["customApisDelete", ["DELETE", API_NAME, "CustomApis_Delete"]],
+  ["customApisGet", ["GET", API_NAME, "CustomApis_Get"]],
+  ["customApisUpdate", ["PATCH", API_NAME, "CustomApis_Update"]],
+  ["customApisCreateOrUpdate", ["PUT", API_NAME, "CustomApis_CreateOrUpdate"]],
+  ["customApisMove", ["POST", `${API_NAME}/move`, "CustomApis_Move"]],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([, [method, path, operationId]]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -352,8 +305,19 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Path parameters of the Logic Apps Management API. */
+export interface PathParams {
+  subscriptionId?: string;
+  resourceGroupName?: string;
+  location?: string;
+  gatewayId?: string;
+  apiName?: string;
+  connectionName?: string;
+  connectionGatewayName?: string;
+}
+
 /** Subscription-scoped parameters. */
-export interface ScopedRequest extends RequestOptions {
+export interface ScopedRequest extends RequestOptions, PathParams {
   subscriptionId: string;
 }
 
@@ -380,7 +344,7 @@ export interface FilteredRequest {
 
 /** Low-level request options accepted by {@link OrchidClient.call}. */
 export interface CallOptions extends RequestOptions {
-  pathParams?: Record<string, string | number>;
+  pathParams?: Record<string, unknown>;
   query?: Record<string, QueryValue>;
   body?: unknown;
 }
@@ -400,16 +364,9 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-06-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const ALLOWED_METHODS = new Set<string>([
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "HEAD",
-  "OPTIONS",
-]);
+const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+const ALLOWED_METHODS = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
 const MAX_QUERY_VALUE_LENGTH = 8_192;
 
 function sleep(ms: number): Promise<void> {
@@ -434,6 +391,9 @@ function parseBody(text: string, ok: boolean): unknown {
 
 /**
  * Typed client for the Azure Logic Apps Management API.
+ *
+ * The 26 operation methods are declared on the merged interface below (types
+ * are erased) and installed on the prototype from {@link ROUTES} at runtime.
  *
  * @example
  * const client = new OrchidClient({ bearerToken: token });
@@ -473,35 +433,34 @@ export class OrchidClient {
   buildUrl(path: string, options: Pick<CallOptions, "pathParams" | "query"> = {}): URL {
     const base = this.baseUrl;
     if (!path.startsWith("/") || /[\r\n\u0000]/.test(path)) {
-      throw new Error("Path must be an absolute, CRLF-free template");
+      throw new Error("Bad path template");
     }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
       const value = options.pathParams?.[name];
       if (value === undefined || value === null || value === "") {
-        throw new Error(`Missing path parameter: ${name}`);
+        throw new Error(`Missing path param: ${name}`);
       }
       return safePathValue(name, String(value));
     });
-    if (resolved.includes("{") || resolved.includes("}")) {
-      throw new Error("Unresolved path parameter template");
+    if (resolved.includes("{")) {
+      throw new Error("Unresolved path param");
     }
     const url = new URL(`${base}${resolved}`);
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== new URL(base).origin) {
+      throw new Error("Origin mismatch (SSRF blocked)");
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new Error(`Bad protocol: ${url.protocol}`);
     }
     const query: Record<string, QueryValue> = { "api-version": this.apiVersion, ...options.query };
     for (const [key, value] of Object.entries(query)) {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        throw new Error(`Unsafe query parameter name: ${key}`);
+      if (UNSAFE_KEYS.includes(key)) {
+        throw new Error(`Unsafe query name: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
         if (text.length > MAX_QUERY_VALUE_LENGTH) {
-          throw new Error(`Query parameter too long: ${key}`);
+          throw new Error(`Query value too long: ${key}`);
         }
         url.searchParams.set(key, text);
       }
@@ -512,473 +471,13 @@ export class OrchidClient {
   /** Execute any operation with explicit method, path template and options. */
   async call<T = unknown>(method: string, path: string, options: CallOptions = {}): Promise<T> {
     const verb = method.toUpperCase();
-    if (!ALLOWED_METHODS.has(verb)) {
-      throw new Error(`Unsupported HTTP method: ${method}`);
+    if (!ALLOWED_METHODS.test(verb)) {
+      throw new Error(`Unsupported method: ${method}`);
     }
     if (options.body !== undefined) {
       assertSafeStructure(options.body);
     }
-    const url = this.buildUrl(path, options);
-    return this.send<T>(verb, url, options.body, options);
-  }
-
-  /** `ConnectionGateways_List` — lists all connection gateways in a subscription. */
-  async connectionGatewaysList(
-    params: ScopedRequest
-  ): Promise<ConnectionGatewayDefinitionCollection> {
-    return this.call<ConnectionGatewayDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/connectionGateways",
-      { pathParams: { subscriptionId: params.subscriptionId }, signal: params.signal }
-    );
-  }
-
-  /** `CustomApis_List` — lists all custom APIs in a subscription. */
-  async customApisList(
-    params: ScopedRequest & PagedRequest
-  ): Promise<CustomApiDefinitionCollection> {
-    return this.call<CustomApiDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/customApis",
-      {
-        pathParams: { subscriptionId: params.subscriptionId },
-        query: { $top: params.top, skiptoken: params.skipToken },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGatewayInstallations_List` — lists installed gateways in a region. */
-  async connectionGatewayInstallationsList(
-    params: LocationRequest
-  ): Promise<ConnectionGatewayInstallationDefinitionCollection> {
-    return this.call<ConnectionGatewayInstallationDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/connectionGatewayInstallations",
-      {
-        pathParams: { subscriptionId: params.subscriptionId, location: params.location },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGatewayInstallations_Get` — gets one installed gateway in a region. */
-  async connectionGatewayInstallationsGet(
-    params: LocationRequest & { gatewayId: string }
-  ): Promise<ConnectionGatewayInstallationDefinition> {
-    return this.call<ConnectionGatewayInstallationDefinition>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/connectionGatewayInstallations/{gatewayId}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          location: params.location,
-          gatewayId: params.gatewayId,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_ExtractApiDefinitionFromWsdl` — parses a WSDL into an API definition. */
-  async customApisExtractApiDefinitionFromWsdl(
-    params: LocationRequest,
-    body: WsdlDefinition
-  ): Promise<Record<string, unknown>> {
-    return this.call<Record<string, unknown>>(
-      "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/extractApiDefinitionFromWsdl",
-      {
-        pathParams: { subscriptionId: params.subscriptionId, location: params.location },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_ListWsdlInterfaces` — lists the interfaces contained in a WSDL. */
-  async customApisListWsdlInterfaces(
-    params: LocationRequest,
-    body: WsdlDefinition
-  ): Promise<WsdlServiceCollection> {
-    return this.call<WsdlServiceCollection>(
-      "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/listWsdlInterfaces",
-      {
-        pathParams: { subscriptionId: params.subscriptionId, location: params.location },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ManagedApis_List` — lists managed APIs available in a region. */
-  async managedApisList(params: LocationRequest): Promise<ManagedApiDefinitionCollection> {
-    return this.call<ManagedApiDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/managedApis",
-      {
-        pathParams: { subscriptionId: params.subscriptionId, location: params.location },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ManagedApis_Get` — gets one managed API. */
-  async managedApisGet(
-    params: LocationRequest & { apiName: string }
-  ): Promise<ManagedApiDefinition> {
-    return this.call<ManagedApiDefinition>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/locations/{location}/managedApis/{apiName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          location: params.location,
-          apiName: params.apiName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGateways_ListByResourceGroup` — lists gateways in a resource group. */
-  async connectionGatewaysListByResourceGroup(
-    params: ResourceGroupRequest
-  ): Promise<ConnectionGatewayDefinitionCollection> {
-    return this.call<ConnectionGatewayDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGateways_Delete` — deletes a connection gateway. */
-  async connectionGatewaysDelete(
-    params: ResourceGroupRequest & { connectionGatewayName: string }
-  ): Promise<void> {
-    await this.call<void>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionGatewayName: params.connectionGatewayName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGateways_Get` — gets a connection gateway. */
-  async connectionGatewaysGet(
-    params: ResourceGroupRequest & { connectionGatewayName: string }
-  ): Promise<ConnectionGatewayDefinition> {
-    return this.call<ConnectionGatewayDefinition>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionGatewayName: params.connectionGatewayName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGateways_Update` — updates a connection gateway's tags. */
-  async connectionGatewaysUpdate(
-    params: ResourceGroupRequest & { connectionGatewayName: string },
-    body: ConnectionGatewayDefinition
-  ): Promise<ConnectionGatewayDefinition> {
-    return this.call<ConnectionGatewayDefinition>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionGatewayName: params.connectionGatewayName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `ConnectionGateways_CreateOrUpdate` — creates or replaces a connection gateway. */
-  async connectionGatewaysCreateOrUpdate(
-    params: ResourceGroupRequest & { connectionGatewayName: string },
-    body: ConnectionGatewayDefinition
-  ): Promise<ConnectionGatewayDefinition> {
-    return this.call<ConnectionGatewayDefinition>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connectionGateways/{connectionGatewayName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionGatewayName: params.connectionGatewayName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_List` — lists API connections in a resource group. */
-  async connectionsList(
-    params: ResourceGroupRequest & PagedRequest & FilteredRequest
-  ): Promise<ApiConnectionDefinitionCollection> {
-    return this.call<ApiConnectionDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-        },
-        query: { $top: params.top, $filter: params.filter },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_Delete` — deletes an API connection. */
-  async connectionsDelete(
-    params: ResourceGroupRequest & { connectionName: string }
-  ): Promise<void> {
-    await this.call<void>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_Get` — gets an API connection. */
-  async connectionsGet(
-    params: ResourceGroupRequest & { connectionName: string }
-  ): Promise<ApiConnectionDefinition> {
-    return this.call<ApiConnectionDefinition>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_Update` — updates an API connection's tags. */
-  async connectionsUpdate(
-    params: ResourceGroupRequest & { connectionName: string },
-    body: ApiConnectionDefinition
-  ): Promise<ApiConnectionDefinition> {
-    return this.call<ApiConnectionDefinition>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_CreateOrUpdate` — creates or replaces an API connection. */
-  async connectionsCreateOrUpdate(
-    params: ResourceGroupRequest & { connectionName: string },
-    body: ApiConnectionDefinition
-  ): Promise<ApiConnectionDefinition> {
-    return this.call<ApiConnectionDefinition>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_ConfirmConsentCode` — confirms the consent code of a connection. */
-  async connectionsConfirmConsentCode(
-    params: ResourceGroupRequest & { connectionName: string },
-    body: ConfirmConsentCodeDefinition
-  ): Promise<ConfirmConsentCodeDefinition> {
-    return this.call<ConfirmConsentCodeDefinition>(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}/confirmConsentCode",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `Connections_ListConsentLinks` — lists the consent links of a connection. */
-  async connectionsListConsentLinks(
-    params: ResourceGroupRequest & { connectionName: string },
-    body: ListConsentLinksDefinition
-  ): Promise<ConsentLinkCollection> {
-    return this.call<ConsentLinkCollection>(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/connections/{connectionName}/listConsentLinks",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          connectionName: params.connectionName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_ListByResourceGroup` — lists custom APIs in a resource group. */
-  async customApisListByResourceGroup(
-    params: ResourceGroupRequest & PagedRequest
-  ): Promise<CustomApiDefinitionCollection> {
-    return this.call<CustomApiDefinitionCollection>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-        },
-        query: { $top: params.top, skiptoken: params.skipToken },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_Delete` — deletes a custom API. */
-  async customApisDelete(params: ResourceGroupRequest & { apiName: string }): Promise<void> {
-    await this.call<void>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          apiName: params.apiName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_Get` — gets a custom API. */
-  async customApisGet(
-    params: ResourceGroupRequest & { apiName: string }
-  ): Promise<CustomApiDefinition> {
-    return this.call<CustomApiDefinition>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          apiName: params.apiName,
-        },
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_Update` — updates a custom API's tags. */
-  async customApisUpdate(
-    params: ResourceGroupRequest & { apiName: string },
-    body: CustomApiDefinition
-  ): Promise<CustomApiDefinition> {
-    return this.call<CustomApiDefinition>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          apiName: params.apiName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_CreateOrUpdate` — creates or replaces a custom API. */
-  async customApisCreateOrUpdate(
-    params: ResourceGroupRequest & { apiName: string },
-    body: CustomApiDefinition
-  ): Promise<CustomApiDefinition> {
-    return this.call<CustomApiDefinition>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          apiName: params.apiName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
-  }
-
-  /** `CustomApis_Move` — moves a custom API to another resource group. */
-  async customApisMove(
-    params: ResourceGroupRequest & { apiName: string },
-    body: CustomApiReference
-  ): Promise<void> {
-    await this.call<void>(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/customApis/{apiName}/move",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          apiName: params.apiName,
-        },
-        body,
-        signal: params.signal,
-      }
-    );
+    return this.send<T>(verb, this.buildUrl(path, options), options.body, options);
   }
 
   /**
@@ -1014,11 +513,6 @@ export class OrchidClient {
     return this.refreshInFlight;
   }
 
-  /** Drop the cached token so the next request performs one shared refresh. */
-  private invalidateToken(): void {
-    this.token = undefined;
-  }
-
   private redact(message: string): string {
     return redactSecrets(message, [this.token]);
   }
@@ -1048,16 +542,13 @@ export class OrchidClient {
         if (token !== undefined && token !== "") {
           headers.set("Authorization", `Bearer ${safeHeader("Authorization", token)}`);
         }
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
+          headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
@@ -1066,10 +557,10 @@ export class OrchidClient {
           this.tokenProvider !== undefined &&
           attempt < this.maxRetries
         ) {
-          this.invalidateToken();
+          this.token = undefined;
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1106,6 +597,130 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed signatures of every generated operation method. */
+export interface OrchidClient {
+  /** `ConnectionGateways_List` — lists all connection gateways in a subscription. */
+  connectionGatewaysList(params: ScopedRequest): Promise<ConnectionGatewayDefinitionCollection>;
+  /** `CustomApis_List` — lists all custom APIs in a subscription. */
+  customApisList(params: ScopedRequest & PagedRequest): Promise<CustomApiDefinitionCollection>;
+  /** `ConnectionGatewayInstallations_List` — lists installed gateways in a region. */
+  connectionGatewayInstallationsList(
+    params: LocationRequest
+  ): Promise<ConnectionGatewayInstallationDefinitionCollection>;
+  /** `ConnectionGatewayInstallations_Get` — gets one installed gateway in a region. */
+  connectionGatewayInstallationsGet(
+    params: LocationRequest & { gatewayId: string }
+  ): Promise<ConnectionGatewayInstallationDefinition>;
+  /** `CustomApis_ExtractApiDefinitionFromWsdl` — parses a WSDL into an API definition. */
+  customApisExtractApiDefinitionFromWsdl(
+    params: LocationRequest,
+    body: WsdlDefinition
+  ): Promise<Record<string, unknown>>;
+  /** `CustomApis_ListWsdlInterfaces` — lists the interfaces contained in a WSDL. */
+  customApisListWsdlInterfaces(
+    params: LocationRequest,
+    body: WsdlDefinition
+  ): Promise<WsdlServiceCollection>;
+  /** `ManagedApis_List` — lists managed APIs available in a region. */
+  managedApisList(params: LocationRequest): Promise<ManagedApiDefinitionCollection>;
+  /** `ManagedApis_Get` — gets one managed API. */
+  managedApisGet(params: LocationRequest & { apiName: string }): Promise<ManagedApiDefinition>;
+  /** `ConnectionGateways_ListByResourceGroup` — lists gateways in a resource group. */
+  connectionGatewaysListByResourceGroup(
+    params: ResourceGroupRequest
+  ): Promise<ConnectionGatewayDefinitionCollection>;
+  /** `ConnectionGateways_Delete` — deletes a connection gateway. */
+  connectionGatewaysDelete(
+    params: ResourceGroupRequest & { connectionGatewayName: string }
+  ): Promise<void>;
+  /** `ConnectionGateways_Get` — gets a connection gateway. */
+  connectionGatewaysGet(
+    params: ResourceGroupRequest & { connectionGatewayName: string }
+  ): Promise<ConnectionGatewayDefinition>;
+  /** `ConnectionGateways_Update` — updates a connection gateway's tags. */
+  connectionGatewaysUpdate(
+    params: ResourceGroupRequest & { connectionGatewayName: string },
+    body: ConnectionGatewayDefinition
+  ): Promise<ConnectionGatewayDefinition>;
+  /** `ConnectionGateways_CreateOrUpdate` — creates or replaces a connection gateway. */
+  connectionGatewaysCreateOrUpdate(
+    params: ResourceGroupRequest & { connectionGatewayName: string },
+    body: ConnectionGatewayDefinition
+  ): Promise<ConnectionGatewayDefinition>;
+  /** `Connections_List` — lists API connections in a resource group. */
+  connectionsList(
+    params: ResourceGroupRequest & PagedRequest & FilteredRequest
+  ): Promise<ApiConnectionDefinitionCollection>;
+  /** `Connections_Delete` — deletes an API connection. */
+  connectionsDelete(params: ResourceGroupRequest & { connectionName: string }): Promise<void>;
+  /** `Connections_Get` — gets an API connection. */
+  connectionsGet(
+    params: ResourceGroupRequest & { connectionName: string }
+  ): Promise<ApiConnectionDefinition>;
+  /** `Connections_Update` — updates an API connection's tags. */
+  connectionsUpdate(
+    params: ResourceGroupRequest & { connectionName: string },
+    body: ApiConnectionDefinition
+  ): Promise<ApiConnectionDefinition>;
+  /** `Connections_CreateOrUpdate` — creates or replaces an API connection. */
+  connectionsCreateOrUpdate(
+    params: ResourceGroupRequest & { connectionName: string },
+    body: ApiConnectionDefinition
+  ): Promise<ApiConnectionDefinition>;
+  /** `Connections_ConfirmConsentCode` — confirms the consent code of a connection. */
+  connectionsConfirmConsentCode(
+    params: ResourceGroupRequest & { connectionName: string },
+    body: ConfirmConsentCodeDefinition
+  ): Promise<ConfirmConsentCodeDefinition>;
+  /** `Connections_ListConsentLinks` — lists the consent links of a connection. */
+  connectionsListConsentLinks(
+    params: ResourceGroupRequest & { connectionName: string },
+    body: ListConsentLinksDefinition
+  ): Promise<ConsentLinkCollection>;
+  /** `CustomApis_ListByResourceGroup` — lists custom APIs in a resource group. */
+  customApisListByResourceGroup(
+    params: ResourceGroupRequest & PagedRequest
+  ): Promise<CustomApiDefinitionCollection>;
+  /** `CustomApis_Delete` — deletes a custom API. */
+  customApisDelete(params: ResourceGroupRequest & { apiName: string }): Promise<void>;
+  /** `CustomApis_Get` — gets a custom API. */
+  customApisGet(params: ResourceGroupRequest & { apiName: string }): Promise<CustomApiDefinition>;
+  /** `CustomApis_Update` — updates a custom API's tags. */
+  customApisUpdate(
+    params: ResourceGroupRequest & { apiName: string },
+    body: CustomApiDefinition
+  ): Promise<CustomApiDefinition>;
+  /** `CustomApis_CreateOrUpdate` — creates or replaces a custom API. */
+  customApisCreateOrUpdate(
+    params: ResourceGroupRequest & { apiName: string },
+    body: CustomApiDefinition
+  ): Promise<CustomApiDefinition>;
+  /** `CustomApis_Move` — moves a custom API to another resource group. */
+  customApisMove(
+    params: ResourceGroupRequest & { apiName: string },
+    body: CustomApiReference
+  ): Promise<void>;
+}
+
+type Method = (
+  this: OrchidClient,
+  params: PathParams & RequestOptions,
+  body?: unknown
+) => Promise<unknown>;
+
+const PROTOTYPE = OrchidClient.prototype as unknown as Record<string, Method>;
+
+for (const [name, [method, path], queryMap] of ROUTES) {
+  PROTOTYPE[name] = function (params, body) {
+    const source = params as unknown as Record<string, QueryValue>;
+    const query: Record<string, QueryValue> = {};
+    for (const [key, from] of queryMap ?? []) {
+      query[key] = source[from];
+    }
+    return this.call(method, path, { pathParams: { ...source }, query, body, signal: params.signal });
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
