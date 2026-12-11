@@ -1,0 +1,30 @@
+import type { EndpointTuple } from "../types";
+
+/** Operations of the `files` resource (part 2 of 2), plus `permissions`, `teamdrives` and children. */
+export const PART_4: readonly EndpointTuple[] = [
+  ["GET", "/files/{fileId}/properties", "drive.properties.list"],
+  ["POST", "/files/{fileId}/properties", "drive.properties.insert"],
+  ["DELETE", "/files/{fileId}/properties/{propertyKey}", "drive.properties.delete"],
+  ["GET", "/files/{fileId}/properties/{propertyKey}", "drive.properties.get"],
+  ["PATCH", "/files/{fileId}/properties/{propertyKey}", "drive.properties.patch"],
+  ["PUT", "/files/{fileId}/properties/{propertyKey}", "drive.properties.update"],
+  ["GET", "/files/{fileId}/revisions", "drive.revisions.list"],
+  ["DELETE", "/files/{fileId}/revisions/{revisionId}", "drive.revisions.delete"],
+  ["GET", "/files/{fileId}/revisions/{revisionId}", "drive.revisions.get"],
+  ["PATCH", "/files/{fileId}/revisions/{revisionId}", "drive.revisions.patch"],
+  ["PUT", "/files/{fileId}/revisions/{revisionId}", "drive.revisions.update"],
+  ["POST", "/files/{fileId}/touch", "drive.files.touch"],
+  ["POST", "/files/{fileId}/trash", "drive.files.trash"],
+  ["POST", "/files/{fileId}/untrash", "drive.files.untrash"],
+  ["POST", "/files/{fileId}/watch", "drive.files.watch"],
+  ["GET", "/files/{folderId}/children", "drive.children.list"],
+  ["POST", "/files/{folderId}/children", "drive.children.insert"],
+  ["DELETE", "/files/{folderId}/children/{childId}", "drive.children.delete"],
+  ["GET", "/files/{folderId}/children/{childId}", "drive.children.get"],
+  ["GET", "/permissionIds/{email}", "drive.permissions.getIdForEmail"],
+  ["GET", "/teamdrives", "drive.teamdrives.list"],
+  ["POST", "/teamdrives", "drive.teamdrives.insert"],
+  ["DELETE", "/teamdrives/{teamDriveId}", "drive.teamdrives.delete"],
+  ["GET", "/teamdrives/{teamDriveId}", "drive.teamdrives.get"],
+  ["PUT", "/teamdrives/{teamDriveId}", "drive.teamdrives.update"],
+];
