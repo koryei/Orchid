@@ -1,8 +1,15 @@
 export {
   ApiError,
+  MAX_BODY_BYTES,
+  MAX_BODY_DEPTH,
+  MAX_VALUE_LENGTH,
   OrchidClient,
   SDK_ENDPOINTS,
+  assertSafeJson,
+  assertSafeKey,
   createClient,
+  redactSecrets,
+  serializeBody,
 } from "./client";
 
 export type {
@@ -50,12 +57,24 @@ export type {
   ResourcePolicy,
   SafetyNetConfig,
   ServiceConfig,
+  TokenProvider,
   UpdateResourcePolicyRequest,
   UpdateServiceRequest,
   VerifyAppCheckTokenRequest,
   VerifyAppCheckTokenResponse,
 } from "./client";
 
-export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
+export {
+  MAX_ERROR_TEXT,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_SCHEMA_STRING,
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  exceedsInputBounds,
+  isUnsafeName,
+} from "./mcp";
 
 export type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp";

@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions, type QueryValue } from "./client";
+import {
+  ApiError,
+  OrchidClient,
+  MAX_BODY_BYTES,
+  assertSafeJson,
+  redactSecrets,
+  type ClientOptions,
+  type QueryValue,
+} from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,33 +44,96 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-firebaseappcheck-v1beta-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const resourceName = z
-  .string()
-  .min(1)
-  .describe("Relative resource name, e.g. projects/123/services/oauth2.googleapis.com/resourcePolicies/abc");
-const appName = z
-  .string()
-  .min(1)
-  .describe("Relative app resource name, e.g. projects/123/apps/1:1234567890:ios:abcdef");
-const parentName = z.string().min(1).describe("Relative parent resource name, e.g. projects/123");
-const projectName = z.string().min(1).describe("Project resource name, e.g. projects/123");
+/** Longest accepted resource name, query value or string body field. */
+export const MAX_SCHEMA_STRING = 1_024;
+/** Deepest accepted tool input, checked before Zod ever recurses. */
+export const MAX_INPUT_DEPTH = 64;
+/** Largest accepted tool input, counted in JSON nodes. */
+export const MAX_INPUT_NODES = 20_000;
+/** Longest error text echoed back to an MCP caller. */
+export const MAX_ERROR_TEXT = 512;
+
+/**
+ * Rejects path traversal, encoded separators, backslashes and control
+ * characters in a resource name.
+ */
+export function isUnsafeName(value: string): boolean {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    decoded = value;
+  }
+  return [value, decoded].some(
+    (candidate) =>
+      /(^|[/\\])\.\.?([/\\]|$)/.test(candidate) ||
+      /%2e%2e|%2f|%5c/i.test(candidate) ||
+      /[\\\u0000-\u001f\u007f]/.test(candidate)
+  );
+}
+
+function safeName(what: string, example: string): z.ZodEffects<z.ZodString, string, string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SCHEMA_STRING)
+    .refine((value) => !isUnsafeName(value), {
+      message: `${what} must not contain path traversal, encoded separators or control characters`,
+    })
+    .describe(`${what}, e.g. ${example}`);
+}
+
+const resourceName = safeName(
+  "Relative resource name",
+  "projects/123/services/oauth2.googleapis.com/resourcePolicies/abc"
+);
+const appName = safeName("Relative app resource name", "projects/123/apps/1:1234567890:ios:abcdef");
+const parentName = safeName("Relative parent resource name", "projects/123");
+const projectName = safeName("Project resource name", "projects/123");
+
 const jsonBody = z
   .record(z.string(), z.unknown())
+  .superRefine((value, ctx) => {
+    try {
+      assertSafeJson(value);
+      if (JSON.stringify(value).length > MAX_BODY_BYTES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `JSON body exceeds ${MAX_BODY_BYTES} bytes`,
+        });
+      }
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? redactSecrets(error.message) : "Unsafe JSON body",
+      });
+    }
+  })
   .describe("JSON request body forwarded verbatim to the API operation");
 
 const commonFields = {
-  fields: z.string().min(1).optional().describe("Selector specifying which fields to include in a partial response"),
+  fields: z
+    .string()
+    .min(1)
+    .max(MAX_SCHEMA_STRING)
+    .optional()
+    .describe("Selector specifying which fields to include in a partial response"),
   prettyPrint: z.boolean().optional().describe("Return response with indentations and line breaks"),
   quotaUser: z.string().max(40).optional().describe("Opaque quota identity for this call"),
 };
 
 const pageFields = {
   pageSize: z.number().int().min(1).optional().describe("Maximum number of items to return"),
-  pageToken: z.string().min(1).optional().describe("Token for the next page of results"),
+  pageToken: z
+    .string()
+    .min(1)
+    .max(MAX_SCHEMA_STRING)
+    .optional()
+    .describe("Token for the next page of results"),
 };
 
 const namesField = z
-  .array(z.string().min(1))
+  .array(z.string().min(1).max(MAX_SCHEMA_STRING))
   .min(1)
   .max(100)
   .describe("Relative resource names of the configurations to retrieve (max 100)");
@@ -88,8 +159,13 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function truncate(text: string): string {
+  return text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT)}[truncated]` : text;
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = truncate(redactSecrets(raw));
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -97,11 +173,41 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Iteratively bounds an untrusted tool input before any schema recursion, so
+ * deep nesting or pathological fan-out can never exhaust the stack.
+ */
+export function exceedsInputBounds(input: unknown): boolean {
+  const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 0 }];
+  const seen = new WeakSet<object>();
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) break;
+    const { node, depth } = entry;
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES || depth > MAX_INPUT_DEPTH) {
+      return true;
+    }
+    if (node === null || typeof node !== "object") continue;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    const children = Array.isArray(node) ? node : Object.values(node);
+    for (const child of children) {
+      stack.push({ node: child, depth: depth + 1 });
+    }
+  }
+  return false;
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (exceedsInputBounds(input)) {
+    return errorResult(new Error("Tool input exceeds maximum depth or size"));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -351,7 +457,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         schema: z
           .object({
             name: resourceName,
-            etag: z.string().min(1).optional().describe("Checksum validated against the current ResourcePolicy"),
+            etag: z
+              .string()
+              .min(1)
+              .max(256)
+              .optional()
+              .describe("Checksum validated against the current ResourcePolicy"),
             ...commonFields,
           })
           .strict(),
@@ -392,6 +503,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             updateMask: z
               .string()
               .min(1)
+              .max(MAX_SCHEMA_STRING)
               .optional()
               .describe("Comma-separated field names to update, e.g. enforcement_mode"),
             body: jsonBody,
@@ -476,7 +588,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         schema: z
           .object({
             parent: parentName,
-            filter: z.string().min(1).optional().describe("AIP-160 filter expression"),
+            filter: z
+              .string()
+              .min(1)
+              .max(MAX_SCHEMA_STRING)
+              .optional()
+              .describe("AIP-160 filter expression"),
             ...pageFields,
             ...commonFields,
           })
