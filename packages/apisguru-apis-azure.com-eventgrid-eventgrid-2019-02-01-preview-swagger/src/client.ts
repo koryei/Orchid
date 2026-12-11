@@ -5,6 +5,7 @@
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
  */
 
+import { RefreshingTokenSource, type TokenSource } from "./auth";
 import {
   SecurityError,
   safeBaseUrl,
@@ -441,6 +442,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Single-flight token source used when `accessToken` is absent. */
+  tokenSource?: TokenSource;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -449,6 +452,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -623,6 +628,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when the caller aborts before or during a request. */
+export class AbortError extends Error {
+  constructor(message = "The request was aborted") {
+    super(message);
+    this.name = "AbortError";
+  }
+}
+
 interface QueryParams extends CommonParams, EventSubscriptionListQueryParams {}
 
 function fail(message: string): never {
@@ -663,6 +676,25 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Parse a `Retry-After` header expressed either in seconds or as an HTTP date. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.max(0, Number(trimmed) * 1000);
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  return Math.max(0, at - now);
+}
+
 /**
  * Typed client for the Azure Event Grid management plane.
  *
@@ -678,10 +710,12 @@ export class OrchidClient {
   private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenSource: TokenSource | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -690,10 +724,12 @@ export class OrchidClient {
     this.origin = base.origin;
     this.apiVersion = options.apiVersion ?? "2019-02-01-preview";
     this.accessToken = options.accessToken;
+    this.tokenSource = options.tokenSource;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -921,26 +957,31 @@ export class OrchidClient {
   }
 
   /** Scrub this client's credentials out of any message before it escapes. */
-  private redact(message: string): string {
-    const secrets: (string | undefined)[] = [this.accessToken];
+  private redact(message: string, extra?: string): string {
+    const secrets: (string | undefined)[] = [this.accessToken, extra];
     for (const value of Object.values(this.headers)) {
       secrets.push(value);
     }
     return scrubSecrets(message, secrets);
   }
 
-  private buildHeaders(): Headers {
+  private async buildHeaders(): Promise<Headers> {
     const headers = new Headers({ Accept: "application/json" });
     for (const [key, value] of Object.entries(this.headers)) {
       headers.set(safeHeaderName(key), safeHeaderValue(key, value));
     }
-    if (this.accessToken !== undefined) {
-      headers.set("Authorization", `Bearer ${safeHeaderValue("Authorization", this.accessToken)}`);
+    const token = this.accessToken ?? (this.tokenSource ? await this.tokenSource.getToken() : undefined);
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${safeHeaderValue("Authorization", token)}`);
     }
     return headers;
   }
 
   private async send<T>(method: string, template: string, params: QueryParams, options: RequestOptions, body?: unknown): Promise<T> {
+    const signal = options.signal;
+    if (signal?.aborted) {
+      throw new AbortError();
+    }
     const path = buildPath(template, params);
     const url = this.buildUrl(path, {
       "api-version": params.apiVersion ?? this.apiVersion,
@@ -954,10 +995,10 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      let delay = this.baseDelayMs * (attempt + 1);
+      signal?.addEventListener("abort", forwardAbort, { once: true });
+      let delay = Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
       try {
-        const headers = this.buildHeaders();
+        const headers = await this.buildHeaders();
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (serialized !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -969,9 +1010,9 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
-        if (retryAfter > 0) {
-          delay = Math.min(retryAfter * 1000, 2_000);
+        const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+        if (retryAfter !== undefined) {
+          delay = Math.min(retryAfter, this.maxDelayMs);
         }
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(delay);
@@ -982,12 +1023,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (signal?.aborted) {
+          throw new AbortError(this.redact(errorText(error)));
+        }
         if (attempt >= this.maxRetries) {
           throw new Error(this.redact(errorText(error)));
         }
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
       await sleep(delay);
     }
@@ -1001,3 +1045,10 @@ const RETRYABLE = [429, 502, 503, 504];
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Convenience factory for a single-flight rotating token source. */
+export function createTokenSource(refresh: () => Promise<string>, initialToken?: string): RefreshingTokenSource {
+  return new RefreshingTokenSource({ refresh, initialToken });
+}
+
+export { RefreshingTokenSource, type TokenSource };

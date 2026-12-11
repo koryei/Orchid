@@ -1,8 +1,12 @@
 export {
+  AbortError,
   ApiError,
   OrchidClient,
+  RefreshingTokenSource,
   SDK_ENDPOINTS,
   createClient,
+  createTokenSource,
+  parseRetryAfter,
   type AdvancedFilter,
   type AdvancedFilterOperatorType,
   type BoolEqualsAdvancedFilter,
@@ -78,6 +82,7 @@ export {
   type StringSetAdvancedFilter,
   type SubscriptionListParams,
   type SubscriptionParams,
+  type TokenSource,
   type Topic,
   type TopicCreateParams,
   type TopicParams,
@@ -95,6 +100,8 @@ export {
   type TrackedResource,
   type WebHookEventSubscriptionDestination,
 } from "./client";
+
+export { type RefreshingTokenOptions } from "./auth";
 
 export {
   MCP_SERVER,
