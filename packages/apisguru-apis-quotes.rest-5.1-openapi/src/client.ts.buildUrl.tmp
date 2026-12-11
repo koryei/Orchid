@@ -1,0 +1,9 @@
+// Reference copy of the hardened buildUrl used by src/client.ts (scratch artifact).
+//
+//   buildUrl(path, query) {
+//     reject CRLF in path
+//     parse base URL, reject non-http(s) protocol
+//     split path into segments, reject ".", "..", "\" and ":" segments
+//     build URL from origin + segments, assert same origin
+//     append defined query params
+//   }
