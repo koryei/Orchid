@@ -1,5 +1,22 @@
 export { CODE_TYPES } from "./code-types";
 export { appendQuery, assertRelativePath, buildEndpointUrl, type QueryValue } from "./build-url-snippet";
+export {
+  MAX_BODY_BYTES,
+  MAX_BODY_DEPTH,
+  MAX_PARAM_LENGTH,
+  MAX_PATH_SEGMENT_LENGTH,
+  SingleFlight,
+  assertSafeHeaderName,
+  assertSafeJsonValue,
+  assertSafePathValue,
+  assertSafeQueryKey,
+  isDangerousKey,
+  redactSecrets,
+  sanitizeHeaderValue,
+  serializeJsonBody,
+  toSafeError,
+} from "./security";
+export { HttpTransport, fillPath, type TransportConfig } from "./transport";
 
 export {
   ApiError,
@@ -7,6 +24,7 @@ export {
   SDK_ENDPOINTS,
   createClient,
   type AccessControlInfo,
+  type AuthProvider,
   type BeddingType,
   type ClientOptions,
   type CodeBaseEntry,

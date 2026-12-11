@@ -6,6 +6,7 @@
  * path reference (`//evil.test/x`) would otherwise be resolved by `URL`
  * against the base and silently escape the origin.
  */
+import { assertSafeQueryKey, MAX_PARAM_LENGTH } from "./security";
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | readonly (string | number)[] | null | undefined;
@@ -15,21 +16,29 @@ export function assertRelativePath(path: string): void {
   if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(path) || path.startsWith("//")) {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
+  if (/[\u0000-\u001f\u007f]/.test(path)) {
+    throw new Error("Control character in request path");
+  }
 }
 
 /** Append query parameters, skipping empty values and joining arrays with commas. */
 export function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): void {
   for (const [key, value] of Object.entries(query)) {
+    assertSafeQueryKey(key);
     if (value === undefined || value === null || value === "") {
       continue;
+    }
+    const serialized = typeof value === "object" ? value.join(",") : String(value);
+    if (serialized.length > MAX_PARAM_LENGTH) {
+      throw new Error(`Query parameter "${key}" exceeds ${MAX_PARAM_LENGTH} characters`);
     }
     if (typeof value === "object") {
       if (value.length === 0) {
         continue;
       }
-      url.searchParams.set(key, value.join(","));
+      url.searchParams.set(key, serialized);
     } else {
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(key, serialized);
     }
   }
 }

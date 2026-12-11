@@ -4,8 +4,11 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
-import { appendQuery, buildEndpointUrl, type QueryValue } from "./build-url-snippet";
+import { type QueryValue } from "./build-url-snippet";
 import type { CODE_TYPES } from "./code-types";
+import { ApiError, HttpTransport, type AuthProvider, type FetchLike, type Json, type PathValue, type RequestOptions } from "./transport";
+
+export { ApiError, type AuthProvider, type FetchLike, type Json, type PathValue, type RequestOptions };
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -86,15 +89,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
     operationId: "YieldableRates_SavePrices",
   },
 ];
-
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a path parameter. */
-export type PathValue = string | number;
-
-/** Arbitrary decoded JSON payload. */
-export type Json = unknown;
 
 /** A hypermedia link object as returned by the API. */
 export interface LinkObject {
@@ -515,6 +509,8 @@ export interface ClientOptions {
   appId?: string;
   /** Application key sent as the `App-Key` header. */
   appKey?: string;
+  /** Pluggable credential source refreshed once on `401`. */
+  auth?: AuthProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -527,64 +523,7 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-  headers?: Record<string, string>;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 const DEFAULT_BASE_URL = "https://api.hetras-certification.net";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-function fillPath(template: string, values: Readonly<Record<string, PathValue>>): string {
-  return template.replace(/\{([^}]+)\}/g, (match: string, name: string): string => {
-    const value = values[name];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${name}`);
-    }
-    return encodeURIComponent(String(value));
-  });
-}
 
 function rateplanQuery(params: RateplanFilter): Record<string, QueryValue> {
   return {
@@ -621,28 +560,26 @@ function roomQuery(params: RoomListFilter): Record<string, QueryValue> {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly appId: string | undefined;
-  private readonly appKey: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly transport: HttpTransport;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.appId = options.appId;
-    this.appKey = options.appKey;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.transport = new HttpTransport({
+      baseUrl: this.baseUrl,
+      headers: options.headers,
+      appId: options.appId,
+      appKey: options.appKey,
+      auth: options.auth,
+      timeoutMs: options.timeoutMs,
+      maxRetries: options.maxRetries,
+      baseDelayMs: options.baseDelayMs,
+      fetchFn: options.fetch,
+    });
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    return buildEndpointUrl(this.baseUrl, path, query);
+    return this.transport.buildUrl(path, query);
   }
 
   /** `GET /api/hotel/v0/hotels` — all hotels of the chain. */
@@ -975,7 +912,7 @@ export class OrchidClient {
     );
   }
 
-  private async request<T>(
+  private request<T>(
     method: string,
     template: string,
     pathParams: Readonly<Record<string, PathValue>>,
@@ -983,79 +920,7 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const path = fillPath(template, pathParams);
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.appId !== undefined) {
-          headers.set("App-Id", sanitizeHeaderValue(this.appId));
-        }
-        if (this.appKey !== undefined) {
-          headers.set("App-Key", sanitizeHeaderValue(this.appKey));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          signal: controller.signal,
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${template}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return this.transport.request<T>(method, template, pathParams, query, body, options);
   }
 }
 

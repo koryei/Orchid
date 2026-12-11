@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CODE_TYPES } from "./code-types";
+import { assertSafeJsonValue, redactSecrets } from "./security";
 import {
   ApiError,
   OrchidClient,
@@ -54,57 +55,103 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-hetras-certification.net-hotel-v0-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const hotelId = z.number().int().describe("The hotel id the operation applies to");
-const rateplanCode = z.string().min(1).describe("The rateplan code");
-const businessDay = z.string().min(1).describe("The business day (ISO-8601 date-time)");
-const fromDay = z.string().min(1).describe("First business day of the time period");
-const toDay = z.string().min(1).describe("Last business day of the time period");
-const roomNumber = z.string().min(1).describe("The room number");
+/** Longest free-text value accepted by a tool schema. */
+const MAX_TEXT = 512;
+
+/** Longest list accepted by a tool schema. */
+const MAX_LIST = 64;
+
+/** Longest JSON Patch document accepted by a tool schema. */
+const MAX_PATCH_OPS = 128;
+
+/**
+ * Bounded text schema: linear-time validation (no backtracking patterns) and a
+ * hard length cap so hostile multi-megabyte strings are rejected immediately.
+ */
+const boundedText = (label: string): z.ZodString => z.string().min(1).max(MAX_TEXT).describe(label);
+
+const hotelId = z
+  .number()
+  .int()
+  .min(0)
+  .max(2_147_483_647)
+  .describe("The hotel id the operation applies to");
+const rateplanCode = boundedText("The rateplan code");
+const businessDay = boundedText("The business day (ISO-8601 date-time)");
+const fromDay = boundedText("First business day of the time period");
+const toDay = boundedText("Last business day of the time period");
+const roomNumber = boundedText("The room number");
 
 const pagingSchema = {
-  skip: z.number().int().optional().describe("Amount of items to skip"),
-  top: z.number().int().optional().describe("Amount of items to select"),
+  skip: z.number().int().min(0).max(2_147_483_647).optional().describe("Amount of items to skip"),
+  top: z.number().int().min(0).max(2_147_483_647).optional().describe("Amount of items to select"),
   inlinecount: z.enum(["None", "AllPages"]).optional().describe("Return the total number of items"),
 };
+
+const codeList = z.array(boundedText("A code value")).max(MAX_LIST);
 
 const rateplanFilterSchema = {
   sellingStatus: z.enum(["Active", "Inactive", "All"]).optional().describe("Which rateplans to return"),
   commissionable: z.boolean().optional().describe("Return only commissionable rateplans"),
-  group: z.string().optional().describe("Rateplan group code"),
-  baseRateplan: z.string().optional().describe("Base rateplan code"),
-  channelGroup: z.string().optional().describe("Distribution channel group code"),
-  channelCode: z.string().optional().describe("Distribution channel code"),
-  marketCodes: z.array(z.string()).optional().describe("Market codes to match"),
-  roomTypes: z.array(z.string()).optional().describe("Room type codes sold by the rateplan"),
-  includedServices: z.array(z.string()).optional().describe("Included service codes"),
+  group: boundedText("Rateplan group code").optional(),
+  baseRateplan: boundedText("Base rateplan code").optional(),
+  channelGroup: boundedText("Distribution channel group code").optional(),
+  channelCode: boundedText("Distribution channel code").optional(),
+  marketCodes: codeList.optional().describe("Market codes to match"),
+  roomTypes: codeList.optional().describe("Room type codes sold by the rateplan"),
+  includedServices: codeList.optional().describe("Included service codes"),
 };
 
 const roomFilterSchema = {
   occupancy: z.enum(["Occupied", "Vacant"]).optional().describe("Frontdesk occupancy status"),
   conditions: z
     .array(z.enum(["CleanNotInspected", "Clean", "Dirty"]))
+    .max(MAX_LIST)
     .optional()
     .describe("Room condition statuses"),
   maintenances: z
     .array(z.enum(["NotSet", "None", "OutOfInventory", "OutOfOrder", "OutOfService"]))
+    .max(MAX_LIST)
     .optional()
     .describe("Maintenance statuses"),
-  roomTypes: z.array(z.string()).optional().describe("Room type codes"),
-  amenities: z.array(z.string()).optional().describe("Amenity codes the room must have"),
-  views: z.array(z.string()).optional().describe("View codes"),
-  locations: z.array(z.string()).optional().describe("Location codes"),
+  roomTypes: codeList.optional().describe("Room type codes"),
+  amenities: codeList.optional().describe("Amenity codes the room must have"),
+  views: codeList.optional().describe("View codes"),
+  locations: codeList.optional().describe("Location codes"),
 };
+
+/**
+ * Bounded JSON value schema.
+ *
+ * Arrays and objects are capped, strings are length-limited and nesting is
+ * depth-limited through {@link assertSafeJsonValue} in {@link run}, so a
+ * hostile deeply nested document cannot exhaust the stack.
+ */
+const jsonValue: z.ZodType<Json> = z.lazy(() =>
+  z.union([
+    z.string().max(MAX_TEXT),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValue).max(MAX_LIST),
+    z.record(z.string().max(128), jsonValue),
+  ])
+);
 
 const jsonPatchOperation = z
   .object({
-    op: z.string().optional().describe("Patch operation, e.g. replace"),
-    path: z.string().optional().describe("JSON pointer to the target property"),
-    value: z.unknown().optional().describe("New value for the target property"),
-    from: z.string().optional().describe("Source pointer for move/copy operations"),
+    op: boundedText("Patch operation, e.g. replace"),
+    path: boundedText("JSON pointer to the target property"),
+    value: jsonValue.optional().describe("New value for the target property"),
+    from: boundedText("Source pointer for move/copy operations").optional(),
   })
   .strict();
 
-const jsonPatchDocument = z.array(jsonPatchOperation).min(1).describe("A set of JSON Patch operations");
+const jsonPatchDocument = z
+  .array(jsonPatchOperation)
+  .min(1)
+  .max(MAX_PATCH_OPS)
+  .describe("A set of JSON Patch operations");
 
 const emptySchema = z.object({}).strict();
 
@@ -113,8 +160,16 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/**
+ * Convert a failure into a tool error result.
+ *
+ * Credential-shaped substrings (`Authorization: ...`, `token=...`,
+ * `Bearer ...`) and any supplied secret values are redacted so a hostile or
+ * misconfigured upstream cannot leak the application key into logs.
+ */
+function errorResult(error: unknown, secrets: readonly (string | undefined)[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -129,6 +184,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeJsonValue(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -147,11 +203,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   const codesSchema = z
     .object({
       hotelId,
-      code: z.string().optional().describe("Return only codes matching this code value"),
+      code: boundedText("Return only codes matching this code value").optional(),
       type: z.enum(CODE_TYPES).optional().describe("Return only codes of this type"),
     })
     .strict();
-  const codeSchema = z.object({ hotelId, id: z.string().min(1).describe("The code identifier") }).strict();
+  const codeSchema = z.object({ hotelId, id: boundedText("The code identifier") }).strict();
   const rateplansSchema = z.object({ hotelId, ...rateplanFilterSchema, ...pagingSchema }).strict();
   const rateplansCountSchema = z.object({ hotelId, ...rateplanFilterSchema }).strict();
   const ratesBatchSchema = z
@@ -161,14 +217,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .array(
           z
             .object({
-              rateplan: z.string().min(1).describe("Base rateplan code to update"),
+              rateplan: boundedText("Base rateplan code to update"),
               from: fromDay,
               to: toDay,
-              base_price: z.number().describe("Price for the default room type and single occupancy"),
+              base_price: z.number().finite().describe("Price for the default room type and single occupancy"),
             })
             .strict()
         )
         .min(1)
+        .max(MAX_PATCH_OPS)
         .describe("Rate updates to apply"),
     })
     .strict();
@@ -190,7 +247,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   const rateSchema = z.object({ hotelId, rateplanCode, businessDay }).strict();
   const ratePatchSchema = z.object({ hotelId, rateplanCode, businessDay, body: jsonPatchDocument }).strict();
   const roomTypesSchema = z.object({ hotelId }).strict();
-  const roomTypeSchema = z.object({ hotelId, code: z.string().min(1).describe("The room type code") }).strict();
+  const roomTypeSchema = z.object({ hotelId, code: boundedText("The room type code") }).strict();
   const roomsSchema = z.object({ hotelId, ...roomFilterSchema, ...pagingSchema }).strict();
   const roomsCountSchema = z.object({ hotelId, ...roomFilterSchema }).strict();
   const availableRoomsSchema = z
@@ -198,7 +255,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       hotelId,
       from: fromDay,
       to: toDay,
-      adults: z.string().optional().describe("Number of adults the room must house"),
+      adults: z.string().max(8).optional().describe("Number of adults the room must house"),
       includeOutOfService: z.boolean().optional().describe("Include rooms set OutOfService"),
       ...roomFilterSchema,
       ...pagingSchema,
@@ -214,14 +271,20 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .array(
           z
             .object({
-              room_type: z.string().min(1).describe("Room type code"),
-              number_of_persons: z.number().int().describe("Persons the rate price applies to"),
-              rate_value: z.number().describe("Rate amount"),
-              date: z.string().optional().describe("Business day of the rate"),
+              room_type: boundedText("Room type code"),
+              number_of_persons: z
+                .number()
+                .int()
+                .min(1)
+                .max(255)
+                .describe("Persons the rate price applies to"),
+              rate_value: z.number().finite().describe("Rate amount"),
+              date: boundedText("Business day of the rate").optional(),
             })
             .strict()
         )
         .min(1)
+        .max(MAX_PATCH_OPS)
         .describe("Yieldable rate prices to create or update"),
     })
     .strict();
@@ -468,7 +531,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
