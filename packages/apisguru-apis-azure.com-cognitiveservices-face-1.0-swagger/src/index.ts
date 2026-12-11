@@ -1,9 +1,17 @@
 export {
   ApiError,
   FaceClient,
+  MAX_DEPTH,
+  MAX_REQUEST_BYTES,
+  MAX_RESPONSE_BYTES,
   SDK_ENDPOINTS,
   buildUrl,
   createClient,
+  redactObject,
+  redactSecrets,
+  safeStringify,
+  sanitizeHeaderValue,
+  sanitizeValue,
   type ApiErrorBody,
   type ClientOptions,
   type Coordinate,
@@ -36,9 +44,17 @@ export {
   type SimilarFace,
   type Snapshot,
   type SnapshotObjectType,
+  type TokenProvider,
   type TrainingStatus,
   type UpdateFaceRequest,
   type VerifyResult,
 } from "./client.js";
 
-export { MCP_TOOLS, createMcpTools, findTool, type McpTool } from "./mcp.js";
+export {
+  MAX_TOOL_INPUT_BYTES,
+  MCP_TOOLS,
+  assertBoundedInput,
+  createMcpTools,
+  findTool,
+  type McpTool,
+} from "./mcp.js";

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FaceClient, type ClientOptions } from "./client.js";
+import { FaceClient, sanitizeValue, type ClientOptions } from "./client.js";
 
 export interface McpTool {
   readonly name: string;
@@ -21,28 +21,78 @@ interface ToolDefinition<T> {
   run: (input: T) => Promise<unknown>;
 }
 
+/** Largest serialized tool input accepted before schema validation. */
+export const MAX_TOOL_INPUT_BYTES = 256 * 1024;
+
+/**
+ * Bounds hostile tool input before it reaches a schema or handler: rejects
+ * `__proto__`/`constructor`/`prototype` keys, excessive nesting and oversized
+ * payloads (denial-of-service hardening).
+ */
+export function assertBoundedInput(value: unknown): void {
+  const sanitized = sanitizeValue(value);
+  const serialized = JSON.stringify(sanitized) ?? "";
+  if (serialized.length > MAX_TOOL_INPUT_BYTES) {
+    throw new Error(`Tool input exceeds the maximum size of ${MAX_TOOL_INPUT_BYTES} bytes`);
+  }
+}
+
+/** Wraps a schema with the input guard so `safeParse` rejects hostile payloads. */
+function guard<T>(schema: z.ZodType<T>): z.ZodType<T> {
+  return schema.superRefine((value, ctx) => {
+    try {
+      assertBoundedInput(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Invalid tool input",
+      });
+    }
+  }) as z.ZodType<T>;
+}
+
 function tool<T>(definition: ToolDefinition<T>): McpTool {
+  const guarded = guard(definition.inputSchema);
   return {
     name: definition.name,
     description: definition.description,
     method: definition.method,
     path: definition.path,
     operationId: definition.operationId,
-    inputSchema: definition.inputSchema,
+    inputSchema: guarded,
     handler: async (input: unknown): Promise<unknown> => {
-      const parsed = definition.inputSchema.parse(input);
+      const parsed = guarded.parse(input);
       return definition.run(parsed);
     },
   };
 }
 
-const collectionId = z
-  .string()
+/** Linear-time (no backtracking) control-character rejection. */
+const NO_CONTROL_CHARS = /^[^\u0000-\u001f\u007f]*$/;
+/** Linear-time traversal rejection: no `..` and no path separators. */
+const NO_TRAVERSAL = /^(?!.*\.\.)[^\\/]*$/;
+
+function safeText(max: number, label: string): z.ZodString {
+  return z
+    .string()
+    .max(max)
+    .regex(NO_CONTROL_CHARS, `${label} must not contain control characters`);
+}
+
+function safeIdentifier(max: number, label: string): z.ZodString {
+  return safeText(max, label).regex(
+    NO_TRAVERSAL,
+    "Path separators and traversal sequences are not allowed"
+  );
+}
+
+const collectionId = safeIdentifier(64, "Collection id")
   .min(1)
-  .max(64)
   .regex(/^[a-z0-9-_]+$/, "Must match ^[a-z0-9-_]+$");
 
-const resourceId = z.string().min(1).describe("Identifier of an existing resource.");
+const resourceId = safeIdentifier(128, "Resource id")
+  .min(1)
+  .describe("Identifier of an existing resource.");
 
 const returnRecognitionModel = z
   .boolean()
@@ -65,25 +115,28 @@ const targetFace = z
   .optional()
   .describe("Face rectangle as [left, top, width, height] when the image contains several faces.");
 
-const faceUserData = z
-  .string()
-  .max(1024)
+const faceUserData = safeText(1024, "Face userData")
   .optional()
   .describe("User-specified data attached to the persisted face (1KB maximum).");
 
 const imageUrl = z
-  .object({ url: z.string().url().describe("Publicly reachable URL of an image.") })
+  .object({
+    url: safeText(2048, "Image URL")
+      .url()
+      .regex(/^https?:\/\//i, "Only http and https image URLs are supported")
+      .describe("Publicly reachable URL of an image."),
+  })
   .describe("A JSON document with a URL pointing to the image that is to be analyzed.");
 
 const nameAndUserData = z.object({
-  name: z.string().max(128).optional().describe("User defined name, maximum length is 128."),
-  userData: z.string().max(16384).optional().describe("User specified data, up to 16KB."),
+  name: safeText(128, "Name").optional().describe("User defined name, maximum length is 128."),
+  userData: safeText(16384, "userData").optional().describe("User specified data, up to 16KB."),
 });
 
 const metaData = nameAndUserData.extend({ recognitionModel });
 
 const updateFaceBody = z.object({
-  userData: z.string().max(1024).optional().describe("User-provided data attached to the face."),
+  userData: safeText(1024, "userData").optional().describe("User-provided data attached to the face."),
 });
 
 const faceAttributes = z
@@ -105,11 +158,14 @@ const faceAttributes = z
       "noise",
     ])
   )
+  .max(32)
   .optional()
   .describe("Face attributes to analyze and return, for example [\"age\",\"gender\"].");
 
+const applyScope = z.array(safeIdentifier(128, "Apply scope entry")).max(100);
+
 const listPaging = z.object({
-  start: z.string().optional().describe("Return entries with an id greater than this value."),
+  start: safeText(256, "start").optional().describe("Return entries with an id greater than this value."),
   top: z.number().int().min(1).max(1000).optional().describe("Number of entries to return."),
 });
 
@@ -226,8 +282,8 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       path: "/findsimilars",
       operationId: "Face_FindSimilar",
       inputSchema: z.object({
-        faceId: z.string().min(1),
-        faceIds: z.array(z.string()).max(1000).optional(),
+        faceId: resourceId,
+        faceIds: z.array(resourceId).max(1000).optional(),
         faceListId: collectionId.optional(),
         largeFaceListId: collectionId.optional(),
         maxNumOfCandidatesReturned: z.number().int().min(1).max(1000).optional(),
@@ -249,7 +305,7 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       method: "POST",
       path: "/group",
       operationId: "Face_Group",
-      inputSchema: z.object({ faceIds: z.array(z.string()).min(2).max(1000) }),
+      inputSchema: z.object({ faceIds: z.array(resourceId).min(2).max(1000) }),
       run: (input) => client.group({ faceIds: input.faceIds }),
     }),
     tool({
@@ -259,7 +315,7 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       path: "/identify",
       operationId: "Face_Identify",
       inputSchema: z.object({
-        faceIds: z.array(z.string()).min(1).max(10),
+        faceIds: z.array(resourceId).min(1).max(10),
         personGroupId: collectionId.optional(),
         largePersonGroupId: collectionId.optional(),
         maxNumOfCandidatesReturned: z.number().int().min(1).max(5).optional(),
@@ -810,7 +866,7 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       operationId: "Snapshot_List",
       inputSchema: z.object({
         type: z.enum(["FaceList", "LargeFaceList", "LargePersonGroup", "PersonGroup"]).optional(),
-        applyScope: z.array(z.string()).optional(),
+        applyScope: applyScope.optional(),
       }),
       run: (input) => client.listSnapshots({ type: input.type, applyScope: input.applyScope }),
     }),
@@ -823,8 +879,8 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       inputSchema: z.object({
         type: z.enum(["FaceList", "LargeFaceList", "LargePersonGroup", "PersonGroup"]),
         objectId: collectionId,
-        applyScope: z.array(z.string()).min(1),
-        userData: z.string().max(16384).optional(),
+        applyScope: applyScope.min(1),
+        userData: safeText(16384, "userData").optional(),
       }),
       run: (input) =>
         client.takeSnapshot({
@@ -861,8 +917,8 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       inputSchema: z.object({
         snapshotId: resourceId,
         body: z.object({
-          applyScope: z.array(z.string()).optional(),
-          userData: z.string().max(16384).optional(),
+          applyScope: applyScope.optional(),
+          userData: safeText(16384, "userData").optional(),
         }),
       }),
       run: (input) => client.updateSnapshot(input.snapshotId, input.body),
@@ -888,7 +944,7 @@ export function createMcpTools(options: ClientOptions = {}): McpTool[] {
       method: "POST",
       path: "/verify",
       operationId: "Face_VerifyFaceToFace",
-      inputSchema: z.object({ faceId1: z.string().min(1), faceId2: z.string().min(1) }),
+      inputSchema: z.object({ faceId1: resourceId, faceId2: resourceId }),
       run: (input) => client.verifyFaceToFace({ faceId1: input.faceId1, faceId2: input.faceId2 }),
     }),
   ];

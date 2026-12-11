@@ -1,6 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure Cognitive Services Face API (v1.0).
  * Uses only Web Standards: fetch, URL, Headers, AbortController.
+ *
+ * Hardened against hostile input: SSRF origin overrides, path traversal,
+ * prototype pollution, CRLF header injection, oversized/deeply nested payloads,
+ * secret leakage in errors and concurrent OAuth refresh races.
  */
 
 export interface SdkEndpoint {
@@ -174,11 +178,21 @@ export interface RetryOptions {
   timeoutMs?: number;
 }
 
+export interface TokenProvider {
+  /** Fetches a bearer token. Concurrent callers share one in-flight refresh. */
+  getToken(): Promise<string>;
+  /** Optional: drops the cached token so the next call refreshes it. */
+  invalidate?(): void;
+}
+
 export interface ClientOptions extends RetryOptions {
   baseUrl?: string;
   subscriptionKey?: string;
   fetch?: typeof globalThis.fetch;
   headers?: Record<string, string>;
+  tokenProvider?: TokenProvider;
+  maxResponseBytes?: number;
+  maxRequestBytes?: number;
 }
 
 export class ApiError extends Error {
@@ -254,11 +268,157 @@ export const SDK_ENDPOINTS: ReadonlyArray<SdkEndpoint> = ROUTES.split(";").map((
 const DEFAULT_BASE_URL = "https://azure.local/face/v1.0";
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
+/** Deepest JSON container nesting accepted from callers. */
+export const MAX_DEPTH = 64;
+/** Largest serialized request body accepted, in bytes. */
+export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+/** Largest response body accepted, in bytes. */
+export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const SENSITIVE_KEY = /(authorization|api[-_]?key|subscription[-_]?key|token|secret|password|cookie|credential)/i;
+const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
+  /(authorization\s*[:=]\s*)(?:bearer\s+)?[\w.\-+/=]{4,}/gi,
+  /([?&](?:key|token|sig|signature|code|secret|access_token)=)[^&#\s]+/gi,
+  /(bearer\s+)[\w.\-+/=]{4,}/gi,
+];
+const REDACTED = "[REDACTED]";
+
+function assertSafeKey(key: string): void {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe object key rejected: ${key}`);
+  }
+}
+
+function safeAssign(target: Record<string, unknown>, key: string, value: unknown): void {
+  assertSafeKey(key);
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/**
+ * Normalizes arbitrary input into a prototype-free structure, rejecting
+ * `__proto__` / `constructor` / `prototype` keys and bounding depth.
+ */
+export function sanitizeValue(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new Error(`Payload exceeds maximum nesting depth of ${MAX_DEPTH}`);
+  }
+  if (value === null) return null;
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) out.push(sanitizeValue(item, depth + 1));
+    return out;
+  }
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      safeAssign(out, key, sanitizeValue(item, depth + 1));
+    }
+    return out;
+  }
+  if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
+    throw new Error(`Unsupported payload value of type ${typeof value}`);
+  }
+  return value;
+}
+
+/** JSON serialization with pollution, depth and size guards. */
+export function safeStringify(value: unknown, maxBytes = MAX_REQUEST_BYTES): string {
+  const serialized = JSON.stringify(sanitizeValue(value));
+  if (serialized === undefined) {
+    throw new Error("Payload is not serializable");
+  }
+  if (new TextEncoder().encode(serialized).length > maxBytes) {
+    throw new Error(`Payload exceeds maximum size of ${maxBytes} bytes`);
+  }
+  return serialized;
+}
+
+/** Replaces credential-looking substrings so secrets never reach logs or errors. */
+export function redactSecrets(text: string, secrets: ReadonlyArray<string> = []): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (!secret || secret.length < 3) continue;
+    out = out.split(secret).join(REDACTED);
+  }
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, (_match: string, prefix: string) => `${prefix}${REDACTED}`);
+  }
+  return out;
+}
+
+/** Redacts sensitive object fields recursively (used before attaching bodies to errors). */
+export function redactObject(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) return REDACTED;
+  if (Array.isArray(value)) return value.map((item) => redactObject(item, depth + 1));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      safeAssign(out, key, SENSITIVE_KEY.test(key) ? REDACTED : redactObject(item, depth + 1));
+    }
+    return out;
+  }
+  if (typeof value === "string") return redactSecrets(value);
+  return value;
+}
+
+/**
+ * Validates a hostname: blocks IP literals (including decimal/octal/hex IPv4
+ * and IPv6 forms), embedded credentials, and traversal/control characters.
+ */
+export function assertSafeHost(hostname: string): void {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) {
+    throw new Error("Host must not be empty");
+  }
+  if (host.includes("@") || /[\s/\\?#%]/.test(host) || /[\u0000-\u001f\u007f]/.test(host)) {
+    throw new Error(`Rejected unsafe host: ${hostname}`);
+  }
+  if (host.startsWith("[") || host.includes(":")) {
+    throw new Error("IP literal hosts are not allowed");
+  }
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || /^\d+$/.test(host) || /^0x[0-9a-f]+$/.test(host)) {
+    throw new Error("IP literal hosts are not allowed");
+  }
+}
+
 function encodeSegment(value: string): string {
-  if (!value.length) {
+  if (typeof value !== "string" || !value.length) {
     throw new Error("Path parameter must not be empty");
   }
+  if (/[\u0000-\u001f\u007f]/.test(value) || /[\\/]/.test(value)) {
+    throw new Error("Path parameter contains a forbidden character");
+  }
+  const decoded = ((): string => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  })();
+  for (const candidate of [value, decoded]) {
+    const normalized = candidate.replace(/\\/g, "/").toLowerCase();
+    if (
+      normalized.includes("..") ||
+      normalized.includes("/") ||
+      normalized.includes("%2e") ||
+      normalized.includes("%2f") ||
+      normalized.includes("%5c")
+    ) {
+      throw new Error("Path traversal attempt rejected");
+    }
+  }
   return encodeURIComponent(value);
+}
+
+function assertQueryValue(key: string, value: string): void {
+  assertSafeKey(key);
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+  if (value.length > 8192) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
 }
 
 export function buildUrl(baseUrl: string, path: string, query: QueryInit = {}): string {
@@ -266,26 +426,45 @@ export function buildUrl(baseUrl: string, path: string, query: QueryInit = {}): 
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username || base.password) {
+    throw new Error("Credentials in base URL are not allowed");
+  }
+  assertSafeHost(base.hostname);
   const basePath = base.pathname.replace(/\/+$/, "");
   const rel = path.startsWith("/") ? path : `/${path}`;
+  if (rel.includes("..") || /%2e|%2f|%5c/i.test(rel) || /[\u0000-\u001f\u007f]/.test(rel)) {
+    throw new Error("Path traversal attempt rejected");
+  }
   const url = new URL(`${base.origin}${basePath}${rel}`);
-  if (url.origin !== base.origin) {
+  if (url.origin !== base.origin || url.hostname !== base.hostname) {
     throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+  if (!url.pathname.startsWith(`${basePath}/`)) {
+    throw new Error("URL path escapes the configured base path (SSRF blocked)");
   }
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === "") continue;
     if (Array.isArray(value)) {
       if (!value.length) continue;
-      url.searchParams.set(key, value.map((item) => String(item)).join(","));
+      const joined = value.map((item) => String(item)).join(",");
+      assertQueryValue(key, joined);
+      url.searchParams.set(key, joined);
       continue;
     }
-    url.searchParams.set(key, String(value));
+    const text = String(value);
+    assertQueryValue(key, text);
+    url.searchParams.set(key, text);
   }
   return url.toString();
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+export function sanitizeHeaderValue(name: string, value: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -302,32 +481,85 @@ export class FaceClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private readonly maxResponseBytes: number;
+  private readonly maxRequestBytes: number;
+  private readonly secrets: string[] = [];
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.headers = { ...(options.headers ?? {}) };
-    if (options.subscriptionKey) {
-      this.headers["Ocp-Apim-Subscription-Key"] = options.subscriptionKey;
+    this.headers = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      safeAssign(this.headers, key, value);
     }
+    if (options.subscriptionKey) {
+      this.secrets.push(options.subscriptionKey);
+      safeAssign(this.headers, "Ocp-Apim-Subscription-Key", options.subscriptionKey);
+    }
+    this.tokenProvider = options.tokenProvider;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 20;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
+    this.maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES;
+  }
+
+  /** Single-flight token acquisition: concurrent callers share one refresh. */
+  private async resolveToken(): Promise<string | undefined> {
+    const provider = this.tokenProvider;
+    if (!provider) return undefined;
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = provider.getToken().finally(() => {
+        this.refreshInFlight = null;
+      });
+    }
+    const token = await this.refreshInFlight;
+    if (typeof token !== "string" || /[\r\n\u0000]/.test(token)) {
+      throw new Error("Token provider returned an invalid token");
+    }
+    if (token.length >= 3 && !this.secrets.includes(token)) {
+      this.secrets.push(token);
+    }
+    return token;
+  }
+
+  private wrapError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    const safe = redactSecrets(message, this.secrets);
+    if (error instanceof ApiError) {
+      return new ApiError(safe, error.status, redactObject(error.body));
+    }
+    const wrapped = new Error(safe);
+    wrapped.name = error instanceof Error ? error.name : "Error";
+    return wrapped;
   }
 
   async request<T>(method: string, path: string, options: RequestInitOptions = {}): Promise<T> {
+    try {
+      return await this.execute<T>(method, path, options);
+    } catch (error) {
+      throw this.wrapError(error);
+    }
+  }
+
+  private async execute<T>(method: string, path: string, options: RequestInitOptions): Promise<T> {
     const url = buildUrl(this.baseUrl, path, options.query ?? {});
     let lastError: unknown = new Error("Request failed");
+    const payload = options.body === undefined ? undefined : safeStringify(options.body, this.maxRequestBytes);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(key, sanitizeHeaderValue(key, value));
       }
       headers.set("Accept", "application/json");
-      let payload: string | undefined;
-      if (options.body !== undefined) {
-        payload = JSON.stringify(options.body);
+      const token = await this.resolveToken();
+      if (token) {
+        headers.set("Authorization", sanitizeHeaderValue("Authorization", `Bearer ${token}`));
+      }
+      if (payload !== undefined) {
         headers.set("Content-Type", options.contentType ?? "application/json");
       }
       const controller = new AbortController();
@@ -341,7 +573,7 @@ export class FaceClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
+        const text = await this.readBody(response);
         let parsed: unknown = undefined;
         if (text.length > 0) {
           try {
@@ -379,6 +611,38 @@ export class FaceClient {
       }
     }
     throw lastError;
+  }
+
+  /** Reads a response body with a hard byte cap so a hostile server cannot exhaust memory. */
+  private async readBody(response: Response): Promise<string> {
+    const reader = response.body?.getReader();
+    if (!reader) {
+      const text = await response.text();
+      if (new TextEncoder().encode(text).length > this.maxResponseBytes) {
+        throw new ApiError("Response body exceeds the maximum allowed size", response.status, undefined);
+      }
+      return text;
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > this.maxResponseBytes) {
+        await reader.cancel();
+        throw new ApiError("Response body exceeds the maximum allowed size", response.status, undefined);
+      }
+      chunks.push(value);
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
   }
 
   detectWithUrl(
