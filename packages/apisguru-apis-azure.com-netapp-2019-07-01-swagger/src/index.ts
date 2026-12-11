@@ -65,3 +65,27 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  DEFAULT_LIMITS,
+  SingleFlight,
+  UNSAFE_KEYS,
+  assertDepth,
+  assertSafeHeaderValue,
+  assertSafePath,
+  assertSafeUrl,
+  guardFetch,
+  guardResponse,
+  redactSecrets,
+  sanitizeJson,
+  type GuardLimits,
+  type GuardedFetch,
+} from "./security";
+
+export {
+  SecureClient,
+  TokenProvider,
+  createSecureClient,
+  type SecureClientOptions,
+  type TokenProviderOptions,
+} from "./secure";

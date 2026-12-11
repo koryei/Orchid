@@ -5,6 +5,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { assertSafeHeaderValue, assertSafePath, assertSafeUrl, redactSecrets } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -510,9 +512,7 @@ function segment(value: string, label: string): string {
 }
 
 function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+  assertSafeHeaderValue("Authorization", value);
   return value;
 }
 
@@ -534,6 +534,21 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Normalise the API root and refuse embedded credentials. */
+function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.endsWith("/") ? raw.slice(0, -1) : raw;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("URL credentials are not allowed");
+  }
+  return trimmed;
 }
 
 /** Accounts collection path for a resource group. */
@@ -597,9 +612,12 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      assertSafeHeaderValue(name, value);
+    }
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -609,15 +627,11 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertSafePath(path);
+    const base = this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSafeUrl(url, new URL(base).origin);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -796,6 +810,11 @@ export class OrchidClient {
     return { "api-version": params.apiVersion ?? this.apiVersion };
   }
 
+  /** Redact the configured bearer token from any diagnostic text. */
+  private redact(text: string): string {
+    return this.accessToken === undefined ? text : redactSecrets(text, [this.accessToken]);
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -837,7 +856,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -847,7 +866,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(this.redact(message));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -855,9 +875,9 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {

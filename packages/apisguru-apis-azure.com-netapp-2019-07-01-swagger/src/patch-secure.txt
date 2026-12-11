@@ -1,0 +1,4 @@
+Red-team coverage: `test/redteam.test.ts` exercises SSRF/origin override,
+path traversal (raw, %2e%2e, %2f, %5c), prototype pollution, CRLF/header
+injection, ReDoS via deep nesting and oversized payloads, token leakage in
+errors, and concurrent OAuth refresh races.

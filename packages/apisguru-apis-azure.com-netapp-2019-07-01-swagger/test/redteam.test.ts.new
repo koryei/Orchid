@@ -1,0 +1,1 @@
+    expect(Object.keys(clean.nested as Record<string, unknown>)).toEqual([] as string[]);

@@ -1,0 +1,4 @@
+Hardening note: the reusable guards live in `src/security.ts`
+(assertSafeHeaderValue, assertSafePath, assertSafeUrl, assertDepth,
+sanitizeJson, redactSecrets, guardResponse, guardFetch, SingleFlight) and the
+hardened client wrappers live in `src/secure.ts` (SecureClient, TokenProvider).
