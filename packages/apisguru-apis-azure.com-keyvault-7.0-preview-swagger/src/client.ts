@@ -239,6 +239,7 @@ const DEFAULT_BASE_URL = "https://azure.local";
 const DEFAULT_API_VERSION = "7.0-preview";
 const RETRYABLE = [429, 502, 503, 504];
 const DANGEROUS = ["__proto__", "prototype", "constructor"];
+const ABORTED_MESSAGE = "The operation was aborted";
 
 /**
  * Reject CR/LF (and NUL) so a hostile value can never inject extra headers or
@@ -316,9 +317,23 @@ function redact(text: string, secret: string | undefined): string {
   return secret ? text.split(secret).join("[REDACTED]") : text;
 }
 
-function sleep(ms: number): Promise<void> {
+/**
+ * Backoff that resolves early when the caller aborts, so a cancelled request
+ * never keeps a retry timer alive.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }
 
@@ -437,6 +452,9 @@ export class KeyVaultClient {
   /** Dispatch one operation against the vault. */
   async request<T>(method: string, template: string, opts: OpOptions = {}): Promise<T> {
     const url = this.buildUrl(template, opts.path, opts.query);
+    if (opts.signal?.aborted) {
+      throw new Error(ABORTED_MESSAGE);
+    }
     const token = await this.getToken();
     let lastError: unknown = null;
 
@@ -472,7 +490,14 @@ export class KeyVaultClient {
           return parsed as T;
         }
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), opts.signal);
+          if (opts.signal?.aborted) {
+            throw new ApiError(
+              redact(`HTTP ${response.status} for ${method} ${template}`, token),
+              response.status,
+              parsed
+            );
+          }
           continue;
         }
         if (response.status === 401) {
@@ -488,8 +513,14 @@ export class KeyVaultClient {
           throw error;
         }
         lastError = error;
+        if (opts.signal?.aborted) {
+          throw error instanceof Error ? new Error(redact(error.message, token)) : error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), opts.signal);
+          if (opts.signal?.aborted) {
+            throw error instanceof Error ? new Error(redact(error.message, token)) : error;
+          }
           continue;
         }
         if (error instanceof Error) {
