@@ -1,6 +1,7 @@
 export {
   ApiError,
   OrchidClient,
+  ROWS,
   SDK_ENDPOINTS,
   createClient,
   type Acl,
@@ -8,6 +9,7 @@ export {
   type AclDeleteParameters,
   type AclList,
   type AclType,
+  type CallArgs,
   type CatalogItem,
   type CatalogItemList,
   type ClientOptions,
@@ -21,6 +23,7 @@ export {
   type ExternalTable,
   type FetchLike,
   type ListOptions,
+  type Operation,
   type PathValue,
   type PermissionType,
   type PreviewOptions,
