@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
+import {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  operationFor,
+  pathParamNames,
+  type FetchLike,
+} from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 import {
   CM,
@@ -82,6 +90,18 @@ describe("SDK endpoint manifest", () => {
     expect(keys).toContain(`PUT ${TEMPLATES.packetCapture}`);
     expect(keys).toContain(`GET ${TEMPLATES.listAll}`);
   });
+
+  test("derives method names and path placeholders from the route table", () => {
+    expect(operationFor("networkWatchersListAll")?.operationId).toBe("NetworkWatchers_ListAll");
+    expect(operationFor("packetCapturesGetStatus")?.path).toBe(`${TEMPLATES.packetCapture}/queryStatus`);
+    expect(operationFor("missingOperation")).toBeUndefined();
+    expect(pathParamNames(TEMPLATES.connectionMonitor)).toEqual([
+      "subscriptionId",
+      "resourceGroupName",
+      "networkWatcherName",
+      "connectionMonitorName",
+    ]);
+  });
 });
 
 describe("OrchidClient", () => {
@@ -115,7 +135,7 @@ describe("OrchidClient", () => {
     const client = createClient({ fetch });
     expect(await client.networkWatchersCreateOrUpdate({ ...SERVICE, body: WATCHER_BODY })).toEqual(WATCHER_RESOURCE);
     const patched = await client.networkWatchersUpdateTags({ ...SERVICE, body: { tags: { tag1: "value1" } } });
-    expect(patched.tags).toEqual({ tag1: "value1" });
+    expect(patched).toEqual({ ...WATCHER_RESOURCE, tags: { tag1: "value1" } });
     expect(calls.map((call) => call.method)).toEqual(["PUT", "PATCH"]);
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual(WATCHER_BODY);
