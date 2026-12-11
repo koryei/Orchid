@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Untrusted tool input is shape-bounded and prototype-sanitised before Zod
+ * ever walks it.
  */
 import { z } from "zod";
 import {
@@ -13,6 +15,10 @@ import {
   type RestrictAllowedResourcesRequest,
   type Workload,
 } from "./client";
+import { assertSafeInput, sanitizeJson } from "./security";
+
+/** Upper bound on entries in a user supplied label map. */
+const MAX_LABEL_ENTRIES = 100;
 
 const resourceNameSchema = z
   .string()
@@ -57,6 +63,10 @@ const timestampSchema = z
 
 const labelMapSchema = z
   .record(z.string().max(256))
+  .refine(
+    (labels) => Object.keys(labels).length <= MAX_LABEL_ENTRIES,
+    `at most ${MAX_LABEL_ENTRIES} labels are accepted`
+  )
   .describe("Labels applied to the workload as a string map.");
 
 const complianceRegimeSchema = z
@@ -232,7 +242,9 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: AssuredWorkloadsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      assertSafeInput(input);
+      const clean = sanitizeJson(input);
+      const parsed = spec.inputSchema.parse(clean) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },

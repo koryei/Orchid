@@ -7,6 +7,14 @@
  * `{name}` / `{parent}` / `{target}` templates and every remaining parameter is
  * carried in the query string.
  */
+import {
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafePathValue,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -616,7 +624,8 @@ const PATH_PLACEHOLDER = /\{([^}]+)\}/g;
  * Expands a documented path template with concrete values.
  *
  * Values are percent-encoded so a hostile `name` cannot inject path segments,
- * query separators or a `:verb` suffix.
+ * query separators or a `:verb` suffix, and traversal-shaped values are
+ * refused before encoding.
  */
 export function expandPath(template: string, params: PathParams): string {
   const expanded = template.replace(PATH_PLACEHOLDER, (_match, rawKey: string) => {
@@ -625,6 +634,7 @@ export function expandPath(template: string, params: PathParams): string {
     if (value === undefined || value === "") {
       throw new Error(`Missing required path parameter: ${key}`);
     }
+    assertSafePathValue(key, value);
     return encodeURIComponent(value);
   });
   if (expanded.includes("{")) {
@@ -636,7 +646,7 @@ export function expandPath(template: string, params: PathParams): string {
 /**
  * Serializes query parameters the way Google APIs expect: arrays are repeated
  * (`k=a&k=b`), booleans and numbers become their string form, and `undefined`
- * or empty values are dropped.
+ * or empty values are dropped. Prototype-polluting keys are dropped.
  */
 export function buildQuery(params: QueryParams | undefined): string {
   if (params === undefined) {
@@ -647,9 +657,12 @@ export function buildQuery(params: QueryParams | undefined): string {
     if (value === undefined || value === "") {
       continue;
     }
+    if (isForbiddenKey(key)) {
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const item of value) {
-        search.append(key, item);
+        search.append(key, String(item));
       }
       continue;
     }
@@ -673,6 +686,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
   return url.toString();
 }
 
@@ -681,7 +697,7 @@ function parseBody(text: string): unknown {
     return {};
   }
   try {
-    return JSON.parse(text) as unknown;
+    return sanitizeJson(JSON.parse(text) as unknown);
   } catch {
     return text;
   }
@@ -733,6 +749,7 @@ export class AssuredWorkloadsClient {
   constructor(config: AssuredWorkloadsClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -746,6 +763,16 @@ export class AssuredWorkloadsClient {
     return resolveSameOrigin(this.baseUrl, `${path}${buildQuery(query)}`);
   }
 
+  /** Secrets that must never appear in an error message or a log line. */
+  private secrets(): Array<string | undefined> {
+    return [this.accessToken, this.apiKey];
+  }
+
+  /** Strips every configured credential from `message`. */
+  private redact(message: string): string {
+    return redactSecrets(message, this.secrets());
+  }
+
   private async invoke<T>(
     method: string,
     template: string,
@@ -756,7 +783,7 @@ export class AssuredWorkloadsClient {
   ): Promise<T> {
     const path = expandPath(template, pathParams);
     const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -782,6 +809,7 @@ export class AssuredWorkloadsClient {
           headers.set("X-Goog-Api-Key", this.apiKey);
         }
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -803,7 +831,7 @@ export class AssuredWorkloadsClient {
           continue;
         }
         throw new AssuredWorkloadsApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
           response.status,
           parsed,
           errorCode(parsed),
@@ -817,6 +845,12 @@ export class AssuredWorkloadsClient {
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));
           continue;
+        }
+        if (error instanceof Error) {
+          const message = this.redact(error.message);
+          if (message !== error.message) {
+            throw new Error(message);
+          }
         }
         throw error;
       } finally {

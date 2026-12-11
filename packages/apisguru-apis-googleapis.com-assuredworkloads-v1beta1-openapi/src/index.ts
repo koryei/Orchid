@@ -11,6 +11,17 @@ export {
   resolveSameOrigin,
 } from "./client";
 
+export {
+  TokenRefresher,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeInput,
+  assertSafePathValue,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
+
 export type {
   AcknowledgeViolationParams,
   AcknowledgeViolationRequest,
