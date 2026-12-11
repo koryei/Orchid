@@ -5,6 +5,17 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSafeKey,
+  assertSafeRequestPath,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -235,13 +246,6 @@ export function resolveServerUrl(
   });
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -291,12 +295,13 @@ function fillPath(template: string, params: PathParams | undefined): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    return sanitizePathValue(name, String(value));
   });
 }
 
 function appendQuery(url: URL, query: FilterParams | undefined): void {
   for (const [key, value] of Object.entries(query ?? {})) {
+    assertSafeKey(key, "query parameters");
     if (value !== undefined && value !== null && value !== "") {
       url.searchParams.set(key, String(value));
     }
@@ -366,6 +371,10 @@ export class BrainClient {
     const inFlight = (async (): Promise<string> => {
       try {
         const next = await refresh(staleToken);
+        if (typeof next !== "string" || next.length === 0) {
+          throw new ApiError("Unauthorized: token refresher returned an empty token", 401, undefined);
+        }
+        sanitizeHeaderValue(next);
         this.token = next;
         return next;
       } finally {
@@ -384,6 +393,8 @@ export class BrainClient {
     if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
       throw new Error("Absolute URL path rejected (SSRF blocked)");
     }
+    assertSafeRequestPath(path);
+    assertSafeBaseUrl(this.baseUrl);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -391,8 +402,11 @@ export class BrainClient {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (!url.pathname.startsWith(new URL(base).pathname.replace(/\/$/, ""))) {
+      throw new Error("URL path escape rejected (SSRF blocked)");
     }
     appendQuery(url, query);
     return url;
@@ -886,10 +900,10 @@ export class BrainClient {
   private buildHeaders(extra: Record<string, string> | undefined, token: string | undefined): Headers {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
     }
     for (const [key, value] of Object.entries(extra ?? {})) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
     }
     if (this.apiKey !== undefined) {
       headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
@@ -924,6 +938,9 @@ export class BrainClient {
   ): Promise<T> {
     const path = fillPath(pathTemplate, options.path);
     const url = this.buildUrl(path, query);
+    if (options.body !== undefined) {
+      assertSafeJson(options.body, "body");
+    }
     let attempt = 0;
     let authRetried = false;
 
@@ -940,6 +957,7 @@ export class BrainClient {
       }
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       const token = this.token;
+      const secrets = [this.apiKey, this.sessionCookie, this.token, token];
       try {
         const headers = this.buildHeaders(options.headers, token);
 
@@ -975,6 +993,9 @@ export class BrainClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
+        if (error instanceof Error) {
+          error.message = redactSecrets(error.message, secrets);
+        }
         if (error instanceof ApiError) {
           throw error;
         }

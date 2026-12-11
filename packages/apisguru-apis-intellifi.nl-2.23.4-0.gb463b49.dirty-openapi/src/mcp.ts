@@ -6,6 +6,13 @@ import {
   type FilterParams,
   type JsonValue,
 } from "./client";
+import {
+  assertSafeJson,
+  hasDangerousKey,
+  hasUnsafePathValue,
+  isSafeJson,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,6 +49,12 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi";
 const SERVER_VERSION = "2.23.4";
 
+/** Maximum identifier length accepted by the MCP schemas. */
+const MAX_ID_LENGTH = 512;
+
+/** Maximum query filter entries accepted by the MCP schemas. */
+const MAX_FILTER_KEYS = 64;
+
 /** Recursive Zod schema for any JSON value accepted as a request body. */
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([
@@ -54,13 +67,36 @@ const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
   ])
 );
 
+/** Bounded, prototype-pollution-safe JSON request body schema. */
+const safeJsonValue: z.ZodType<JsonValue> = jsonValue.refine(
+  (value) => isSafeJson(value),
+  "Unsafe JSON body: prototype pollution key, oversized payload or excessive nesting"
+);
+
+/** Identifier that cannot escape its path segment. */
 const idSchema = z
   .string()
   .min(1)
+  .max(MAX_ID_LENGTH)
+  .refine((value) => !hasUnsafePathValue(value), "Unsafe identifier: path traversal rejected")
   .describe("Unique identifier of the resource, e.g. 5b8d0b717503c445552a1865");
 
+/** Filename that cannot escape its path segment. */
+const filenameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_ID_LENGTH)
+  .refine((value) => !hasUnsafePathValue(value), "Unsafe filename: path traversal rejected")
+  .describe("Filename of the stored blob, e.g. photo.jpg");
+
+/** Query filter record without prototype-polluting keys. */
 const filterSchema = z
   .record(z.union([z.string(), z.number(), z.boolean()]))
+  .refine((value) => !hasDangerousKey(value), "Prototype pollution key rejected in filter")
+  .refine(
+    (value) => Object.keys(value).length <= MAX_FILTER_KEYS,
+    `Filter accepts at most ${MAX_FILTER_KEYS} keys`
+  )
   .describe("Resource specific query filters, e.g. { label: '*foo*', is_present: true }");
 
 const listShape = {
@@ -88,11 +124,11 @@ const listShape = {
 const listSchema = z.object(listShape).strict();
 const noneSchema = z.object({}).strict();
 const getSchema = z.object({ id: idSchema }).strict();
-const createSchema = z.object({ body: jsonValue }).strict();
-const createForIdSchema = z.object({ id: idSchema, body: jsonValue }).strict();
-const updateSchema = z.object({ id: idSchema, body: jsonValue }).strict();
+const createSchema = z.object({ body: safeJsonValue }).strict();
+const createForIdSchema = z.object({ id: idSchema, body: safeJsonValue }).strict();
+const updateSchema = z.object({ id: idSchema, body: safeJsonValue }).strict();
 const updateForIdSchema = z
-  .object({ id: idSchema, setId: idSchema, body: jsonValue })
+  .object({ id: idSchema, setId: idSchema, body: safeJsonValue })
   .strict();
 const twoIdsSchema = z.object({ id: idSchema, setId: idSchema }).strict();
 const listForIdSchema = z
@@ -105,18 +141,34 @@ const listForIdSchema = z
 const addIdsSchema = z
   .object({
     id: idSchema,
-    itemIds: z.array(z.string().min(1)).min(1).describe("Identifiers added to the list"),
+    itemIds: z
+      .array(z.string().min(1).max(MAX_ID_LENGTH))
+      .min(1)
+      .max(1_000)
+      .describe("Identifiers added to the list"),
   })
   .strict();
-const addBodyForIdSchema = z.object({ id: idSchema, body: jsonValue }).strict();
+const addBodyForIdSchema = z.object({ id: idSchema, body: safeJsonValue }).strict();
 const removeIdSchema = z.object({ id: idSchema, itemId: idSchema }).strict();
-const downloadSchema = z.object({ id: idSchema, filename: z.string().min(1) }).strict();
+const downloadSchema = z.object({ id: idSchema, filename: filenameSchema }).strict();
 const uploadSchema = z
   .object({
     id: idSchema,
     file: z.string().min(1).describe("Raw content uploaded as the blob body"),
-    filename: z.string().min(1).optional().describe("Filename reported in the multipart part"),
-    contentType: z.string().min(1).optional().describe("Media type of the uploaded content"),
+    filename: z
+      .string()
+      .min(1)
+      .max(MAX_ID_LENGTH)
+      .refine((value) => !hasUnsafePathValue(value), "Unsafe filename: path traversal rejected")
+      .optional()
+      .describe("Filename reported in the multipart part"),
+    contentType: z
+      .string()
+      .min(1)
+      .max(255)
+      .refine((value) => !/[\r\n]/.test(value), "Invalid CRLF sequence in content type")
+      .optional()
+      .describe("Media type of the uploaded content"),
   })
   .strict();
 
@@ -251,6 +303,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJson(input, "MCP input");
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -368,7 +425,7 @@ function handlerFor(
         run(uploadSchema, input, async (parsed) => {
           const form = new FormData();
           const blob = new Blob([parsed.file], {
-            type: parsed.contentType ?? "application/octet-stream",
+            type: sanitizeHeaderValue(parsed.contentType ?? "application/octet-stream"),
           });
           form.set("file", blob, parsed.filename ?? "blob");
           return client.uploadBlobById(parsed.id, form);

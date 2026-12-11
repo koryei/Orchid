@@ -19,6 +19,18 @@ export {
 } from "./client";
 
 export {
+  DANGEROUS_KEYS,
+  MAX_BODY_DEPTH,
+  hasDangerousKey,
+  hasUnsafePathValue,
+  isSafeJson,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathValue,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
