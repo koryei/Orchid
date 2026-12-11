@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, XeroPayrollAuClient, type ClientOptions, type RequestOptions } from "./client";
+import { assertSafe, isForbiddenKey, redact, redactValue, MAX_STRING } from "./guard";
 import { isWrite, parseRoutes, toolName, type Route } from "./table";
 import type { APIException, JsonValue } from "./types";
 
@@ -41,10 +42,25 @@ const SERVER_VERSION = "2.9.4";
 
 /** Recursive JSON payload accepted by write operations. */
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
+  z.union([
+    z.string().max(MAX_STRING),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValue),
+    z.record(jsonValue),
+  ])
 );
 
-const TENANT = z.string().min(1).optional().describe("Xero tenant id (Xero-Tenant-Id header)");
+const NO_CONTROL = /^[^\r\n\u0000-\u001f\u007f]*$/;
+
+const TENANT = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(NO_CONTROL, "must not contain CRLF or control characters")
+  .optional()
+  .describe("Xero tenant id (Xero-Tenant-Id header)");
 const ID = z
   .string()
   .min(1)
@@ -57,11 +73,13 @@ const readShape = {
   ifModifiedSince: z
     .string()
     .min(1)
+    .max(64)
+    .regex(NO_CONTROL, "must not contain CRLF or control characters")
     .optional()
     .describe("Only records created or modified since this timestamp will be returned"),
-  where: z.string().min(1).optional().describe('Filter by a field, e.g. Status=="ACTIVE"'),
-  order: z.string().min(1).optional().describe("Order by a field, e.g. EmailAddress%20DESC"),
-  page: z.number().int().positive().optional().describe("Page number, up to 100 objects per call"),
+  where: z.string().min(1).max(1024).optional().describe('Filter by a field, e.g. Status=="ACTIVE"'),
+  order: z.string().min(1).max(256).optional().describe("Order by a field, e.g. EmailAddress%20DESC"),
+  page: z.number().int().positive().max(1_000_000).optional().describe("Page number, up to 100 objects per call"),
 };
 
 const readSchema = z.object(readShape).strict();
@@ -69,8 +87,8 @@ const readSchema = z.object(readShape).strict();
 const productsSchema = z
   .object({
     tenantId: TENANT,
-    ABN: z.string().min(1).optional().describe("The ABN of the Regulated SuperFund"),
-    USI: z.string().min(1).optional().describe("The USI of the Regulated SuperFund"),
+    ABN: z.string().min(1).max(32).optional().describe("The ABN of the Regulated SuperFund"),
+    USI: z.string().min(1).max(32).optional().describe("The USI of the Regulated SuperFund"),
   })
   .strict();
 
@@ -91,8 +109,8 @@ function schemaFor(route: Route): z.ZodObject<z.ZodRawShape> {
     return z.object(shape).strict();
   }
   if (route.path === "/SuperfundProducts") {
-    shape.ABN = z.string().min(1).optional().describe("The ABN of the Regulated SuperFund");
-    shape.USI = z.string().min(1).optional().describe("The USI of the Regulated SuperFund");
+    shape.ABN = z.string().min(1).max(32).optional().describe("The ABN of the Regulated SuperFund");
+    shape.USI = z.string().min(1).max(32).optional().describe("The USI of the Regulated SuperFund");
     return z.object(shape).strict();
   }
   if (route.params.length === 0 && route.path !== "/Settings") {
@@ -104,28 +122,40 @@ function schemaFor(route: Route): z.ZodObject<z.ZodRawShape> {
   return z.object(shape).strict();
 }
 
+/** Serialise a result without ever throwing on a hostile value. */
+function safeJson(data: unknown): string {
+  try {
+    return JSON.stringify(redactValue(data)) ?? "null";
+  } catch {
+    return JSON.stringify(String(data));
+  }
+}
+
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }], structuredContent: data };
+  const text = typeof data === "string" ? redact(data) : safeJson(data);
+  return { content: [{ type: "text", text }], structuredContent: redactValue(data) };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const status = error instanceof ApiError ? error.status : 0;
   const message = error instanceof Error ? error.message : "Unknown error";
   const body = error instanceof ApiError ? error.body : undefined;
-  const detail = body === undefined ? message : `${message} — ${JSON.stringify(body)}`;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${detail}` : detail }],
-    isError: true,
-  };
+  const detail = body === undefined ? message : `${message} — ${safeJson(body)}`;
+  const text = redact(status > 0 ? `${status}: ${detail}` : detail);
+  return { content: [{ type: "text", text }], isError: true };
 }
 
-/** Validate `input` with the tool schema, then run the bound SDK call. */
+/** Validate `input` with the size/depth guards and tool schema, then run the SDK call. */
 async function run(
   schema: z.ZodTypeAny,
   input: unknown,
   execute: (parsed: Record<string, unknown>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    assertSafe(input, "tool input");
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -148,6 +178,7 @@ function argsFor(route: Route, parsed: Record<string, unknown>): unknown[] {
   }
   const options: Record<string, unknown> = {};
   for (const key of ["tenantId", "ifModifiedSince", "where", "order", "page", "ABN", "USI"]) {
+    if (isForbiddenKey(key)) continue;
     if (parsed[key] !== undefined) {
       options[key] = parsed[key];
     }
@@ -200,7 +231,7 @@ export function createMcpServer(client: XeroPayrollAuClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -215,5 +246,7 @@ export const MCP_SERVER: McpServer = createMcpServer(new XeroPayrollAuClient());
 
 /** The `APIException` payload shape documented for 400 responses. */
 export type BadRequest = APIException;
+
+export { productsSchema, readSchema };
 
 export type { ClientOptions };

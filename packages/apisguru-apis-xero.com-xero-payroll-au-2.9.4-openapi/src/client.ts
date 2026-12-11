@@ -1,3 +1,4 @@
+import { assertSafe, isForbiddenKey, redact } from "./guard";
 import { parseRoutes, type Route } from "./table";
 import type {
   ClientOptions,
@@ -35,6 +36,7 @@ export type { ClientOptions, EndpointSpec, FetchLike, JsonValue, PathValue, Quer
 
 const BASE = "https://api.xero.com/payroll.xro/1.0";
 const RETRY = new Set([429, 502, 503, 504]);
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -42,7 +44,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -53,6 +55,9 @@ function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (CONTROL.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
 }
 
@@ -61,8 +66,11 @@ function pathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f|%5c/i.test(raw)) {
+    throw new Error("Unsafe path parameter: traversal or separator rejected");
+  }
+  if (CONTROL.test(raw)) {
+    throw new Error("Unsafe path parameter: control character rejected");
   }
   return encodeURIComponent(raw);
 }
@@ -91,6 +99,7 @@ function queryOf(options: RequestOptions | undefined): Record<string, QueryValue
   const query: Record<string, QueryValue> = {};
   for (const [key, value] of Object.entries(options ?? {})) {
     if (key === "signal" || key === "tenantId" || key === "ifModifiedSince") continue;
+    if (isForbiddenKey(key)) continue;
     if (value !== undefined && value !== null && value !== "") {
       query[key] = value as QueryValue;
     }
@@ -177,6 +186,9 @@ export class XeroPayrollAuClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -184,12 +196,16 @@ export class XeroPayrollAuClient {
       }
       return pathParam(value);
     });
+    if (/^[a-z][a-z0-9+.-]*:/i.test(resolved) || resolved.startsWith("//")) {
+      throw new Error("Unsafe path: absolute URL rejected");
+    }
     const prefix = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? "" : "/"}${resolved}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isForbiddenKey(key)) continue;
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -211,6 +227,11 @@ export class XeroPayrollAuClient {
     const extra: Record<string, string> = {};
     if (options?.tenantId !== undefined) extra["Xero-Tenant-Id"] = options.tenantId;
     if (options?.ifModifiedSince !== undefined) extra["If-Modified-Since"] = options.ifModifiedSince;
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafe(body, "request body");
+      payload = JSON.stringify(body);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -220,12 +241,13 @@ export class XeroPayrollAuClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extra, Accept: "application/json" })) {
+          if (isForbiddenKey(key)) continue;
           headers.set(key, header(value));
         }
         const init: RequestInit = { method: route.method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
         const response = await this.fetchFn(url, init);
         const parsed = parseBody(await response.text(), response.ok);
