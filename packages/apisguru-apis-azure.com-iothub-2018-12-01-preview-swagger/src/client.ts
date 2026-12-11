@@ -12,68 +12,52 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const OPERATIONS = "/providers/Microsoft.Devices/operations";
-const SUBSCRIPTION_HUBS = "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs";
-const CHECK_NAME_AVAILABILITY =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability";
-const USAGES = "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages";
-const RESOURCE_GROUP_HUBS =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs";
-const HUB = `${RESOURCE_GROUP_HUBS}/{resourceName}`;
-const NAMED_HUB = `${RESOURCE_GROUP_HUBS}/{iotHubName}`;
-const TEST_ALL_ROUTES = `${NAMED_HUB}/routing/routes/$testall`;
-const TEST_ROUTE = `${NAMED_HUB}/routing/routes/$testnew`;
-const ROUTING_ENDPOINTS_HEALTH = `${NAMED_HUB}/routingEndpointsHealth`;
-const HUB_KEYS = `${HUB}/IotHubKeys/{keyName}/listkeys`;
-const HUB_STATS = `${HUB}/IotHubStats`;
-const CERTIFICATES = `${HUB}/certificates`;
-const CERTIFICATE = `${CERTIFICATES}/{certificateName}`;
-const CERTIFICATE_VERIFICATION_CODE = `${CERTIFICATE}/generateVerificationCode`;
-const CERTIFICATE_VERIFY = `${CERTIFICATE}/verify`;
-const CONSUMER_GROUPS = `${HUB}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups`;
-const CONSUMER_GROUP = `${CONSUMER_GROUPS}/{name}`;
-const EXPORT_DEVICES = `${HUB}/exportDevices`;
-const IMPORT_DEVICES = `${HUB}/importDevices`;
-const JOBS = `${HUB}/jobs`;
-const JOB = `${JOBS}/{jobId}`;
-const LIST_KEYS = `${HUB}/listkeys`;
-const QUOTA_METRICS = `${HUB}/quotaMetrics`;
-const SKUS = `${HUB}/skus`;
+const RP = "/providers/Microsoft.Devices";
+const SUB = "/subscriptions/{subscriptionId}";
+const GROUP = `${SUB}/resourceGroups/{resourceGroupName}${RP}`;
+const HUB = `${GROUP}/IotHubs/{resourceName}`;
+const NAMED = `${GROUP}/IotHubs/{iotHubName}`;
+const CERT = `${HUB}/certificates/{certificateName}`;
+const CONSUMER = `${HUB}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${RP}/operations`, "Operations_List"],
+  ["GET", `${SUB}${RP}/IotHubs`, "IotHubResource_ListBySubscription"],
+  ["POST", `${SUB}${RP}/checkNameAvailability`, "IotHubResource_CheckNameAvailability"],
+  ["GET", `${SUB}${RP}/usages`, "ResourceProviderCommon_GetSubscriptionQuota"],
+  ["GET", `${GROUP}/IotHubs`, "IotHubResource_ListByResourceGroup"],
+  ["POST", `${NAMED}/routing/routes/$testall`, "IotHubResource_TestAllRoutes"],
+  ["POST", `${NAMED}/routing/routes/$testnew`, "IotHubResource_TestRoute"],
+  ["GET", `${NAMED}/routingEndpointsHealth`, "IotHubResource_GetEndpointHealth"],
+  ["DELETE", HUB, "IotHubResource_Delete"],
+  ["GET", HUB, "IotHubResource_Get"],
+  ["PATCH", HUB, "IotHubResource_Update"],
+  ["PUT", HUB, "IotHubResource_CreateOrUpdate"],
+  ["POST", `${HUB}/IotHubKeys/{keyName}/listkeys`, "IotHubResource_GetKeysForKeyName"],
+  ["GET", `${HUB}/IotHubStats`, "IotHubResource_GetStats"],
+  ["GET", `${HUB}/certificates`, "Certificates_ListByIotHub"],
+  ["DELETE", CERT, "Certificates_Delete"],
+  ["GET", CERT, "Certificates_Get"],
+  ["PUT", CERT, "Certificates_CreateOrUpdate"],
+  ["POST", `${CERT}/generateVerificationCode`, "Certificates_GenerateVerificationCode"],
+  ["POST", `${CERT}/verify`, "Certificates_Verify"],
+  ["GET", `${HUB}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups`, "IotHubResource_ListEventHubConsumerGroups"],
+  ["DELETE", CONSUMER, "IotHubResource_DeleteEventHubConsumerGroup"],
+  ["GET", CONSUMER, "IotHubResource_GetEventHubConsumerGroup"],
+  ["PUT", CONSUMER, "IotHubResource_CreateEventHubConsumerGroup"],
+  ["POST", `${HUB}/exportDevices`, "IotHubResource_ExportDevices"],
+  ["POST", `${HUB}/importDevices`, "IotHubResource_ImportDevices"],
+  ["GET", `${HUB}/jobs`, "IotHubResource_ListJobs"],
+  ["GET", `${HUB}/jobs/{jobId}`, "IotHubResource_GetJob"],
+  ["POST", `${HUB}/listkeys`, "IotHubResource_ListKeys"],
+  ["GET", `${HUB}/quotaMetrics`, "IotHubResource_GetQuotaMetrics"],
+  ["GET", `${HUB}/skus`, "IotHubResource_GetValidSkus"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: OPERATIONS, operationId: "Operations_List" },
-  { method: "GET", path: SUBSCRIPTION_HUBS, operationId: "IotHubResource_ListBySubscription" },
-  { method: "POST", path: CHECK_NAME_AVAILABILITY, operationId: "IotHubResource_CheckNameAvailability" },
-  { method: "GET", path: USAGES, operationId: "ResourceProviderCommon_GetSubscriptionQuota" },
-  { method: "GET", path: RESOURCE_GROUP_HUBS, operationId: "IotHubResource_ListByResourceGroup" },
-  { method: "POST", path: TEST_ALL_ROUTES, operationId: "IotHubResource_TestAllRoutes" },
-  { method: "POST", path: TEST_ROUTE, operationId: "IotHubResource_TestRoute" },
-  { method: "GET", path: ROUTING_ENDPOINTS_HEALTH, operationId: "IotHubResource_GetEndpointHealth" },
-  { method: "DELETE", path: HUB, operationId: "IotHubResource_Delete" },
-  { method: "GET", path: HUB, operationId: "IotHubResource_Get" },
-  { method: "PATCH", path: HUB, operationId: "IotHubResource_Update" },
-  { method: "PUT", path: HUB, operationId: "IotHubResource_CreateOrUpdate" },
-  { method: "POST", path: HUB_KEYS, operationId: "IotHubResource_GetKeysForKeyName" },
-  { method: "GET", path: HUB_STATS, operationId: "IotHubResource_GetStats" },
-  { method: "GET", path: CERTIFICATES, operationId: "Certificates_ListByIotHub" },
-  { method: "DELETE", path: CERTIFICATE, operationId: "Certificates_Delete" },
-  { method: "GET", path: CERTIFICATE, operationId: "Certificates_Get" },
-  { method: "PUT", path: CERTIFICATE, operationId: "Certificates_CreateOrUpdate" },
-  { method: "POST", path: CERTIFICATE_VERIFICATION_CODE, operationId: "Certificates_GenerateVerificationCode" },
-  { method: "POST", path: CERTIFICATE_VERIFY, operationId: "Certificates_Verify" },
-  { method: "GET", path: CONSUMER_GROUPS, operationId: "IotHubResource_ListEventHubConsumerGroups" },
-  { method: "DELETE", path: CONSUMER_GROUP, operationId: "IotHubResource_DeleteEventHubConsumerGroup" },
-  { method: "GET", path: CONSUMER_GROUP, operationId: "IotHubResource_GetEventHubConsumerGroup" },
-  { method: "PUT", path: CONSUMER_GROUP, operationId: "IotHubResource_CreateEventHubConsumerGroup" },
-  { method: "POST", path: EXPORT_DEVICES, operationId: "IotHubResource_ExportDevices" },
-  { method: "POST", path: IMPORT_DEVICES, operationId: "IotHubResource_ImportDevices" },
-  { method: "GET", path: JOBS, operationId: "IotHubResource_ListJobs" },
-  { method: "GET", path: JOB, operationId: "IotHubResource_GetJob" },
-  { method: "POST", path: LIST_KEYS, operationId: "IotHubResource_ListKeys" },
-  { method: "GET", path: QUOTA_METRICS, operationId: "IotHubResource_GetQuotaMetrics" },
-  { method: "GET", path: SKUS, operationId: "IotHubResource_GetValidSkus" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -431,6 +415,9 @@ export interface CertificateScope extends HubScope {
   readonly ifMatch?: string;
 }
 
+/** Azure ARM list envelope of IoT hub descriptions. */
+export type IotHubDescriptionListResult = ListResult<IotHubDescription>;
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -444,9 +431,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-12-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -482,8 +467,31 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/** Azure ARM list envelope of IoT hub descriptions. */
-export type IotHubDescriptionListResult = ListResult<IotHubDescription>;
+/** Scope carrying an optional per-call API version override. */
+interface VersionScope {
+  readonly apiVersion?: string;
+}
+
+const subBase = (s: SubscriptionScope): string =>
+  `/subscriptions/${encodeSegment(s.subscriptionId, "subscriptionId")}`;
+
+const groupBase = (s: ResourceGroupScope): string =>
+  `${subBase(s)}/resourceGroups/${encodeSegment(s.resourceGroupName, "resourceGroupName")}`;
+
+const hubBase = (s: HubScope): string =>
+  `${groupBase(s)}/providers/Microsoft.Devices/IotHubs/${encodeSegment(s.resourceName, "resourceName")}`;
+
+const namedHubBase = (s: IotHubScope): string =>
+  `${groupBase(s)}/providers/Microsoft.Devices/IotHubs/${encodeSegment(s.iotHubName, "iotHubName")}`;
+
+const certificateBase = (s: CertificateScope): string =>
+  `${hubBase(s)}/certificates/${encodeSegment(s.certificateName, "certificateName")}`;
+
+const consumerGroupBase = (s: ConsumerGroupScope): string =>
+  `${hubBase(s)}/eventHubEndpoints/${encodeSegment(
+    s.eventHubEndpointName,
+    "eventHubEndpointName"
+  )}/ConsumerGroups/${encodeSegment(s.name, "name")}`;
 
 /**
  * Typed client for the Azure IoT Hub Resource Provider.
@@ -503,8 +511,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2018-12-01-preview";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -516,8 +524,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -532,519 +539,27 @@ export class OrchidClient {
     return url;
   }
 
-  private version(scope: { apiVersion?: string }): string {
-    return scope.apiVersion ?? this.apiVersion;
-  }
-
-  private subscriptionBase(subscriptionId: string): string {
-    return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
-  }
-
-  private groupBase(scope: ResourceGroupScope): string {
-    return `${this.subscriptionBase(scope.subscriptionId)}/resourceGroups/${encodeSegment(
-      scope.resourceGroupName,
-      "resourceGroupName"
-    )}`;
-  }
-
-  private hubBase(scope: HubScope): string {
-    return `${this.groupBase(scope)}/providers/Microsoft.Devices/IotHubs/${encodeSegment(
-      scope.resourceName,
-      "resourceName"
-    )}`;
-  }
-
-  private namedHubBase(scope: IotHubScope): string {
-    return `${this.groupBase(scope)}/providers/Microsoft.Devices/IotHubs/${encodeSegment(
-      scope.iotHubName,
-      "iotHubName"
-    )}`;
-  }
-
-  /** `GET /providers/Microsoft.Devices/operations` — list available IoT Hub operations. */
-  async operationsList(
-    params: { apiVersion?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      OPERATIONS,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs` */
-  async iotHubResourceListBySubscription(
-    params: SubscriptionScope,
-    options: RequestOptions = {}
-  ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>(
-      "GET",
-      `${this.subscriptionBase(params.subscriptionId)}/providers/Microsoft.Devices/IotHubs`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability` */
-  async iotHubResourceCheckNameAvailability(
-    params: SubscriptionScope & { body: OperationInputs },
-    options: RequestOptions = {}
-  ): Promise<IotHubNameAvailabilityInfo> {
-    return this.request<IotHubNameAvailabilityInfo>(
-      "POST",
-      `${this.subscriptionBase(params.subscriptionId)}/providers/Microsoft.Devices/checkNameAvailability`,
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages` */
-  async resourceProviderCommonGetSubscriptionQuota(
-    params: SubscriptionScope,
-    options: RequestOptions = {}
-  ): Promise<UserSubscriptionQuotaListResult> {
-    return this.request<UserSubscriptionQuotaListResult>(
-      "GET",
-      `${this.subscriptionBase(params.subscriptionId)}/providers/Microsoft.Devices/usages`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs` */
-  async iotHubResourceListByResourceGroup(
-    params: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>(
-      "GET",
-      `${this.groupBase(params)}/providers/Microsoft.Devices/IotHubs`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testall` */
-  async iotHubResourceTestAllRoutes(
-    params: IotHubScope & { body: TestAllRoutesInput },
-    options: RequestOptions = {}
-  ): Promise<TestAllRoutesResult> {
-    return this.request<TestAllRoutesResult>(
-      "POST",
-      `${this.namedHubBase(params)}/routing/routes/$testall`,
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testnew` */
-  async iotHubResourceTestRoute(
-    params: IotHubScope & { body: TestRouteInput },
-    options: RequestOptions = {}
-  ): Promise<TestRouteResult> {
-    return this.request<TestRouteResult>(
-      "POST",
-      `${this.namedHubBase(params)}/routing/routes/$testnew`,
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{iotHubName}/routingEndpointsHealth` */
-  async iotHubResourceGetEndpointHealth(
-    params: IotHubScope,
-    options: RequestOptions = {}
-  ): Promise<EndpointHealthDataListResult> {
-    return this.request<EndpointHealthDataListResult>(
-      "GET",
-      `${this.namedHubBase(params)}/routingEndpointsHealth`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../IotHubs/{resourceName}` */
-  async iotHubResourceDelete(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<IotHubDescription | undefined> {
-    return this.request<IotHubDescription | undefined>(
-      "DELETE",
-      this.hubBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}` */
-  async iotHubResourceGet(params: HubScope, options: RequestOptions = {}): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>(
-      "GET",
-      this.hubBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../IotHubs/{resourceName}` */
-  async iotHubResourceUpdate(
-    params: HubScope & { body: TagsResource },
-    options: RequestOptions = {}
-  ): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>(
-      "PATCH",
-      this.hubBase(params),
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../IotHubs/{resourceName}` */
-  async iotHubResourceCreateOrUpdate(
-    params: HubScope & { body: IotHubDescription; ifMatch?: string },
-    options: RequestOptions = {}
-  ): Promise<IotHubDescription> {
-    const extra: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      extra["If-Match"] = params.ifMatch;
-    }
-    return this.request<IotHubDescription>(
-      "PUT",
-      this.hubBase(params),
-      { "api-version": this.version(params) },
-      params.body,
-      options,
-      extra
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys` */
-  async iotHubResourceGetKeysForKeyName(
-    params: HubScope & { keyName: string },
-    options: RequestOptions = {}
-  ): Promise<SharedAccessSignatureAuthorizationRule> {
-    return this.request<SharedAccessSignatureAuthorizationRule>(
-      "POST",
-      `${this.hubBase(params)}/IotHubKeys/${encodeSegment(params.keyName, "keyName")}/listkeys`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/IotHubStats` */
-  async iotHubResourceGetStats(params: HubScope, options: RequestOptions = {}): Promise<RegistryStatistics> {
-    return this.request<RegistryStatistics>(
-      "GET",
-      `${this.hubBase(params)}/IotHubStats`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/certificates` */
-  async certificatesListByIotHub(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<CertificateListDescription> {
-    return this.request<CertificateListDescription>(
-      "GET",
-      `${this.hubBase(params)}/certificates`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  async certificatesDelete(params: CertificateScope, options: RequestOptions = {}): Promise<void> {
-    const extra: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      extra["If-Match"] = params.ifMatch;
-    }
-    await this.request<unknown>(
-      "DELETE",
-      this.certificateBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options,
-      extra
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  async certificatesGet(
-    params: CertificateScope,
-    options: RequestOptions = {}
-  ): Promise<CertificateDescription> {
-    return this.request<CertificateDescription>(
-      "GET",
-      this.certificateBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  async certificatesCreateOrUpdate(
-    params: CertificateScope & { body: CertificateBodyDescription },
-    options: RequestOptions = {}
-  ): Promise<CertificateDescription> {
-    const extra: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      extra["If-Match"] = params.ifMatch;
-    }
-    return this.request<CertificateDescription>(
-      "PUT",
-      this.certificateBase(params),
-      { "api-version": this.version(params) },
-      params.body,
-      options,
-      extra
-    );
-  }
-
-  /** `POST .../certificates/{certificateName}/generateVerificationCode` */
-  async certificatesGenerateVerificationCode(
-    params: CertificateScope,
-    options: RequestOptions = {}
-  ): Promise<CertificateDescription> {
-    const extra: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      extra["If-Match"] = params.ifMatch;
-    }
-    return this.request<CertificateDescription>(
-      "POST",
-      `${this.certificateBase(params)}/generateVerificationCode`,
-      { "api-version": this.version(params) },
-      undefined,
-      options,
-      extra
-    );
-  }
-
-  /** `POST .../certificates/{certificateName}/verify` */
-  async certificatesVerify(
-    params: CertificateScope & { body: CertificateVerificationDescription },
-    options: RequestOptions = {}
-  ): Promise<CertificateDescription> {
-    const extra: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      extra["If-Match"] = params.ifMatch;
-    }
-    return this.request<CertificateDescription>(
-      "POST",
-      `${this.certificateBase(params)}/verify`,
-      { "api-version": this.version(params) },
-      params.body,
-      options,
-      extra
-    );
-  }
-
-  private certificateBase(params: CertificateScope): string {
-    return `${this.hubBase(params)}/certificates/${encodeSegment(params.certificateName, "certificateName")}`;
-  }
-
-  private consumerGroupBase(params: ConsumerGroupScope): string {
-    return `${this.hubBase(params)}/eventHubEndpoints/${encodeSegment(
-      params.eventHubEndpointName,
-      "eventHubEndpointName"
-    )}/ConsumerGroups/${encodeSegment(params.name, "name")}`;
-  }
-
-  /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups` */
-  async iotHubResourceListEventHubConsumerGroups(
-    params: HubScope & { eventHubEndpointName: string },
-    options: RequestOptions = {}
-  ): Promise<EventHubConsumerGroupsListResult> {
-    return this.request<EventHubConsumerGroupsListResult>(
-      "GET",
-      `${this.hubBase(params)}/eventHubEndpoints/${encodeSegment(
-        params.eventHubEndpointName,
-        "eventHubEndpointName"
-      )}/ConsumerGroups`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../ConsumerGroups/{name}` */
-  async iotHubResourceDeleteEventHubConsumerGroup(
-    params: ConsumerGroupScope,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.consumerGroupBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../ConsumerGroups/{name}` */
-  async iotHubResourceGetEventHubConsumerGroup(
-    params: ConsumerGroupScope,
-    options: RequestOptions = {}
-  ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>(
-      "GET",
-      this.consumerGroupBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../ConsumerGroups/{name}` */
-  async iotHubResourceCreateEventHubConsumerGroup(
-    params: ConsumerGroupScope,
-    options: RequestOptions = {}
-  ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>(
-      "PUT",
-      this.consumerGroupBase(params),
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/exportDevices` */
-  async iotHubResourceExportDevices(
-    params: HubScope & { body: ExportDevicesRequest },
-    options: RequestOptions = {}
-  ): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "POST",
-      `${this.hubBase(params)}/exportDevices`,
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/importDevices` */
-  async iotHubResourceImportDevices(
-    params: HubScope & { body: ImportDevicesRequest },
-    options: RequestOptions = {}
-  ): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "POST",
-      `${this.hubBase(params)}/importDevices`,
-      { "api-version": this.version(params) },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/jobs` */
-  async iotHubResourceListJobs(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<JobResponseListResult> {
-    return this.request<JobResponseListResult>(
-      "GET",
-      `${this.hubBase(params)}/jobs`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/jobs/{jobId}` */
-  async iotHubResourceGetJob(params: JobScope, options: RequestOptions = {}): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "GET",
-      `${this.hubBase(params)}/jobs/${encodeSegment(params.jobId, "jobId")}`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/listkeys` */
-  async iotHubResourceListKeys(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessSignatureAuthorizationRuleListResult> {
-    return this.request<SharedAccessSignatureAuthorizationRuleListResult>(
-      "POST",
-      `${this.hubBase(params)}/listkeys`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/quotaMetrics` */
-  async iotHubResourceGetQuotaMetrics(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<IotHubQuotaMetricInfoListResult> {
-    return this.request<IotHubQuotaMetricInfoListResult>(
-      "GET",
-      `${this.hubBase(params)}/quotaMetrics`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/skus` */
-  async iotHubResourceGetValidSkus(
-    params: HubScope,
-    options: RequestOptions = {}
-  ): Promise<IotHubSkuDescriptionListResult> {
-    return this.request<IotHubSkuDescriptionListResult>(
-      "GET",
-      `${this.hubBase(params)}/skus`,
-      { "api-version": this.version(params) },
-      undefined,
-      options
-    );
-  }
-
   private async request<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
+    scope: VersionScope,
     body: unknown,
     options: RequestOptions,
-    extraHeaders: Record<string, string> = {}
+    ifMatch?: string
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
+    const url = this.buildUrl(path, { "api-version": scope.apiVersion ?? this.apiVersion });
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        if (ifMatch !== undefined) {
+          headers.set("If-Match", sanitizeHeaderValue(ifMatch));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
@@ -1055,16 +570,18 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1072,7 +589,6 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1080,22 +596,309 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+  /** `GET /providers/Microsoft.Devices/operations` */
+  operationsList(
+    params: { apiVersion?: string } = {},
+    options: RequestOptions = {}
+  ): Promise<OperationListResult> {
+    return this.request("GET", `${RP}/operations`, params, undefined, options);
+  }
+
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs` */
+  iotHubResourceListBySubscription(
+    params: SubscriptionScope,
+    options: RequestOptions = {}
+  ): Promise<IotHubDescriptionListResult> {
+    return this.request("GET", `${subBase(params)}${RP}/IotHubs`, params, undefined, options);
+  }
+
+  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability` */
+  iotHubResourceCheckNameAvailability(
+    params: SubscriptionScope & { body: OperationInputs },
+    options: RequestOptions = {}
+  ): Promise<IotHubNameAvailabilityInfo> {
+    return this.request(
+      "POST",
+      `${subBase(params)}${RP}/checkNameAvailability`,
+      params,
+      params.body,
+      options
+    );
+  }
+
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages` */
+  resourceProviderCommonGetSubscriptionQuota(
+    params: SubscriptionScope,
+    options: RequestOptions = {}
+  ): Promise<UserSubscriptionQuotaListResult> {
+    return this.request("GET", `${subBase(params)}${RP}/usages`, params, undefined, options);
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs` */
+  iotHubResourceListByResourceGroup(
+    params: ResourceGroupScope,
+    options: RequestOptions = {}
+  ): Promise<IotHubDescriptionListResult> {
+    return this.request("GET", `${groupBase(params)}/IotHubs`, params, undefined, options);
+  }
+
+  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testall` */
+  iotHubResourceTestAllRoutes(
+    params: IotHubScope & { body: TestAllRoutesInput },
+    options: RequestOptions = {}
+  ): Promise<TestAllRoutesResult> {
+    return this.request(
+      "POST",
+      `${namedHubBase(params)}/routing/routes/$testall`,
+      params,
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testnew` */
+  iotHubResourceTestRoute(
+    params: IotHubScope & { body: TestRouteInput },
+    options: RequestOptions = {}
+  ): Promise<TestRouteResult> {
+    return this.request(
+      "POST",
+      `${namedHubBase(params)}/routing/routes/$testnew`,
+      params,
+      params.body,
+      options
+    );
+  }
+
+  /** `GET .../IotHubs/{iotHubName}/routingEndpointsHealth` */
+  iotHubResourceGetEndpointHealth(
+    params: IotHubScope,
+    options: RequestOptions = {}
+  ): Promise<EndpointHealthDataListResult> {
+    return this.request("GET", `${namedHubBase(params)}/routingEndpointsHealth`, params, undefined, options);
+  }
+
+  /** `DELETE .../IotHubs/{resourceName}` */
+  iotHubResourceDelete(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<IotHubDescription | undefined> {
+    return this.request("DELETE", hubBase(params), params, undefined, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}` */
+  iotHubResourceGet(params: HubScope, options: RequestOptions = {}): Promise<IotHubDescription> {
+    return this.request("GET", hubBase(params), params, undefined, options);
+  }
+
+  /** `PATCH .../IotHubs/{resourceName}` */
+  iotHubResourceUpdate(
+    params: HubScope & { body: TagsResource },
+    options: RequestOptions = {}
+  ): Promise<IotHubDescription> {
+    return this.request("PATCH", hubBase(params), params, params.body, options);
+  }
+
+  /** `PUT .../IotHubs/{resourceName}` */
+  iotHubResourceCreateOrUpdate(
+    params: HubScope & { body: IotHubDescription; ifMatch?: string },
+    options: RequestOptions = {}
+  ): Promise<IotHubDescription> {
+    return this.request("PUT", hubBase(params), params, params.body, options, params.ifMatch);
+  }
+
+  /** `POST .../IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys` */
+  iotHubResourceGetKeysForKeyName(
+    params: HubScope & { keyName: string },
+    options: RequestOptions = {}
+  ): Promise<SharedAccessSignatureAuthorizationRule> {
+    return this.request(
+      "POST",
+      `${hubBase(params)}/IotHubKeys/${encodeSegment(params.keyName, "keyName")}/listkeys`,
+      params,
+      undefined,
+      options
+    );
+  }
+
+  /** `GET .../IotHubs/{resourceName}/IotHubStats` */
+  iotHubResourceGetStats(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<RegistryStatistics> {
+    return this.request("GET", `${hubBase(params)}/IotHubStats`, params, undefined, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}/certificates` */
+  certificatesListByIotHub(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<CertificateListDescription> {
+    return this.request("GET", `${hubBase(params)}/certificates`, params, undefined, options);
+  }
+
+  /** `DELETE .../certificates/{certificateName}` */
+  async certificatesDelete(params: CertificateScope, options: RequestOptions = {}): Promise<void> {
+    await this.request("DELETE", certificateBase(params), params, undefined, options, params.ifMatch);
+  }
+
+  /** `GET .../certificates/{certificateName}` */
+  certificatesGet(
+    params: CertificateScope,
+    options: RequestOptions = {}
+  ): Promise<CertificateDescription> {
+    return this.request("GET", certificateBase(params), params, undefined, options, params.ifMatch);
+  }
+
+  /** `PUT .../certificates/{certificateName}` */
+  certificatesCreateOrUpdate(
+    params: CertificateScope & { body: CertificateBodyDescription },
+    options: RequestOptions = {}
+  ): Promise<CertificateDescription> {
+    return this.request(
+      "PUT",
+      certificateBase(params),
+      params,
+      params.body,
+      options,
+      params.ifMatch
+    );
+  }
+
+  /** `POST .../certificates/{certificateName}/generateVerificationCode` */
+  certificatesGenerateVerificationCode(
+    params: CertificateScope,
+    options: RequestOptions = {}
+  ): Promise<CertificateDescription> {
+    return this.request(
+      "POST",
+      `${certificateBase(params)}/generateVerificationCode`,
+      params,
+      undefined,
+      options,
+      params.ifMatch
+    );
+  }
+
+  /** `POST .../certificates/{certificateName}/verify` */
+  certificatesVerify(
+    params: CertificateScope & { body: CertificateVerificationDescription },
+    options: RequestOptions = {}
+  ): Promise<CertificateDescription> {
+    return this.request(
+      "POST",
+      `${certificateBase(params)}/verify`,
+      params,
+      params.body,
+      options,
+      params.ifMatch
+    );
+  }
+
+  /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups` */
+  iotHubResourceListEventHubConsumerGroups(
+    params: HubScope & { eventHubEndpointName: string },
+    options: RequestOptions = {}
+  ): Promise<EventHubConsumerGroupsListResult> {
+    return this.request(
+      "GET",
+      `${hubBase(params)}/eventHubEndpoints/${encodeSegment(
+        params.eventHubEndpointName,
+        "eventHubEndpointName"
+      )}/ConsumerGroups`,
+      params,
+      undefined,
+      options
+    );
+  }
+
+  /** `DELETE .../ConsumerGroups/{name}` */
+  async iotHubResourceDeleteEventHubConsumerGroup(
+    params: ConsumerGroupScope,
+    options: RequestOptions = {}
+  ): Promise<void> {
+    await this.request("DELETE", consumerGroupBase(params), params, undefined, options);
+  }
+
+  /** `GET .../ConsumerGroups/{name}` */
+  iotHubResourceGetEventHubConsumerGroup(
+    params: ConsumerGroupScope,
+    options: RequestOptions = {}
+  ): Promise<EventHubConsumerGroupInfo> {
+    return this.request("GET", consumerGroupBase(params), params, undefined, options);
+  }
+
+  /** `PUT .../ConsumerGroups/{name}` */
+  iotHubResourceCreateEventHubConsumerGroup(
+    params: ConsumerGroupScope,
+    options: RequestOptions = {}
+  ): Promise<EventHubConsumerGroupInfo> {
+    return this.request("PUT", consumerGroupBase(params), params, undefined, options);
+  }
+
+  /** `POST .../IotHubs/{resourceName}/exportDevices` */
+  iotHubResourceExportDevices(
+    params: HubScope & { body: ExportDevicesRequest },
+    options: RequestOptions = {}
+  ): Promise<JobResponse> {
+    return this.request("POST", `${hubBase(params)}/exportDevices`, params, params.body, options);
+  }
+
+  /** `POST .../IotHubs/{resourceName}/importDevices` */
+  iotHubResourceImportDevices(
+    params: HubScope & { body: ImportDevicesRequest },
+    options: RequestOptions = {}
+  ): Promise<JobResponse> {
+    return this.request("POST", `${hubBase(params)}/importDevices`, params, params.body, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}/jobs` */
+  iotHubResourceListJobs(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<JobResponseListResult> {
+    return this.request("GET", `${hubBase(params)}/jobs`, params, undefined, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}/jobs/{jobId}` */
+  iotHubResourceGetJob(params: JobScope, options: RequestOptions = {}): Promise<JobResponse> {
+    return this.request(
+      "GET",
+      `${hubBase(params)}/jobs/${encodeSegment(params.jobId, "jobId")}`,
+      params,
+      undefined,
+      options
+    );
+  }
+
+  /** `POST .../IotHubs/{resourceName}/listkeys` */
+  iotHubResourceListKeys(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<SharedAccessSignatureAuthorizationRuleListResult> {
+    return this.request("POST", `${hubBase(params)}/listkeys`, params, undefined, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}/quotaMetrics` */
+  iotHubResourceGetQuotaMetrics(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<IotHubQuotaMetricInfoListResult> {
+    return this.request("GET", `${hubBase(params)}/quotaMetrics`, params, undefined, options);
+  }
+
+  /** `GET .../IotHubs/{resourceName}/skus` */
+  iotHubResourceGetValidSkus(
+    params: HubScope,
+    options: RequestOptions = {}
+  ): Promise<IotHubSkuDescriptionListResult> {
+    return this.request("GET", `${hubBase(params)}/skus`, params, undefined, options);
   }
 }
 
