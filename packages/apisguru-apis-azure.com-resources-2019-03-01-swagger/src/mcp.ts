@@ -36,51 +36,169 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-resources-2019-03-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z
-  .string()
-  .min(1)
+/** Largest text block echoed back to an MCP client. */
+const MAX_TEXT_LENGTH = 4000;
+/** Largest accepted string field value. */
+const MAX_STRING_LENGTH = 4096;
+/** Largest accepted api-version string. */
+const MAX_API_VERSION_LENGTH = 32;
+/** Keys that can pollute object prototypes when merged. */
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+/** Caps that keep schema validation linear in the payload size. */
+const MAX_OBJECT_KEYS = 128;
+const MAX_ARRAY_ITEMS = 256;
+const MAX_NESTING_DEPTH = 32;
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHARS_OR_BACKSLASH = /[\u0000-\u001f\u007f\\]/;
+
+/** Percent-decode at most three times, returning null on malformed input. */
+function decodeRounds(value: string): string | null {
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** True when a path parameter cannot escape its path segment. */
+function isSafePathValue(value: string): boolean {
+  if (CONTROL_CHARS_OR_BACKSLASH.test(value)) {
+    return false;
+  }
+  const decoded = decodeRounds(value);
+  if (decoded === null || CONTROL_CHARS_OR_BACKSLASH.test(decoded)) {
+    return false;
+  }
+  return decoded.split("/").every((segment) => segment !== "." && segment !== "..");
+}
+
+/** True when a value carries no unsafe key, no exotic prototype and stays bounded. */
+function isBoundedJson(value: unknown, depth: number): boolean {
+  if (depth > MAX_NESTING_DEPTH) {
+    return false;
+  }
+  if (value === null || typeof value !== "object") {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_ITEMS) {
+      return false;
+    }
+    return value.every((item) => isBoundedJson(item, depth + 1));
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== Object.prototype) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length > MAX_OBJECT_KEYS) {
+    return false;
+  }
+  return keys.every((key) => !DANGEROUS_KEYS.has(key) && isBoundedJson(record[key], depth + 1));
+}
+
+const bounded = (max: number, min = 0) =>
+  z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), "Control characters are not allowed");
+
+const pathParam = (label: string, max: number, min = 0) =>
+  z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => isSafePathValue(value), `Unsafe ${label}`);
+
+const jsonObject = z
+  .record(z.string(), z.unknown())
+  .refine((value) => isBoundedJson(value, 0), "Unsafe or oversized JSON object");
+
+const subscriptionId = pathParam("subscription id", 64)
   .optional()
   .describe("Azure subscription id (defaults to the client subscription)");
-const apiVersion = z.string().min(1).optional().describe("api-version override (defaults to 2019-03-01)");
-const resourceGroupName = z.string().min(1).max(90).describe("Resource group name");
-const deploymentName = z.string().min(1).max(64).describe("Deployment name");
-const operationId = z.string().min(1).describe("Deployment operation id");
-const tagName = z.string().min(1).describe("Tag name");
-const tagValue = z.string().min(1).describe("Tag value");
-const filter = z.string().optional().describe("OData $filter expression");
-const expand = z.string().optional().describe("OData $expand expression");
-const top = z.number().int().optional().describe("Maximum number of results to return");
+const apiVersion = z
+  .string()
+  .min(1)
+  .max(MAX_API_VERSION_LENGTH)
+  .regex(/^[A-Za-z0-9.-]+$/, "api-version must contain only letters, digits, dot and dash")
+  .optional()
+  .describe("api-version override (defaults to 2019-03-01)");
+const resourceGroupName = pathParam("resource group name", 90, 1).describe("Resource group name");
+const deploymentName = pathParam("deployment name", 64, 1).describe("Deployment name");
+const operationId = pathParam("deployment operation id", 128, 1).describe("Deployment operation id");
+const tagName = pathParam("tag name", 512, 1).describe("Tag name");
+const tagValue = pathParam("tag value", 256, 1).describe("Tag value");
+const filter = bounded(1024).optional().describe("OData $filter expression");
+const expand = bounded(1024).optional().describe("OData $expand expression");
+const top = z
+  .number()
+  .int()
+  .min(0)
+  .max(10_000)
+  .optional()
+  .describe("Maximum number of results to return");
+const providerNamespace = pathParam("resource provider namespace", 128, 1).describe(
+  "Resource provider namespace"
+);
+const resourceIdField = pathParam("resource id", MAX_STRING_LENGTH, 1).describe("Fully qualified resource id");
 
 const deploymentSchema = z
   .object({
-    location: z.string().optional().describe("The location to store the deployment data"),
-    properties: z
-      .record(z.string(), z.unknown())
-      .describe("Deployment properties (mode, template, parameters, ...)"),
+    location: bounded(256).optional().describe("The location to store the deployment data"),
+    properties: jsonObject.describe("Deployment properties (mode, template, parameters, ...)"),
   })
   .strict();
 
 const exportTemplateRequestSchema = z
   .object({
-    resources: z.array(z.string()).optional().describe("Resource ids to export; ['*'] exports all"),
-    options: z.string().optional().describe("CSV list of export options"),
+    resources: z
+      .array(bounded(MAX_STRING_LENGTH))
+      .max(MAX_ARRAY_ITEMS)
+      .optional()
+      .describe("Resource ids to export; ['*'] exports all"),
+    options: bounded(256).optional().describe("CSV list of export options"),
   })
   .strict();
 
 const resourcesMoveInfoSchema = z
   .object({
-    resources: z.array(z.string()).optional().describe("The ids of the resources to move"),
-    targetResourceGroup: z.string().optional().describe("The target resource group id"),
+    resources: z
+      .array(bounded(MAX_STRING_LENGTH))
+      .max(MAX_ARRAY_ITEMS)
+      .optional()
+      .describe("The ids of the resources to move"),
+    targetResourceGroup: bounded(MAX_STRING_LENGTH).optional().describe("The target resource group id"),
   })
   .strict();
 
+const tagsRecord = z
+  .record(bounded(128), bounded(256))
+  .refine((value) => Object.keys(value).length <= MAX_OBJECT_KEYS, "Too many tags")
+  .refine(
+    (value) => Object.keys(value).every((key) => !DANGEROUS_KEYS.has(key)),
+    "Unsafe tag key"
+  );
+
 const resourceGroupSchema = z
   .object({
-    location: z.string().min(1).describe("Azure location of the resource group"),
-    managedBy: z.string().optional().describe("Id of the resource managing this group"),
-    tags: z.record(z.string(), z.string()).optional().describe("Tags attached to the group"),
+    location: bounded(256, 1).describe("Azure location of the resource group"),
+    managedBy: bounded(MAX_STRING_LENGTH).optional().describe("Id of the resource managing this group"),
+    tags: tagsRecord.optional().describe("Tags attached to the group"),
     properties: z
-      .object({ provisioningState: z.string().optional() })
+      .object({ provisioningState: bounded(64).optional() })
       .strict()
       .optional()
       .describe("Resource group properties"),
@@ -91,23 +209,27 @@ const resourceGroupPatchableSchema = resourceGroupSchema.partial();
 
 const genericResourceSchema = z
   .object({
-    location: z.string().optional().describe("Resource location"),
-    tags: z.record(z.string(), z.string()).optional().describe("Resource tags"),
-    kind: z.string().optional().describe("The kind of the resource"),
-    managedBy: z.string().optional().describe("Id of the resource managing this resource"),
-    identity: z.record(z.string(), z.unknown()).optional().describe("Managed identity"),
-    plan: z.record(z.string(), z.unknown()).optional().describe("Marketplace plan"),
-    sku: z.record(z.string(), z.unknown()).optional().describe("SKU of the resource"),
-    properties: z.record(z.string(), z.unknown()).optional().describe("Resource properties"),
+    location: bounded(256).optional().describe("Resource location"),
+    tags: tagsRecord.optional().describe("Resource tags"),
+    kind: bounded(64).optional().describe("The kind of the resource"),
+    managedBy: bounded(MAX_STRING_LENGTH).optional().describe("Id of the resource managing this resource"),
+    identity: jsonObject.optional().describe("Managed identity"),
+    plan: jsonObject.optional().describe("Marketplace plan"),
+    sku: jsonObject.optional().describe("SKU of the resource"),
+    properties: jsonObject.optional().describe("Resource properties"),
   })
   .strict();
 
 const nestedResourceFields = {
   resourceGroupName,
-  resourceProviderNamespace: z.string().min(1).describe("Resource provider namespace"),
-  parentResourcePath: z.string().describe("Parent resource identity (already URL-encoded path)"),
-  resourceType: z.string().describe("Resource type, e.g. Microsoft.Network/virtualNetworks"),
-  resourceName: z.string().min(1).describe("Resource name"),
+  resourceProviderNamespace: providerNamespace,
+  parentResourcePath: pathParam("parent resource path", MAX_STRING_LENGTH).describe(
+    "Parent resource identity (already URL-encoded path)"
+  ),
+  resourceType: pathParam("resource type", 512).describe(
+    "Resource type, e.g. Microsoft.Network/virtualNetworks"
+  ),
+  resourceName: pathParam("resource name", 256, 1).describe("Resource name"),
   subscriptionId,
   apiVersion,
 };
@@ -122,16 +244,26 @@ interface ToolDefinition<Schema extends z.ZodTypeAny> {
   readonly execute: (input: z.output<Schema>) => Promise<unknown>;
 }
 
+/** Strip control characters and clamp a text block to {@link MAX_TEXT_LENGTH}. */
+function sanitizeText(text: string): string {
+  const withoutControls = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+  return withoutControls.length > MAX_TEXT_LENGTH
+    ? `${withoutControls.slice(0, MAX_TEXT_LENGTH)}[truncated]`
+    : withoutControls;
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: sanitizeText(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const redacted = message.replace(/(Bearer\s+)\S+/gi, "$1[redacted]");
+  const text = status > 0 ? `${status}: ${redacted}` : redacted;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: sanitizeText(text) }],
     isError: true,
   };
 }
@@ -141,6 +273,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.output<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (!isBoundedJson(input, 0)) {
+    return errorResult(new Error("Rejected unsafe or oversized tool input"));
+  }
   let parsed: z.output<Schema>;
   try {
     parsed = schema.parse(input);
@@ -175,7 +310,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/providers/Microsoft.Resources/calculateTemplateHash",
       operationId: "Deployments_CalculateTemplateHash",
-      inputSchema: z.object({ template: z.record(z.string(), z.unknown()), apiVersion }).strict(),
+      inputSchema: z.object({ template: jsonObject, apiVersion }).strict(),
       execute: async (input) => client.deploymentsCalculateTemplateHash(input.template, { apiVersion: input.apiVersion }),
     }),
     tool({
@@ -346,9 +481,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}",
       operationId: "Providers_Get",
-      inputSchema: z
-        .object({ subscriptionId, resourceProviderNamespace: z.string().min(1), expand, apiVersion })
-        .strict(),
+      inputSchema: z.object({ subscriptionId, resourceProviderNamespace: providerNamespace, expand, apiVersion }).strict(),
       execute: async (input) =>
         client.providersGet({
           subscriptionId: input.subscriptionId,
@@ -363,7 +496,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register",
       operationId: "Providers_Register",
-      inputSchema: z.object({ subscriptionId, resourceProviderNamespace: z.string().min(1), apiVersion }).strict(),
+      inputSchema: z.object({ subscriptionId, resourceProviderNamespace: providerNamespace, apiVersion }).strict(),
       execute: async (input) =>
         client.providersRegister({
           subscriptionId: input.subscriptionId,
@@ -377,7 +510,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister",
       operationId: "Providers_Unregister",
-      inputSchema: z.object({ subscriptionId, resourceProviderNamespace: z.string().min(1), apiVersion }).strict(),
+      inputSchema: z.object({ subscriptionId, resourceProviderNamespace: providerNamespace, apiVersion }).strict(),
       execute: async (input) =>
         client.providersUnregister({
           subscriptionId: input.subscriptionId,
@@ -820,7 +953,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: "/{resourceId}",
       operationId: "Resources_DeleteById",
-      inputSchema: z.object({ resourceId: z.string().min(1).describe("Fully qualified resource id"), apiVersion }).strict(),
+      inputSchema: z.object({ resourceId: resourceIdField, apiVersion }).strict(),
       execute: async (input) => client.resourcesDeleteById({ resourceId: input.resourceId, apiVersion: input.apiVersion }),
     }),
     tool({
@@ -829,7 +962,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/{resourceId}",
       operationId: "Resources_GetById",
-      inputSchema: z.object({ resourceId: z.string().min(1).describe("Fully qualified resource id"), apiVersion }).strict(),
+      inputSchema: z.object({ resourceId: resourceIdField, apiVersion }).strict(),
       execute: async (input) => client.resourcesGetById({ resourceId: input.resourceId, apiVersion: input.apiVersion }),
     }),
     tool({
@@ -838,7 +971,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "HEAD",
       path: "/{resourceId}",
       operationId: "Resources_CheckExistenceById",
-      inputSchema: z.object({ resourceId: z.string().min(1).describe("Fully qualified resource id"), apiVersion }).strict(),
+      inputSchema: z.object({ resourceId: resourceIdField, apiVersion }).strict(),
       execute: async (input) => client.resourcesCheckExistenceById({ resourceId: input.resourceId, apiVersion: input.apiVersion }),
     }),
     tool({
@@ -847,9 +980,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: "/{resourceId}",
       operationId: "Resources_UpdateById",
-      inputSchema: z
-        .object({ resourceId: z.string().min(1).describe("Fully qualified resource id"), resource: genericResourceSchema, apiVersion })
-        .strict(),
+      inputSchema: z.object({ resourceId: resourceIdField, resource: genericResourceSchema, apiVersion }).strict(),
       execute: async (input) =>
         client.resourcesUpdateById(input.resource, { resourceId: input.resourceId, apiVersion: input.apiVersion }),
     }),
@@ -859,9 +990,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: "/{resourceId}",
       operationId: "Resources_CreateOrUpdateById",
-      inputSchema: z
-        .object({ resourceId: z.string().min(1).describe("Fully qualified resource id"), resource: genericResourceSchema, apiVersion })
-        .strict(),
+      inputSchema: z.object({ resourceId: resourceIdField, resource: genericResourceSchema, apiVersion }).strict(),
       execute: async (input) =>
         client.resourcesCreateOrUpdateById(input.resource, { resourceId: input.resourceId, apiVersion: input.apiVersion }),
     }),
@@ -880,7 +1009,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const found = tools.find((entry) => entry.name === name);
       if (!found) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return found.handler(input);
     },
@@ -894,3 +1023,17 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
 export type { ClientOptions };
+
+/** Schema-level payload caps enforced before a handler runs. */
+export const PAYLOAD_LIMITS = {
+  maxTextLength: MAX_TEXT_LENGTH,
+  maxStringLength: MAX_STRING_LENGTH,
+  maxObjectKeys: MAX_OBJECT_KEYS,
+  maxArrayItems: MAX_ARRAY_ITEMS,
+  maxNestingDepth: MAX_NESTING_DEPTH,
+} as const;
+
+/** True when a value carries no unsafe key, no exotic prototype and stays bounded. */
+export function isBoundedJsonValue(value: unknown): boolean {
+  return isBoundedJson(value, 0);
+}
