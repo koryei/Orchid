@@ -103,3 +103,19 @@ export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp
 
 export type { FraudDetectorResult, McpTool } from "./mcp";
 export { QUERY_PARAM_NAMES, toQueryParams } from "./mcp.patch";
+
+export type { Credentials, CredentialsProvider } from "./client";
+
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_STRING_LENGTH,
+  UNSAFE_KEYS,
+  assertSafeInput,
+  assertSafePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeOperationId,
+} from "./security";

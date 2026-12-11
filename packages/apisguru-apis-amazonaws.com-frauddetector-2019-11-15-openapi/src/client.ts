@@ -11,7 +11,22 @@
  * Dispatch is table-driven: {@link OPERATION_IDS} drives both
  * {@link SDK_ENDPOINTS} and the typed per-operation methods, so adding an
  * operation costs one array entry and no boilerplate.
+ *
+ * Hostile input classes (origin override, path traversal, header injection,
+ * prototype pollution, oversized payloads, credential leakage) are refused by
+ * the primitives in `./security`.
  */
+
+import {
+  UNSAFE_KEYS,
+  assertSafeInput,
+  assertSafePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeOperationId,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -50,7 +65,7 @@ export const DEFAULT_BASE_URL = `https://frauddetector.${DEFAULT_REGION}.amazona
 export const TARGET_HEADER = "X-Amz-Target";
 
 function targetPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+  return `/#X-Amz-Target=${TARGET_PREFIX}.${sanitizeOperationId(operationId)}`;
 }
 
 /** Every operation defined by the OpenAPI document, in document order. */
@@ -661,30 +676,28 @@ export interface Pagination {
   readonly nextToken?: string;
 }
 
-/** Error thrown for non-2xx responses. */
+/** Error thrown for non-2xx responses; message and code are always redacted. */
 export class FraudDetectorApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly body: unknown;
 
   constructor(message: string, status: number, code: string, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "FraudDetectorApiError";
     this.status = status;
-    this.code = code;
+    this.code = redactSecrets(code);
     this.body = body;
   }
 }
 
 const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
-/** Reject CR/LF sequences so header values cannot be injected. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+/** Query parameter names are plain identifiers. */
+const QUERY_KEY = /^[A-Za-z0-9_.-]+$/;
+
+/** Control characters never travel in a query value. */
+const QUERY_VALUE_BREAK = /[\r\n\u0000]/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -738,6 +751,17 @@ interface CallArgs {
   readonly signal?: AbortSignal;
 }
 
+/** Credentials resolved by a {@link CredentialsProvider}. */
+export interface Credentials {
+  /** Headers carrying the credentials (for example `Authorization`). */
+  readonly headers: Readonly<Record<string, string>>;
+  /** Epoch milliseconds after which the credentials must be refreshed. */
+  readonly expiresAt?: number;
+}
+
+/** Async source of short-lived credentials, typically a token endpoint. */
+export type CredentialsProvider = () => Promise<Credentials>;
+
 /** Response body shapes of the operations that return a typed payload. */
 export interface OperationResults {
   GetDetectors: { readonly detectors?: DetectorList; readonly nextToken?: string };
@@ -770,6 +794,15 @@ type OperationImpl = (
   options?: RequestOptions
 ) => Promise<unknown>;
 
+/** Regions are lowercase identifiers; anything else could rewrite the host. */
+const REGION = /^[a-z0-9-]{1,64}$/;
+
+/** Redacts an unknown thrown value while keeping it an `Error`. */
+function redactError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(redactSecrets(message));
+}
+
 /**
  * Typed client for the Amazon Fraud Detector API.
  *
@@ -786,16 +819,24 @@ export class FraudDetectorClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly signal: AbortSignal | undefined;
+  private readonly credentials: CredentialsProvider | undefined;
+  private cachedCredentials: Credentials | null = null;
+  private pendingCredentials: Promise<Credentials> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? `https://frauddetector.${this.region}.amazonaws.com`;
+    const region = options.region ?? DEFAULT_REGION;
+    if (!REGION.test(region)) {
+      throw new Error("Invalid region");
+    }
+    this.region = region;
+    this.baseUrl = options.baseUrl ?? `https://frauddetector.${region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.signal = options.signal;
+    this.credentials = options.credentials;
   }
 
   /**
@@ -803,17 +844,14 @@ export class FraudDetectorClient {
    *
    * OpenAPI paths here carry a `#X-Amz-Target=...` marker; the fragment is
    * dropped from the request target because the operation travels in the
-   * `X-Amz-Target` header.
+   * `X-Amz-Target` header. Origin overrides, traversal segments, control
+   * characters and hostile query names are refused.
    */
   buildUrl(path: string, query?: QueryParams): URL {
-    const origin = new URL(this.baseUrl);
-    const protocol = origin.protocol;
-    if (protocol !== "https:" && protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${protocol}`);
-    }
-    const rawPath = path.split("#")[0] ?? path;
+    const origin = parseBaseUrl(this.baseUrl);
+    const rawPath = assertSafePath(path).split("#")[0] ?? path;
     const relative = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
-    if (relative.startsWith("//") || relative.includes("\\")) {
+    if (relative.startsWith("//")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     const url = new URL(origin.origin + relative);
@@ -821,11 +859,54 @@ export class FraudDetectorClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (!QUERY_KEY.test(key) || UNSAFE_KEYS.has(key)) {
+        throw new Error("Invalid query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (QUERY_VALUE_BREAK.test(text)) {
+          throw new Error("Invalid CRLF sequence in query value");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
+  }
+
+  /**
+   * Resolves credentials with single-flight caching so concurrent requests
+   * share one refresh instead of racing it (and never leak the token).
+   */
+  async resolveCredentials(): Promise<Credentials> {
+    const cached = this.cachedCredentials;
+    if (cached !== null && (cached.expiresAt === undefined || cached.expiresAt > Date.now())) {
+      return cached;
+    }
+    if (this.pendingCredentials !== null) {
+      return this.pendingCredentials;
+    }
+    const provider = this.credentials;
+    if (provider === undefined) {
+      return { headers: {} };
+    }
+    const pending = provider().then(
+      (credentials) => {
+        this.cachedCredentials = credentials;
+        this.pendingCredentials = null;
+        return credentials;
+      },
+      (error: unknown) => {
+        this.pendingCredentials = null;
+        throw redactError(error);
+      }
+    );
+    this.pendingCredentials = pending;
+    return pending;
+  }
+
+  /** Drops cached credentials so the next request refreshes them. */
+  invalidateCredentials(): void {
+    this.cachedCredentials = null;
   }
 
   /** Low-level typed dispatch for any operation in {@link SDK_ENDPOINTS}. */
@@ -841,9 +922,19 @@ export class FraudDetectorClient {
 
   private async call(args: CallArgs): Promise<unknown> {
     const url = this.buildUrl(targetPath(args.operationId), args.query);
+    assertSafeInput(args.body ?? {});
     const payload = JSON.stringify(args.body ?? {});
     const extraHeaders = args.headers ?? {};
     const external = args.signal ?? this.signal;
+    const credentials = (await this.resolveCredentials()).headers;
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries({ ...credentials, ...this.headers, ...extraHeaders })) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Content-Type", "application/x-amz-json-1.1");
+    headers.set("Accept", "application/json");
+    headers.set(TARGET_HEADER, `${TARGET_PREFIX}.${sanitizeOperationId(args.operationId)}`);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -851,14 +942,6 @@ export class FraudDetectorClient {
       const forwardAbort = (): void => controller.abort();
       external?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Content-Type", "application/x-amz-json-1.1");
-        headers.set("Accept", "application/json");
-        headers.set(TARGET_HEADER, `${TARGET_PREFIX}.${args.operationId}`);
-
         const response = await this.fetchFn(url, {
           method: "POST",
           headers,
@@ -888,13 +971,13 @@ export class FraudDetectorClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", forwardAbort);
       }
     }
-    throw new Error(`Request failed: POST ${TARGET_PREFIX}.${args.operationId}`);
+    throw new Error(`Request failed: POST ${TARGET_PREFIX}.${sanitizeOperationId(args.operationId)}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -924,3 +1007,25 @@ for (const operationId of OPERATION_IDS) {
 export function createClient(options: ClientOptions = {}): FraudDetectorClient {
   return new FraudDetectorClient(options);
 }
+
+/**
+ * Credential-provider option.
+ *
+ * Written next to {@link CredentialsProvider} as a second declaration of the
+ * same interface; TypeScript merges it into the `ClientOptions` type above.
+ */
+export interface ClientOptions {
+  /** Async source of short-lived credentials refreshed with single-flight. */
+  readonly credentials?: CredentialsProvider;
+}
+
+export {
+  UNSAFE_KEYS,
+  assertSafeInput,
+  assertSafePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeOperationId,
+};
