@@ -2,11 +2,13 @@ export {
   NflStatsClient,
   NflStatsApiError,
   SDK_ENDPOINTS,
+  ROUTES,
   DEFAULT_BASE_URL,
   DEFAULT_API_KEY_HEADER,
   DEFAULT_API_KEY_QUERY_PARAM,
   createClient,
   fillPath,
+  pathFor,
 } from "./client";
 
 export type {
@@ -19,7 +21,6 @@ export type {
   PlayersToInclude,
   RequestOptions,
   ResponseFormat,
-  SdkEndpoint,
   TimeframeType,
 } from "./client";
 

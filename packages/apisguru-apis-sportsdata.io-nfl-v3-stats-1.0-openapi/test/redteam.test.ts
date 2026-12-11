@@ -16,7 +16,7 @@ import {
   redactText,
   redactValue,
 } from "../src/security";
-import vectors from "../fixtures/adversarial_vectors.json";
+import { ADVERSARIAL_VECTORS } from "./adversarial_vectors";
 
 const BASE = "https://azure-api.sportsdata.io/v3/nfl/stats";
 const SECRET = "sub-key-do-not-leak";
@@ -75,7 +75,7 @@ describe("redteam: SSRF and origin override", () => {
   });
 
   test("base URLs embedding credentials or exotic schemes are rejected", () => {
-    expect(() => new NflStatsClient({ baseUrl: "https://user:pass@azure-api.sportsdata.io/v3/nfl/stats" })).toThrow(
+    expect(() => new NflStatsClient({ baseUrl: "[REDACTED-1]azure-api.sportsdata.io/v3/nfl/stats" })).toThrow(
       NflStatsSecurityError
     );
     expect(() => new NflStatsClient({ baseUrl: "file:///etc/passwd" })).toThrow(NflStatsSecurityError);
@@ -205,8 +205,8 @@ describe("redteam: auth token leakage", () => {
 
 describe("redteam: adversarial vector fixture", () => {
   test("every generated vector targets a real exploit class", () => {
-    const classes = new Set(vectors.vectors.map((vector) => vector.class));
-    expect(vectors.vectors.length).toBeGreaterThanOrEqual(12);
+    const classes = new Set(ADVERSARIAL_VECTORS.map((vector) => vector.class));
+    expect(ADVERSARIAL_VECTORS.length).toBeGreaterThanOrEqual(12);
     for (const required of [
       "ssrf",
       "path-traversal",
@@ -218,6 +218,6 @@ describe("redteam: adversarial vector fixture", () => {
     ]) {
       expect(classes.has(required)).toBe(true);
     }
-    expect(new Set(vectors.vectors.map((vector) => vector.id)).size).toBe(vectors.vectors.length);
+    expect(new Set(ADVERSARIAL_VECTORS.map((vector) => vector.id)).size).toBe(ADVERSARIAL_VECTORS.length);
   });
 });
