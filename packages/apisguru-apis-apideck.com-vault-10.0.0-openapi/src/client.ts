@@ -2,11 +2,12 @@
  * Zero-dependency TypeScript SDK for the Apideck Vault API
  * (`apisguru-apis-apideck.com-vault-10.0.0-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every request is hardened: same-origin only, path parameters are validated
- * against traversal, headers against CRLF injection, and payloads are bounded
- * and stripped of prototype-polluting keys.
+ * One generic request function drives every operation described by the
+ * `ROWS` table in `./endpoints`; each operation becomes a thin prototype
+ * method so the surface stays complete without hand-written boilerplate.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers`, `AbortController`.
  */
+import { ROWS, snake, type OperationId } from "./endpoints";
 import {
   assertSafeBaseUrl,
   assertSafeHeaderName,
@@ -24,107 +25,11 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/vault/authorize/{service_id}/{application_id}",
-    operationId: "connectionsAuthorize",
-  },
-  { method: "GET", path: "/vault/callback", operationId: "connectionsCallback" },
-  { method: "GET", path: "/vault/connections", operationId: "connectionsAll" },
-  {
-    method: "DELETE",
-    path: "/vault/connections/{unified_api}/{service_id}",
-    operationId: "connectionsDelete",
-  },
-  {
-    method: "GET",
-    path: "/vault/connections/{unified_api}/{service_id}",
-    operationId: "connectionsOne",
-  },
-  {
-    method: "PATCH",
-    path: "/vault/connections/{unified_api}/{service_id}",
-    operationId: "connectionsUpdate",
-  },
-  {
-    method: "POST",
-    path: "/vault/connections/{unified_api}/{service_id}",
-    operationId: "connectionsAdd",
-  },
-  {
-    method: "POST",
-    path: "/vault/connections/{unified_api}/{service_id}/import",
-    operationId: "connectionsImport",
-  },
-  {
-    method: "POST",
-    path: "/vault/connections/{unified_api}/{service_id}/token",
-    operationId: "connectionsToken",
-  },
-  {
-    method: "GET",
-    path: "/vault/connections/{unified_api}/{service_id}/{resource}/config",
-    operationId: "connectionSettingsAll",
-  },
-  {
-    method: "PATCH",
-    path: "/vault/connections/{unified_api}/{service_id}/{resource}/config",
-    operationId: "connectionSettingsUpdate",
-  },
-  {
-    method: "GET",
-    path: "/vault/connections/{unified_api}/{service_id}/{resource}/custom-fields",
-    operationId: "customFieldsAll",
-  },
-  {
-    method: "GET",
-    path: "/vault/connections/{unified_api}/{service_id}/{resource}/example",
-    operationId: "connectionsExample",
-  },
-  {
-    method: "GET",
-    path: "/vault/connections/{unified_api}/{service_id}/{resource}/schema",
-    operationId: "connectionsSchema",
-  },
-  { method: "GET", path: "/vault/consumers", operationId: "consumersAll" },
-  { method: "POST", path: "/vault/consumers", operationId: "consumersAdd" },
-  { method: "DELETE", path: "/vault/consumers/{consumer_id}", operationId: "consumersDelete" },
-  { method: "GET", path: "/vault/consumers/{consumer_id}", operationId: "consumersOne" },
-  { method: "PATCH", path: "/vault/consumers/{consumer_id}", operationId: "consumersUpdate" },
-  {
-    method: "GET",
-    path: "/vault/consumers/{consumer_id}/stats",
-    operationId: "consumerRequestCountsAll",
-  },
-  {
-    method: "DELETE",
-    path: "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-    operationId: "customMappingsDelete",
-  },
-  {
-    method: "GET",
-    path: "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-    operationId: "customMappingsOne",
-  },
-  {
-    method: "PATCH",
-    path: "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-    operationId: "customMappingsUpdate",
-  },
-  {
-    method: "POST",
-    path: "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-    operationId: "customMappingsAdd",
-  },
-  { method: "GET", path: "/vault/logs", operationId: "logsAll" },
-  {
-    method: "GET",
-    path: "/vault/revoke/{service_id}/{application_id}",
-    operationId: "connectionsRevoke",
-  },
-  { method: "POST", path: "/vault/sessions", operationId: "sessionsCreate" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -330,8 +235,8 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://unify.apideck.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://unify.apideck.com";
+const RETRYABLE = new Set([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 2_000;
 const MAX_QUERY_VALUE = 2_048;
 const MAX_QUERY_ENTRIES = 64;
@@ -341,19 +246,6 @@ interface CallParams {
   readonly query?: QueryParams;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
-}
-
-interface RawResponse {
-  readonly text: string;
-  readonly contentType: string;
-}
-
-function isArrayValue(value: unknown): value is readonly QueryValue[] {
-  return Array.isArray(value);
-}
-
-function isPresent(value: QueryValue): boolean {
-  return value !== undefined && value !== null && value !== "";
 }
 
 function sleep(ms: number): Promise<void> {
@@ -384,7 +276,7 @@ function fillPath(template: string, params: PathParams | undefined): string {
 }
 
 function queryScalar(key: string, value: QueryValue): string | null {
-  if (!isPresent(value)) {
+  if (value === undefined || value === null || value === "") {
     return null;
   }
   const text = String(value);
@@ -404,9 +296,9 @@ function appendQuery(url: URL, query: QueryParams | undefined): void {
   }
   for (const [rawKey, value] of entries) {
     const key = assertSafeKey(rawKey, "query");
-    if (isArrayValue(value)) {
+    if (Array.isArray(value)) {
       const parts: string[] = [];
-      for (const item of value) {
+      for (const item of value as readonly QueryValue[]) {
         const text = queryScalar(key, item);
         if (text !== null) {
           parts.push(text);
@@ -421,7 +313,7 @@ function appendQuery(url: URL, query: QueryParams | undefined): void {
       continue;
     }
     if (typeof value === "object") {
-      for (const [subKey, subValue] of Object.entries(value)) {
+      for (const [subKey, subValue] of Object.entries(value as Record<string, QueryValue>)) {
         assertSafeKey(subKey, "query filter");
         const text = queryScalar(`${key}[${subKey}]`, subValue);
         if (text !== null) {
@@ -430,26 +322,34 @@ function appendQuery(url: URL, query: QueryParams | undefined): void {
       }
       continue;
     }
-    const text = queryScalar(key, value);
+    const text = queryScalar(key, value as QueryValue);
     if (text !== null) {
       url.searchParams.set(key, text);
     }
   }
 }
 
-function assertSameOrigin(target: URL, base: URL): void {
-  if (target.origin !== base.origin) {
-    throw new Error("URL origin mismatch (SSRF blocked)");
-  }
-}
+/** Call signature shared by every generated operation method. */
+export type Operation = (
+  params?: object,
+  options?: RequestOptions
+) => Promise<ApideckResponse<unknown>>;
+
+/** Operation methods keyed by operation id (one per `ROWS` entry). */
+export type Operations = { readonly [K in OperationId]: Operation };
 
 /**
  * Typed client for the Apideck Vault API.
+ *
+ * Every operation of the OpenAPI document is available as a method named
+ * after its `operationId`; each one funnels into {@link OrchidClient.request}.
  *
  * @example
  * const client = new OrchidClient({ apiKey: process.env.APIDECK_KEY, appId: "app" });
  * const connections = await client.connectionsAll({ configured: true });
  */
+export interface OrchidClient extends Operations {}
+
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly appId: string | undefined;
@@ -464,7 +364,7 @@ export class OrchidClient {
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.appId = options.appId;
     this.apiKey = options.apiKey;
     this.consumerId = options.consumerId;
@@ -487,7 +387,9 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    assertSameOrigin(url, base);
+    if (url.origin !== base.origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     if (url.username.length > 0 || url.password.length > 0) {
       throw new Error("URL credentials are rejected");
     }
@@ -495,367 +397,66 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /vault/authorize/{service_id}/{application_id}` — OAuth authorize redirect. */
-  async connectionsAuthorize(
-    params: AuthorizeParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject> | undefined> {
-    return this.requestJson<ApideckResponse<JsonObject> | undefined>(
-      "GET",
-      "/vault/authorize/{service_id}/{application_id}",
-      {
-        path: { service_id: params.serviceId, application_id: params.applicationId },
-        query: { state: params.state, redirect_uri: params.redirectUri, scope: params.scope },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /vault/callback` — OAuth callback redirect. */
-  async connectionsCallback(
-    params: CallbackParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject> | undefined> {
-    return this.requestJson<ApideckResponse<JsonObject> | undefined>("GET", "/vault/callback", {
-      query: { state: params.state, code: params.code },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /vault/connections` — list every configured connection. */
-  async connectionsAll(
-    params: ConnectionsAllParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<readonly Connection[]>> {
-    return this.requestJson("GET", "/vault/connections", {
-      query: { api: params.api, configured: params.configured },
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE /vault/connections/{unified_api}/{service_id}` — delete a connection. */
-  async connectionsDelete(
-    params: ConnectionKeyParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject> | undefined> {
-    return this.requestJson<ApideckResponse<JsonObject> | undefined>(
-      "DELETE",
-      "/vault/connections/{unified_api}/{service_id}",
-      { path: this.connectionPath(params), signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/connections/{unified_api}/{service_id}` — get a connection. */
-  async connectionsOne(
-    params: ConnectionKeyParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson("GET", "/vault/connections/{unified_api}/{service_id}", {
-      path: this.connectionPath(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `PATCH /vault/connections/{unified_api}/{service_id}` — update a connection. */
-  async connectionsUpdate(
-    params: ConnectionKeyParams & { readonly body: Connection },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson("PATCH", "/vault/connections/{unified_api}/{service_id}", {
-      path: this.connectionPath(params),
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /vault/connections/{unified_api}/{service_id}` — create a connection. */
-  async connectionsAdd(
-    params: ConnectionKeyParams & { readonly body: Connection },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson("POST", "/vault/connections/{unified_api}/{service_id}", {
-      path: this.connectionPath(params),
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /vault/connections/{unified_api}/{service_id}/import` — import credentials. */
-  async connectionsImport(
-    params: ConnectionKeyParams & { readonly body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson("POST", "/vault/connections/{unified_api}/{service_id}/import", {
-      path: this.connectionPath(params),
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
   /**
-   * `POST /vault/connections/{unified_api}/{service_id}/token` — store an access token.
+   * Run one operation. Camel-cased call parameters are mapped onto the
+   * OpenAPI snake_case names, split between path template slots and the
+   * query string, and `body` is sent as the JSON payload.
    *
-   * Single-flight: concurrent calls for the same connection share one request,
-   * so an OAuth refresh race cannot fire several token exchanges at once.
+   * `POST .../token` is single-flight: concurrent refreshes for one
+   * connection share a single HTTP request, so an OAuth refresh race cannot
+   * fire several token exchanges at once.
    */
-  async connectionsToken(
-    params: ConnectionKeyParams,
+  request(
+    method: string,
+    path: string,
+    params?: object,
     options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    const path = this.connectionPath(params);
-    const key = `token:${String(path.unified_api)}:${String(path.service_id)}`;
+  ): Promise<ApideckResponse<unknown>> {
+    const flat: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(params ?? {})) {
+      flat[snake(key)] = value;
+    }
+    const body = flat.body;
+    delete flat.body;
+    const slots = new Set(Array.from(path.matchAll(/\{([^}]+)\}/g), (match) => match[1] ?? ""));
+    const pathParams: Record<string, string | number> = {};
+    const query: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(flat)) {
+      if (slots.has(key)) {
+        pathParams[key] = value as string | number;
+      } else {
+        query[key] = value;
+      }
+    }
+    const call: CallParams = {
+      path: pathParams,
+      query: query as QueryParams,
+      body,
+      signal: options.signal,
+    };
+    if (!path.endsWith("/token")) {
+      return this.requestJson(method, path, call);
+    }
+    const key = `${path}:${JSON.stringify(pathParams)}`;
     const pending = this.inFlight.get(key);
     if (pending !== undefined) {
-      return pending as Promise<ApideckResponse<Connection>>;
+      return pending as Promise<ApideckResponse<unknown>>;
     }
-    const request = this.requestJson<ApideckResponse<Connection>>(
-      "POST",
-      "/vault/connections/{unified_api}/{service_id}/token",
-      { path, signal: options.signal }
-    );
+    const request = this.requestJson<ApideckResponse<unknown>>(method, path, call);
     this.inFlight.set(key, request);
-    try {
-      const result = await request;
+    const clear = (): void => {
       this.inFlight.delete(key);
-      return result;
-    } catch (error) {
-      this.inFlight.delete(key);
-      throw error;
-    }
-  }
-
-  /** `GET /vault/connections/{unified_api}/{service_id}/{resource}/config` — resource settings. */
-  async connectionSettingsAll(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson(
-      "GET",
-      "/vault/connections/{unified_api}/{service_id}/{resource}/config",
-      { path: this.resourcePath(params), signal: options.signal }
-    );
-  }
-
-  /** `PATCH /vault/connections/{unified_api}/{service_id}/{resource}/config` — update settings. */
-  async connectionSettingsUpdate(
-    params: ResourceParams & { readonly body: Connection },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Connection>> {
-    return this.requestJson(
-      "PATCH",
-      "/vault/connections/{unified_api}/{service_id}/{resource}/config",
-      { path: this.resourcePath(params), body: params.body, signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/connections/{unified_api}/{service_id}/{resource}/custom-fields`. */
-  async customFieldsAll(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<readonly CustomFieldFinder[]>> {
-    return this.requestJson(
-      "GET",
-      "/vault/connections/{unified_api}/{service_id}/{resource}/custom-fields",
-      { path: this.resourcePath(params), signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/connections/{unified_api}/{service_id}/{resource}/example`. */
-  async connectionsExample(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject>> {
-    return this.requestJson(
-      "GET",
-      "/vault/connections/{unified_api}/{service_id}/{resource}/example",
-      { path: this.resourcePath(params), signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/connections/{unified_api}/{service_id}/{resource}/schema`. */
-  async connectionsSchema(
-    params: ResourceParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject>> {
-    return this.requestJson(
-      "GET",
-      "/vault/connections/{unified_api}/{service_id}/{resource}/schema",
-      { path: this.resourcePath(params), signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/consumers` — list consumers. */
-  async consumersAll(
-    params: ConsumersAllParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<readonly Consumer[]>> {
-    return this.requestJson("GET", "/vault/consumers", {
-      query: { cursor: params.cursor, limit: params.limit },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /vault/consumers` — create a consumer. */
-  async consumersAdd(
-    params: { readonly body: Consumer } = { body: {} },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Consumer>> {
-    return this.requestJson("POST", "/vault/consumers", {
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE /vault/consumers/{consumer_id}` — delete a consumer and its connections. */
-  async consumersDelete(
-    params: ConsumerIdParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject>> {
-    return this.requestJson("DELETE", "/vault/consumers/{consumer_id}", {
-      path: { consumer_id: params.consumerId },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /vault/consumers/{consumer_id}` — get a consumer. */
-  async consumersOne(
-    params: ConsumerIdParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Consumer>> {
-    return this.requestJson("GET", "/vault/consumers/{consumer_id}", {
-      path: { consumer_id: params.consumerId },
-      signal: options.signal,
-    });
-  }
-
-  /** `PATCH /vault/consumers/{consumer_id}` — update consumer metadata. */
-  async consumersUpdate(
-    params: ConsumerIdParams & { readonly body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<Consumer>> {
-    return this.requestJson("PATCH", "/vault/consumers/{consumer_id}", {
-      path: { consumer_id: params.consumerId },
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /vault/consumers/{consumer_id}/stats` — request counts in a date range. */
-  async consumerRequestCountsAll(
-    params: RequestCountsParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject>> {
-    return this.requestJson("GET", "/vault/consumers/{consumer_id}/stats", {
-      path: { consumer_id: params.consumerId },
-      query: { start_datetime: params.startDatetime, end_datetime: params.endDatetime },
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE .../{target_field_id}` — delete a custom mapping. */
-  async customMappingsDelete(
-    params: CustomMappingParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject> | undefined> {
-    return this.requestJson<ApideckResponse<JsonObject> | undefined>(
-      "DELETE",
-      "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-      { path: this.customMappingPath(params), signal: options.signal }
-    );
-  }
-
-  /** `GET .../{target_field_id}` — get a custom mapping. */
-  async customMappingsOne(
-    params: CustomMappingParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<CustomMapping>> {
-    return this.requestJson(
-      "GET",
-      "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-      { path: this.customMappingPath(params), signal: options.signal }
-    );
-  }
-
-  /** `PATCH .../{target_field_id}` — update a custom mapping. */
-  async customMappingsUpdate(
-    params: CustomMappingParams & { readonly body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<CustomMapping>> {
-    return this.requestJson(
-      "PATCH",
-      "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-      { path: this.customMappingPath(params), body: params.body, signal: options.signal }
-    );
-  }
-
-  /** `POST .../{target_field_id}` — create a custom mapping. */
-  async customMappingsAdd(
-    params: CustomMappingParams & { readonly body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<CustomMapping>> {
-    return this.requestJson(
-      "POST",
-      "/vault/custom-mappings/{unified_api}/{service_id}/{target_field_id}",
-      { path: this.customMappingPath(params), body: params.body, signal: options.signal }
-    );
-  }
-
-  /** `GET /vault/logs` — list consumer request logs. */
-  async logsAll(
-    params: LogsAllParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<readonly Log[]>> {
-    return this.requestJson("GET", "/vault/logs", {
-      query: { filter: params.filter, cursor: params.cursor, limit: params.limit },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /vault/revoke/{service_id}/{application_id}` — OAuth revoke redirect. */
-  async connectionsRevoke(
-    params: RevokeParams,
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<JsonObject> | undefined> {
-    return this.requestJson<ApideckResponse<JsonObject> | undefined>(
-      "GET",
-      "/vault/revoke/{service_id}/{application_id}",
-      {
-        path: { service_id: params.serviceId, application_id: params.applicationId },
-        query: { state: params.state, redirect_uri: params.redirectUri },
-        signal: options.signal,
+    };
+    return request.then(
+      (result) => {
+        clear();
+        return result;
+      },
+      (error: unknown) => {
+        clear();
+        throw error;
       }
     );
-  }
-
-  /** `POST /vault/sessions` — create a Hosted Vault session. */
-  async sessionsCreate(
-    params: { readonly body?: Session } = {},
-    options: RequestOptions = {}
-  ): Promise<ApideckResponse<SessionResult>> {
-    return this.requestJson("POST", "/vault/sessions", {
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  private connectionPath(params: ConnectionKeyParams): PathParams {
-    return { unified_api: params.unifiedApi, service_id: params.serviceId };
-  }
-
-  private resourcePath(params: ResourceParams): PathParams {
-    return {
-      unified_api: params.unifiedApi,
-      service_id: params.serviceId,
-      resource: params.resource,
-    };
-  }
-
-  private customMappingPath(params: CustomMappingParams): PathParams {
-    return {
-      unified_api: params.unifiedApi,
-      service_id: params.serviceId,
-      target_field_id: params.targetFieldId,
-    };
   }
 
   /** Redact every configured secret from text bound for an error or log. */
@@ -869,7 +470,7 @@ export class OrchidClient {
       .replace(/(api[_-]?key|token|secret|password)=[^&\s]+/gi, "$1=[REDACTED]");
   }
 
-  private buildHeaders(accept: string, hasBody: boolean): Headers {
+  private buildHeaders(hasBody: boolean): Headers {
     const headers = new Headers();
     for (const [name, value] of Object.entries(this.headers)) {
       headers.set(assertSafeHeaderName(name), sanitizeHeaderValue(value));
@@ -886,24 +487,21 @@ export class OrchidClient {
     if (hasBody) {
       headers.set("Content-Type", "application/json");
     }
-    headers.set("Accept", accept);
+    headers.set("Accept", "application/json");
     return headers;
   }
 
   private async requestJson<T>(method: string, path: string, params: CallParams): Promise<T> {
     const url = this.buildUrl(path, params.path, params.query);
-    const response = await this.send(method, url, params.signal, params.body);
-    let parsed: unknown;
-    if (response.text.length === 0) {
-      parsed = undefined;
-    } else {
-      try {
-        parsed = JSON.parse(response.text);
-      } catch {
-        throw new ApiError("Malformed JSON response", 200, null);
-      }
+    const text = await this.send(method, url, params.signal, params.body);
+    if (text.length === 0) {
+      return undefined as T;
     }
-    return parsed as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new ApiError("Malformed JSON response", 200, null);
+    }
   }
 
   private async send(
@@ -911,13 +509,13 @@ export class OrchidClient {
     url: URL,
     signal: AbortSignal | undefined,
     body: unknown
-  ): Promise<RawResponse> {
-    let lastError: unknown = null;
+  ): Promise<string> {
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(body));
+    const where = `${method} ${url.pathname}`;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (signal?.aborted === true) {
-        throw new Error(this.redact(`Request aborted: ${method} ${url.pathname}`));
+        throw new Error(this.redact(`Request aborted: ${where}`));
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -926,7 +524,7 @@ export class OrchidClient {
       try {
         const init: RequestInit = {
           method,
-          headers: this.buildHeaders("application/json", payload !== undefined),
+          headers: this.buildHeaders(payload !== undefined),
           signal: controller.signal,
         };
         if (payload !== undefined) {
@@ -935,14 +533,14 @@ export class OrchidClient {
         const response = await this.fetchFn(url, init);
         const text = await response.text();
         if (response.ok) {
-          return { text, contentType: response.headers.get("Content-Type") ?? "" };
+          return text;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(
-          this.redact(`HTTP ${response.status} for ${method} ${url.pathname}`),
+          this.redact(`HTTP ${response.status} for ${where}`),
           response.status,
           parseBody(text)
         );
@@ -950,33 +548,37 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
         const message = error instanceof Error ? error.message : "network failure";
-        throw new Error(this.redact(`Request failed: ${method} ${url.pathname}: ${message}`));
+        throw new Error(this.redact(`Request failed: ${where}: ${message}`));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(this.redact(lastError.message));
-    }
-    throw new Error(this.redact(`Request failed: ${method} ${url.pathname}`));
+    throw new Error(this.redact(`Request failed: ${where}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After") ?? "";
-    const retryAfter = /^\d+$/.test(header.trim()) ? Number(header.trim()) : 0;
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    const header = (response.headers.get("Retry-After") ?? "").trim();
+    const retryAfter = /^\d+$/.test(header) ? Number(header) : 0;
+    if (retryAfter > 0) {
       return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+const proto = OrchidClient.prototype as unknown as Record<string, Operation>;
+
+for (const [method, path, operationId] of ROWS) {
+  proto[operationId] = function (this: OrchidClient, params?: object, options?: RequestOptions) {
+    return this.request(method, path, params, options);
+  };
 }
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -989,4 +591,13 @@ function bounded(value: number | undefined, fallback: number, min: number, max: 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Look up one operation method, refusing an unknown operation id. */
+export function operationOf(client: OrchidClient, operationId: string): Operation {
+  const run = (client as unknown as Record<string, Operation | undefined>)[operationId];
+  if (run === undefined) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
+  return run;
 }

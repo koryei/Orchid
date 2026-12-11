@@ -22,6 +22,8 @@ export {
   type Log,
   type LogsAllParams,
   type LogsFilter,
+  type Operation,
+  type Operations,
   type PathParams,
   type QueryParams,
   type QueryValue,
@@ -32,6 +34,8 @@ export {
   type Session,
   type SessionResult,
 } from "./client";
+
+export { ROWS, camel, snake, type OperationId, type Row } from "./endpoints";
 
 export {
   MAX_JSON_DEPTH,
@@ -49,11 +53,7 @@ export {
   sanitizeJsonValue,
 } from "./security";
 
-export {
-  jsonObjectSchema,
-  jsonValueSchema,
-  segmentSchema,
-} from "./schema";
+export { jsonObjectSchema, jsonValueSchema, segmentSchema } from "./schema";
 
 export {
   MCP_SERVER,

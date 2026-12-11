@@ -4,6 +4,7 @@ import {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  operationOf,
   type FetchLike,
 } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
@@ -36,6 +37,46 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
+const PATH_VALUES: Readonly<Record<string, string>> = {
+  service_id: "pipedrive",
+  application_id: "app-1",
+  unified_api: "crm",
+  consumer_id: "c1",
+  resource: "leads",
+  target_field_id: "hris+employees+field",
+};
+
+const EXTRA_PARAMS: Readonly<Record<string, Record<string, string>>> = {
+  connectionsAuthorize: { state: "s-1", redirectUri: "https://example.com/cb" },
+  connectionsCallback: { state: "s-1", code: "code-1" },
+  connectionsRevoke: { state: "s-1", redirectUri: "https://example.com/cb" },
+  consumerRequestCountsAll: {
+    startDatetime: "2021-05-01T00:00:00.000Z",
+    endDatetime: "2021-05-30T00:00:00.000Z",
+  },
+};
+
+function camel(name: string): string {
+  return name.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase());
+}
+
+/** Parameters that make any operation of the table callable. */
+function paramsFor(operationId: string, path: string, method: string): Record<string, unknown> {
+  const params: Record<string, unknown> = { ...EXTRA_PARAMS[operationId] };
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1] ?? "";
+    params[camel(name)] = PATH_VALUES[name] ?? "value";
+  }
+  if (method !== "GET") {
+    params.body = { enabled: true };
+  }
+  return params;
+}
+
+function invoke(client: OrchidClient, operationId: string, params: Record<string, unknown>) {
+  return operationOf(client, operationId).call(client, params);
+}
+
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation with unique method/path pairs", () => {
     expect(SDK_ENDPOINTS).toHaveLength(27);
@@ -47,6 +88,42 @@ describe("SDK endpoint manifest", () => {
     expect(keys).toContain(
       "PATCH /vault/connections/{unified_api}/{service_id}/{resource}/config"
     );
+    for (const entry of SDK_ENDPOINTS) {
+      expect(typeof entry.operationId).toBe("string");
+      expect(entry.path.startsWith("/vault/")).toBe(true);
+    }
+  });
+
+  test("every operation is a callable client method", () => {
+    const client = new OrchidClient();
+    for (const entry of SDK_ENDPOINTS) {
+      expect(typeof operationOf(client, entry.operationId)).toBe("function");
+    }
+  });
+
+  test("every operation dispatches exactly one request with its method and path", async () => {
+    const { fetch, calls } = mockFetch(() => json({ data: {} }));
+    const client = new OrchidClient({ fetch });
+    for (const entry of SDK_ENDPOINTS) {
+      await invoke(
+        client,
+        entry.operationId,
+        paramsFor(entry.operationId, entry.path, entry.method)
+      );
+    }
+    expect(calls).toHaveLength(SDK_ENDPOINTS.length);
+    SDK_ENDPOINTS.forEach((entry, index) => {
+      const call = calls[index];
+      expect(call?.method).toBe(entry.method);
+      const expected = entry.path.replace(/\{([^}]+)\}/g, (_match, name: string) =>
+        encodeURIComponent(PATH_VALUES[name] ?? "value")
+      );
+      expect(new URL(call?.url ?? "").pathname).toBe(expected);
+    });
+  });
+
+  test("an unknown operation id is refused", () => {
+    expect(() => operationOf(new OrchidClient(), "doesNotExist")).toThrow("Unknown operation");
   });
 });
 
@@ -224,6 +301,19 @@ describe("MCP server", () => {
     expect(ids).toContain("connectionsAll");
     expect(ids).toContain("sessionsCreate");
     expect(new Set(MCP_TOOLS.map((tool) => tool.path)).size).toBeGreaterThan(10);
+  });
+
+  test("every tool handler executes its SDK call", async () => {
+    const { fetch, calls } = mockFetch(() => json({ data: { id: "crm+pipedrive" } }));
+    const server = createMcpServer(new OrchidClient({ fetch }));
+    for (const entry of SDK_ENDPOINTS) {
+      const name = entry.operationId.replace(/[A-Z]/g, (_char) => `_${_char.toLowerCase()}`);
+      const params = paramsFor(entry.operationId, entry.path, entry.method);
+      delete params.body;
+      const result = await server.callTool(name, params);
+      expect(result.isError).toBeUndefined();
+    }
+    expect(calls).toHaveLength(SDK_ENDPOINTS.length);
   });
 
   test("connections_one handler executes the SDK call", async () => {
