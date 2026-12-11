@@ -341,3 +341,5 @@ export {
 
 export * from "./wellarchitected-types";
 export * from "./route-client";
+
+export * from "./aws-json";
