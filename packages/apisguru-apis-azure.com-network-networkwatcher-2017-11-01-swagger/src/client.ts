@@ -1,3 +1,5 @@
+import { isAborted, parseRetryAfter, sleepWithSignal } from "./retry";
+
 /**
  * Zero-dependency TypeScript SDK for the Azure Network Watcher REST API
  * (`apisguru-apis-azure.com-network-networkwatcher-2017-11-01-swagger`).
@@ -528,6 +530,7 @@ export interface PacketCaptureParams extends WatcherParams {
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
+
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
@@ -602,12 +605,6 @@ function headerValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -631,6 +628,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+
   private readonly config: Config;
 
   constructor(options: ClientOptions = {}) {
@@ -708,6 +706,9 @@ export class OrchidClient {
     const { token, headers: extra, timeoutMs, maxRetries, baseDelayMs, fetchFn } = this.config;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(options.signal)) {
+        throw new Error("Request aborted");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const forward = (): void => controller.abort();
@@ -733,28 +734,21 @@ export class OrchidClient {
           return parsed as T;
         }
         if (attempt < maxRetries && RETRYABLE.includes(response.status)) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleepWithSignal(retryAfter ?? baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= maxRetries) {
+        if (error instanceof ApiError || attempt >= maxRetries || isAborted(options.signal)) {
           throw error;
         }
-        await sleep(baseDelayMs * (attempt + 1));
+        await sleepWithSignal(baseDelayMs * (attempt + 1), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.config.baseDelayMs * (attempt + 1);
   }
 }
 

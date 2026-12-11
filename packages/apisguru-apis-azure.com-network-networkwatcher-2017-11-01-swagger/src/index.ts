@@ -121,3 +121,7 @@ export {
 } from "./mcp-secure";
 
 export { pathParamNames } from "./paths";
+
+export { MAX_DELAY_MS, RETRYABLE_STATUS, backoffDelay, isAborted, isRetryableStatus, parseRetryAfter, sleepWithSignal } from "./retry";
+
+export { createResilientFetch, type ResilientFetchOptions } from "./secure";
