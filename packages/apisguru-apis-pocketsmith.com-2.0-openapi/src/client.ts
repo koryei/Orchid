@@ -262,7 +262,7 @@ export interface ErrorResponse {
   readonly error?: string;
 }
 
-export interface TransactionQuery {
+export type TransactionQuery = QueryParams & {
   readonly start_date?: string;
   readonly end_date?: string;
   readonly updated_since?: string;
@@ -271,28 +271,28 @@ export interface TransactionQuery {
   readonly needs_review?: number;
   readonly search?: string;
   readonly page?: number;
-}
+};
 
-export interface EventRangeQuery {
+export type EventRangeQuery = QueryParams & {
   readonly start_date: string;
   readonly end_date: string;
-}
+};
 
-export interface BudgetQuery {
+export type BudgetQuery = QueryParams & {
   readonly roll_up?: boolean;
-}
+};
 
-export interface BudgetSummaryQuery {
+export type BudgetSummaryQuery = QueryParams & {
   readonly period: "weeks" | "months" | "years" | "event";
   readonly interval: number;
   readonly start_date: string;
   readonly end_date: string;
-}
+};
 
-export interface TrendAnalysisQuery extends BudgetSummaryQuery {
+export type TrendAnalysisQuery = BudgetSummaryQuery & {
   readonly categories: string;
   readonly scenarios: string;
-}
+};
 
 export interface RequestOptions {
   readonly query?: QueryParams;
@@ -324,27 +324,12 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.pocketsmith.com/v2";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
-
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe characters in header ${name}`);
-  }
-  return value;
-}
-
-function encodePathSegment(value: string | number): string {
-  const text = String(value);
-  if (text.length === 0 || text.includes("..") || text.includes("/") || text.includes("\\") || UNSAFE_CHARS.test(text)) {
-    throw new Error(`Unsafe path parameter: ${text}`);
-  }
-  return encodeURIComponent(text).replace(/%2C/gi, ",");
-}
+const BASE_URL = "https://api.pocketsmith.com/v2";
+const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE = /[\r\n\0]/;
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) return undefined;
+  if (!text) return undefined;
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -352,9 +337,7 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function buildUrl(
   baseUrl: string,
@@ -363,24 +346,21 @@ export function buildUrl(
   query?: QueryParams
 ): URL {
   const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathSegment(value);
-  });
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+    const text = String(value);
+    if (!text || text.includes("..") || /[/\\]/.test(text) || UNSAFE.test(text)) {
+      throw new Error(`Unsafe path parameter: ${text}`);
     }
+    return encodeURIComponent(text).replace(/%2C/gi, ",");
+  });
+  const url = new URL(
+    `${base.origin}${base.pathname.replace(/\/+$/, "")}${resolved.startsWith("/") ? resolved : `/${resolved}`}`
+  );
+  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   }
   return url;
 }
@@ -448,373 +428,295 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/users/{id}/trend_analysis", operationId: "getUserTrendAnalysis" },
 ];
 
-function transactionQuery(query?: TransactionQuery): QueryParams {
-  return {
-    start_date: query?.start_date,
-    end_date: query?.end_date,
-    updated_since: query?.updated_since,
-    uncategorised: query?.uncategorised,
-    type: query?.type,
-    needs_review: query?.needs_review,
-    search: query?.search,
-    page: query?.page,
-  };
-}
-
 export class PocketSmithClient {
   readonly baseUrl: string;
-  private readonly fetchImpl: FetchLike;
-  private readonly defaultHeaders: { readonly [key: string]: string };
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly f: FetchLike;
+  private readonly h: { readonly [key: string]: string };
+  private readonly t: number;
+  private readonly r: number;
+  private readonly d: number;
 
-  constructor(config: ClientConfig = {}) {
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
-    this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.baseDelayMs = config.baseDelayMs ?? 50;
-
-    const headers: { [key: string]: string } = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
+  constructor(c: ClientConfig = {}) {
+    this.baseUrl = c.baseUrl ?? BASE_URL;
+    this.f = c.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.t = c.timeoutMs ?? 15_000;
+    this.r = c.maxRetries ?? 2;
+    this.d = c.baseDelayMs ?? 50;
+    const h: { [key: string]: string } = { Accept: "application/json", ...c.headers };
+    if (c.developerKey) h["X-Developer-Key"] = c.developerKey;
+    else if (c.token) h.Authorization = `Bearer ${c.token}`;
+    for (const [key, value] of Object.entries(h)) {
+      if (UNSAFE.test(value)) throw new Error(`Unsafe characters in header ${key}`);
     }
-    if (config.developerKey) {
-      headers["X-Developer-Key"] = assertSafeHeader("X-Developer-Key", config.developerKey);
-    } else if (config.token) {
-      headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.token)}`;
-    }
-    this.defaultHeaders = headers;
+    this.h = h;
   }
 
-  private async send(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: PathParams,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
-    let attempt = 0;
-    for (;;) {
-      const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
+  private async send<T>(m: HttpMethod, p: string, params?: PathParams, o?: RequestOptions): Promise<T> {
+    const url = buildUrl(this.baseUrl, p, params, o?.query);
+    for (let attempt = 0; ; attempt++) {
+      const headers = new Headers(this.h);
+      for (const [key, value] of Object.entries(o?.headers ?? {})) {
+        if (UNSAFE.test(value)) throw new Error(`Unsafe characters in header ${key}`);
+        headers.set(key, value);
       }
       let body: string | undefined;
-      if (options?.body !== undefined) {
+      if (o?.body !== undefined) {
         headers.set("Content-Type", "application/json");
-        body = JSON.stringify(options.body);
+        body = JSON.stringify(o.body);
       }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      if (options?.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+      const aborter = new AbortController();
+      const timer = setTimeout(() => aborter.abort(), this.t);
+      const signal = o?.signal;
+      if (signal) {
+        if (signal.aborted) aborter.abort();
+        else signal.addEventListener("abort", () => aborter.abort(), { once: true });
       }
       try {
-        const response = await this.fetchImpl(url.toString(), {
-          method,
-          headers,
-          body,
-          signal: controller.signal,
-        });
+        const response = await this.f(url.toString(), { method: m, headers, body, signal: aborter.signal });
         const text = await response.text();
-        if (response.ok) return parseBody(text);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
-          await sleep(delay);
-          attempt += 1;
+        if (response.ok) return parseBody(text) as T;
+        if (attempt < this.r && RETRYABLE.includes(response.status)) {
+          const retryAfter = Number(response.headers.get("retry-after") ?? 0);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.d * 2 ** attempt);
           continue;
         }
-        throw new ApiError(
-          `PocketSmith request failed with status ${response.status}`,
-          response.status,
-          parseBody(text)
-        );
+        throw new ApiError(`PocketSmith request failed with status ${response.status}`, response.status, parseBody(text));
       } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
-        await sleep(this.baseDelayMs * 2 ** attempt);
-        attempt += 1;
+        if (error instanceof ApiError || attempt >= this.r) throw error;
+        await sleep(this.d * 2 ** attempt);
       } finally {
         clearTimeout(timer);
       }
     }
   }
 
-  private request<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: PathParams,
-    options?: RequestOptions
-  ): Promise<T> {
-    return this.send(method, pathTemplate, pathParams, options) as Promise<T>;
-  }
-
   deleteAccount(id: number, mergeIntoAccountId?: number): Promise<void> {
-    return this.request<void>("DELETE", "/accounts/{id}", { id }, {
-      query: { merge_into_account_id: mergeIntoAccountId },
-    });
+    return this.send("DELETE", "/accounts/{id}", { id }, { query: { merge_into_account_id: mergeIntoAccountId } });
   }
 
   getAccount(id: number): Promise<Account> {
-    return this.request<Account>("GET", "/accounts/{id}", { id });
+    return this.send("GET", "/accounts/{id}", { id });
   }
 
   updateAccount(id: number, body: AccountUpdate): Promise<Account> {
-    return this.request<Account>("PUT", "/accounts/{id}", { id }, { body });
+    return this.send("PUT", "/accounts/{id}", { id }, { body });
   }
 
   listAccountTransactions(id: number, query?: TransactionQuery): Promise<Transaction[]> {
-    return this.request<Transaction[]>("GET", "/accounts/{id}/transactions", { id }, {
-      query: transactionQuery(query),
-    });
+    return this.send("GET", "/accounts/{id}/transactions", { id }, { query });
   }
 
   deleteAttachment(id: number): Promise<void> {
-    return this.request<void>("DELETE", "/attachments/{id}", { id });
+    return this.send("DELETE", "/attachments/{id}", { id });
   }
 
   getAttachment(id: number): Promise<Attachment> {
-    return this.request<Attachment>("GET", "/attachments/{id}", { id });
+    return this.send("GET", "/attachments/{id}", { id });
   }
 
   updateAttachment(id: number, body: AttachmentUpdate): Promise<Attachment> {
-    return this.request<Attachment>("PUT", "/attachments/{id}", { id }, { body });
+    return this.send("PUT", "/attachments/{id}", { id }, { body });
   }
 
   deleteCategory(id: number): Promise<void> {
-    return this.request<void>("DELETE", "/categories/{id}", { id });
+    return this.send("DELETE", "/categories/{id}", { id });
   }
 
   getCategory(id: number): Promise<Category> {
-    return this.request<Category>("GET", "/categories/{id}", { id });
+    return this.send("GET", "/categories/{id}", { id });
   }
 
   updateCategory(id: number, body: CategoryUpdate): Promise<Category> {
-    return this.request<Category>("PUT", "/categories/{id}", { id }, { body });
+    return this.send("PUT", "/categories/{id}", { id }, { body });
   }
 
   createCategoryRule(id: number, body: CategoryRuleCreate): Promise<CategoryRule> {
-    return this.request<CategoryRule>("POST", "/categories/{id}/category_rules", { id }, { body });
+    return this.send("POST", "/categories/{id}/category_rules", { id }, { body });
   }
 
   listCategoryTransactions(ids: string, query?: TransactionQuery): Promise<Transaction[]> {
-    return this.request<Transaction[]>("GET", "/categories/{id}/transactions", { id: ids }, {
-      query: transactionQuery(query),
-    });
+    return this.send("GET", "/categories/{id}/transactions", { id: ids }, { query });
   }
 
   listCurrencies(): Promise<Currency[]> {
-    return this.request<Currency[]>("GET", "/currencies");
+    return this.send("GET", "/currencies");
   }
 
   getCurrency(id: string): Promise<Currency> {
-    return this.request<Currency>("GET", "/currencies/{id}", { id });
+    return this.send("GET", "/currencies/{id}", { id });
   }
 
   deleteEvent(id: string, behaviour: EventBehaviour): Promise<void> {
-    return this.request<void>("DELETE", "/events/{id}", { id }, { query: { behaviour } });
+    return this.send("DELETE", "/events/{id}", { id }, { query: { behaviour } });
   }
 
   getEvent(id: string): Promise<Event> {
-    return this.request<Event>("GET", "/events/{id}", { id });
+    return this.send("GET", "/events/{id}", { id });
   }
 
   updateEvent(id: string, body: EventUpdate): Promise<Event> {
-    return this.request<Event>("PUT", "/events/{id}", { id }, { body });
+    return this.send("PUT", "/events/{id}", { id }, { body });
   }
 
   deleteInstitution(id: number, mergeIntoInstitutionId?: number): Promise<void> {
-    return this.request<void>("DELETE", "/institutions/{id}", { id }, {
+    return this.send("DELETE", "/institutions/{id}", { id }, {
       query: { merge_into_institution_id: mergeIntoInstitutionId },
     });
   }
 
   getInstitution(id: number): Promise<Institution> {
-    return this.request<Institution>("GET", "/institutions/{id}", { id });
+    return this.send("GET", "/institutions/{id}", { id });
   }
 
   updateInstitution(id: number, body: InstitutionUpdate): Promise<Institution> {
-    return this.request<Institution>("PUT", "/institutions/{id}", { id }, { body });
+    return this.send("PUT", "/institutions/{id}", { id }, { body });
   }
 
   listInstitutionAccounts(id: number): Promise<Account[]> {
-    return this.request<Account[]>("GET", "/institutions/{id}/accounts", { id });
+    return this.send("GET", "/institutions/{id}/accounts", { id });
   }
 
   getAuthorisedUser(): Promise<User> {
-    return this.request<User>("GET", "/me");
+    return this.send("GET", "/me");
   }
 
   listScenarioEvents(id: number, query: EventRangeQuery): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/scenarios/{id}/events", { id }, {
-      query: { start_date: query.start_date, end_date: query.end_date },
-    });
+    return this.send("GET", "/scenarios/{id}/events", { id }, { query });
   }
 
   createScenarioEvent(id: number, body: ScenarioEventCreate): Promise<Event> {
-    return this.request<Event>("POST", "/scenarios/{id}/events", { id }, { body });
+    return this.send("POST", "/scenarios/{id}/events", { id }, { body });
   }
 
   listTimeZones(): Promise<TimeZone[]> {
-    return this.request<TimeZone[]>("GET", "/time_zones");
+    return this.send("GET", "/time_zones");
   }
 
   getTransactionAccount(id: number): Promise<TransactionAccount> {
-    return this.request<TransactionAccount>("GET", "/transaction_accounts/{id}", { id });
+    return this.send("GET", "/transaction_accounts/{id}", { id });
   }
 
   updateTransactionAccount(id: number, body: TransactionAccountUpdate): Promise<TransactionAccount> {
-    return this.request<TransactionAccount>("PUT", "/transaction_accounts/{id}", { id }, { body });
+    return this.send("PUT", "/transaction_accounts/{id}", { id }, { body });
   }
 
   listTransactionAccountTransactions(id: number, query?: TransactionQuery): Promise<Transaction[]> {
-    return this.request<Transaction[]>("GET", "/transaction_accounts/{id}/transactions", { id }, {
-      query: transactionQuery(query),
-    });
+    return this.send("GET", "/transaction_accounts/{id}/transactions", { id }, { query });
   }
 
   createTransaction(id: number, body: TransactionCreate): Promise<Transaction> {
-    return this.request<Transaction>("POST", "/transaction_accounts/{id}/transactions", { id }, { body });
+    return this.send("POST", "/transaction_accounts/{id}/transactions", { id }, { body });
   }
 
   deleteTransaction(id: number): Promise<void> {
-    return this.request<void>("DELETE", "/transactions/{id}", { id });
+    return this.send("DELETE", "/transactions/{id}", { id });
   }
 
   getTransaction(id: number): Promise<Transaction> {
-    return this.request<Transaction>("GET", "/transactions/{id}", { id });
+    return this.send("GET", "/transactions/{id}", { id });
   }
 
   updateTransaction(id: number, body: TransactionUpdate): Promise<Transaction> {
-    return this.request<Transaction>("PUT", "/transactions/{id}", { id }, { body });
+    return this.send("PUT", "/transactions/{id}", { id }, { body });
   }
 
   listTransactionAttachments(id: number): Promise<Attachment[]> {
-    return this.request<Attachment[]>("GET", "/transactions/{id}/attachments", { id });
+    return this.send("GET", "/transactions/{id}/attachments", { id });
   }
 
   assignAttachmentToTransaction(id: number, body: AttachmentAssign): Promise<Attachment> {
-    return this.request<Attachment>("POST", "/transactions/{id}/attachments", { id }, { body });
+    return this.send("POST", "/transactions/{id}/attachments", { id }, { body });
   }
 
   unassignAttachmentFromTransaction(transactionId: number, attachmentId: number): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "/transactions/{transaction_id}/attachments/{attachment_id}",
-      { transaction_id: transactionId, attachment_id: attachmentId }
-    );
+    return this.send("DELETE", "/transactions/{transaction_id}/attachments/{attachment_id}", {
+      transaction_id: transactionId,
+      attachment_id: attachmentId,
+    });
   }
 
   getUser(id: number): Promise<User> {
-    return this.request<User>("GET", "/users/{id}", { id });
+    return this.send("GET", "/users/{id}", { id });
   }
 
   updateUser(id: number, body: UserUpdate): Promise<User> {
-    return this.request<User>("PUT", "/users/{id}", { id }, { body });
+    return this.send("PUT", "/users/{id}", { id }, { body });
   }
 
   listUserAccounts(id: number): Promise<Account[]> {
-    return this.request<Account[]>("GET", "/users/{id}/accounts", { id });
+    return this.send("GET", "/users/{id}/accounts", { id });
   }
 
   createUserAccount(id: number, body: AccountCreate): Promise<Account> {
-    return this.request<Account>("POST", "/users/{id}/accounts", { id }, { body });
+    return this.send("POST", "/users/{id}/accounts", { id }, { body });
   }
 
   updateUserAccountOrder(id: number, body: AccountOrderUpdate): Promise<Account[]> {
-    return this.request<Account[]>("PUT", "/users/{id}/accounts", { id }, { body });
+    return this.send("PUT", "/users/{id}/accounts", { id }, { body });
   }
 
   listUserAttachments(id: number, unassigned?: number): Promise<Attachment[]> {
-    return this.request<Attachment[]>("GET", "/users/{id}/attachments", { id }, {
-      query: { unassigned },
-    });
+    return this.send("GET", "/users/{id}/attachments", { id }, { query: { unassigned } });
   }
 
   createUserAttachment(id: number, body: AttachmentCreate): Promise<Attachment> {
-    return this.request<Attachment>("POST", "/users/{id}/attachments", { id }, { body });
+    return this.send("POST", "/users/{id}/attachments", { id }, { body });
   }
 
   getUserBudget(id: number, query?: BudgetQuery): Promise<BudgetAnalysisPackage[]> {
-    return this.request<BudgetAnalysisPackage[]>("GET", "/users/{id}/budget", { id }, {
-      query: { roll_up: query?.roll_up },
-    });
+    return this.send("GET", "/users/{id}/budget", { id }, { query });
   }
 
   getUserBudgetSummary(id: number, query: BudgetSummaryQuery): Promise<BudgetAnalysisPackage[]> {
-    return this.request<BudgetAnalysisPackage[]>("GET", "/users/{id}/budget_summary", { id }, {
-      query: {
-        period: query.period,
-        interval: query.interval,
-        start_date: query.start_date,
-        end_date: query.end_date,
-      },
-    });
+    return this.send("GET", "/users/{id}/budget_summary", { id }, { query });
   }
 
   listUserCategories(id: number): Promise<Category[]> {
-    return this.request<Category[]>("GET", "/users/{id}/categories", { id });
+    return this.send("GET", "/users/{id}/categories", { id });
   }
 
   createUserCategory(id: number, body: CategoryCreate): Promise<Category> {
-    return this.request<Category>("POST", "/users/{id}/categories", { id }, { body });
+    return this.send("POST", "/users/{id}/categories", { id }, { body });
   }
 
   listUserCategoryRules(id: number): Promise<CategoryRule[]> {
-    return this.request<CategoryRule[]>("GET", "/users/{id}/category_rules", { id });
+    return this.send("GET", "/users/{id}/category_rules", { id });
   }
 
   listUserEvents(id: number, query: EventRangeQuery): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/users/{id}/events", { id }, {
-      query: { start_date: query.start_date, end_date: query.end_date },
-    });
+    return this.send("GET", "/users/{id}/events", { id }, { query });
   }
 
   deleteUserForecastCache(id: number): Promise<void> {
-    return this.request<void>("DELETE", "/users/{id}/forecast_cache", { id });
+    return this.send("DELETE", "/users/{id}/forecast_cache", { id });
   }
 
   listUserInstitutions(id: number): Promise<Institution[]> {
-    return this.request<Institution[]>("GET", "/users/{id}/institutions", { id });
+    return this.send("GET", "/users/{id}/institutions", { id });
   }
 
   createUserInstitution(id: number, body: InstitutionCreate): Promise<Institution> {
-    return this.request<Institution>("POST", "/users/{id}/institutions", { id }, { body });
+    return this.send("POST", "/users/{id}/institutions", { id }, { body });
   }
 
   listUserLabels(id: number): Promise<string[]> {
-    return this.request<string[]>("GET", "/users/{id}/labels", { id });
+    return this.send("GET", "/users/{id}/labels", { id });
   }
 
   listUserSavedSearches(id: number): Promise<SavedSearch[]> {
-    return this.request<SavedSearch[]>("GET", "/users/{id}/saved_searches", { id });
+    return this.send("GET", "/users/{id}/saved_searches", { id });
   }
 
   listUserTransactionAccounts(id: number): Promise<TransactionAccount[]> {
-    return this.request<TransactionAccount[]>("GET", "/users/{id}/transaction_accounts", { id });
+    return this.send("GET", "/users/{id}/transaction_accounts", { id });
   }
 
   listUserTransactions(id: number, query?: TransactionQuery): Promise<Transaction[]> {
-    return this.request<Transaction[]>("GET", "/users/{id}/transactions", { id }, {
-      query: transactionQuery(query),
-    });
+    return this.send("GET", "/users/{id}/transactions", { id }, { query });
   }
 
   getUserTrendAnalysis(id: number, query: TrendAnalysisQuery): Promise<BudgetAnalysisPackage[]> {
-    return this.request<BudgetAnalysisPackage[]>("GET", "/users/{id}/trend_analysis", { id }, {
-      query: {
-        period: query.period,
-        interval: query.interval,
-        start_date: query.start_date,
-        end_date: query.end_date,
-        categories: query.categories,
-        scenarios: query.scenarios,
-      },
-    });
+    return this.send("GET", "/users/{id}/trend_analysis", { id }, { query });
   }
 }
 
