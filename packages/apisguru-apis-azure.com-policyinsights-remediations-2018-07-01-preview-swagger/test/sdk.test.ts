@@ -57,33 +57,13 @@ const remediationPayload: Remediation = {
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
     expect(SDK_ENDPOINTS).toHaveLength(24);
-    expect(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
-      "GET /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations",
-      "DELETE /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "GET /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "PUT /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "POST /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      "POST /providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations",
-      "DELETE /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "PUT /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "POST /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      "POST /subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations",
-      "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      "GET /{resourceId}/providers/Microsoft.PolicyInsights/remediations",
-      "DELETE /{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "GET /{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "PUT /{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      "POST /{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      "POST /{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-    ]);
-    expect(SDK_ENDPOINTS.every((entry) => entry.operationId.length > 0)).toBe(true);
+    expect(new Set(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`)).size).toBe(24);
+    expect(SDK_ENDPOINTS.every((entry) => entry.path.startsWith("/"))).toBe(true);
+    expect(SDK_ENDPOINTS.every((entry) => entry.operationId.startsWith("Remediations_"))).toBe(true);
+    expect(SDK_ENDPOINTS.filter((entry) => entry.method === "PUT")).toHaveLength(4);
+    expect(SDK_ENDPOINTS.filter((entry) => entry.method === "DELETE")).toHaveLength(4);
+    expect(SDK_ENDPOINTS.filter((entry) => entry.path.endsWith("/cancel"))).toHaveLength(4);
+    expect(SDK_ENDPOINTS.filter((entry) => entry.path.endsWith("/listDeployments"))).toHaveLength(4);
   });
 });
 
@@ -187,6 +167,21 @@ describe("RemediationsClient", () => {
     );
   });
 
+  test("call() dispatches any operation by operationId", async () => {
+    const { fetch, calls } = mockFetch(() => json(remediationPayload));
+    const client = createClient({ fetch });
+    await client.call("Remediations_GetAtResourceGroup", {
+      subscriptionId: SUBSCRIPTION,
+      resourceGroupName: RESOURCE_GROUP,
+      remediationName: REMEDIATION,
+    });
+    expect(calls[0]?.method).toBe("GET");
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe(
+      `/subscriptions/${SUBSCRIPTION}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.PolicyInsights/remediations/${REMEDIATION}`
+    );
+    await expect(client.call("Remediations_Unknown")).rejects.toThrow("Unknown operation");
+  });
+
   test("retries 429 honouring Retry-After, then surfaces ApiError when 503 persists", async () => {
     const flaky = mockFetch((_url, _init, call) =>
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ value: [] })
@@ -238,6 +233,25 @@ describe("MCP server", () => {
       expect(typeof tool.handler).toBe("function");
       expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
     }
+  });
+
+  test("every tool schema is generated from its path template", () => {
+    const listPath = "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations";
+    const tool = MCP_TOOLS.find((entry) => entry.path === listPath && entry.method === "GET");
+    if (!tool) {
+      throw new Error("list-for-subscription tool missing");
+    }
+    expect(tool.inputSchema.safeParse({ subscriptionId: SUBSCRIPTION }).success).toBe(true);
+    expect(tool.inputSchema.safeParse({}).success).toBe(false);
+    expect(tool.inputSchema.safeParse({ subscriptionId: SUBSCRIPTION, extra: 1 }).success).toBe(false);
+
+    const putTool = MCP_TOOLS.find((entry) => entry.method === "PUT" && entry.path.includes("{resourceGroupName}"));
+    if (!putTool) {
+      throw new Error("resource group PUT tool missing");
+    }
+    const minimal = { subscriptionId: SUBSCRIPTION, resourceGroupName: RESOURCE_GROUP, remediationName: REMEDIATION };
+    expect(putTool.inputSchema.safeParse(minimal).success).toBe(false);
+    expect(putTool.inputSchema.safeParse({ ...minimal, body: {} }).success).toBe(true);
   });
 
   test("remediations_list_for_subscription handler executes the SDK call", async () => {

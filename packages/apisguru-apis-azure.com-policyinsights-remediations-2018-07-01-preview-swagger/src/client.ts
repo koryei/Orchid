@@ -4,6 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertPlainJson,
+  assertSafeBaseUrl,
+  assertSafeHeaderValue,
+  assertSafePath,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redactSecrets,
+} from "./guard";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -284,13 +293,6 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -298,13 +300,11 @@ function sleep(ms: number): Promise<void> {
 }
 
 function encodeResourcePath(value: string): string {
+  const checked = assertSafePathParam("resourceId", value);
   const segments: string[] = [];
-  for (const part of value.split("/")) {
+  for (const part of checked.split("/")) {
     if (part.length === 0) {
       continue;
-    }
-    if (part === "." || part === "..") {
-      throw new Error("Path traversal segment rejected");
     }
     segments.push(encodeURIComponent(part));
   }
@@ -315,14 +315,7 @@ function encodeResourcePath(value: string): string {
 }
 
 function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
+  return encodeURIComponent(assertSafePathParam(key, value));
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
@@ -334,7 +327,7 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     }
     return PATH_LIKE_PARAMS.has(key) ? encodeResourcePath(value) : encodeSegment(key, value);
   });
-  return filled.replace(/\/{2,}/g, "/");
+  return assertSafePath(filled.replace(/\/{2,}/g, "/"));
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -370,7 +363,7 @@ export class RemediationsClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.managementGroupsNamespace = options.managementGroupsNamespace ?? DEFAULT_MANAGEMENT_GROUPS_NAMESPACE;
     this.token = options.token;
@@ -384,7 +377,7 @@ export class RemediationsClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const relative = assertSafePath(path.startsWith("/") ? path : `/${path}`);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -394,10 +387,38 @@ export class RemediationsClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
+  }
+
+  /** Run one SDK operation by its OpenAPI `operationId`, using a flat parameter bag. */
+  async call(operationId: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    const entry = SDK_ENDPOINTS.find((spec) => spec.operationId === operationId);
+    if (!entry) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const pathParams: Record<string, string> = {};
+    for (const key of entry.path.match(/\{([^}]+)\}/g) ?? []) {
+      const name = key.slice(1, -1).trim();
+      const raw = name === "managementGroupsNamespace" ? this.managementGroupsNamespace : params[name];
+      if (raw === undefined || raw === null || String(raw).length === 0) {
+        throw new Error(`Missing path parameter: ${name}`);
+      }
+      pathParams[name] = String(raw);
+    }
+    const query: Record<string, QueryValue> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== "body" && !(key in pathParams) && typeof value !== "object") {
+        query[key] = value as QueryValue;
+      }
+    }
+    const result = await this.sendRaw(entry.method, fillPath(entry.path, pathParams), {
+      query,
+      body: params.body,
+    });
+    return result.data;
   }
 
   // --- Management group scope -------------------------------------------------
@@ -505,7 +526,7 @@ export class RemediationsClient {
   ): Promise<RemediationListResult> {
     return this.send<RemediationListResult>(
       "GET",
-      fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations", { subscriptionId }),
+      this.subPath("/providers/Microsoft.PolicyInsights/remediations", subscriptionId),
       { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
     );
   }
@@ -714,7 +735,7 @@ export class RemediationsClient {
   ): Promise<RemediationListResult> {
     return this.send<RemediationListResult>(
       "GET",
-      fillPath("/{resourceId}/providers/Microsoft.PolicyInsights/remediations", { resourceId }),
+      this.resPath("/providers/Microsoft.PolicyInsights/remediations", resourceId),
       { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
     );
   }
@@ -832,6 +853,11 @@ export class RemediationsClient {
     return fillPath(`/{resourceId}${suffix}`, { resourceId, ...extra });
   }
 
+  /** Strip every credential this client knows about from an outgoing message. */
+  private scrub(message: string): string {
+    return redactSecrets(message, [this.token, ...Object.values(this.headers)]);
+  }
+
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const result = await this.sendRaw(method, path, options);
     return result.data as T;
@@ -839,6 +865,9 @@ export class RemediationsClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      assertPlainJson(options.body);
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
 
@@ -850,14 +879,14 @@ export class RemediationsClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderValue(key, key), assertSafeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${assertSafeHeaderValue("Authorization", this.token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -876,7 +905,7 @@ export class RemediationsClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.scrub(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -886,7 +915,8 @@ export class RemediationsClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? this.scrub(error.message) : "Request failed";
+        throw new Error(message);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -894,9 +924,9 @@ export class RemediationsClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.scrub(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.scrub(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {

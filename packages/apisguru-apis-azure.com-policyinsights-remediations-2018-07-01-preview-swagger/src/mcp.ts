@@ -1,11 +1,6 @@
 import { z } from "zod";
-import {
-  RemediationsClient,
-  ApiError,
-  type Remediation,
-  type RemediationDeploymentsListResult,
-  type RemediationListResult,
-} from "./client";
+import { ApiError, RemediationsClient, SDK_ENDPOINTS, type EndpointSpec } from "./client";
+import { MAX_PATH_PARAM_LENGTH, MAX_QUERY_VALUE_LENGTH, isHostilePathValue, redactSecrets } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -41,41 +36,65 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-policyinsights-remediations-2018-07-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_TOP = 1_000;
+const MAX_ITEMS = 1_000;
+const MAX_STRING = 4_096;
 
-const managementGroupIdSchema = z.string().min(1).describe("Management group ID.");
-const subscriptionIdSchema = z.string().min(1).describe("Microsoft Azure subscription ID.");
-const resourceGroupNameSchema = z.string().min(1).describe("Resource group name.");
-const resourceIdSchema = z
-  .string()
-  .min(1)
-  .describe("Resource ID of the target resource, without a leading slash.");
-const remediationNameSchema = z.string().min(1).describe("The name of the remediation.");
+const PATH_PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  managementGroupId: "Management group ID.",
+  subscriptionId: "Microsoft Azure subscription ID.",
+  resourceGroupName: "Resource group name.",
+  resourceId: "Resource ID of the target resource, without a leading slash.",
+  remediationName: "The name of the remediation.",
+};
+
+/** Hardened schema for one path parameter: bounded length, no traversal, no control characters. */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine((value) => !isHostilePathValue(value), { message: `Unsafe path parameter: ${name}` })
+    .describe(PATH_PARAM_DESCRIPTIONS[name] ?? `Path parameter ${name}.`);
+}
+
 const topSchema = z
   .number()
   .int()
   .nonnegative()
+  .max(MAX_TOP)
   .optional()
   .describe("Maximum number of records to return.");
-const filterSchema = z.string().optional().describe("OData filter expression.");
+const filterSchema = z
+  .string()
+  .max(MAX_QUERY_VALUE_LENGTH)
+  .optional()
+  .describe("OData filter expression.");
 
 const remediationBodySchema = z
   .object({
-    id: z.string().optional().describe("The ID of the remediation."),
-    name: z.string().optional().describe("The name of the remediation."),
-    type: z.string().optional().describe("The type of the remediation."),
+    id: z.string().max(MAX_STRING).optional().describe("The ID of the remediation."),
+    name: z.string().max(MAX_STRING).optional().describe("The name of the remediation."),
+    type: z.string().max(MAX_STRING).optional().describe("The type of the remediation."),
     properties: z
       .object({
         policyAssignmentId: z
           .string()
+          .max(MAX_STRING)
           .optional()
           .describe("The resource ID of the policy assignment that should be remediated."),
         policyDefinitionReferenceId: z
           .string()
+          .max(MAX_STRING)
           .optional()
           .describe("The policy definition reference ID of the individual definition that should be remediated."),
         filters: z
           .object({
-            locations: z.array(z.string()).optional().describe("The resource locations that will be remediated."),
+            locations: z
+              .array(z.string().max(MAX_STRING))
+              .max(MAX_ITEMS)
+              .optional()
+              .describe("The resource locations that will be remediated."),
           })
           .strict()
           .optional()
@@ -87,104 +106,55 @@ const remediationBodySchema = z
   })
   .strict();
 
-const listMgSchema = z
-  .object({ managementGroupId: managementGroupIdSchema, top: topSchema, filter: filterSchema })
-  .strict();
-const keyMgSchema = z
-  .object({ managementGroupId: managementGroupIdSchema, remediationName: remediationNameSchema })
-  .strict();
-const putMgSchema = z
-  .object({
-    managementGroupId: managementGroupIdSchema,
-    remediationName: remediationNameSchema,
-    body: remediationBodySchema.describe("The remediation parameters."),
-  })
-  .strict();
-const listDeploymentsMgSchema = z
-  .object({
-    managementGroupId: managementGroupIdSchema,
-    remediationName: remediationNameSchema,
-    top: topSchema,
-  })
-  .strict();
+function pathParamNames(path: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of path.match(/\{([^}]+)\}/g) ?? []) {
+    const name = match.slice(1, -1).trim();
+    if (name !== "managementGroupsNamespace") {
+      names.push(name);
+    }
+  }
+  return names;
+}
 
-const listSubSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, top: topSchema, filter: filterSchema })
-  .strict();
-const keySubSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, remediationName: remediationNameSchema })
-  .strict();
-const putSubSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    remediationName: remediationNameSchema,
-    body: remediationBodySchema.describe("The remediation parameters."),
-  })
-  .strict();
-const listDeploymentsSubSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    remediationName: remediationNameSchema,
-    top: topSchema,
-  })
-  .strict();
+function snakeCase(value: string): string {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .toLowerCase();
+}
 
-const listRgSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    top: topSchema,
-    filter: filterSchema,
-  })
-  .strict();
-const keyRgSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    remediationName: remediationNameSchema,
-  })
-  .strict();
-const putRgSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    remediationName: remediationNameSchema,
-    body: remediationBodySchema.describe("The remediation parameters."),
-  })
-  .strict();
-const listDeploymentsRgSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    remediationName: remediationNameSchema,
-    top: topSchema,
-  })
-  .strict();
+function toolName(operationId: string): string {
+  return `remediations_${snakeCase(operationId.replace(/^Remediations_/, ""))}`;
+}
 
-const listResSchema = z
-  .object({ resourceId: resourceIdSchema, top: topSchema, filter: filterSchema })
-  .strict();
-const keyResSchema = z
-  .object({ resourceId: resourceIdSchema, remediationName: remediationNameSchema })
-  .strict();
-const putResSchema = z
-  .object({
-    resourceId: resourceIdSchema,
-    remediationName: remediationNameSchema,
-    body: remediationBodySchema.describe("The remediation parameters."),
-  })
-  .strict();
-const listDeploymentsResSchema = z
-  .object({ resourceId: resourceIdSchema, remediationName: remediationNameSchema, top: topSchema })
-  .strict();
+/** Build the strict input schema for one endpoint row. */
+function schemaFor(entry: EndpointSpec): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of pathParamNames(entry.path)) {
+    shape[name] = pathParamSchema(name);
+  }
+  if (entry.operationId.includes("List")) {
+    shape.top = topSchema;
+    if (!entry.path.endsWith("listDeployments")) {
+      shape.filter = filterSchema;
+    }
+  }
+  if (entry.method === "PUT") {
+    shape.body = remediationBodySchema.describe("The remediation parameters.");
+  }
+  return z.object(shape).strict();
+}
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const serialized: string | undefined = JSON.stringify(data);
+  const text = typeof data === "string" ? data : serialized ?? "null";
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, []);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -192,17 +162,17 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
+async function run(
+  schema: z.ZodTypeAny,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: Record<string, unknown>) => Promise<unknown>
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
   }
   try {
-    return textResult(await execute(parsed.data));
+    return textResult(await execute(parsed.data as Record<string, unknown>));
   } catch (error) {
     return errorResult(error);
   }
@@ -210,328 +180,18 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: RemediationsClient): readonly McpTool[] {
-  return [
-    // --- Management group scope ----------------------------------------------
-    {
-      name: "remediations_list_for_management_group",
-      description: "Gets all remediations for the management group.",
-      method: "GET",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations",
-      operationId: "Remediations_ListForManagementGroup",
-      inputSchema: listMgSchema,
-      handler: (input) =>
-        run(listMgSchema, input, async (parsed): Promise<RemediationListResult> =>
-          client.listForManagementGroup(parsed.managementGroupId, { top: parsed.top, filter: parsed.filter })
-        ),
-    },
-    {
-      name: "remediations_get_at_management_group",
-      description: "Gets an existing remediation at management group scope.",
-      method: "GET",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_GetAtManagementGroup",
-      inputSchema: keyMgSchema,
-      handler: (input) =>
-        run(keyMgSchema, input, async (parsed): Promise<Remediation> =>
-          client.getAtManagementGroup(parsed.managementGroupId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_create_or_update_at_management_group",
-      description: "Creates or updates a remediation at management group scope.",
-      method: "PUT",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_CreateOrUpdateAtManagementGroup",
-      inputSchema: putMgSchema,
-      handler: (input) =>
-        run(putMgSchema, input, async (parsed): Promise<Remediation> =>
-          client.createOrUpdateAtManagementGroup(parsed.managementGroupId, parsed.remediationName, parsed.body)
-        ),
-    },
-    {
-      name: "remediations_delete_at_management_group",
-      description: "Deletes an existing remediation at management group scope.",
-      method: "DELETE",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_DeleteAtManagementGroup",
-      inputSchema: keyMgSchema,
-      handler: (input) =>
-        run(keyMgSchema, input, async (parsed): Promise<Remediation | null> => {
-          const deleted = await client.deleteAtManagementGroup(parsed.managementGroupId, parsed.remediationName);
-          return deleted ?? null;
-        }),
-    },
-    {
-      name: "remediations_cancel_at_management_group",
-      description: "Cancels a remediation at management group scope.",
-      method: "POST",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      operationId: "Remediations_CancelAtManagementGroup",
-      inputSchema: keyMgSchema,
-      handler: (input) =>
-        run(keyMgSchema, input, async (parsed): Promise<Remediation> =>
-          client.cancelAtManagementGroup(parsed.managementGroupId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_list_deployments_at_management_group",
-      description: "Gets all deployments for a remediation at management group scope.",
-      method: "POST",
-      path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      operationId: "Remediations_ListDeploymentsAtManagementGroup",
-      inputSchema: listDeploymentsMgSchema,
-      handler: (input) =>
-        run(listDeploymentsMgSchema, input, async (parsed): Promise<RemediationDeploymentsListResult> =>
-          client.listDeploymentsAtManagementGroup(parsed.managementGroupId, parsed.remediationName, {
-            top: parsed.top,
-          })
-        ),
-    },
-
-    // --- Subscription scope --------------------------------------------------
-    {
-      name: "remediations_list_for_subscription",
-      description: "Gets all remediations for the subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations",
-      operationId: "Remediations_ListForSubscription",
-      inputSchema: listSubSchema,
-      handler: (input) =>
-        run(listSubSchema, input, async (parsed): Promise<RemediationListResult> =>
-          client.listForSubscription(parsed.subscriptionId, { top: parsed.top, filter: parsed.filter })
-        ),
-    },
-    {
-      name: "remediations_get_at_subscription",
-      description: "Gets an existing remediation at subscription scope.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_GetAtSubscription",
-      inputSchema: keySubSchema,
-      handler: (input) =>
-        run(keySubSchema, input, async (parsed): Promise<Remediation> =>
-          client.getAtSubscription(parsed.subscriptionId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_create_or_update_at_subscription",
-      description: "Creates or updates a remediation at subscription scope.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_CreateOrUpdateAtSubscription",
-      inputSchema: putSubSchema,
-      handler: (input) =>
-        run(putSubSchema, input, async (parsed): Promise<Remediation> =>
-          client.createOrUpdateAtSubscription(parsed.subscriptionId, parsed.remediationName, parsed.body)
-        ),
-    },
-    {
-      name: "remediations_delete_at_subscription",
-      description: "Deletes an existing remediation at subscription scope.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_DeleteAtSubscription",
-      inputSchema: keySubSchema,
-      handler: (input) =>
-        run(keySubSchema, input, async (parsed): Promise<Remediation | null> => {
-          const deleted = await client.deleteAtSubscription(parsed.subscriptionId, parsed.remediationName);
-          return deleted ?? null;
-        }),
-    },
-    {
-      name: "remediations_cancel_at_subscription",
-      description: "Cancels a remediation at subscription scope.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      operationId: "Remediations_CancelAtSubscription",
-      inputSchema: keySubSchema,
-      handler: (input) =>
-        run(keySubSchema, input, async (parsed): Promise<Remediation> =>
-          client.cancelAtSubscription(parsed.subscriptionId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_list_deployments_at_subscription",
-      description: "Gets all deployments for a remediation at subscription scope.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      operationId: "Remediations_ListDeploymentsAtSubscription",
-      inputSchema: listDeploymentsSubSchema,
-      handler: (input) =>
-        run(listDeploymentsSubSchema, input, async (parsed): Promise<RemediationDeploymentsListResult> =>
-          client.listDeploymentsAtSubscription(parsed.subscriptionId, parsed.remediationName, {
-            top: parsed.top,
-          })
-        ),
-    },
-
-    // --- Resource group scope ------------------------------------------------
-    {
-      name: "remediations_list_for_resource_group",
-      description: "Gets all remediations for the resource group.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations",
-      operationId: "Remediations_ListForResourceGroup",
-      inputSchema: listRgSchema,
-      handler: (input) =>
-        run(listRgSchema, input, async (parsed): Promise<RemediationListResult> =>
-          client.listForResourceGroup(parsed.subscriptionId, parsed.resourceGroupName, {
-            top: parsed.top,
-            filter: parsed.filter,
-          })
-        ),
-    },
-    {
-      name: "remediations_get_at_resource_group",
-      description: "Gets an existing remediation at resource group scope.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_GetAtResourceGroup",
-      inputSchema: keyRgSchema,
-      handler: (input) =>
-        run(keyRgSchema, input, async (parsed): Promise<Remediation> =>
-          client.getAtResourceGroup(parsed.subscriptionId, parsed.resourceGroupName, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_create_or_update_at_resource_group",
-      description: "Creates or updates a remediation at resource group scope.",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_CreateOrUpdateAtResourceGroup",
-      inputSchema: putRgSchema,
-      handler: (input) =>
-        run(putRgSchema, input, async (parsed): Promise<Remediation> =>
-          client.createOrUpdateAtResourceGroup(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.remediationName,
-            parsed.body
-          )
-        ),
-    },
-    {
-      name: "remediations_delete_at_resource_group",
-      description: "Deletes an existing remediation at resource group scope.",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_DeleteAtResourceGroup",
-      inputSchema: keyRgSchema,
-      handler: (input) =>
-        run(keyRgSchema, input, async (parsed): Promise<Remediation | null> => {
-          const deleted = await client.deleteAtResourceGroup(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.remediationName
-          );
-          return deleted ?? null;
-        }),
-    },
-    {
-      name: "remediations_cancel_at_resource_group",
-      description: "Cancels a remediation at resource group scope.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      operationId: "Remediations_CancelAtResourceGroup",
-      inputSchema: keyRgSchema,
-      handler: (input) =>
-        run(keyRgSchema, input, async (parsed): Promise<Remediation> =>
-          client.cancelAtResourceGroup(parsed.subscriptionId, parsed.resourceGroupName, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_list_deployments_at_resource_group",
-      description: "Gets all deployments for a remediation at resource group scope.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      operationId: "Remediations_ListDeploymentsAtResourceGroup",
-      inputSchema: listDeploymentsRgSchema,
-      handler: (input) =>
-        run(listDeploymentsRgSchema, input, async (parsed): Promise<RemediationDeploymentsListResult> =>
-          client.listDeploymentsAtResourceGroup(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.remediationName,
-            { top: parsed.top }
-          )
-        ),
-    },
-
-    // --- Individual resource scope -------------------------------------------
-    {
-      name: "remediations_list_for_resource",
-      description: "Gets all remediations for a resource.",
-      method: "GET",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations",
-      operationId: "Remediations_ListForResource",
-      inputSchema: listResSchema,
-      handler: (input) =>
-        run(listResSchema, input, async (parsed): Promise<RemediationListResult> =>
-          client.listForResource(parsed.resourceId, { top: parsed.top, filter: parsed.filter })
-        ),
-    },
-    {
-      name: "remediations_get_at_resource",
-      description: "Gets an existing remediation at resource scope.",
-      method: "GET",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_GetAtResource",
-      inputSchema: keyResSchema,
-      handler: (input) =>
-        run(keyResSchema, input, async (parsed): Promise<Remediation> =>
-          client.getAtResource(parsed.resourceId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_create_or_update_at_resource",
-      description: "Creates or updates a remediation at resource scope.",
-      method: "PUT",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_CreateOrUpdateAtResource",
-      inputSchema: putResSchema,
-      handler: (input) =>
-        run(putResSchema, input, async (parsed): Promise<Remediation> =>
-          client.createOrUpdateAtResource(parsed.resourceId, parsed.remediationName, parsed.body)
-        ),
-    },
-    {
-      name: "remediations_delete_at_resource",
-      description: "Deletes an existing remediation at individual resource scope.",
-      method: "DELETE",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-      operationId: "Remediations_DeleteAtResource",
-      inputSchema: keyResSchema,
-      handler: (input) =>
-        run(keyResSchema, input, async (parsed): Promise<Remediation | null> => {
-          const deleted = await client.deleteAtResource(parsed.resourceId, parsed.remediationName);
-          return deleted ?? null;
-        }),
-    },
-    {
-      name: "remediations_cancel_at_resource",
-      description: "Cancels a remediation at resource scope.",
-      method: "POST",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-      operationId: "Remediations_CancelAtResource",
-      inputSchema: keyResSchema,
-      handler: (input) =>
-        run(keyResSchema, input, async (parsed): Promise<Remediation> =>
-          client.cancelAtResource(parsed.resourceId, parsed.remediationName)
-        ),
-    },
-    {
-      name: "remediations_list_deployments_at_resource",
-      description: "Gets all deployments for a remediation at resource scope.",
-      method: "POST",
-      path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-      operationId: "Remediations_ListDeploymentsAtResource",
-      inputSchema: listDeploymentsResSchema,
-      handler: (input) =>
-        run(listDeploymentsResSchema, input, async (parsed): Promise<RemediationDeploymentsListResult> =>
-          client.listDeploymentsAtResource(parsed.resourceId, parsed.remediationName, { top: parsed.top })
-        ),
-    },
-  ];
+  return SDK_ENDPOINTS.map((entry): McpTool => {
+    const schema = schemaFor(entry);
+    return {
+      name: toolName(entry.operationId),
+      description: `Calls ${entry.operationId} (${entry.method} ${entry.path}).`,
+      method: entry.method,
+      path: entry.path,
+      operationId: entry.operationId,
+      inputSchema: schema,
+      handler: (input) => run(schema, input, (parsed) => client.call(entry.operationId, parsed)),
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
