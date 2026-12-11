@@ -877,6 +877,10 @@ export class OrchidClient {
     path: string,
     init: { query?: Record<string, QueryValue>; body?: unknown; signal?: AbortSignal } = {}
   ): Promise<T> {
+    const aborted = (): boolean => init.signal?.aborted === true;
+    if (aborted()) {
+      throw new Error(`Request aborted before dispatch: ${method} ${path}`);
+    }
     const url = this.buildUrl(path, init.query);
     const payload = init.body === undefined ? undefined : sanitizePayload(init.body);
     const serialized = payload === undefined ? undefined : JSON.stringify(payload);
@@ -884,6 +888,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (aborted()) {
+        throw new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -913,6 +920,9 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (aborted()) {
+          throw new Error(`Request aborted: ${method} ${path}`);
         }
         lastError = error;
         if (attempt < this.maxRetries) {
