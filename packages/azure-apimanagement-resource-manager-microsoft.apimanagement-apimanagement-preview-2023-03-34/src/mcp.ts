@@ -18,6 +18,8 @@ import type {
   GatewayListTraceContract,
   GatewayTokenRequestContract,
 } from "./client";
+import { assertSafeArguments } from "./security";
+import { safeETag, safeIdentifier, safeStringArray, safeText } from "./schemas";
 
 /** A single MCP tool exposing one gateway-plane operation. */
 export interface McpTool {
@@ -41,6 +43,10 @@ interface ToolConfig<S extends z.ZodTypeAny> {
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
  * schema output, while the exported tool re-validates untrusted input.
+ *
+ * Untrusted arguments are first walked by {@link assertSafeArguments}, which
+ * refuses prototype-polluting keys and payloads nested beyond the supported
+ * depth, and only then handed to the bounded Zod schema.
  */
 function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
   return {
@@ -49,8 +55,10 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: ApiManagementClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: ApiManagementClient): Promise<unknown> => {
+      assertSafeArguments(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
 
@@ -59,20 +67,20 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
 const base =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/gateways";
 
-const subscriptionId = z.string().min(1).max(128).describe("Azure subscription identifier (GUID)");
-const resourceGroupName = z.string().min(1).max(128).describe("Azure resource group name");
-const serviceName = z.string().min(1).max(128).describe("API Management service instance name");
-const gatewayId = z.string().min(1).max(128).describe("Gateway identifier");
-const hcId = z.string().min(1).max(128).describe("Gateway hostname configuration identifier");
-const apiId = z.string().min(1).max(128).describe("API identifier");
-const certificateId = z.string().min(1).max(128).describe("Certificate authority identifier");
-const ifMatch = z.string().min(1).describe("ETag for optimistic concurrency (If-Match header)");
+const subscriptionId = safeIdentifier("Azure subscription identifier (GUID)");
+const resourceGroupName = safeIdentifier("Azure resource group name");
+const serviceName = safeIdentifier("API Management service instance name");
+const gatewayId = safeIdentifier("Gateway identifier");
+const hcId = safeIdentifier("Gateway hostname configuration identifier");
+const apiId = safeIdentifier("API identifier");
+const certificateId = safeIdentifier("Certificate authority identifier");
+const ifMatch = safeETag;
 
 const collectionQuery = {
-  filter: z.string().optional().describe("OData filter expression"),
-  top: z.number().int().nonnegative().optional().describe("Maximum number of records to return"),
-  skip: z.number().int().nonnegative().optional().describe("Number of records to skip"),
-  apiVersion: z.string().optional().describe("Override the api-version query parameter"),
+  filter: safeText("OData filter expression").optional(),
+  top: z.number().int().nonnegative().max(1_000_000).optional().describe("Maximum number of records to return"),
+  skip: z.number().int().nonnegative().max(1_000_000).optional().describe("Number of records to skip"),
+  apiVersion: safeText("Override the api-version query parameter").optional(),
 };
 
 const pathParams = {
@@ -84,21 +92,21 @@ const pathParams = {
 
 const gatewayLocation = z
   .object({
-    name: z.string().optional().describe("Azure region name"),
-    city: z.string().optional(),
-    district: z.string().optional(),
-    country: z.string().optional(),
+    name: safeText("Azure region name").optional(),
+    city: safeText("city").optional(),
+    district: safeText("district").optional(),
+    country: safeText("country").optional(),
   })
   .strict();
 
 const gatewayContractSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: safeText("identifier").optional(),
+    name: safeText("name").optional(),
+    type: safeText("type").optional(),
     properties: z
       .object({
-        description: z.string().max(1000).optional().describe("Gateway description"),
+        description: safeText("Gateway description").optional(),
         locationData: gatewayLocation.optional(),
       })
       .strict()
@@ -108,13 +116,13 @@ const gatewayContractSchema = z
 
 const hostnameConfigurationSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: safeText("identifier").optional(),
+    name: safeText("name").optional(),
+    type: safeText("type").optional(),
     properties: z
       .object({
-        hostname: z.string().min(1).describe("Hostname served by the gateway"),
-        certificateId: z.string().optional().describe("Certificate resource identifier"),
+        hostname: safeText("Hostname served by the gateway").min(1),
+        certificateId: safeText("Certificate resource identifier").optional(),
         negotiateClientCertificate: z.boolean().optional(),
         tls10Enabled: z.boolean().optional(),
         tls11Enabled: z.boolean().optional(),
@@ -127,19 +135,19 @@ const hostnameConfigurationSchema = z
 
 const certificateAuthoritySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: safeText("identifier").optional(),
+    name: safeText("name").optional(),
+    type: safeText("type").optional(),
     properties: z.object({ isTrusted: z.boolean().optional() }).strict().optional(),
   })
   .strict();
 
 const associationSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    properties: z.object({ provisioningState: z.string().optional() }).strict().optional(),
+    id: safeText("identifier").optional(),
+    name: safeText("name").optional(),
+    type: safeText("type").optional(),
+    properties: z.object({ provisioningState: safeText("provisioning state").optional() }).strict().optional(),
   })
   .strict();
 
@@ -152,20 +160,20 @@ const keyRegenerationSchema: z.ZodType<GatewayKeyRegenerationRequestContract> = 
 const tokenRequestSchema: z.ZodType<GatewayTokenRequestContract> = z
   .object({
     keyType,
-    expiry: z.string().optional().describe("ISO-8601 token expiry"),
+    expiry: safeText("ISO-8601 token expiry").optional(),
   })
   .strict();
 
 const debugCredentialsSchema: z.ZodType<GatewayListDebugCredentialsContract> = z
   .object({
-    apiId: z.string().optional().describe("API identifier the credentials apply to"),
-    purposes: z.array(z.string()).optional().describe("Purposes such as tracing"),
-    credentialsExpireAfter: z.string().optional().describe("ISO-8601 duration"),
+    apiId: safeIdentifier("API identifier the credentials apply to").optional(),
+    purposes: safeStringArray.optional(),
+    credentialsExpireAfter: safeText("ISO-8601 duration").optional(),
   })
   .strict();
 
 const traceSchema: z.ZodType<GatewayListTraceContract> = z
-  .object({ traceId: z.string().optional().describe("Trace identifier to fetch") })
+  .object({ traceId: safeText("Trace identifier to fetch").optional() })
   .strict();
 
 // ---- tools ---------------------------------------------------------------

@@ -9,6 +9,17 @@
  * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
  * `specs/valid/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2023-03-34.json`.
  */
+import {
+  MAX_QUERY_VALUE_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeKey,
+  encodePathParameter,
+  redactSecrets,
+  redactUrl,
+  sanitizePayload,
+} from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -167,24 +178,8 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2023-03-01-preview";
 
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
 function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
+  return encodePathParameter(raw);
 }
 
 /**
@@ -197,10 +192,7 @@ export function buildUrl(
   pathParams?: Record<string, string | number | boolean>,
   query?: Record<string, string | number | boolean | undefined>
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = assertSafeBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -216,9 +208,14 @@ export function buildUrl(
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
+      if (value === undefined) continue;
+      assertSafeKey(key, "query parameter");
+      assertSafeHeaderName(key);
+      const text = String(value).replace(/[\r\n\u0000]/g, "");
+      if (text.length > MAX_QUERY_VALUE_LENGTH) {
+        throw new Error("Query parameter value exceeds the maximum supported length");
       }
+      url.searchParams.set(key, text);
     }
   }
   return url.toString();
@@ -265,6 +262,7 @@ export class ApiManagementClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private pendingToken?: Promise<string | undefined>;
 
   constructor(options: ApiManagementClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -276,6 +274,25 @@ export class ApiManagementClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+  }
+
+  /**
+   * Resolves the bearer token with a single-flight lock: concurrent requests
+   * share one in-flight refresh instead of racing each other, while sequential
+   * requests always observe a freshly refreshed token.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.token !== undefined) return this.token;
+    const supplier = this.getToken;
+    if (!supplier) return undefined;
+    if (!this.pendingToken) {
+      this.pendingToken = Promise.resolve()
+        .then(() => supplier())
+        .finally(() => {
+          this.pendingToken = undefined;
+        });
+    }
+    return this.pendingToken;
   }
 
   /** Low-level transport with retries, timeouts and abort support. */
@@ -301,16 +318,16 @@ export class ApiManagementClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
+        headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
       }
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = await this.resolveToken();
     if (bearer) {
-      headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
+      headers.set("Authorization", assertSafeHeaderValue(`Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -318,7 +335,7 @@ export class ApiManagementClient {
         payload = opts.body;
       } else {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(opts.body);
+        payload = JSON.stringify(sanitizePayload(opts.body));
       }
     }
     const controller = new AbortController();
@@ -330,7 +347,8 @@ export class ApiManagementClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new ApiManagementError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const safeUrl = redactSecrets(redactUrl(url), bearer);
+      const error = new ApiManagementError(`HTTP ${response.status} for ${method} ${safeUrl}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
