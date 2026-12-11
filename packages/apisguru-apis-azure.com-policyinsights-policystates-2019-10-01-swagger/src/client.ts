@@ -1,115 +1,14 @@
 /**
- * Zero-dependency TypeScript SDK for Azure Policy Insights policy states
- * (`apisguru-apis-azure.com-policyinsights-policystates-2019-10-01-swagger`).
+ * Zero-dependency TypeScript SDK for Azure Policy Insights policy states.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in the table of `./endpoints` and driven
+ * by the single generic request pipeline below.
  */
+import { OPS, SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/Microsoft.PolicyInsights/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/latest/triggerEvaluation",
-    operationId: "PolicyStates_TriggerSubscriptionEvaluation",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForSubscriptionLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForSubscriptionLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForPolicyDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForPolicyDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForPolicySetDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForPolicySetDefinition",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/latest/triggerEvaluation",
-    operationId: "PolicyStates_TriggerResourceGroupEvaluation",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResourceGroupLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResourceGroupLevelPolicyAssignment",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResource",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResource",
-  },
-];
+export { SDK_ENDPOINTS };
+export type { EndpointSpec };
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -145,42 +44,57 @@ export interface CommonParams extends QueryOptions {
   signal?: AbortSignal;
 }
 
-/** Azure Policy Insights error object. */
-export interface QueryFailure {
-  readonly error?: {
-    readonly code?: string;
-    readonly message?: string;
-  };
+/** Parameters of the management group operations. */
+export interface ManagementGroupParams extends CommonParams {
+  managementGroupsNamespace: string;
+  managementGroupName: string;
 }
 
-/** One policy state record. */
+/** Parameters of the subscription scoped operations. */
+export interface SubscriptionParams extends CommonParams {
+  subscriptionId: string;
+}
+
+/** Parameters of the resource group scoped operations. */
+export interface ResourceGroupParams extends SubscriptionParams {
+  resourceGroupName: string;
+}
+
+/** Parameters of the authorization scoped operations. */
+export interface AuthorizationParams extends SubscriptionParams {
+  authorizationNamespace: string;
+}
+
+/** Parameters of the resource scoped operations. */
+export interface ResourceParams extends CommonParams {
+  resourceId: string;
+}
+
+/** Parameters carrying a policy states virtual resource. */
+export interface QueryParams extends CommonParams {
+  policyStatesResource: string;
+}
+
+/** Parameters carrying a policy states summary virtual resource. */
+export interface SummaryParams extends CommonParams {
+  policyStatesSummaryResource: string;
+}
+
+/** One policy state record (OpenAPI payload subset). */
 export interface PolicyState {
   readonly "@odata.context"?: string;
   readonly "@odata.id"?: string;
   readonly complianceState?: string;
-  readonly effectiveParameters?: string;
   readonly isCompliant?: boolean;
-  readonly managementGroupIds?: string;
   readonly policyAssignmentId?: string;
   readonly policyAssignmentName?: string;
-  readonly policyAssignmentOwner?: string;
-  readonly policyAssignmentParameters?: string;
-  readonly policyAssignmentScope?: string;
-  readonly policyDefinitionAction?: string;
-  readonly policyDefinitionCategory?: string;
-  readonly policyDefinitionGroupNames?: readonly string[];
   readonly policyDefinitionId?: string;
   readonly policyDefinitionName?: string;
-  readonly policyDefinitionReferenceId?: string;
-  readonly policySetDefinitionCategory?: string;
   readonly policySetDefinitionId?: string;
   readonly policySetDefinitionName?: string;
-  readonly policySetDefinitionOwner?: string;
-  readonly policySetDefinitionParameters?: string;
   readonly resourceGroup?: string;
   readonly resourceId?: string;
   readonly resourceLocation?: string;
-  readonly resourceTags?: string;
   readonly resourceType?: string;
   readonly subscriptionId?: string;
   readonly timestamp?: string;
@@ -209,35 +123,11 @@ export interface SummaryResults {
   readonly resourceDetails?: readonly ComplianceDetail[];
 }
 
-/** Policy definition summary. */
-export interface PolicyDefinitionSummary {
-  readonly effect?: string;
-  readonly policyDefinitionGroupNames?: readonly string[];
-  readonly policyDefinitionId?: string;
-  readonly policyDefinitionReferenceId?: string;
-  readonly results?: SummaryResults;
-}
-
-/** Policy definition group summary. */
-export interface PolicyGroupSummary {
-  readonly policyGroupName?: string;
-  readonly results?: SummaryResults;
-}
-
-/** Policy assignment summary. */
-export interface PolicyAssignmentSummary {
-  readonly policyAssignmentId?: string;
-  readonly policyDefinitions?: readonly PolicyDefinitionSummary[];
-  readonly policyGroups?: readonly PolicyGroupSummary[];
-  readonly policySetDefinitionId?: string;
-  readonly results?: SummaryResults;
-}
-
 /** One policy compliance summary. */
 export interface Summary {
   readonly "@odata.context"?: string;
   readonly "@odata.id"?: string;
-  readonly policyAssignments?: readonly PolicyAssignmentSummary[];
+  readonly policyAssignments?: readonly Record<string, unknown>[];
   readonly results?: SummaryResults;
 }
 
@@ -300,47 +190,9 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-10-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
-const OPERATIONS_PATH = "/providers/Microsoft.PolicyInsights/operations";
-const MG_QUERY_PATH =
-  "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const MG_SUMMARY_PATH =
-  "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const SUB_TRIGGER_PATH =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/latest/triggerEvaluation";
-const SUB_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const SUB_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const SUB_ASSIGNMENT_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const SUB_ASSIGNMENT_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const SUB_DEFINITION_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const SUB_DEFINITION_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const SUB_SET_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const SUB_SET_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const RG_TRIGGER_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/latest/triggerEvaluation";
-const RG_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const RG_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const RG_ASSIGNMENT_QUERY_PATH =
-  "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const RG_ASSIGNMENT_SUMMARY_PATH =
-  "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-const RESOURCE_QUERY_PATH =
-  "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
-const RESOURCE_SUMMARY_PATH =
-  "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
-
-function sanitizeHeaderValue(value: string): string {
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -362,76 +214,6 @@ function decode<T>(text: string): T {
   } catch {
     throw new ApiError("Malformed JSON response", 200, text);
   }
-}
-
-/** Parameters of the management group operations. */
-export interface ManagementGroupParams extends CommonParams {
-  /** The namespace for Microsoft Management RP (`Microsoft.Management`). */
-  managementGroupsNamespace: string;
-  /** Management group name. */
-  managementGroupName: string;
-}
-
-/** Parameters of the subscription scoped operations. */
-export interface SubscriptionParams extends CommonParams {
-  /** Microsoft Azure subscription ID. */
-  subscriptionId: string;
-}
-
-/** Parameters of the resource group scoped operations. */
-export interface ResourceGroupParams extends SubscriptionParams {
-  /** Resource group name. */
-  resourceGroupName: string;
-}
-
-/** Parameters of the authorization scoped operations. */
-export interface AuthorizationParams extends SubscriptionParams {
-  /** The namespace for Microsoft Authorization RP. */
-  authorizationNamespace: string;
-}
-
-/** Parameters of the subscription level policy assignment operations. */
-export interface SubscriptionPolicyAssignmentParams extends AuthorizationParams {
-  /** Policy assignment name. */
-  policyAssignmentName: string;
-}
-
-/** Parameters of the resource group level policy assignment operations. */
-export interface ResourceGroupPolicyAssignmentParams extends ResourceGroupParams {
-  /** The namespace for Microsoft Authorization RP. */
-  authorizationNamespace: string;
-  /** Policy assignment name. */
-  policyAssignmentName: string;
-}
-
-/** Parameters of the subscription level policy definition operations. */
-export interface PolicyDefinitionParams extends AuthorizationParams {
-  /** Policy definition name. */
-  policyDefinitionName: string;
-}
-
-/** Parameters of the subscription level policy set definition operations. */
-export interface PolicySetDefinitionParams extends AuthorizationParams {
-  /** Policy set definition name. */
-  policySetDefinitionName: string;
-}
-
-/** Parameters of the resource scoped operations. */
-export interface ResourceParams extends CommonParams {
-  /** Resource ID (sent without additional URL encoding). */
-  resourceId: string;
-}
-
-/** Parameters of a `queryResults` operation. */
-export interface QueryParams extends CommonParams {
-  /** `latest` for the latest state(s), `default` for all state(s). */
-  policyStatesResource: string;
-}
-
-/** Parameters of a `summarize` operation. */
-export interface SummaryParams extends CommonParams {
-  /** The virtual resource for summarize; `latest` is the only allowed value. */
-  policyStatesSummaryResource: string;
 }
 
 /**
@@ -468,10 +250,9 @@ export class OrchidClient {
 
   /** Build an absolute URL for an endpoint path, rejecting foreign origins. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
+    if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
@@ -485,187 +266,15 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.PolicyInsights/operations` — lists available operations. */
-  async listOperations(params: CommonParams = {}): Promise<OperationsListResults> {
-    return this.request<OperationsListResults>("GET", OPERATIONS_PATH, params);
-  }
-
-  /** Queries policy states under a management group. */
-  async listQueryResultsForManagementGroup(
-    params: ManagementGroupParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>("POST", this.resolve(MG_QUERY_PATH, params), params);
-  }
-
-  /** Summarizes policy states under a management group. */
-  async summarizeForManagementGroup(
-    params: ManagementGroupParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>("POST", this.resolve(MG_SUMMARY_PATH, params), params);
-  }
-
-  /** Triggers a policy evaluation scan for a subscription. */
-  async triggerSubscriptionEvaluation(params: SubscriptionParams): Promise<void> {
-    await this.send(
-      "POST",
-      this.resolve(SUB_TRIGGER_PATH, params),
-      this.query(params),
-      undefined,
-      params.signal
-    );
-  }
-
-  /** Queries policy states under a subscription. */
-  async listQueryResultsForSubscription(
-    params: SubscriptionParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>("POST", this.resolve(SUB_QUERY_PATH, params), params);
-  }
-
-  /** Summarizes policy states under a subscription. */
-  async summarizeForSubscription(params: SubscriptionParams & SummaryParams): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>("POST", this.resolve(SUB_SUMMARY_PATH, params), params);
-  }
-
-  /** Queries policy states for a subscription level policy assignment. */
-  async listQueryResultsForSubscriptionLevelPolicyAssignment(
-    params: SubscriptionPolicyAssignmentParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      this.resolve(SUB_ASSIGNMENT_QUERY_PATH, params),
-      params
-    );
-  }
-
-  /** Summarizes policy states for a subscription level policy assignment. */
-  async summarizeForSubscriptionLevelPolicyAssignment(
-    params: SubscriptionPolicyAssignmentParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>(
-      "POST",
-      this.resolve(SUB_ASSIGNMENT_SUMMARY_PATH, params),
-      params
-    );
-  }
-
-  /** Queries policy states for a subscription level policy definition. */
-  async listQueryResultsForPolicyDefinition(
-    params: PolicyDefinitionParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      this.resolve(SUB_DEFINITION_QUERY_PATH, params),
-      params
-    );
-  }
-
-  /** Summarizes policy states for a subscription level policy definition. */
-  async summarizeForPolicyDefinition(
-    params: PolicyDefinitionParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>(
-      "POST",
-      this.resolve(SUB_DEFINITION_SUMMARY_PATH, params),
-      params
-    );
-  }
-
-  /** Queries policy states for a subscription level policy set definition. */
-  async listQueryResultsForPolicySetDefinition(
-    params: PolicySetDefinitionParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      this.resolve(SUB_SET_QUERY_PATH, params),
-      params
-    );
-  }
-
-  /** Summarizes policy states for a subscription level policy set definition. */
-  async summarizeForPolicySetDefinition(
-    params: PolicySetDefinitionParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>("POST", this.resolve(SUB_SET_SUMMARY_PATH, params), params);
-  }
-
-  /** Triggers a policy evaluation scan for a resource group. */
-  async triggerResourceGroupEvaluation(params: ResourceGroupParams): Promise<void> {
-    await this.send(
-      "POST",
-      this.resolve(RG_TRIGGER_PATH, params),
-      this.query(params),
-      undefined,
-      params.signal
-    );
-  }
-
-  /** Queries policy states under a resource group. */
-  async listQueryResultsForResourceGroup(
-    params: ResourceGroupParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>("POST", this.resolve(RG_QUERY_PATH, params), params);
-  }
-
-  /** Summarizes policy states under a resource group. */
-  async summarizeForResourceGroup(
-    params: ResourceGroupParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>("POST", this.resolve(RG_SUMMARY_PATH, params), params);
-  }
-
-  /** Queries policy states for a resource group level policy assignment. */
-  async listQueryResultsForResourceGroupLevelPolicyAssignment(
-    params: ResourceGroupPolicyAssignmentParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      this.resolve(RG_ASSIGNMENT_QUERY_PATH, params),
-      params
-    );
-  }
-
-  /** Summarizes policy states for a resource group level policy assignment. */
-  async summarizeForResourceGroupLevelPolicyAssignment(
-    params: ResourceGroupPolicyAssignmentParams & SummaryParams
-  ): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>(
-      "POST",
-      this.resolve(RG_ASSIGNMENT_SUMMARY_PATH, params),
-      params
-    );
-  }
-
-  /** Queries policy states for a resource. */
-  async listQueryResultsForResource(
-    params: ResourceParams & QueryParams
-  ): Promise<PolicyStatesQueryResults> {
-    return this.request<PolicyStatesQueryResults>(
-      "POST",
-      this.resolve(RESOURCE_QUERY_PATH, params, ["resourceId"]),
-      params
-    );
-  }
-
-  /** Summarizes policy states for a resource. */
-  async summarizeForResource(params: ResourceParams & SummaryParams): Promise<SummarizeResults> {
-    return this.request<SummarizeResults>(
-      "POST",
-      this.resolve(RESOURCE_SUMMARY_PATH, params, ["resourceId"]),
-      params
-    );
-  }
-
   /** Replace `{name}` placeholders with encoded (or raw) path values. */
-  private resolve(template: string, values: object, raw: readonly string[] = []): string {
-    const bag = values as Record<string, unknown>;
-    return template.replace(/\{([^}]+)\}/g, (match: string, name: string) => {
-      const value = bag[name];
+  private resolve(template: string, values: Record<string, unknown>): string {
+    return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+      const value = values[name];
       if (value === undefined || value === null || String(value).length === 0) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
       const text = String(value);
-      return raw.includes(name) ? text : encodeURIComponent(text);
+      return name === "resourceId" ? text : encodeURIComponent(text);
     });
   }
 
@@ -683,41 +292,103 @@ export class OrchidClient {
     };
   }
 
-  private async request<T>(method: string, path: string, params: CommonParams): Promise<T> {
-    const response = await this.send(method, path, this.query(params), undefined, params.signal);
+  /** Execute any operation of the table with a plain parameter bag. */
+  async invoke<T>(operation: EndpointSpec, params: CommonParams = {}): Promise<T> {
+    const bag = params as Record<string, unknown>;
+    const path = this.resolve(operation.path, bag);
+    const response = await this.send(operation.method, path, this.query(params), params.signal);
     return decode<T>(await response.text());
+  }
+
+  /** `GET /providers/Microsoft.PolicyInsights/operations` — lists available operations. */
+  listOperations(params: CommonParams = {}): Promise<OperationsListResults> {
+    return this.invoke<OperationsListResults>(OPS.operations, params);
+  }
+
+  /** Queries policy states under a management group. */
+  listQueryResultsForManagementGroup(
+    params: ManagementGroupParams & QueryParams
+  ): Promise<PolicyStatesQueryResults> {
+    return this.invoke<PolicyStatesQueryResults>(OPS.mgQuery, params);
+  }
+
+  /** Summarizes policy states under a management group. */
+  summarizeForManagementGroup(
+    params: ManagementGroupParams & SummaryParams
+  ): Promise<SummarizeResults> {
+    return this.invoke<SummarizeResults>(OPS.mgSummary, params);
+  }
+
+  /** Triggers a policy evaluation scan for a subscription. */
+  triggerSubscriptionEvaluation(params: SubscriptionParams): Promise<void> {
+    return this.invoke<void>(OPS.subTrigger, params);
+  }
+
+  /** Queries policy states under a subscription. */
+  listQueryResultsForSubscription(
+    params: SubscriptionParams & QueryParams
+  ): Promise<PolicyStatesQueryResults> {
+    return this.invoke<PolicyStatesQueryResults>(OPS.subQuery, params);
+  }
+
+  /** Summarizes policy states under a subscription. */
+  summarizeForSubscription(params: SubscriptionParams & SummaryParams): Promise<SummarizeResults> {
+    return this.invoke<SummarizeResults>(OPS.subSummary, params);
+  }
+
+  /** Triggers a policy evaluation scan for a resource group. */
+  triggerResourceGroupEvaluation(params: ResourceGroupParams): Promise<void> {
+    return this.invoke<void>(OPS.rgTrigger, params);
+  }
+
+  /** Queries policy states under a resource group. */
+  listQueryResultsForResourceGroup(
+    params: ResourceGroupParams & QueryParams
+  ): Promise<PolicyStatesQueryResults> {
+    return this.invoke<PolicyStatesQueryResults>(OPS.rgQuery, params);
+  }
+
+  /** Summarizes policy states under a resource group. */
+  summarizeForResourceGroup(params: ResourceGroupParams & SummaryParams): Promise<SummarizeResults> {
+    return this.invoke<SummarizeResults>(OPS.rgSummary, params);
+  }
+
+  /** Queries policy states for a resource. */
+  listQueryResultsForResource(
+    params: ResourceParams & QueryParams
+  ): Promise<PolicyStatesQueryResults> {
+    return this.invoke<PolicyStatesQueryResults>(OPS.resourceQuery, params);
+  }
+
+  /** Summarizes policy states for a resource. */
+  summarizeForResource(params: ResourceParams & SummaryParams): Promise<SummarizeResults> {
+    return this.invoke<SummarizeResults>(OPS.resourceSummary, params);
   }
 
   private async send(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
-    body: unknown,
     signal: AbortSignal | undefined
   ): Promise<Response> {
+    const { timeoutMs, maxRetries, baseDelayMs, headers: extra, accessToken, fetchFn } = this;
     const url = this.buildUrl(path, query);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const composed = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(extra)) {
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (accessToken !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitize(accessToken)}`);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await fetchFn(url, { method, headers, signal: composed });
         if (response.ok) {
           return response;
         }
@@ -730,8 +401,13 @@ export class OrchidClient {
             parsed = text;
           }
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        const delay =
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(retryAfter * 1000, 2_000)
+            : baseDelayMs * (attempt + 1);
+        if (RETRYABLE.includes(response.status) && attempt < maxRetries) {
+          await sleep(delay);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -739,24 +415,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < maxRetries) {
+          await sleep(baseDelayMs * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
