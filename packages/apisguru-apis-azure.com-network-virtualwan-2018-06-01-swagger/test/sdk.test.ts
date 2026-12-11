@@ -182,9 +182,7 @@ describe("OrchidClient", () => {
 
   test("hub virtual network connection list and get operations", async () => {
     const { fetch, calls } = mockFetch((url) =>
-      url.pathname.endsWith(`/${CONNECTION_ID}`)
-        ? json(HUB_CONNECTION)
-        : json({ value: [HUB_CONNECTION] })
+      url.pathname.endsWith(`/${CONNECTION_ID}`) ? json(HUB_CONNECTION) : json({ value: [HUB_CONNECTION] })
     );
     const client = new OrchidClient({ fetch });
     expect((await client.hubVirtualNetworkConnectionsList(HUB_PARAMS)).value).toHaveLength(1);
@@ -319,22 +317,31 @@ describe("OrchidClient", () => {
     );
   });
 
-  test("rejects CRLF header injection and aborts via caller signal", async () => {
+  test("rejects CRLF header injection", async () => {
     const clean = new OrchidClient({ headers: { "X-Test": "ok" } });
     expect(clean.buildUrl(SUB_HUBS_PATH).toString()).toContain(SUB_HUBS_PATH);
 
-    const { fetch } = mockFetch(() => json(HUBS));
+    const { fetch, calls } = mockFetch(() => json(HUBS));
     const injected = new OrchidClient({ fetch, headers: { "X-Bad": "a\r\nb" } });
     await expect(injected.virtualHubsList(SUB_PARAMS)).rejects.toThrow("Invalid CRLF sequence in header value");
+    expect(calls).toHaveLength(0);
+  });
 
+  test("forwards caller aborts to the in-flight request", async () => {
     const controller = new AbortController();
-    const fetchImpl: FetchLike = (_input, init) =>
+    controller.abort();
+    const { fetch } = mockFetch(() => json(HUBS));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    await expect(client.virtualHubsList(SUB_PARAMS, { signal: controller.signal })).rejects.toThrow("Request aborted");
+
+    const live = new AbortController();
+    const hanging: FetchLike = (_input, init) =>
       new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-        controller.abort();
+        setTimeout(() => live.abort(), 1);
       });
-    const abortingClient = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(abortingClient.virtualHubsList(SUB_PARAMS, { signal: controller.signal })).rejects.toThrow("aborted");
+    const hangingClient = new OrchidClient({ fetch: hanging, maxRetries: 0 });
+    await expect(hangingClient.virtualHubsList(SUB_PARAMS, { signal: live.signal })).rejects.toThrow("aborted");
   });
 
   test("async access token providers are resolved per request", async () => {

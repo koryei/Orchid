@@ -59,12 +59,28 @@ export {
   type McpToolResult,
 } from "./mcp";
 
+export { assertBoundedInput } from "./mcp-prelude";
 export { VIRTUAL_WAN_RESOURCE_PATH, VPN_SITES_CONFIGURATION_PATH } from "./routes";
 export { VPN_CONFIGURATION_OPERATION, vpnConfigurationBody, vpnConfigurationParams } from "./patch-download";
 export {
+  MAX_PAYLOAD_BYTES,
+  MAX_PAYLOAD_DEPTH,
+  MAX_RECORD_ENTRIES,
+  MAX_RECORD_VALUE_LENGTH,
+  assertNoPollutionKeys,
+  assertPayloadDepth,
+  assertPayloadSize,
+  assertSafeBaseUrl,
+  assertSafeKey,
   assertSameOrigin,
+  collectJsonKeys,
   isRetryableStatus,
+  isSafeKey,
+  redactSecrets,
   retryDelayMs,
+  sanitizeHeaderName,
   sanitizeHeaderValue,
+  sanitizeJsonValue,
   sanitizePathParam,
+  sanitizeQueryKey,
 } from "./guard";
