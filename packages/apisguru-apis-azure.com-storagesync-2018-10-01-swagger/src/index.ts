@@ -9,6 +9,7 @@ export {
   assertNoPrototypePollution,
   assertSafePathParam,
   createClient,
+  fillPath,
   redactSecrets,
   serializeBody,
   type ApiVersionParams,

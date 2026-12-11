@@ -1,12 +1,16 @@
 /**
- * Zero-dependency TypeScript SDK for the Microsoft Storage Sync API
- * (`apisguru-apis-azure.com-storagesync-2018-10-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Microsoft Storage Sync API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every outbound request is hardened against hostile input: SSRF host
- * overrides, path traversal, prototype pollution, CRLF header injection and
- * oversized/deeply nested payloads.
+ * Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every request is hardened against hostile input (SSRF host overrides, path
+ * traversal, prototype pollution, CRLF header injection, oversized payloads).
+ *
+ * The whole operation surface is described once by the compact `ROUTES` table:
+ * `SDK_ENDPOINTS`, the per-operation client methods and their path templates
+ * are all derived from it, which keeps the minified bundle tiny.
  */
+
+/* ------------------------------ public types ----------------------------- */
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -24,53 +28,37 @@ export type QueryValue = string | number | boolean | null | undefined;
 /** Arbitrary JSON object payload. */
 export type JsonObject = Record<string, unknown>;
 
-/* ------------------------------------------------------------------ */
-/* Hardening limits                                                    */
-/* ------------------------------------------------------------------ */
+/* --------------------------- hardening constants -------------------------- */
 
-/** Maximum accepted length of a single path parameter value. */
 export const MAX_PATH_PARAM_LENGTH = 1024;
-/** Maximum accepted length of a request body once serialized. */
 export const MAX_BODY_BYTES = 1_048_576;
-/** Maximum accepted nesting depth of a request body. */
 export const MAX_BODY_DEPTH = 32;
-/** Maximum accepted length of a query-string value. */
 export const MAX_QUERY_VALUE_LENGTH = 2048;
 
-const TRAVERSAL_SEGMENT = /^(?:\.|%2e){1,2}$|(?:\.|%2e){2}/i;
-const ENCODED_SLASH = /%2f|%5c/i;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+/** Traversal segments, encoded separators, control characters, banned keys. */
+const TRAV = /^(?:\.|%2e){1,2}$|(?:\.|%2e){2}/i;
+const SLASH = /%2f|%5c/i;
+const CTRL = /[\u0000-\u001f\u007f]/;
+const BAD_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
-/**
- * Validate a single path parameter value.
- *
- * Rejects traversal sequences (`..`, `%2e%2e`), encoded slashes/backslashes,
- * control characters (CRLF), separators and oversized values.
- */
+/** Validate one path parameter value (length, CRLF, traversal, separators). */
 export function assertSafePathParam(name: string, value: string): string {
   if (value.length > MAX_PATH_PARAM_LENGTH) {
     throw new Error(`Path parameter too long: ${name}`);
   }
-  if (CONTROL_CHARS.test(value)) {
+  if (CTRL.test(value)) {
     throw new Error(`Invalid control character in path parameter: ${name}`);
   }
-  if (TRAVERSAL_SEGMENT.test(value) || value.includes("..")) {
+  if (TRAV.test(value) || value.includes("..")) {
     throw new Error(`Path traversal sequence in path parameter: ${name}`);
   }
-  if (ENCODED_SLASH.test(value) || value.includes("/") || value.includes("\\")) {
+  if (SLASH.test(value) || value.includes("/") || value.includes("\\")) {
     throw new Error(`Path separator in path parameter: ${name}`);
   }
   return value;
 }
 
-/**
- * Reject prototype-pollution keys inside an arbitrary value.
- *
- * Walks own enumerable properties only, so the real `Object.prototype` is
- * never touched. Throws on `__proto__`, `constructor` or `prototype` keys and
- * on values nested deeper than {@link MAX_BODY_DEPTH}.
- */
+/** Reject prototype-pollution keys and over-deep payloads. */
 export function assertNoPrototypePollution(value: unknown, depth = 0): void {
   if (depth > MAX_BODY_DEPTH) {
     throw new Error("Payload nesting too deep");
@@ -85,7 +73,7 @@ export function assertNoPrototypePollution(value: unknown, depth = 0): void {
     return;
   }
   for (const key of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(key)) {
+    if (BAD_KEYS.has(key)) {
       throw new Error(`Prototype pollution key rejected: ${key}`);
     }
     assertNoPrototypePollution((value as Record<string, unknown>)[key], depth + 1);
@@ -111,77 +99,10 @@ export function serializeBody(body: unknown): string {
 export function redactSecrets(message: string): string {
   return message
     .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
-    .replace(/sig=[^&\s"',]+/gi, "sig=[redacted]")
-    .replace(/access_token=[^&\s"',]+/gi, "access_token=[redacted]");
+    .replace(/sig=[^&\s"',]+/gi, "sig=[redacted]");
 }
 
-/* ------------------------------------------------------------------ */
-/* Path templates (identical to the OpenAPI document)                  */
-/* ------------------------------------------------------------------ */
-
-const SUB = "/subscriptions/{subscriptionId}";
-const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
-const PROV = "/providers/Microsoft.StorageSync";
-const P_OPERATIONS = `${PROV}/operations`;
-const P_CHECK_NAME_AVAILABILITY = `${SUB}${PROV}/locations/{locationName}/checkNameAvailability`;
-const P_SERVICES_BY_SUBSCRIPTION = `${SUB}${PROV}/storageSyncServices`;
-const P_SERVICES_BY_RESOURCE_GROUP = `${RG}${PROV}/storageSyncServices`;
-const P_STORAGE_SYNC_SERVICE = `${P_SERVICES_BY_RESOURCE_GROUP}/{storageSyncServiceName}`;
-const P_REGISTERED_SERVERS = `${P_STORAGE_SYNC_SERVICE}/registeredServers`;
-const P_REGISTERED_SERVER = `${P_REGISTERED_SERVERS}/{serverId}`;
-const P_SYNC_GROUPS = `${P_STORAGE_SYNC_SERVICE}/syncGroups`;
-const P_SYNC_GROUP = `${P_SYNC_GROUPS}/{syncGroupName}`;
-const P_CLOUD_ENDPOINTS = `${P_SYNC_GROUP}/cloudEndpoints`;
-const P_CLOUD_ENDPOINT = `${P_CLOUD_ENDPOINTS}/{cloudEndpointName}`;
-const P_SERVER_ENDPOINTS = `${P_SYNC_GROUP}/serverEndpoints`;
-const P_SERVER_ENDPOINT = `${P_SERVER_ENDPOINTS}/{serverEndpointName}`;
-const P_WORKFLOWS = `${P_STORAGE_SYNC_SERVICE}/workflows`;
-const P_WORKFLOW = `${P_WORKFLOWS}/{workflowId}`;
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
-  [
-    ["GET", P_OPERATIONS, "Operations_List"],
-    ["POST", P_CHECK_NAME_AVAILABILITY, "StorageSyncServices_CheckNameAvailability"],
-    ["GET", P_SERVICES_BY_SUBSCRIPTION, "StorageSyncServices_ListBySubscription"],
-    ["GET", P_SERVICES_BY_RESOURCE_GROUP, "StorageSyncServices_ListByResourceGroup"],
-    ["DELETE", P_STORAGE_SYNC_SERVICE, "StorageSyncServices_Delete"],
-    ["GET", P_STORAGE_SYNC_SERVICE, "StorageSyncServices_Get"],
-    ["PATCH", P_STORAGE_SYNC_SERVICE, "StorageSyncServices_Update"],
-    ["PUT", P_STORAGE_SYNC_SERVICE, "StorageSyncServices_Create"],
-    ["GET", P_REGISTERED_SERVERS, "RegisteredServers_ListByStorageSyncService"],
-    ["DELETE", P_REGISTERED_SERVER, "RegisteredServers_Delete"],
-    ["GET", P_REGISTERED_SERVER, "RegisteredServers_Get"],
-    ["PUT", P_REGISTERED_SERVER, "RegisteredServers_Create"],
-    ["POST", `${P_REGISTERED_SERVER}/triggerRollover`, "RegisteredServers_triggerRollover"],
-    ["GET", P_SYNC_GROUPS, "SyncGroups_ListByStorageSyncService"],
-    ["DELETE", P_SYNC_GROUP, "SyncGroups_Delete"],
-    ["GET", P_SYNC_GROUP, "SyncGroups_Get"],
-    ["PUT", P_SYNC_GROUP, "SyncGroups_Create"],
-    ["GET", P_CLOUD_ENDPOINTS, "CloudEndpoints_ListBySyncGroup"],
-    ["DELETE", P_CLOUD_ENDPOINT, "CloudEndpoints_Delete"],
-    ["GET", P_CLOUD_ENDPOINT, "CloudEndpoints_Get"],
-    ["PUT", P_CLOUD_ENDPOINT, "CloudEndpoints_Create"],
-    ["POST", `${P_CLOUD_ENDPOINT}/postbackup`, "CloudEndpoints_PostBackup"],
-    ["POST", `${P_CLOUD_ENDPOINT}/postrestore`, "CloudEndpoints_PostRestore"],
-    ["POST", `${P_CLOUD_ENDPOINT}/prebackup`, "CloudEndpoints_PreBackup"],
-    ["POST", `${P_CLOUD_ENDPOINT}/prerestore`, "CloudEndpoints_PreRestore"],
-    ["POST", `${P_CLOUD_ENDPOINT}/restoreheartbeat`, "CloudEndpoints_restoreheartbeat"],
-    ["GET", P_SERVER_ENDPOINTS, "ServerEndpoints_ListBySyncGroup"],
-    ["DELETE", P_SERVER_ENDPOINT, "ServerEndpoints_Delete"],
-    ["GET", P_SERVER_ENDPOINT, "ServerEndpoints_Get"],
-    ["PATCH", P_SERVER_ENDPOINT, "ServerEndpoints_Update"],
-    ["PUT", P_SERVER_ENDPOINT, "ServerEndpoints_Create"],
-    ["POST", `${P_SERVER_ENDPOINT}/recallAction`, "ServerEndpoints_recallAction"],
-    ["GET", P_WORKFLOWS, "Workflows_ListByStorageSyncService"],
-    ["GET", P_WORKFLOW, "Workflows_Get"],
-    ["POST", `${P_WORKFLOW}/abort`, "Workflows_Abort"],
-  ] as const
-).map(([m, p, o]) => ({ method: m, path: p, operationId: o }));
-
-/* ------------------------------------------------------------------ */
-/* Model types                                                         */
-/* ------------------------------------------------------------------ */
+/* ------------------------------ model types ------------------------------ */
 
 /** Common ARM resource envelope fields. */
 export interface AzureResourceBase {
@@ -190,7 +111,6 @@ export interface AzureResourceBase {
   readonly type?: string;
 }
 
-/** Display information of an operation. */
 export interface OperationDisplayInfo {
   readonly description?: string;
   readonly operation?: string;
@@ -198,40 +118,34 @@ export interface OperationDisplayInfo {
   readonly resource?: string;
 }
 
-/** One supported operation. */
 export interface OperationEntity {
   readonly display?: OperationDisplayInfo;
   readonly name?: string;
   readonly origin?: string;
 }
 
-/** Paged list of operations. */
 export interface OperationEntityListResult {
   readonly nextLink?: string;
   readonly value?: readonly OperationEntity[];
 }
 
-/** Parameters for a check name availability request. */
 export interface CheckNameAvailabilityParameters {
   name: string;
   type: "Microsoft.StorageSync/storageSyncServices";
 }
 
-/** Result of a check name availability request. */
 export interface CheckNameAvailabilityResult {
   readonly message?: string;
   readonly nameAvailable?: boolean;
   readonly reason?: "Invalid" | "AlreadyExists";
 }
 
-/** Error details of the Storage Sync resource provider. */
 export interface StorageSyncErrorDetails {
   readonly code?: string;
   readonly message?: string;
   readonly target?: string;
 }
 
-/** Error payload of the Storage Sync resource provider. */
 export interface StorageSyncApiError {
   readonly code?: string;
   readonly details?: StorageSyncErrorDetails;
@@ -239,44 +153,37 @@ export interface StorageSyncApiError {
   readonly target?: string;
 }
 
-/** Top-level error envelope returned by the service. */
 export interface StorageSyncError {
   readonly error?: StorageSyncApiError;
   readonly innererror?: StorageSyncApiError;
 }
 
-/** Storage Sync service properties. */
 export interface StorageSyncServiceProperties {
   readonly storageSyncServiceStatus?: number;
   readonly storageSyncServiceUid?: string;
 }
 
-/** A Storage Sync service resource. */
 export interface StorageSyncService extends AzureResourceBase {
   readonly location?: string;
   readonly properties?: StorageSyncServiceProperties;
   readonly tags?: Record<string, string>;
 }
 
-/** Array of Storage Sync services. */
 export interface StorageSyncServiceArray {
   readonly value?: readonly StorageSyncService[];
 }
 
-/** Body used when creating a Storage Sync service. */
 export interface StorageSyncServiceCreateParameters {
   location: string;
   properties?: JsonObject;
   tags?: Record<string, string>;
 }
 
-/** Body used when patching a Storage Sync service. */
 export interface StorageSyncServiceUpdateParameters {
   properties?: JsonObject;
   tags?: Record<string, string>;
 }
 
-/** Properties of a registered server. */
 export interface RegisteredServerProperties {
   readonly agentVersion?: string;
   readonly clusterId?: string;
@@ -299,48 +206,39 @@ export interface RegisteredServerProperties {
   readonly storageSyncServiceUid?: string;
 }
 
-/** A registered server resource. */
 export interface RegisteredServer extends AzureResourceBase {
   readonly properties?: RegisteredServerProperties;
 }
 
-/** Array of registered servers. */
 export interface RegisteredServerArray {
   readonly value?: readonly RegisteredServer[];
 }
 
-/** Body used when registering a server. */
 export interface RegisteredServerCreateParameters {
   properties?: JsonObject;
 }
 
-/** Body used when triggering certificate rollover. */
 export interface TriggerRolloverRequest {
   serverCertificate?: string;
 }
 
-/** Sync group properties. */
 export interface SyncGroupProperties {
   readonly syncGroupStatus?: string;
   readonly uniqueId?: string;
 }
 
-/** A sync group resource. */
 export interface SyncGroup extends AzureResourceBase {
   readonly properties?: SyncGroupProperties;
 }
 
-/** Array of sync groups. */
 export interface SyncGroupArray {
   readonly value?: readonly SyncGroup[];
 }
 
-/** Body used when creating a sync group. */
 export interface SyncGroupCreateParameters {
   properties?: JsonObject;
 }
 
-/** Cloud endpoint properties. */
 export interface CloudEndpointProperties {
   readonly backupEnabled?: string;
   readonly friendlyName?: string;
@@ -353,17 +251,14 @@ export interface CloudEndpointProperties {
   readonly storageAccountTenantId?: string;
 }
 
-/** A cloud endpoint resource. */
 export interface CloudEndpoint extends AzureResourceBase {
   readonly properties?: CloudEndpointProperties;
 }
 
-/** Array of cloud endpoints. */
 export interface CloudEndpointArray {
   readonly value?: readonly CloudEndpoint[];
 }
 
-/** Body used when creating a cloud endpoint. */
 export interface CloudEndpointCreateParameters {
   properties?: {
     storageAccountResourceId?: string;
@@ -372,28 +267,23 @@ export interface CloudEndpointCreateParameters {
   };
 }
 
-/** Body of a backup request. */
 export interface BackupRequest {
   azureFileShare?: string;
 }
 
-/** Post backup response properties. */
 export interface PostBackupResponseProperties {
   readonly cloudEndpointName?: string;
 }
 
-/** Post backup response. */
 export interface PostBackupResponse {
   readonly backupMetadata?: PostBackupResponseProperties;
 }
 
-/** Restore file specification entry. */
 export interface RestoreFileSpec {
   readonly isdir?: boolean;
   path?: string;
 }
 
-/** Body of a pre restore request. */
 export interface PreRestoreRequest {
   azureFileShareUri?: string;
   backupMetadataPropertyBag?: string;
@@ -406,7 +296,6 @@ export interface PreRestoreRequest {
   status?: string;
 }
 
-/** Body of a post restore request. */
 export interface PostRestoreRequest {
   azureFileShareUri?: string;
   failedFileList?: string;
@@ -418,16 +307,13 @@ export interface PostRestoreRequest {
   status?: string;
 }
 
-/** Body of a recall action request. */
 export interface RecallActionParameters {
   pattern?: string;
   recallPath?: string;
 }
 
-/** Feature switch values used by server endpoints. */
 export type FeatureStatus = "on" | "off";
 
-/** Health states reported for server endpoints. */
 export type HealthState =
   | "Healthy"
   | "Error"
@@ -435,19 +321,14 @@ export type HealthState =
   | "SyncBlockedForChangeDetectionPostRestore"
   | "NoActivity";
 
-/** Sync progress directions. */
 export type ProgressType = "none" | "initialize" | "download" | "upload" | "recall";
 
-/** Direction of a workflow operation. */
 export type OperationDirection = "do" | "undo" | "cancel";
 
-/** Lifecycle status of a workflow. */
 export type WorkflowStatus = "active" | "expired" | "succeeded" | "aborted" | "failed";
 
-/** Offline data transfer states. */
 export type OfflineDataTransferState = "InProgress" | "Stopping" | "NotRunning" | "Complete";
 
-/** Sync session status. */
 export interface SyncSessionStatus {
   readonly lastSyncPerItemErrorCount?: number;
   readonly lastSyncResult?: number;
@@ -455,7 +336,6 @@ export interface SyncSessionStatus {
   readonly lastSyncTimestamp?: string;
 }
 
-/** Sync progress status. */
 export interface SyncProgressStatus {
   readonly appliedBytes?: number;
   readonly appliedItemCount?: number;
@@ -466,7 +346,6 @@ export interface SyncProgressStatus {
   readonly totalItemCount?: number;
 }
 
-/** Server endpoint health. */
 export interface ServerEndpointHealth {
   readonly combinedHealth?: HealthState;
   readonly currentProgress?: SyncProgressStatus;
@@ -478,7 +357,6 @@ export interface ServerEndpointHealth {
   readonly uploadStatus?: SyncSessionStatus;
 }
 
-/** Server endpoint properties. */
 export interface ServerEndpointProperties {
   readonly cloudTiering?: FeatureStatus;
   readonly friendlyName?: string;
@@ -496,17 +374,14 @@ export interface ServerEndpointProperties {
   readonly volumeFreeSpacePercent?: number;
 }
 
-/** A server endpoint resource. */
 export interface ServerEndpoint extends AzureResourceBase {
   readonly properties?: ServerEndpointProperties;
 }
 
-/** Array of server endpoints. */
 export interface ServerEndpointArray {
   readonly value?: readonly ServerEndpoint[];
 }
 
-/** Body used when creating a server endpoint. */
 export interface ServerEndpointCreateParameters {
   properties?: {
     cloudTiering?: FeatureStatus;
@@ -520,7 +395,6 @@ export interface ServerEndpointCreateParameters {
   };
 }
 
-/** Body used when patching a server endpoint. */
 export interface ServerEndpointUpdateParameters {
   properties?: {
     cloudTiering?: FeatureStatus;
@@ -531,7 +405,6 @@ export interface ServerEndpointUpdateParameters {
   };
 }
 
-/** Workflow properties. */
 export interface WorkflowProperties {
   readonly lastOperationId?: string;
   readonly lastStepName?: string;
@@ -540,92 +413,71 @@ export interface WorkflowProperties {
   readonly steps?: string;
 }
 
-/** A workflow resource. */
 export interface Workflow extends AzureResourceBase {
   readonly properties?: WorkflowProperties;
 }
 
-/** Array of workflows. */
 export interface WorkflowArray {
   readonly value?: readonly Workflow[];
 }
 
-/* ------------------------------------------------------------------ */
-/* Request parameter types                                             */
-/* ------------------------------------------------------------------ */
+/* ------------------------- request parameter types ------------------------ */
 
 /** Per-call options. */
 export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-/** Parameters shared by every operation: API version. */
+/** Every operation accepts an `api-version` override. */
 export interface ApiVersionParams {
   apiVersion?: string;
 }
 
-/** Parameters addressing a subscription. */
 export interface SubscriptionParams extends ApiVersionParams {
   subscriptionId: string;
 }
 
-/** Parameters addressing a resource group. */
 export interface ResourceGroupParams extends SubscriptionParams {
   resourceGroupName: string;
 }
 
-/** Parameters addressing a Storage Sync service. */
 export interface ServiceParams extends ResourceGroupParams {
   storageSyncServiceName: string;
 }
 
-/** Parameters addressing a registered server. */
 export interface RegisteredServerParams extends ServiceParams {
   serverId: string;
 }
 
-/** Parameters addressing a sync group. */
 export interface SyncGroupParams extends ServiceParams {
   syncGroupName: string;
 }
 
-/** Parameters addressing a cloud endpoint. */
 export interface CloudEndpointParams extends SyncGroupParams {
   cloudEndpointName: string;
 }
 
-/** Parameters addressing a server endpoint. */
 export interface ServerEndpointParams extends SyncGroupParams {
   serverEndpointName: string;
 }
 
-/** Parameters addressing a workflow. */
 export interface WorkflowParams extends ServiceParams {
   workflowId: string;
 }
 
-/** Parameters addressing a location-scoped name availability check. */
 export interface CheckNameAvailabilityParams extends SubscriptionParams {
   locationName: string;
 }
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the ARM endpoint of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -642,19 +494,23 @@ export class ApiError extends Error {
   }
 }
 
+/* ------------------------------- shared bits ------------------------------ */
+
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 
-const fillPath = (template: string, params: object): string =>
-  template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
+/** Interpolate `{param}` placeholders, validating every value. */
+export function fillPath(template: string, params: object): string {
+  return template.replace(/\{([^}]+)\}/g, (_m: string, name: string): string => {
     const value = (params as Record<string, unknown>)[name];
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
     return encodeURIComponent(assertSafePathParam(name, value));
   });
+}
 
 const safeHeader = (name: string, value: string): string => {
   if (/[\r\n\u0000]/.test(value)) {
@@ -663,13 +519,168 @@ const safeHeader = (name: string, value: string): string => {
   return value;
 };
 
+/* --------------------------------- routes -------------------------------- */
+
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const PROV = "/providers/Microsoft.StorageSync";
+const SVC = `${RG}${PROV}/storageSyncServices/{storageSyncServiceName}`;
+const SRV = `${SVC}/registeredServers/{serverId}`;
+const SG = `${SVC}/syncGroups/{syncGroupName}`;
+const CEP = `${SG}/cloudEndpoints/{cloudEndpointName}`;
+const SEP = `${SG}/serverEndpoints/{serverEndpointName}`;
+const WF = `${SVC}/workflows/{workflowId}`;
+
+/** One row per OpenAPI operation: `"METHOD template operationId"`. */
+const ROUTES: readonly string[] = [
+  `GET ${PROV}/operations Operations_List`,
+  `POST ${SUB}${PROV}/locations/{locationName}/checkNameAvailability StorageSyncServices_CheckNameAvailability`,
+  `GET ${SUB}${PROV}/storageSyncServices StorageSyncServices_ListBySubscription`,
+  `GET ${RG}${PROV}/storageSyncServices StorageSyncServices_ListByResourceGroup`,
+  `DELETE ${SVC} StorageSyncServices_Delete`,
+  `GET ${SVC} StorageSyncServices_Get`,
+  `PATCH ${SVC} StorageSyncServices_Update`,
+  `PUT ${SVC} StorageSyncServices_Create`,
+  `GET ${SVC}/registeredServers RegisteredServers_ListByStorageSyncService`,
+  `DELETE ${SRV} RegisteredServers_Delete`,
+  `GET ${SRV} RegisteredServers_Get`,
+  `PUT ${SRV} RegisteredServers_Create`,
+  `POST ${SRV}/triggerRollover RegisteredServers_triggerRollover`,
+  `GET ${SVC}/syncGroups SyncGroups_ListByStorageSyncService`,
+  `DELETE ${SG} SyncGroups_Delete`,
+  `GET ${SG} SyncGroups_Get`,
+  `PUT ${SG} SyncGroups_Create`,
+  `GET ${SG}/cloudEndpoints CloudEndpoints_ListBySyncGroup`,
+  `DELETE ${CEP} CloudEndpoints_Delete`,
+  `GET ${CEP} CloudEndpoints_Get`,
+  `PUT ${CEP} CloudEndpoints_Create`,
+  `POST ${CEP}/postbackup CloudEndpoints_PostBackup`,
+  `POST ${CEP}/postrestore CloudEndpoints_PostRestore`,
+  `POST ${CEP}/prebackup CloudEndpoints_PreBackup`,
+  `POST ${CEP}/prerestore CloudEndpoints_PreRestore`,
+  `POST ${CEP}/restoreheartbeat CloudEndpoints_restoreheartbeat`,
+  `GET ${SG}/serverEndpoints ServerEndpoints_ListBySyncGroup`,
+  `DELETE ${SEP} ServerEndpoints_Delete`,
+  `GET ${SEP} ServerEndpoints_Get`,
+  `PATCH ${SEP} ServerEndpoints_Update`,
+  `PUT ${SEP} ServerEndpoints_Create`,
+  `POST ${SEP}/recallAction ServerEndpoints_recallAction`,
+  `GET ${SVC}/workflows Workflows_ListByStorageSyncService`,
+  `GET ${WF} Workflows_Get`,
+  `POST ${WF}/abort Workflows_Abort`,
+];
+
+const parse = (row: string): [string, string, string] => {
+  const [m = "", t = "", id = ""] = row.split(" ");
+  return [m, t, id];
+};
+
+/** Operations that carry a JSON request body. */
+const hasBody = (m: string, t: string): boolean =>
+  m === "PUT" || m === "PATCH" || (m === "POST" && !/heartbeat|abort/.test(t));
+
+/** `StorageSyncServices_CheckNameAvailability` -> `storageSyncServicesCheckNameAvailability`. */
+const opName = (id: string): string =>
+  id
+    .split("_")
+    .map((part, i) => (i === 0 ? part.charAt(0).toLowerCase() : part.charAt(0).toUpperCase()) + part.slice(1))
+    .join("");
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((row) => {
+  const [method, path, operationId] = parse(row);
+  return { method, path, operationId };
+});
+
+/* --------------------------------- client -------------------------------- */
+
 /**
  * Typed client for the Microsoft Storage Sync API.
  *
- * @example
- * const client = new OrchidClient({ accessToken: token });
- * const services = await client.storageSyncServicesListBySubscription({ subscriptionId: "sub" });
+ * Every operation method is generated from the route table; the declarations
+ * below are the typed surface they are installed under.
  */
+export interface OrchidClient {
+  operationsList(p?: ApiVersionParams, o?: RequestOptions): Promise<OperationEntityListResult>;
+  storageSyncServicesCheckNameAvailability(
+    p: CheckNameAvailabilityParams,
+    body: CheckNameAvailabilityParameters,
+    o?: RequestOptions
+  ): Promise<CheckNameAvailabilityResult>;
+  storageSyncServicesListBySubscription(p: SubscriptionParams, o?: RequestOptions): Promise<StorageSyncServiceArray>;
+  storageSyncServicesListByResourceGroup(
+    p: ResourceGroupParams,
+    o?: RequestOptions
+  ): Promise<StorageSyncServiceArray>;
+  storageSyncServicesDelete(p: ServiceParams, o?: RequestOptions): Promise<void>;
+  storageSyncServicesGet(p: ServiceParams, o?: RequestOptions): Promise<StorageSyncService>;
+  storageSyncServicesUpdate(
+    p: ServiceParams,
+    body: StorageSyncServiceUpdateParameters,
+    o?: RequestOptions
+  ): Promise<StorageSyncService>;
+  storageSyncServicesCreate(
+    p: ServiceParams,
+    body: StorageSyncServiceCreateParameters,
+    o?: RequestOptions
+  ): Promise<StorageSyncService>;
+  registeredServersListByStorageSyncService(p: ServiceParams, o?: RequestOptions): Promise<RegisteredServerArray>;
+  registeredServersDelete(p: RegisteredServerParams, o?: RequestOptions): Promise<void>;
+  registeredServersGet(p: RegisteredServerParams, o?: RequestOptions): Promise<RegisteredServer>;
+  registeredServersCreate(
+    p: RegisteredServerParams,
+    body: RegisteredServerCreateParameters,
+    o?: RequestOptions
+  ): Promise<RegisteredServer>;
+  registeredServersTriggerRollover(
+    p: RegisteredServerParams,
+    body: TriggerRolloverRequest,
+    o?: RequestOptions
+  ): Promise<void>;
+  syncGroupsListByStorageSyncService(p: ServiceParams, o?: RequestOptions): Promise<SyncGroupArray>;
+  syncGroupsDelete(p: SyncGroupParams, o?: RequestOptions): Promise<void>;
+  syncGroupsGet(p: SyncGroupParams, o?: RequestOptions): Promise<SyncGroup>;
+  syncGroupsCreate(p: SyncGroupParams, body: SyncGroupCreateParameters, o?: RequestOptions): Promise<SyncGroup>;
+  cloudEndpointsListBySyncGroup(p: SyncGroupParams, o?: RequestOptions): Promise<CloudEndpointArray>;
+  cloudEndpointsDelete(p: CloudEndpointParams, o?: RequestOptions): Promise<void>;
+  cloudEndpointsGet(p: CloudEndpointParams, o?: RequestOptions): Promise<CloudEndpoint>;
+  cloudEndpointsCreate(
+    p: CloudEndpointParams,
+    body: CloudEndpointCreateParameters,
+    o?: RequestOptions
+  ): Promise<CloudEndpoint>;
+  cloudEndpointsPostBackup(
+    p: CloudEndpointParams,
+    body: BackupRequest,
+    o?: RequestOptions
+  ): Promise<PostBackupResponse>;
+  cloudEndpointsPostRestore(p: CloudEndpointParams, body: PostRestoreRequest, o?: RequestOptions): Promise<void>;
+  cloudEndpointsPreBackup(p: CloudEndpointParams, body: BackupRequest, o?: RequestOptions): Promise<void>;
+  cloudEndpointsPreRestore(p: CloudEndpointParams, body: PreRestoreRequest, o?: RequestOptions): Promise<void>;
+  cloudEndpointsRestoreheartbeat(p: CloudEndpointParams, o?: RequestOptions): Promise<void>;
+  serverEndpointsListBySyncGroup(p: SyncGroupParams, o?: RequestOptions): Promise<ServerEndpointArray>;
+  serverEndpointsDelete(p: ServerEndpointParams, o?: RequestOptions): Promise<void>;
+  serverEndpointsGet(p: ServerEndpointParams, o?: RequestOptions): Promise<ServerEndpoint>;
+  serverEndpointsUpdate(
+    p: ServerEndpointParams,
+    body: ServerEndpointUpdateParameters,
+    o?: RequestOptions
+  ): Promise<ServerEndpoint>;
+  serverEndpointsCreate(
+    p: ServerEndpointParams,
+    body: ServerEndpointCreateParameters,
+    o?: RequestOptions
+  ): Promise<ServerEndpoint>;
+  serverEndpointsRecallAction(
+    p: ServerEndpointParams,
+    body: RecallActionParameters,
+    o?: RequestOptions
+  ): Promise<void>;
+  workflowsListByStorageSyncService(p: ServiceParams, o?: RequestOptions): Promise<WorkflowArray>;
+  workflowsGet(p: WorkflowParams, o?: RequestOptions): Promise<Workflow>;
+  workflowsAbort(p: WorkflowParams, o?: RequestOptions): Promise<void>;
+}
+
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly ver: string;
@@ -692,20 +703,19 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     if (/[\r\n]/.test(path)) {
       throw new Error("Invalid CRLF sequence in request path");
     }
     const base = this.baseUrl.replace(/\/$/, "");
-    const origin = new URL(base).origin;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const url = new URL(base + (path[0] === "/" ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
@@ -721,269 +731,22 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.StorageSync/operations` — list available operations. */
-  operationsList(p: ApiVersionParams = {}, o?: RequestOptions): Promise<OperationEntityListResult> {
-    return this.r("GET", P_OPERATIONS, p, o);
-  }
-
-  /** `POST .../locations/{locationName}/checkNameAvailability` — check namespace name availability. */
-  storageSyncServicesCheckNameAvailability(
-    p: CheckNameAvailabilityParams,
-    body: CheckNameAvailabilityParameters,
-    o?: RequestOptions
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.r("POST", P_CHECK_NAME_AVAILABILITY, p, o, body);
-  }
-
-  /** `GET .../storageSyncServices` — list Storage Sync services in a subscription. */
-  storageSyncServicesListBySubscription(
-    p: SubscriptionParams,
-    o?: RequestOptions
-  ): Promise<StorageSyncServiceArray> {
-    return this.r("GET", P_SERVICES_BY_SUBSCRIPTION, p, o);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/.../storageSyncServices` — list by resource group. */
-  storageSyncServicesListByResourceGroup(
-    p: ResourceGroupParams,
-    o?: RequestOptions
-  ): Promise<StorageSyncServiceArray> {
-    return this.r("GET", P_SERVICES_BY_RESOURCE_GROUP, p, o);
-  }
-
-  /** `DELETE .../storageSyncServices/{storageSyncServiceName}` — delete a Storage Sync service. */
-  storageSyncServicesDelete(p: ServiceParams, o?: RequestOptions): Promise<void> {
-    return this.r("DELETE", P_STORAGE_SYNC_SERVICE, p, o);
-  }
-
-  /** `GET .../storageSyncServices/{storageSyncServiceName}` — get a Storage Sync service. */
-  storageSyncServicesGet(p: ServiceParams, o?: RequestOptions): Promise<StorageSyncService> {
-    return this.r("GET", P_STORAGE_SYNC_SERVICE, p, o);
-  }
-
-  /** `PATCH .../storageSyncServices/{storageSyncServiceName}` — patch a Storage Sync service. */
-  storageSyncServicesUpdate(
-    p: ServiceParams,
-    body: StorageSyncServiceUpdateParameters,
-    o?: RequestOptions
-  ): Promise<StorageSyncService> {
-    return this.r("PATCH", P_STORAGE_SYNC_SERVICE, p, o, body);
-  }
-
-  /** `PUT .../storageSyncServices/{storageSyncServiceName}` — create a Storage Sync service. */
-  storageSyncServicesCreate(
-    p: ServiceParams,
-    body: StorageSyncServiceCreateParameters,
-    o?: RequestOptions
-  ): Promise<StorageSyncService> {
-    return this.r("PUT", P_STORAGE_SYNC_SERVICE, p, o, body);
-  }
-
-  /** `GET .../registeredServers` — list registered servers of a Storage Sync service. */
-  registeredServersListByStorageSyncService(
-    p: ServiceParams,
-    o?: RequestOptions
-  ): Promise<RegisteredServerArray> {
-    return this.r("GET", P_REGISTERED_SERVERS, p, o);
-  }
-
-  /** `DELETE .../registeredServers/{serverId}` — delete a registered server. */
-  registeredServersDelete(p: RegisteredServerParams, o?: RequestOptions): Promise<void> {
-    return this.r("DELETE", P_REGISTERED_SERVER, p, o);
-  }
-
-  /** `GET .../registeredServers/{serverId}` — get a registered server. */
-  registeredServersGet(p: RegisteredServerParams, o?: RequestOptions): Promise<RegisteredServer> {
-    return this.r("GET", P_REGISTERED_SERVER, p, o);
-  }
-
-  /** `PUT .../registeredServers/{serverId}` — register a server. */
-  registeredServersCreate(
-    p: RegisteredServerParams,
-    body: RegisteredServerCreateParameters,
-    o?: RequestOptions
-  ): Promise<RegisteredServer> {
-    return this.r("PUT", P_REGISTERED_SERVER, p, o, body);
-  }
-
-  /** `POST .../registeredServers/{serverId}/triggerRollover` — trigger certificate rollover. */
-  registeredServersTriggerRollover(
-    p: RegisteredServerParams,
-    body: TriggerRolloverRequest,
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.r("POST", `${P_REGISTERED_SERVER}/triggerRollover`, p, o, body);
-  }
-
-  /** `GET .../syncGroups` — list sync groups of a Storage Sync service. */
-  syncGroupsListByStorageSyncService(p: ServiceParams, o?: RequestOptions): Promise<SyncGroupArray> {
-    return this.r("GET", P_SYNC_GROUPS, p, o);
-  }
-
-  /** `DELETE .../syncGroups/{syncGroupName}` — delete a sync group. */
-  syncGroupsDelete(p: SyncGroupParams, o?: RequestOptions): Promise<void> {
-    return this.r("DELETE", P_SYNC_GROUP, p, o);
-  }
-
-  /** `GET .../syncGroups/{syncGroupName}` — get a sync group. */
-  syncGroupsGet(p: SyncGroupParams, o?: RequestOptions): Promise<SyncGroup> {
-    return this.r("GET", P_SYNC_GROUP, p, o);
-  }
-
-  /** `PUT .../syncGroups/{syncGroupName}` — create a sync group. */
-  syncGroupsCreate(
-    p: SyncGroupParams,
-    body: SyncGroupCreateParameters,
-    o?: RequestOptions
-  ): Promise<SyncGroup> {
-    return this.r("PUT", P_SYNC_GROUP, p, o, body);
-  }
-
-  /** `GET .../cloudEndpoints` — list cloud endpoints of a sync group. */
-  cloudEndpointsListBySyncGroup(p: SyncGroupParams, o?: RequestOptions): Promise<CloudEndpointArray> {
-    return this.r("GET", P_CLOUD_ENDPOINTS, p, o);
-  }
-
-  /** `DELETE .../cloudEndpoints/{cloudEndpointName}` — delete a cloud endpoint. */
-  cloudEndpointsDelete(p: CloudEndpointParams, o?: RequestOptions): Promise<void> {
-    return this.r("DELETE", P_CLOUD_ENDPOINT, p, o);
-  }
-
-  /** `GET .../cloudEndpoints/{cloudEndpointName}` — get a cloud endpoint. */
-  cloudEndpointsGet(p: CloudEndpointParams, o?: RequestOptions): Promise<CloudEndpoint> {
-    return this.r("GET", P_CLOUD_ENDPOINT, p, o);
-  }
-
-  /** `PUT .../cloudEndpoints/{cloudEndpointName}` — create a cloud endpoint. */
-  cloudEndpointsCreate(
-    p: CloudEndpointParams,
-    body: CloudEndpointCreateParameters,
-    o?: RequestOptions
-  ): Promise<CloudEndpoint> {
-    return this.r("PUT", P_CLOUD_ENDPOINT, p, o, body);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/postbackup` — post backup. */
-  cloudEndpointsPostBackup(
-    p: CloudEndpointParams,
-    body: BackupRequest,
-    o?: RequestOptions
-  ): Promise<PostBackupResponse> {
-    return this.r("POST", `${P_CLOUD_ENDPOINT}/postbackup`, p, o, body);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/postrestore` — post restore. */
-  cloudEndpointsPostRestore(
-    p: CloudEndpointParams,
-    body: PostRestoreRequest,
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.r("POST", `${P_CLOUD_ENDPOINT}/postrestore`, p, o, body);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/prebackup` — pre backup. */
-  cloudEndpointsPreBackup(
-    p: CloudEndpointParams,
-    body: BackupRequest,
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.r("POST", `${P_CLOUD_ENDPOINT}/prebackup`, p, o, body);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/prerestore` — pre restore. */
-  cloudEndpointsPreRestore(
-    p: CloudEndpointParams,
-    body: PreRestoreRequest,
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.r("POST", `${P_CLOUD_ENDPOINT}/prerestore`, p, o, body);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/restoreheartbeat` — restore heartbeat. */
-  cloudEndpointsRestoreHeartbeat(p: CloudEndpointParams, o?: RequestOptions): Promise<void> {
-    return this.r("POST", `${P_CLOUD_ENDPOINT}/restoreheartbeat`, p, o);
-  }
-
-  /** `GET .../serverEndpoints` — list server endpoints of a sync group. */
-  serverEndpointsListBySyncGroup(
-    p: SyncGroupParams,
-    o?: RequestOptions
-  ): Promise<ServerEndpointArray> {
-    return this.r("GET", P_SERVER_ENDPOINTS, p, o);
-  }
-
-  /** `DELETE .../serverEndpoints/{serverEndpointName}` — delete a server endpoint. */
-  serverEndpointsDelete(p: ServerEndpointParams, o?: RequestOptions): Promise<void> {
-    return this.r("DELETE", P_SERVER_ENDPOINT, p, o);
-  }
-
-  /** `GET .../serverEndpoints/{serverEndpointName}` — get a server endpoint. */
-  serverEndpointsGet(p: ServerEndpointParams, o?: RequestOptions): Promise<ServerEndpoint> {
-    return this.r("GET", P_SERVER_ENDPOINT, p, o);
-  }
-
-  /** `PATCH .../serverEndpoints/{serverEndpointName}` — patch a server endpoint. */
-  serverEndpointsUpdate(
-    p: ServerEndpointParams,
-    body: ServerEndpointUpdateParameters,
-    o?: RequestOptions
-  ): Promise<ServerEndpoint> {
-    return this.r("PATCH", P_SERVER_ENDPOINT, p, o, body);
-  }
-
-  /** `PUT .../serverEndpoints/{serverEndpointName}` — create a server endpoint. */
-  serverEndpointsCreate(
-    p: ServerEndpointParams,
-    body: ServerEndpointCreateParameters,
-    o?: RequestOptions
-  ): Promise<ServerEndpoint> {
-    return this.r("PUT", P_SERVER_ENDPOINT, p, o, body);
-  }
-
-  /** `POST .../serverEndpoints/{serverEndpointName}/recallAction` — recall a server endpoint. */
-  serverEndpointsRecallAction(
-    p: ServerEndpointParams,
-    body: RecallActionParameters,
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.r("POST", `${P_SERVER_ENDPOINT}/recallAction`, p, o, body);
-  }
-
-  /** `GET .../workflows` — list workflows of a Storage Sync service. */
-  workflowsListByStorageSyncService(p: ServiceParams, o?: RequestOptions): Promise<WorkflowArray> {
-    return this.r("GET", P_WORKFLOWS, p, o);
-  }
-
-  /** `GET .../workflows/{workflowId}` — get a workflow. */
-  workflowsGet(p: WorkflowParams, o?: RequestOptions): Promise<Workflow> {
-    return this.r("GET", P_WORKFLOW, p, o);
-  }
-
-  /** `POST .../workflows/{workflowId}/abort` — abort a workflow. */
-  workflowsAbort(p: WorkflowParams, o?: RequestOptions): Promise<void> {
-    return this.r("POST", `${P_WORKFLOW}/abort`, p, o);
-  }
-
-  /**
-   * Shared request pipeline: path interpolation, auth headers, timeout,
-   * retry/backoff for 429/502/503/504 and transport failures.
-   */
-  private async r<T>(
+  /** Shared pipeline: URL build, auth headers, timeout, retry/backoff. */
+  async req<T>(
     m: string,
-    template: string,
+    path: string,
     params: ApiVersionParams,
     options?: RequestOptions,
     body?: unknown,
     attempt = 0
   ): Promise<T> {
-    const path = fillPath(template, params);
     const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.ver });
     const payload = body === undefined ? undefined : serializeBody(body);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeout);
     const abort = (): void => controller.abort();
     options?.signal?.addEventListener("abort", abort, { once: true });
-    let backoff = -1;
+    let wait = -1;
     try {
       const headers: Record<string, string> = { ...this.hdr, Accept: "application/json" };
       if (this.token !== undefined) {
@@ -992,8 +755,8 @@ export class OrchidClient {
       if (payload !== undefined) {
         headers["Content-Type"] = "application/json";
       }
-      for (const [key, value] of Object.entries(headers)) {
-        headers[key] = safeHeader(key, value);
+      for (const key of Object.keys(headers)) {
+        headers[key] = safeHeader(key, headers[key] ?? "");
       }
       const init: RequestInit = { method: m, headers, signal: controller.signal };
       if (payload !== undefined) {
@@ -1002,12 +765,12 @@ export class OrchidClient {
 
       const response = await this.f(url, init);
       const text = await response.text();
-      let parsed: unknown = text;
+      let data: unknown = text;
       if (text.length === 0) {
-        parsed = undefined;
+        data = undefined;
       } else {
         try {
-          parsed = JSON.parse(text);
+          data = JSON.parse(text);
         } catch {
           if (response.ok) {
             throw new ApiError("Malformed JSON response", 200, text);
@@ -1016,32 +779,54 @@ export class OrchidClient {
       }
 
       if (response.ok) {
-        return parsed as T;
+        return data as T;
       }
       const status = response.status;
-      const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+      const after = Number(response.headers.get("Retry-After") ?? "0");
       if (status === 429 || (status > 501 && status < 505)) {
-        backoff = retryAfter > 0 ? Math.min(retryAfter * 1e3, 2e3) : this.delayMs * (attempt + 1);
+        wait = after > 0 ? Math.min(after * 1e3, 2e3) : this.delayMs * (attempt + 1);
       }
-      if (backoff < 0 || attempt >= this.retries) {
-        throw new ApiError(`HTTP ${status} for ${m} ${path}`, status, parsed);
+      if (wait < 0 || attempt >= this.retries) {
+        throw new ApiError(`HTTP ${status} for ${m} ${path}`, status, data);
       }
     } catch (error) {
-      const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
       if (error instanceof ApiError || attempt >= this.retries) {
         if (error instanceof ApiError) {
           throw error;
         }
-        throw new Error(message);
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "Unknown error"));
       }
-      backoff = this.delayMs * (attempt + 1);
+      wait = this.delayMs * (attempt + 1);
     } finally {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", abort);
     }
-    await sleep(backoff);
-    return this.r<T>(m, template, params, options, body, attempt + 1);
+    await sleep(wait);
+    return this.req<T>(m, path, params, options, body, attempt + 1);
   }
+}
+
+type OperationFn = (
+  this: OrchidClient,
+  params?: ApiVersionParams,
+  second?: unknown,
+  third?: RequestOptions
+) => Promise<unknown>;
+
+const proto = OrchidClient.prototype as unknown as Record<string, OperationFn>;
+
+for (const row of ROUTES) {
+  const [method, template, operationId] = parse(row);
+  const withBody = hasBody(method, template);
+  proto[opName(operationId)] = function (params = {}, second, third) {
+    return this.req(
+      method,
+      fillPath(template, params),
+      params,
+      withBody ? third : (second as RequestOptions | undefined),
+      withBody ? second : undefined
+    );
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
