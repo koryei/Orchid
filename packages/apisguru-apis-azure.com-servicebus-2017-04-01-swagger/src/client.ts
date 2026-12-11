@@ -65,6 +65,16 @@ export interface MigrationConfigProperties extends Resource {
   readonly properties?: JsonObject;
 }
 
+/**
+ * OAuth access-token source. `token` is consulted first; `getToken` may be
+ * async and is invoked single-flight (one refresh shared by every concurrent
+ * request) when `token` is empty.
+ */
+export interface AccessTokenProvider {
+  readonly token?: string;
+  readonly getToken?: () => string | Promise<string>;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -73,6 +83,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Single-flight OAuth token source (takes precedence over `accessToken`). */
+  tokenProvider?: AccessTokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -81,6 +93,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
+  /** Injectable sleep implementation (default `setTimeout`). */
+  sleep?: (ms: number) => Promise<void>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -321,7 +337,7 @@ function fill(path: string, params: object): string {
   });
 }
 
-function sleep(ms: number): Promise<void> {
+function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
@@ -341,6 +357,10 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 /**
  * Typed client for the Azure Service Bus management API.
  *
@@ -351,22 +371,63 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly provider: AccessTokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private pendingToken: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.provider =
+      options.tokenProvider ??
+      (options.accessToken === undefined ? undefined : { token: options.accessToken });
+    this.cachedToken = this.provider?.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.sleepFn = options.sleep ?? defaultSleep;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Bearer token resolved single-flight: concurrent callers share one refresh. */
+  async accessToken(): Promise<string | undefined> {
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    const getToken = this.provider?.getToken;
+    if (getToken === undefined) {
+      return undefined;
+    }
+    if (this.pendingToken === undefined) {
+      this.pendingToken = Promise.resolve()
+        .then(() => getToken())
+        .then(
+          (token) => {
+            this.cachedToken = token;
+            this.pendingToken = undefined;
+            return token;
+          },
+          (error: unknown) => {
+            this.pendingToken = undefined;
+            throw error;
+          }
+        );
+    }
+    return this.pendingToken;
+  }
+
+  /** Drop the cached token so the next call performs a fresh refresh. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -416,6 +477,10 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const token = await this.accessToken();
+    if (options.signal?.aborted) {
+      throw options.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+    }
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -427,8 +492,8 @@ export class OrchidClient {
           headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitize(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -443,7 +508,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.delay(response, attempt));
+          await this.sleepFn(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -451,10 +516,13 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt >= this.maxRetries) {
+        if (options.signal?.aborted && !isAbortError(error)) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        if (options.signal?.aborted || isAbortError(error) || attempt >= this.maxRetries) {
+          throw error;
+        }
+        await this.sleepFn(Math.min(this.baseDelayMs * (attempt + 1), this.maxDelayMs));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);
@@ -464,7 +532,8 @@ export class OrchidClient {
 
   private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+    const wait = retryAfter > 0 ? retryAfter * 1000 : this.baseDelayMs * (attempt + 1);
+    return Math.min(wait, this.maxDelayMs);
   }
 
   /** `GET /providers/Microsoft.ServiceBus/operations` */

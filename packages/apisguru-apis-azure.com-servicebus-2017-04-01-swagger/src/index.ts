@@ -4,6 +4,7 @@ export {
   SDK_ENDPOINTS,
   createClient,
   type AccessKeys,
+  type AccessTokenProvider,
   type AliasAuthorizationRuleParams,
   type AliasParams,
   type ApiVersionParams,
