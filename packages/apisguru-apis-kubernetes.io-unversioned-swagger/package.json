@@ -1,0 +1,14 @@
+{
+  "name": "apisguru-apis-kubernetes.io-unversioned-swagger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Kubernetes OpenAPI specification",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
