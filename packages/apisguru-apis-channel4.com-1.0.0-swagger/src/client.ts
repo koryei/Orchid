@@ -114,12 +114,12 @@ type Episode = { episode_number: string };
 type BroadcastDate = Base & { yyyy: string; mm: string; dd: string };
 
 const DEFAULT_BASE_URL = "http://channel4.com/pmlsd";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 const REDACTED = "[REDACTED]";
 const MAX_PARAM_LENGTH = 2048;
 
 /** Keys that can mutate an object prototype when assigned or merged. */
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const FORBIDDEN_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
 
 /** C0/C1 control characters, including CR and LF. */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -188,7 +188,7 @@ function assertSafeSegment(name: string, value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error(`Invalid control character in path parameter: ${name}`);
   }
-  if (value.includes("/") || value.includes("\\")) {
+  if (/[/\\]/.test(value)) {
     throw new Error(`Path separator rejected in path parameter: ${name}`);
   }
   if (value.includes("..")) {
@@ -218,7 +218,7 @@ function assertSafeQueryValue(name: string, value: string): string {
 function toParamEntries(params: object): [string, string | number][] {
   const entries: [string, string | number][] = [];
   for (const key of Object.keys(params)) {
-    if (FORBIDDEN_KEYS.has(key)) {
+    if (FORBIDDEN_KEYS.includes(key)) {
       throw new Error(`Prototype pollution key rejected: ${key}`);
     }
     const value: unknown = Reflect.get(params, key);
@@ -232,80 +232,81 @@ function toParamEntries(params: object): [string, string | number][] {
 }
 
 /**
- * The OpenAPI document as a table: `[path, operationId, methodName]`.
+ * The OpenAPI document as a table: `[path, methodName]`.
  *
  * Each templated path is stored exactly once; {@link SDK_ENDPOINTS} and the
- * typed client methods are both derived from it.
+ * typed client methods are both derived from it. The operation id of every
+ * entry is its method name, so no literal is carried twice.
  */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["/4od/episode-list/date/{yyyy}/{mm}/{dd}.atom", "4oD_Browse_by_Date_Feed", "browseByDate"],
-  ["/4od/episode-list/popular.atom", "4oD_Most_Popular_Episodes_Feed", "mostPopularEpisodes"],
-  ["/4od/recently-added/videos.atom", "4oD_Clips_Catch_Up_Feed", "clipsCatchUp"],
-  ["/atoz.atom", "A_to_Z_Landing_Feed", "aToZ"],
-  ["/atoz/{start_letter}.atom", "A_to_Z_Letter_Feed", "aToZLetter"],
-  ["/atoz/{start_letter}/page-{pageno}.atom", "A_to_Z_Letter_Feed(2)", "aToZLetterPage"],
-  ["/brands/4od.atom", "4oD_Title_All_Brands_Feed", "allBrands4od"],
-  ["/brands/4od/page-{pageno}.atom", "4oD_Title_All_Brands_Feed(2)", "allBrands4odPage"],
-  ["/brands/4od/popular.atom", "4oD_Popular_All_Brands_Feed", "popularBrands4od"],
-  ["/brands/4od/popular/page-{pageno}.atom", "4oD_Popular_All_Brands_Feed(2)", "popularBrands4odPage"],
-  ["/brands/popular.atom", "Popular_Brands_Feed", "popularBrands"],
-  ["/brands/popular/page-{pageno}.atom", "Popular_Brands_Feed(2)", "popularBrandsPage"],
-  ["/categories.atom", "Categories_Landing_Feed", "categories"],
-  ["/categories/{category}.atom", "All_Programmes_by_TX_Date", "category"],
-  ["/categories/{category}/4od.atom", "4oD_Programmes_by_TX_Date", "category4od"],
-  ["/categories/{category}/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(4)", "category4odPage"],
-  ["/categories/{category}/4od/popular.atom", "Most_Popular_Brands_Feed", "category4odPopular"],
-  ["/categories/{category}/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(5)", "category4odPopularPage"],
-  ["/categories/{category}/4od/title.atom", "4oD_Programmes_by_Title", "category4odTitle"],
-  ["/categories/{category}/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(4)", "category4odTitlePage"],
-  ["/categories/{category}/channel/{channel}.atom", "All_Programmes_by_TX_Date(2)", "categoryChannel"],
-  ["/categories/{category}/channel/{channel}/4od.atom", "4oD_Programmes_by_TX_Date(2)", "categoryChannel4od"],
-  ["/categories/{category}/channel/{channel}/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(5)", "categoryChannel4odPage"],
-  ["/categories/{category}/channel/{channel}/4od/popular.atom", "Most_Popular_Brands_Feed(3)", "categoryChannel4odPopular"],
-  ["/categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(7)", "categoryChannel4odPopularPage"],
-  ["/categories/{category}/channel/{channel}/4od/title.atom", "4oD_Programmes_by_Title(2)", "categoryChannel4odTitle"],
-  ["/categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(5)", "categoryChannel4odTitlePage"],
-  ["/categories/{category}/channel/{channel}/page-{pageno}.atom", "All_Programmes_by_TX_Date(5)", "categoryChannelPage"],
-  ["/categories/{category}/channel/{channel}/title.atom", "All_Programmes_by_Title(2)", "categoryChannelTitle"],
-  ["/categories/{category}/channel/{channel}/title/page-{pageno}.atom", "All_Programmes_by_Title(5)", "categoryChannelTitlePage"],
-  ["/categories/{category}/derived/ad.atom", "All_Programmes_by_TX_Date(3)", "categoryAd"],
-  ["/categories/{category}/derived/ad/4od.atom", "4oD_Programmes_by_TX_Date(3)", "categoryAd4od"],
-  ["/categories/{category}/derived/ad/4od/page-{pageno}.atom", "4oD_Programmes_by_TX_Date(6)", "categoryAd4odPage"],
-  ["/categories/{category}/derived/ad/4od/popular.atom", "Most_Popular_Brands_Feed(4)", "categoryAd4odPopular"],
-  ["/categories/{category}/derived/ad/4od/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(8)", "categoryAd4odPopularPage"],
-  ["/categories/{category}/derived/ad/4od/title.atom", "4oD_Programmes_by_Title(3)", "categoryAd4odTitle"],
-  ["/categories/{category}/derived/ad/4od/title/page-{pageno}.atom", "4oD_Programmes_by_Title(6)", "categoryAd4odTitlePage"],
-  ["/categories/{category}/derived/ad/page-{pageno}.atom", "All_Programmes_by_TX_Date(6)", "categoryAdPage"],
-  ["/categories/{category}/derived/ad/title.atom", "All_Programmes_by_Title(3)", "categoryAdTitle"],
-  ["/categories/{category}/derived/ad/title/page-{pageno}.atom", "All_Programmes_by_Title(6)", "categoryAdTitlePage"],
-  ["/categories/{category}/page-{pageno}.atom", "All_Programmes_by_TX_Date(4)", "categoryPage"],
-  ["/categories/{category}/popular.atom", "Most_Popular_Brands_Feed(2)", "categoryPopular"],
-  ["/categories/{category}/popular/page-{pageno}.atom", "Most_Popular_Brands_Feed(6)", "categoryPopularPage"],
-  ["/categories/{category}/title.atom", "All_Programmes_by_Title", "categoryTitle"],
-  ["/categories/{category}/title/page-{pageno}.atom", "All_Programmes_by_Title(4)", "categoryTitlePage"],
-  ["/collections/{collection_name}.atom", "Collections_Feed(2)", "collection"],
-  ["/collections/{collection_name}/4od.atom", "Collections_Feed", "collection4od"],
-  ["/collections/{collection_name}/flattened.atom", "Flattened_Collection_Feed(2)", "collectionFlattened"],
-  ["/collections/{collection_name}/flattened/4od.atom", "Flattened_Collection_Feed", "collectionFlattened4od"],
-  ["/coming-soon.atom", "Coming_Soon_feed", "comingSoon"],
-  ["/coming-soon/{category}.atom", "Coming_Soon_feed(2)", "comingSoonCategory"],
-  ["/programme/{programme-id}.atom", "Programme_Feed", "programme"],
-  ["/search.atom", "Search_Feed", "search"],
-  ["/search/page-{pageno}.atom", "Search_Feed(3)", "searchPage"],
-  ["/search/{q}.atom", "Search_Feed(2)", "searchByTerm"],
-  ["/search/{q}/page-{pageno}.atom", "Search_Feed(4)", "searchByTermPage"],
-  ["/tv-listings/daily/{yyyy}/{mm}/{dd}.atom", "TV_Listings_Feed", "tvListings"],
-  ["/tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom", "TV_Listings_Feed(2)", "tvListingsChannel"],
-  ["/{brand-web-safe-title}.atom", "Hub_Feed", "brand"],
-  ["/{brand-web-safe-title}/4od.atom", "4oD_Feed", "brand4od"],
-  ["/{brand-web-safe-title}/epg.atom", "Brand_EPG_Atom_Feed", "brandEpg"],
-  ["/{brand-web-safe-title}/episode-guide.atom", "Episode_Guide_Feed_Series_Landing", "brandEpisodeGuide"],
-  ["/{brand-web-safe-title}/episode-guide/series-{series_number}.atom", "Episode_Guide_Feed_Series_Detail", "brandEpisodeGuideSeries"],
-  ["/{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom", "Episode_Guide_Feed_Episode_Detail", "brandEpisodeGuideEpisode"],
-  ["/{brand-web-safe-title}/videos/all.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels", "brandVideos"],
-  ["/{brand-web-safe-title}/videos/series-{series_number}.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(2)", "brandVideosSeries"],
-  ["/{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom", "Clips_Landing_Feed_Brand_Series_and_Episode_Levels(3)", "brandVideosEpisode"],
-  ["/{brand-web-safe-title}/videos/{clip-asset-id}.atom", "Clip_Detail_Atom_Feed", "brandClip"],
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["/4od/episode-list/date/{yyyy}/{mm}/{dd}.atom", "browseByDate"],
+  ["/4od/episode-list/popular.atom", "mostPopularEpisodes"],
+  ["/4od/recently-added/videos.atom", "clipsCatchUp"],
+  ["/atoz.atom", "aToZ"],
+  ["/atoz/{start_letter}.atom", "aToZLetter"],
+  ["/atoz/{start_letter}/page-{pageno}.atom", "aToZLetterPage"],
+  ["/brands/4od.atom", "allBrands4od"],
+  ["/brands/4od/page-{pageno}.atom", "allBrands4odPage"],
+  ["/brands/4od/popular.atom", "popularBrands4od"],
+  ["/brands/4od/popular/page-{pageno}.atom", "popularBrands4odPage"],
+  ["/brands/popular.atom", "popularBrands"],
+  ["/brands/popular/page-{pageno}.atom", "popularBrandsPage"],
+  ["/categories.atom", "categories"],
+  ["/categories/{category}.atom", "category"],
+  ["/categories/{category}/4od.atom", "category4od"],
+  ["/categories/{category}/4od/page-{pageno}.atom", "category4odPage"],
+  ["/categories/{category}/4od/popular.atom", "category4odPopular"],
+  ["/categories/{category}/4od/popular/page-{pageno}.atom", "category4odPopularPage"],
+  ["/categories/{category}/4od/title.atom", "category4odTitle"],
+  ["/categories/{category}/4od/title/page-{pageno}.atom", "category4odTitlePage"],
+  ["/categories/{category}/channel/{channel}.atom", "categoryChannel"],
+  ["/categories/{category}/channel/{channel}/4od.atom", "categoryChannel4od"],
+  ["/categories/{category}/channel/{channel}/4od/page-{pageno}.atom", "categoryChannel4odPage"],
+  ["/categories/{category}/channel/{channel}/4od/popular.atom", "categoryChannel4odPopular"],
+  ["/categories/{category}/channel/{channel}/4od/popular/page-{pageno}.atom", "categoryChannel4odPopularPage"],
+  ["/categories/{category}/channel/{channel}/4od/title.atom", "categoryChannel4odTitle"],
+  ["/categories/{category}/channel/{channel}/4od/title/page-{pageno}.atom", "categoryChannel4odTitlePage"],
+  ["/categories/{category}/channel/{channel}/page-{pageno}.atom", "categoryChannelPage"],
+  ["/categories/{category}/channel/{channel}/title.atom", "categoryChannelTitle"],
+  ["/categories/{category}/channel/{channel}/title/page-{pageno}.atom", "categoryChannelTitlePage"],
+  ["/categories/{category}/derived/ad.atom", "categoryAd"],
+  ["/categories/{category}/derived/ad/4od.atom", "categoryAd4od"],
+  ["/categories/{category}/derived/ad/4od/page-{pageno}.atom", "categoryAd4odPage"],
+  ["/categories/{category}/derived/ad/4od/popular.atom", "categoryAd4odPopular"],
+  ["/categories/{category}/derived/ad/4od/popular/page-{pageno}.atom", "categoryAd4odPopularPage"],
+  ["/categories/{category}/derived/ad/4od/title.atom", "categoryAd4odTitle"],
+  ["/categories/{category}/derived/ad/4od/title/page-{pageno}.atom", "categoryAd4odTitlePage"],
+  ["/categories/{category}/derived/ad/page-{pageno}.atom", "categoryAdPage"],
+  ["/categories/{category}/derived/ad/title.atom", "categoryAdTitle"],
+  ["/categories/{category}/derived/ad/title/page-{pageno}.atom", "categoryAdTitlePage"],
+  ["/categories/{category}/page-{pageno}.atom", "categoryPage"],
+  ["/categories/{category}/popular.atom", "categoryPopular"],
+  ["/categories/{category}/popular/page-{pageno}.atom", "categoryPopularPage"],
+  ["/categories/{category}/title.atom", "categoryTitle"],
+  ["/categories/{category}/title/page-{pageno}.atom", "categoryTitlePage"],
+  ["/collections/{collection_name}.atom", "collection"],
+  ["/collections/{collection_name}/4od.atom", "collection4od"],
+  ["/collections/{collection_name}/flattened.atom", "collectionFlattened"],
+  ["/collections/{collection_name}/flattened/4od.atom", "collectionFlattened4od"],
+  ["/coming-soon.atom", "comingSoon"],
+  ["/coming-soon/{category}.atom", "comingSoonCategory"],
+  ["/programme/{programme-id}.atom", "programme"],
+  ["/search.atom", "search"],
+  ["/search/page-{pageno}.atom", "searchPage"],
+  ["/search/{q}.atom", "searchByTerm"],
+  ["/search/{q}/page-{pageno}.atom", "searchByTermPage"],
+  ["/tv-listings/daily/{yyyy}/{mm}/{dd}.atom", "tvListings"],
+  ["/tv-listings/daily/{yyyy}/{mm}/{dd}/{channel}.atom", "tvListingsChannel"],
+  ["/{brand-web-safe-title}.atom", "brand"],
+  ["/{brand-web-safe-title}/4od.atom", "brand4od"],
+  ["/{brand-web-safe-title}/epg.atom", "brandEpg"],
+  ["/{brand-web-safe-title}/episode-guide.atom", "brandEpisodeGuide"],
+  ["/{brand-web-safe-title}/episode-guide/series-{series_number}.atom", "brandEpisodeGuideSeries"],
+  ["/{brand-web-safe-title}/episode-guide/series-{series_number}/episode-{episode_number}.atom", "brandEpisodeGuideEpisode"],
+  ["/{brand-web-safe-title}/videos/all.atom", "brandVideos"],
+  ["/{brand-web-safe-title}/videos/series-{series_number}.atom", "brandVideosSeries"],
+  ["/{brand-web-safe-title}/videos/series-{series_number}/episode-{episode_number}.atom", "brandVideosEpisode"],
+  ["/{brand-web-safe-title}/videos/{clip-asset-id}.atom", "brandClip"],
 ];
 
 /** Shape of an installed route method. */
@@ -652,7 +653,7 @@ export class OrchidClient {
             body,
           };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -689,7 +690,7 @@ export class OrchidClient {
 
 /** Install one table-driven typed method per OpenAPI operation on the prototype. */
 const routeMethods = OrchidClient.prototype as unknown as Record<string, RouteMethod>;
-for (const [routePath, , methodName] of ROUTES) {
+for (const [routePath, methodName] of ROUTES) {
   routeMethods[methodName] = function routeMethod(
     this: OrchidClient,
     params?: object,
