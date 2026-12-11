@@ -468,17 +468,57 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a single attempt exceeds the configured timeout. */
+export class TimeoutError extends Error {
+  readonly method: string;
+  readonly path: string;
+  readonly timeoutMs: number;
+
+  constructor(method: string, path: string, timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms for ${method} ${path}`);
+    this.name = "TimeoutError";
+    this.method = method;
+    this.path = path;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller's AbortSignal cancels a request. */
+export class AbortedError extends Error {
+  constructor(method: string, path: string) {
+    super(`Request aborted for ${method} ${path}`);
+    this.name = "AbortError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isAborted(signal)) {
+      reject(new AbortedError("sleep", "backoff"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new AbortedError("sleep", "backoff"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, status: number, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -486,7 +526,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -510,6 +550,26 @@ function subPath(subscriptionId: string): string {
 
 function rgPath(resourceGroupName: string, subscriptionId: string): string {
   return `${subPath(subscriptionId)}/resourceGroups/${encodePathSegment(resourceGroupName, "resourceGroupName")}`;
+}
+
+/** Parse a `Retry-After` header expressed either in seconds or as an HTTP date. */
+function parseRetryAfter(value: string | null, now: number = Date.now()): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - now);
 }
 
 /**
@@ -896,13 +956,24 @@ export class OrchidClient {
       assertSafePayload(body);
     }
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const caller = options.signal;
+    if (isAborted(caller)) {
+      throw new AbortedError(method, path);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(caller)) {
+        throw new AbortedError(method, path);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      caller?.addEventListener("abort", forwardAbort, { once: true });
       let token: string | undefined;
       try {
         token = await this.token();
@@ -922,13 +993,15 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.status, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const delay = this.retryDelay(response, attempt);
+          clearTimeout(timer);
+          await sleep(delay, caller);
           continue;
         }
         throw new ApiError(
@@ -940,15 +1013,26 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(caller)) {
+          throw new AbortedError(method, path);
+        }
+        if (timedOut) {
+          const timeoutError = new TimeoutError(method, path, this.timeoutMs);
+          if (attempt < this.maxRetries) {
+            await sleep(this.baseDelayMs * (attempt + 1), caller);
+            continue;
+          }
+          throw timeoutError;
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), caller);
           continue;
         }
         throw redactError(error, token);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -959,9 +1043,9 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return Math.min(retryAfter, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

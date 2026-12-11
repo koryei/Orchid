@@ -1,7 +1,9 @@
 export {
+  AbortedError,
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type Application,
   type ApplicationArtifact,
