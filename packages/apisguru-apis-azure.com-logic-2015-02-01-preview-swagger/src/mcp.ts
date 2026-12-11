@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type ClientOptions,
   type Workflow,
   type WorkflowAccessKey,
@@ -82,15 +83,68 @@ const versionIdSchema = pathSegment("The workflow version id", 80);
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Client API version override (defaults to 2015-02-01-preview)");
 
 const listFields = {
   top: z.number().int().positive().optional().describe("The number of items to be included in the result"),
-  filter: z.string().optional().describe("The filter to apply on the operation"),
+  filter: z.string().max(2048).optional().describe("The filter to apply on the operation"),
 };
 
-const jsonObjectSchema = z.record(z.unknown()).describe("Free-form JSON object");
+const MAX_JSON_DEPTH = 8;
+const MAX_ARRAY_ITEMS = 256;
+const MAX_COLLECTION_KEYS = 256;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Iteratively bound a free-form JSON value: rejects prototype-polluting keys,
+ * excessive nesting (stack exhaustion) and oversized collections.
+ */
+function boundJsonIssue(value: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) {
+      break;
+    }
+    if (item.depth > MAX_JSON_DEPTH) {
+      return `JSON payload nesting exceeds ${MAX_JSON_DEPTH} levels`;
+    }
+    if (Array.isArray(item.value)) {
+      if (item.value.length > MAX_ARRAY_ITEMS) {
+        return "JSON array too large";
+      }
+      for (const entry of item.value) {
+        stack.push({ value: entry, depth: item.depth + 1 });
+      }
+    } else if (item.value !== null && typeof item.value === "object") {
+      const keys = Object.keys(item.value);
+      if (keys.length > MAX_COLLECTION_KEYS) {
+        return "JSON object has too many keys";
+      }
+      for (const key of keys) {
+        if (DANGEROUS_KEYS.has(key)) {
+          return `Unsafe object key: ${key}`;
+        }
+        stack.push({ value: (item.value as Record<string, unknown>)[key], depth: item.depth + 1 });
+      }
+    }
+  }
+  return null;
+}
+
+const jsonObjectSchema = z
+  .record(z.unknown())
+  .superRefine((value, ctx) => {
+    const issue = boundJsonIssue(value);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  })
+  .describe("Free-form JSON object (bounded depth, no prototype keys)");
+
+const shortText = z.string().max(1024);
 
 const workflowStateSchema = z.enum(["NotSpecified", "Enabled", "Disabled", "Deleted", "Suspended"]);
 const workflowParameterTypeSchema = z.enum([
@@ -116,21 +170,21 @@ const workflowParameterSchema = z
 
 const workflowBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    id: shortText.optional(),
+    location: shortText.optional(),
+    name: shortText.optional(),
+    tags: z.record(shortText).optional(),
+    type: shortText.optional(),
     properties: z
       .object({
-        accessEndpoint: z.string().optional(),
-        changedTime: z.string().optional(),
-        createdTime: z.string().optional(),
+        accessEndpoint: shortText.optional(),
+        changedTime: shortText.optional(),
+        createdTime: shortText.optional(),
         definition: jsonObjectSchema.optional(),
         parameters: z.record(workflowParameterSchema).optional(),
         provisioningState: z.enum(["NotSpecified", "Moving", "Succeeded"]).optional(),
         state: workflowStateSchema.optional(),
-        version: z.string().optional(),
+        version: shortText.optional(),
       })
       .strict()
       .optional(),
@@ -140,13 +194,13 @@ const workflowBodySchema = z
 
 const accessKeyBodySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: shortText.optional(),
+    name: shortText.optional(),
+    type: shortText.optional(),
     properties: z
       .object({
-        notAfter: z.string().optional(),
-        notBefore: z.string().optional(),
+        notAfter: shortText.optional(),
+        notBefore: shortText.optional(),
       })
       .strict()
       .optional(),
@@ -161,7 +215,7 @@ const regenerateSchema = z
 
 const runWorkflowSchema = z
   .object({
-    name: z.string().optional().describe("The name of the workflow run trigger"),
+    name: z.string().max(256).optional().describe("The name of the workflow run trigger"),
     outputs: jsonObjectSchema.optional().describe("The outputs of the workflow run trigger"),
   })
   .strict()
@@ -173,7 +227,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw).slice(0, 500);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
