@@ -65,6 +65,12 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | readonly string[] | null | undefined;
 
+/**
+ * Source of bearer tokens. It is resolved lazily and at most once for a whole
+ * burst of concurrent requests, so an OAuth refresh never races itself.
+ */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Details of an Experiment. */
 export interface Experiment {
   readonly archivedTime?: string;
@@ -408,6 +414,12 @@ export interface ClientOptions {
   baseUrl?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * Lazy source of bearer tokens. Resolved at most once per concurrent burst
+   * (single-flight), so an OAuth refresh race can never mint two tokens.
+   * Takes precedence over `token`.
+   */
+  getToken?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -416,6 +428,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound of a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -430,16 +444,20 @@ export interface RequestOptions {
  *
  * The message never contains the bearer token or a raw header value: only the
  * HTTP status, the method and the already-encoded request path are reported.
+ * `retryable` marks transient failures (429/502/503/504 and timeouts) so
+ * callers can decide to back off instead of giving up.
  */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryable: boolean;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryable = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryable = retryable;
   }
 }
 
@@ -448,6 +466,7 @@ const RETRY = [429, 502, 503, 504];
 const REDACTED = "[redacted]";
 const MAX_BODY_DEPTH = 64;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 type Params = Readonly<Record<string, string>>;
 type Query = Readonly<Record<string, QueryValue>>;
@@ -556,29 +575,67 @@ function serialize(body: unknown): string {
   return JSON.stringify(sanitizePayload(body));
 }
 
+/** Parse a `Retry-After` header (delta seconds or HTTP-date) into milliseconds. */
+export function parseRetryAfter(value: string | null): number {
+  if (value === null || value === "") {
+    return 0;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(value);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  const delta = date - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_RETRY_AFTER_MS) : 0;
+}
+
+/** True when `error` looks like an aborted request (timeout or caller signal). */
+function isAbort(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "TimeoutError";
+}
+
+type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ApiError; readonly delay: number };
+
 /**
  * Typed client for the Azure Machine Learning Run History API.
  *
+ * Retries 429/502/503/504 (honouring `Retry-After`), retries timeouts and
+ * network failures with capped exponential backoff, and shares one in-flight
+ * OAuth token refresh between concurrent requests.
+ *
  * @example
- * const client = new RunHistoryClient({ token: process.env.AZURE_TOKEN });
+ * const client = new RunHistoryClient({ getToken: () => fetchToken() });
  * const experiment = await client.getExperiment(scope, "my-experiment");
  */
 export class RunHistoryClient {
   readonly baseUrl: string;
   private readonly token: string | undefined;
+  private readonly getToken: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private pendingToken: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE;
     this.token = options.token;
+    this.getToken = options.getToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? MAX_RETRY_AFTER_MS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -895,6 +952,117 @@ export class RunHistoryClient {
     return this.q("POST", `${W}/experiments:query`, ws(scope), undefined, body, o);
   }
 
+  /**
+   * Resolve the bearer token. Concurrent callers share one in-flight refresh
+   * (single-flight), and a failed refresh is never cached.
+   */
+  private async bearer(): Promise<string | undefined> {
+    if (this.getToken === undefined) {
+      return this.token;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.pendingToken === undefined) {
+      const pending = Promise.resolve()
+        .then(() => (this.getToken as TokenProvider)())
+        .then((value) => {
+          if (typeof value !== "string" || value.length === 0) {
+            throw new Error("Token provider returned an empty token");
+          }
+          this.cachedToken = value;
+          return value;
+        });
+      const settled = pending.finally(() => {
+        if (this.pendingToken === settled) {
+          this.pendingToken = undefined;
+        }
+      });
+      this.pendingToken = settled;
+    }
+    return this.pendingToken;
+  }
+
+  /** Forget the cached token so the next request refreshes it. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
+  }
+
+  private backoff(attempt: number, retryAfterMs: number): number {
+    const exponential = Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
+    return Math.min(Math.max(retryAfterMs, exponential), this.maxDelayMs);
+  }
+
+  /** Execute one request attempt, classifying the result for the retry loop. */
+  private async attempt<T>(
+    method: string,
+    path: string,
+    url: URL,
+    payload: string | undefined,
+    token: string | undefined,
+    o: RequestOptions
+  ): Promise<Outcome<T>> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forward = (): void => controller.abort();
+    o.signal?.addEventListener("abort", forward, { once: true });
+    const fail = (error: ApiError, delay: number): Outcome<T> => ({ ok: false, error, delay });
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(header(key), header(value));
+      }
+      headers.set("Accept", "application/json");
+      if (payload !== undefined) {
+        headers.set("Content-Type", "application/json");
+      }
+      if (token !== undefined) {
+        headers.set("Authorization", `Bearer ${header(token)}`);
+      }
+      const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+      const text = await response.text();
+      let data: unknown = text.length === 0 ? undefined : text;
+      if (text.length > 0) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          if (response.ok) {
+            return fail(new ApiError("Malformed JSON response", 200, text), 0);
+          }
+        }
+      }
+      if (response.ok) {
+        return { ok: true, value: data as T };
+      }
+      const retryable = RETRY.includes(response.status);
+      const error = new ApiError(
+        redact(`HTTP ${response.status} for ${method} ${path}`, token),
+        response.status,
+        data,
+        retryable
+      );
+      return fail(error, this.backoff(0, parseRetryAfter(response.headers.get("Retry-After"))));
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return fail(error, 0);
+      }
+      if (isAbort(error)) {
+        const reason = timedOut ? "Request timed out" : "Request aborted";
+        const status = timedOut ? 408 : 499;
+        return fail(new ApiError(redact(`${reason} for ${method} ${path}`, token), status, undefined, timedOut), 0);
+      }
+      const message = error instanceof Error ? error.message : "Network request failed";
+      return fail(new ApiError(redact(`Network error for ${method} ${path}: ${message}`, token), 0, undefined, true), 0);
+    } finally {
+      clearTimeout(timer);
+      o.signal?.removeEventListener("abort", forward);
+    }
+  }
+
   private async q<T>(
     method: string,
     template: string,
@@ -906,56 +1074,19 @@ export class RunHistoryClient {
     const path = fill(template, params);
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : serialize(body);
+    const token = await this.bearer();
 
     for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forward = (): void => controller.abort();
-      o.signal?.addEventListener("abort", forward, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(header(key), header(value));
-        }
-        headers.set("Accept", "application/json");
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${header(this.token)}`);
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        let data: unknown = text.length === 0 ? undefined : text;
-        if (text.length > 0) {
-          try {
-            data = JSON.parse(text);
-          } catch {
-            if (response.ok) {
-              throw new ApiError("Malformed JSON response", 200, text);
-            }
-          }
-        }
-
-        if (response.ok) {
-          return data as T;
-        }
-        if (RETRY.includes(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`, this.token), response.status, data);
-      } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        o.signal?.removeEventListener("abort", forward);
+      const outcome = await this.attempt<T>(method, path, url, payload, token, o);
+      if (outcome.ok) {
+        return outcome.value;
       }
+      const retryable = outcome.error.retryable && o.signal?.aborted !== true;
+      if (!retryable || attempt >= this.maxRetries) {
+        throw outcome.error;
+      }
+      const delay = outcome.delay > 0 ? this.backoff(attempt, outcome.delay) : this.backoff(attempt, 0);
+      await sleep(delay);
     }
   }
 }
