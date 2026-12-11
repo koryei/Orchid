@@ -7,7 +7,21 @@ export {
   ENDPOINTS_BY_OPERATION_ID,
   SDK_ENDPOINTS,
   buildUrl,
+  redactUrl,
+  rejectHeaderInjection,
+  sanitizeMessage,
 } from "./client";
 export type { ClientOptions, RequestOptions, SdkEndpoint } from "./client";
-export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool, pathParamNames, toolName } from "./mcp";
+export { ENDPOINT_ROWS } from "./endpoints";
+export type { EndpointRow } from "./endpoints";
+export {
+  MCP_TOOLS,
+  MCP_TOOLS_BY_NAME,
+  callMcpTool,
+  isSafeJsonValue,
+  isSafePathParam,
+  isSafeQueryKey,
+  pathParamNames,
+  toolName,
+} from "./mcp";
 export type { McpTool } from "./mcp";
