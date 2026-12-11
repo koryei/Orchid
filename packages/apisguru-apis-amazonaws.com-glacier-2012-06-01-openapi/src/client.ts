@@ -1,9 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for Amazon S3 Glacier (2012-06-01).
  *
- * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and
- * `AbortController`. Every operation of the OpenAPI document is exposed as a
- * typed method and as an entry of {@link SDK_ENDPOINTS}.
+ * Runtime code uses only Web Standards: `fetch`, `URL`, `Headers` and
+ * `AbortController`. Every operation is one row of a compact table; the table
+ * drives both {@link SDK_ENDPOINTS} and the generated client methods, so
+ * endpoint parity is structural and the bundle stays small.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -141,9 +142,7 @@ export interface GlacierJobDescription extends JsonObject {
 
 /** Response of the data retrieval policy lookup. */
 export interface GetDataRetrievalPolicyOutput extends JsonObject {
-  Policy?: {
-    Rules?: Array<{ Strategy?: string; BytesPerHour?: number }>;
-  };
+  Policy?: { Rules?: Array<{ Strategy?: string; BytesPerHour?: number }> };
 }
 
 /** Response of a job output download. */
@@ -289,61 +288,72 @@ export const PATHS = {
   archives: "/{accountId}/vaults/{vaultName}/archives",
 } as const;
 
-/** Every (method, path) pair exposed by this SDK, in specification order. */
-export const SDK_ENDPOINTS: EndpointSpec[] = [
-  { method: "DELETE", path: PATHS.multipartUpload, operationId: "AbortMultipartUpload" },
-  { method: "POST", path: PATHS.multipartUpload, operationId: "CompleteMultipartUpload" },
-  { method: "GET", path: PATHS.multipartUpload, operationId: "ListParts" },
-  { method: "PUT", path: PATHS.multipartUpload, operationId: "UploadMultipartPart" },
-  { method: "DELETE", path: PATHS.lockPolicy, operationId: "AbortVaultLock" },
-  { method: "GET", path: PATHS.lockPolicy, operationId: "GetVaultLock" },
-  { method: "POST", path: PATHS.lockPolicy, operationId: "InitiateVaultLock" },
-  { method: "POST", path: PATHS.tagsAdd, operationId: "AddTagsToVault" },
-  { method: "POST", path: PATHS.lockPolicyLockId, operationId: "CompleteVaultLock" },
-  { method: "PUT", path: PATHS.vault, operationId: "CreateVault" },
-  { method: "DELETE", path: PATHS.vault, operationId: "DeleteVault" },
-  { method: "GET", path: PATHS.vault, operationId: "DescribeVault" },
-  { method: "DELETE", path: PATHS.archive, operationId: "DeleteArchive" },
-  { method: "DELETE", path: PATHS.accessPolicy, operationId: "DeleteVaultAccessPolicy" },
-  { method: "GET", path: PATHS.accessPolicy, operationId: "GetVaultAccessPolicy" },
-  { method: "PUT", path: PATHS.accessPolicy, operationId: "SetVaultAccessPolicy" },
-  { method: "DELETE", path: PATHS.notifications, operationId: "DeleteVaultNotifications" },
-  { method: "GET", path: PATHS.notifications, operationId: "GetVaultNotifications" },
-  { method: "PUT", path: PATHS.notifications, operationId: "SetVaultNotifications" },
-  { method: "GET", path: PATHS.job, operationId: "DescribeJob" },
-  { method: "GET", path: PATHS.dataRetrieval, operationId: "GetDataRetrievalPolicy" },
-  { method: "PUT", path: PATHS.dataRetrieval, operationId: "SetDataRetrievalPolicy" },
-  { method: "GET", path: PATHS.jobOutput, operationId: "GetJobOutput" },
-  { method: "POST", path: PATHS.jobs, operationId: "InitiateJob" },
-  { method: "GET", path: PATHS.jobs, operationId: "ListJobs" },
-  { method: "POST", path: PATHS.multipartUploads, operationId: "InitiateMultipartUpload" },
-  { method: "GET", path: PATHS.multipartUploads, operationId: "ListMultipartUploads" },
-  { method: "GET", path: PATHS.provisionedCapacity, operationId: "ListProvisionedCapacity" },
-  { method: "POST", path: PATHS.provisionedCapacity, operationId: "PurchaseProvisionedCapacity" },
-  { method: "GET", path: PATHS.tags, operationId: "ListTagsForVault" },
-  { method: "GET", path: PATHS.vaults, operationId: "ListVaults" },
-  { method: "POST", path: PATHS.tagsRemove, operationId: "RemoveTagsFromVault" },
-  { method: "POST", path: PATHS.archives, operationId: "UploadArchive" },
-];
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+type PathName = keyof typeof PATHS;
 
 /**
- * Splits an OpenAPI path key carrying an operation selector fragment such as
- * `/tags#operation=add` into the wire path and the selector value.
+ * One row per operation: `METHOD pathName operationId`.
+ * The operation ID doubles as the generated client method name.
  */
-function splitOperationSelector(template: string): { path: string; operation?: string } {
-  const marker = "#operation=";
-  const at = template.indexOf(marker);
-  if (at < 0) {
-    return { path: template };
-  }
-  return { path: template.slice(0, at), operation: template.slice(at + marker.length) };
+const TABLE = [
+  "DELETE multipartUpload AbortMultipartUpload",
+  "POST multipartUpload CompleteMultipartUpload",
+  "GET multipartUpload ListParts",
+  "PUT multipartUpload UploadMultipartPart",
+  "DELETE lockPolicy AbortVaultLock",
+  "GET lockPolicy GetVaultLock",
+  "POST lockPolicy InitiateVaultLock",
+  "POST tagsAdd AddTagsToVault",
+  "POST lockPolicyLockId CompleteVaultLock",
+  "PUT vault CreateVault",
+  "DELETE vault DeleteVault",
+  "GET vault DescribeVault",
+  "DELETE archive DeleteArchive",
+  "DELETE accessPolicy DeleteVaultAccessPolicy",
+  "GET accessPolicy GetVaultAccessPolicy",
+  "PUT accessPolicy SetVaultAccessPolicy",
+  "DELETE notifications DeleteVaultNotifications",
+  "GET notifications GetVaultNotifications",
+  "PUT notifications SetVaultNotifications",
+  "GET job DescribeJob",
+  "GET dataRetrieval GetDataRetrievalPolicy",
+  "PUT dataRetrieval SetDataRetrievalPolicy",
+  "GET jobOutput GetJobOutput",
+  "POST jobs InitiateJob",
+  "GET jobs ListJobs",
+  "POST multipartUploads InitiateMultipartUpload",
+  "GET multipartUploads ListMultipartUploads",
+  "GET provisionedCapacity ListProvisionedCapacity",
+  "POST provisionedCapacity PurchaseProvisionedCapacity",
+  "GET tags ListTagsForVault",
+  "GET vaults ListVaults",
+  "POST tagsRemove RemoveTagsFromVault",
+  "POST archives UploadArchive",
+] as const;
+
+/** Every (method, path) pair exposed by this SDK, in specification order. */
+export const SDK_ENDPOINTS: EndpointSpec[] = TABLE.map((row) => {
+  const [method, resource, operationId] = row.split(" ");
+  return {
+    method: method ?? "",
+    path: PATHS[resource as PathName],
+    operationId: operationId ?? "",
+  };
+});
+
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+const SELECTOR = "#operation=";
+
+/** Splits `/tags#operation=add` into the wire path and its selector value. */
+function splitSelector(template: string): { path: string; operation?: string } {
+  const at = template.indexOf(SELECTOR);
+  return at < 0
+    ? { path: template }
+    : { path: template.slice(0, at), operation: template.slice(at + SELECTOR.length) };
 }
 
 /** Replaces `{name}` placeholders with URL-encoded path parameter values. */
-function fillPathParams(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+function fillPath(template: string, params: Readonly<Record<string, string>>): string {
+  return template.replace(/\{([^}]+)\}/g, (_m, name: string) => {
     const value = params[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
@@ -356,20 +366,17 @@ function fillPathParams(template: string, params: Readonly<Record<string, string
 export function appendQuery(path: string, params: QueryParams): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
+    if (value !== undefined && value !== "") {
+      entries.push([key, String(value)]);
     }
-    entries.push([key, String(value)]);
   }
   if (entries.length === 0) {
     return path;
   }
-  const qs = new URLSearchParams(entries).toString();
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${new URLSearchParams(entries).toString()}${tail}`;
 }
 
 function parseBody(text: string): unknown {
@@ -402,19 +409,18 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoff(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
 /**
  * Client for Amazon S3 Glacier.
  *
  * Transport concerns (URL building, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin wrapper.
+ * backoff) live in one place; endpoint methods are generated from the table.
  */
 export class GlacierClient {
   private readonly baseUrl: string;
@@ -443,16 +449,16 @@ export class GlacierClient {
     pathParams: Readonly<Record<string, string>> = {},
     query: QueryParams = {}
   ): string {
-    const selector = splitOperationSelector(template);
-    const resolved = fillPathParams(selector.path, pathParams);
+    const selector = splitSelector(template);
     const merged: QueryParams = { ...query };
     if (selector.operation !== undefined && merged["operation"] === undefined) {
       merged["operation"] = selector.operation;
     }
-    return appendQuery(`${this.baseUrl}${resolved}`, merged);
+    return appendQuery(`${this.baseUrl}${fillPath(selector.path, pathParams)}`, merged);
   }
 
-  private async send<T>(
+  /** Sends one request, retrying retryable failures with backoff. */
+  async send<T>(
     method: string,
     template: string,
     pathParams: Readonly<Record<string, string>>,
@@ -461,9 +467,8 @@ export class GlacierClient {
     const url = this.buildUrl(template, pathParams, options?.query ?? {});
     const payload = options?.body === undefined ? undefined : JSON.stringify(options.body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -493,10 +498,10 @@ export class GlacierClient {
         }
         if (
           external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
+          RETRYABLE.has(response.status) &&
           attempt < this.maxRetries
         ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new GlacierApiError(
@@ -506,428 +511,158 @@ export class GlacierClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof GlacierApiError || external?.aborted === true) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoff(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
+}
 
-  /** Aborts a multipart upload identified by its upload ID. */
-  abortMultipartUpload(p: UploadScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.multipartUpload,
-      { accountId: p.accountId, vaultName: p.vaultName, uploadId: p.uploadId },
-      o
-    );
-  }
+/** Arguments accepted by every generated endpoint method. */
+interface MethodArgs {
+  accountId: string;
+  vaultName?: string;
+  uploadId?: string;
+  archiveId?: string;
+  jobId?: string;
+  lockId?: string;
+  marker?: string;
+  limit?: string | number;
+  statuscode?: string;
+  completed?: string | boolean;
+  partSize?: string | number;
+  archiveDescription?: string;
+  treeHash?: string;
+  range?: string;
+  Tags?: TagMap;
+  TagKeys?: string[];
+  policy?: { Policy?: string };
+  Policy?: { Rules?: Array<{ Strategy?: string; BytesPerHour?: number }> };
+  vaultNotificationConfig?: { SNSTopic?: string; Events?: string[] };
+  jobParameters?: JsonObject;
+  body?: unknown;
+}
 
-  /** Completes a multipart upload and assembles the archive. */
-  completeMultipartUpload(
-    p: UploadScoped & { body?: unknown },
-    o?: RequestOptions
-  ): Promise<ArchiveCreationOutput> {
-    return this.send<ArchiveCreationOutput>(
-      "POST",
-      PATHS.multipartUpload,
-      { accountId: p.accountId, vaultName: p.vaultName, uploadId: p.uploadId },
-      { ...(o ?? {}), body: p.body }
-    );
-  }
-
-  /** Lists the parts uploaded in a multipart upload. */
-  listParts(
-    p: UploadScoped & { marker?: string; limit?: string | number },
-    o?: RequestOptions
-  ): Promise<ListPartsOutput> {
-    return this.send<ListPartsOutput>(
-      "GET",
-      PATHS.multipartUpload,
-      { accountId: p.accountId, vaultName: p.vaultName, uploadId: p.uploadId },
-      { ...(o ?? {}), query: { marker: p.marker, limit: p.limit } }
-    );
-  }
-
-  /** Uploads one part of an archive. */
-  uploadMultipartPart(
-    p: UploadScoped & { body: unknown },
-    o?: RequestOptions
-  ): Promise<UploadMultipartPartOutput> {
-    return this.send<UploadMultipartPartOutput>(
-      "PUT",
-      PATHS.multipartUpload,
-      { accountId: p.accountId, vaultName: p.vaultName, uploadId: p.uploadId },
-      { ...(o ?? {}), body: p.body }
-    );
-  }
-
-  /** Aborts the vault locking process. */
-  abortVaultLock(p: VaultScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.lockPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Retrieves the vault lock policy and its state. */
-  getVaultLock(p: VaultScoped, o?: RequestOptions): Promise<GetVaultLockOutput> {
-    return this.send<GetVaultLockOutput>(
-      "GET",
-      PATHS.lockPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Initiates the vault locking process and returns a lock ID. */
-  initiateVaultLock(
-    p: VaultScoped & { policy?: { Policy?: string } },
-    o?: RequestOptions
-  ): Promise<InitiateVaultLockOutput> {
-    return this.send<InitiateVaultLockOutput>(
-      "POST",
-      PATHS.lockPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { policy: p.policy } }
-    );
-  }
-
-  /** Adds tags to a vault. */
-  addTagsToVault(p: VaultScoped & { Tags: TagMap }, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "POST",
-      PATHS.tagsAdd,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { Tags: p.Tags } }
-    );
-  }
-
-  /** Completes the vault locking process with the given lock ID. */
-  completeVaultLock(p: LockScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "POST",
-      PATHS.lockPolicyLockId,
-      { accountId: p.accountId, vaultName: p.vaultName, lockId: p.lockId },
-      o
-    );
-  }
-
-  /** Creates a vault. */
-  createVault(p: VaultScoped, o?: RequestOptions): Promise<CreateVaultOutput> {
-    return this.send<CreateVaultOutput>(
-      "PUT",
-      PATHS.vault,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Deletes an empty vault. */
-  deleteVault(p: VaultScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.vault,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Returns metadata about a vault. */
-  describeVault(p: VaultScoped, o?: RequestOptions): Promise<DescribeVaultOutput> {
-    return this.send<DescribeVaultOutput>(
-      "GET",
-      PATHS.vault,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Deletes an archive from a vault. */
-  deleteArchive(p: ArchiveScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.archive,
-      { accountId: p.accountId, vaultName: p.vaultName, archiveId: p.archiveId },
-      o
-    );
-  }
-
-  /** Deletes the access policy of a vault. */
-  deleteVaultAccessPolicy(p: VaultScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.accessPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Retrieves the access policy of a vault. */
-  getVaultAccessPolicy(p: VaultScoped, o?: RequestOptions): Promise<GetVaultAccessPolicyOutput> {
-    return this.send<GetVaultAccessPolicyOutput>(
-      "GET",
-      PATHS.accessPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Configures the access policy of a vault. */
-  setVaultAccessPolicy(
-    p: VaultScoped & { policy?: { Policy?: string } },
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.send<void>(
-      "PUT",
-      PATHS.accessPolicy,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { policy: p.policy } }
-    );
-  }
-
-  /** Deletes the notification configuration of a vault. */
-  deleteVaultNotifications(p: VaultScoped, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      PATHS.notifications,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Retrieves the notification configuration of a vault. */
-  getVaultNotifications(p: VaultScoped, o?: RequestOptions): Promise<GetVaultNotificationsOutput> {
-    return this.send<GetVaultNotificationsOutput>(
-      "GET",
-      PATHS.notifications,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
-
-  /** Configures notifications for a vault. */
-  setVaultNotifications(
-    p: VaultScoped & { vaultNotificationConfig?: { SNSTopic?: string; Events?: string[] } },
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.send<void>(
-      "PUT",
-      PATHS.notifications,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { vaultNotificationConfig: p.vaultNotificationConfig } }
-    );
-  }
-
-  /** Returns information about a previously initiated job. */
-  describeJob(p: JobScoped, o?: RequestOptions): Promise<GlacierJobDescription> {
-    return this.send<GlacierJobDescription>(
-      "GET",
-      PATHS.job,
-      { accountId: p.accountId, vaultName: p.vaultName, jobId: p.jobId },
-      o
-    );
-  }
-
-  /** Returns the current data retrieval policy of the account. */
-  getDataRetrievalPolicy(p: AccountScoped, o?: RequestOptions): Promise<GetDataRetrievalPolicyOutput> {
-    return this.send<GetDataRetrievalPolicyOutput>(
-      "GET",
-      PATHS.dataRetrieval,
-      { accountId: p.accountId },
-      o
-    );
-  }
-
-  /** Sets the data retrieval policy of the account. */
-  setDataRetrievalPolicy(
-    p: AccountScoped & { Policy?: { Rules?: Array<{ Strategy?: string; BytesPerHour?: number }> } },
-    o?: RequestOptions
-  ): Promise<void> {
-    return this.send<void>(
-      "PUT",
-      PATHS.dataRetrieval,
-      { accountId: p.accountId },
-      { ...(o ?? {}), body: { Policy: p.Policy } }
-    );
-  }
-
-  /** Downloads the output of a job, optionally a byte range. */
-  getJobOutput(
-    p: JobScoped & { range?: string },
-    o?: RequestOptions
-  ): Promise<GetJobOutputOutput> {
-    const headers: Record<string, string> = { ...(o?.headers ?? {}) };
-    if (p.range !== undefined) {
-      headers["Range"] = p.range;
-    }
-    return this.send<GetJobOutputOutput>(
-      "GET",
-      PATHS.jobOutput,
-      { accountId: p.accountId, vaultName: p.vaultName, jobId: p.jobId },
-      { ...(o ?? {}), headers }
-    );
-  }
-
-  /** Initiates an archive retrieval, inventory retrieval or select job. */
-  initiateJob(
-    p: VaultScoped & { jobParameters?: JsonObject },
-    o?: RequestOptions
-  ): Promise<InitiateJobOutput> {
-    return this.send<InitiateJobOutput>(
-      "POST",
-      PATHS.jobs,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { jobParameters: p.jobParameters } }
-    );
-  }
-
-  /** Lists jobs for a vault. */
-  listJobs(
-    p: VaultScoped & {
-      limit?: string | number;
-      marker?: string;
-      statuscode?: string;
-      completed?: string | boolean;
-    },
-    o?: RequestOptions
-  ): Promise<ListJobsOutput> {
-    return this.send<ListJobsOutput>(
-      "GET",
-      PATHS.jobs,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      {
-        ...(o ?? {}),
-        query: {
-          limit: p.limit,
-          marker: p.marker,
-          statuscode: p.statuscode,
-          completed: p.completed,
-        },
-      }
-    );
-  }
-
-  /** Initiates a multipart upload and returns its ID. */
+/** Endpoint methods generated from the operation table. */
+export interface GlacierClient {
+  abortMultipartUpload(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  completeMultipartUpload(p: MethodArgs, o?: RequestOptions): Promise<ArchiveCreationOutput>;
+  listParts(p: MethodArgs, o?: RequestOptions): Promise<ListPartsOutput>;
+  uploadMultipartPart(p: MethodArgs, o?: RequestOptions): Promise<UploadMultipartPartOutput>;
+  abortVaultLock(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  getVaultLock(p: MethodArgs, o?: RequestOptions): Promise<GetVaultLockOutput>;
+  initiateVaultLock(p: MethodArgs, o?: RequestOptions): Promise<InitiateVaultLockOutput>;
+  addTagsToVault(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  completeVaultLock(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  createVault(p: MethodArgs, o?: RequestOptions): Promise<CreateVaultOutput>;
+  deleteVault(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  describeVault(p: MethodArgs, o?: RequestOptions): Promise<DescribeVaultOutput>;
+  deleteArchive(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  deleteVaultAccessPolicy(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  getVaultAccessPolicy(p: MethodArgs, o?: RequestOptions): Promise<GetVaultAccessPolicyOutput>;
+  setVaultAccessPolicy(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  deleteVaultNotifications(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  getVaultNotifications(p: MethodArgs, o?: RequestOptions): Promise<GetVaultNotificationsOutput>;
+  setVaultNotifications(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  describeJob(p: MethodArgs, o?: RequestOptions): Promise<GlacierJobDescription>;
+  getDataRetrievalPolicy(p: MethodArgs, o?: RequestOptions): Promise<GetDataRetrievalPolicyOutput>;
+  setDataRetrievalPolicy(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  getJobOutput(p: MethodArgs, o?: RequestOptions): Promise<GetJobOutputOutput>;
+  initiateJob(p: MethodArgs, o?: RequestOptions): Promise<InitiateJobOutput>;
+  listJobs(p: MethodArgs, o?: RequestOptions): Promise<ListJobsOutput>;
   initiateMultipartUpload(
-    p: VaultScoped & { partSize?: string | number; archiveDescription?: string },
+    p: MethodArgs,
     o?: RequestOptions
-  ): Promise<InitiateMultipartUploadOutput> {
-    const headers: Record<string, string> = { ...(o?.headers ?? {}) };
-    if (p.partSize !== undefined) {
-      headers["x-amz-part-size"] = String(p.partSize);
-    }
-    if (p.archiveDescription !== undefined) {
-      headers["x-amz-archive-description"] = p.archiveDescription;
-    }
-    return this.send<InitiateMultipartUploadOutput>(
-      "POST",
-      PATHS.multipartUploads,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), headers }
-    );
-  }
-
-  /** Lists in-progress multipart uploads for a vault. */
-  listMultipartUploads(
-    p: VaultScoped & { marker?: string; limit?: string | number },
+  ): Promise<InitiateMultipartUploadOutput>;
+  listMultipartUploads(p: MethodArgs, o?: RequestOptions): Promise<ListMultipartUploadsOutput>;
+  listProvisionedCapacity(
+    p: MethodArgs,
     o?: RequestOptions
-  ): Promise<ListMultipartUploadsOutput> {
-    return this.send<ListMultipartUploadsOutput>(
-      "GET",
-      PATHS.multipartUploads,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), query: { marker: p.marker, limit: p.limit } }
-    );
-  }
-
-  /** Lists the provisioned capacity units of the account. */
-  listProvisionedCapacity(p: AccountScoped, o?: RequestOptions): Promise<ListProvisionedCapacityOutput> {
-    return this.send<ListProvisionedCapacityOutput>(
-      "GET",
-      PATHS.provisionedCapacity,
-      { accountId: p.accountId },
-      o
-    );
-  }
-
-  /** Purchases a provisioned capacity unit for the account. */
+  ): Promise<ListProvisionedCapacityOutput>;
   purchaseProvisionedCapacity(
-    p: AccountScoped,
+    p: MethodArgs,
     o?: RequestOptions
-  ): Promise<PurchaseProvisionedCapacityOutput> {
-    return this.send<PurchaseProvisionedCapacityOutput>(
-      "POST",
-      PATHS.provisionedCapacity,
-      { accountId: p.accountId },
-      o
-    );
-  }
+  ): Promise<PurchaseProvisionedCapacityOutput>;
+  listTagsForVault(p: MethodArgs, o?: RequestOptions): Promise<ListTagsForVaultOutput>;
+  listVaults(p: MethodArgs, o?: RequestOptions): Promise<ListVaultsOutput>;
+  removeTagsFromVault(p: MethodArgs, o?: RequestOptions): Promise<void>;
+  uploadArchive(p: MethodArgs, o?: RequestOptions): Promise<ArchiveCreationOutput>;
+}
 
-  /** Lists the tags attached to a vault. */
-  listTagsForVault(p: VaultScoped, o?: RequestOptions): Promise<ListTagsForVaultOutput> {
-    return this.send<ListTagsForVaultOutput>(
-      "GET",
-      PATHS.tags,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      o
-    );
-  }
+const PATH_KEYS = ["accountId", "vaultName", "uploadId", "archiveId", "jobId", "lockId"] as const;
+const QUERY_KEYS = ["marker", "limit", "statuscode", "completed"] as const;
+const HEADER_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ["range", "Range"],
+  ["partSize", "x-amz-part-size"],
+  ["archiveDescription", "x-amz-archive-description"],
+  ["treeHash", "x-amz-sha256-tree-hash"],
+];
+/** Body fields sent verbatim under their own key. */
+const BODY_KEYS = [
+  "Tags",
+  "TagKeys",
+  "policy",
+  "Policy",
+  "vaultNotificationConfig",
+  "jobParameters",
+] as const;
 
-  /** Lists the vaults owned by the account. */
-  listVaults(
-    p: AccountScoped & { marker?: string; limit?: string | number },
+type Callable = (p: MethodArgs, o?: RequestOptions) => Promise<unknown>;
+
+const methods = GlacierClient.prototype as unknown as Record<string, Callable>;
+
+for (const row of TABLE) {
+  const [method, resource, operationId] = row.split(" ");
+  const template: string = PATHS[resource as PathName];
+  const id = operationId ?? "";
+  methods[id.charAt(0).toLowerCase() + id.slice(1)] = function endpoint(
+    this: GlacierClient,
+    p: MethodArgs,
     o?: RequestOptions
-  ): Promise<ListVaultsOutput> {
-    return this.send<ListVaultsOutput>(
-      "GET",
-      PATHS.vaults,
-      { accountId: p.accountId },
-      { ...(o ?? {}), query: { marker: p.marker, limit: p.limit } }
-    );
-  }
-
-  /** Removes one or more tags from a vault. */
-  removeTagsFromVault(p: VaultScoped & { TagKeys?: string[] }, o?: RequestOptions): Promise<void> {
-    return this.send<void>(
-      "POST",
-      PATHS.tagsRemove,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), body: { TagKeys: p.TagKeys } }
-    );
-  }
-
-  /** Uploads an archive to a vault. */
-  uploadArchive(
-    p: VaultScoped & { body: unknown; archiveDescription?: string; treeHash?: string },
-    o?: RequestOptions
-  ): Promise<ArchiveCreationOutput> {
+  ): Promise<unknown> {
+    const pathParams: Record<string, string> = {};
+    for (const key of PATH_KEYS) {
+      const value = p[key];
+      if (value !== undefined) {
+        pathParams[key] = value;
+      }
+    }
+    const query: QueryParams = {};
+    for (const key of QUERY_KEYS) {
+      const value = p[key];
+      if (value !== undefined) {
+        query[key] = value;
+      }
+    }
     const headers: Record<string, string> = { ...(o?.headers ?? {}) };
-    if (p.archiveDescription !== undefined) {
-      headers["x-amz-archive-description"] = p.archiveDescription;
+    for (const [key, header] of HEADER_KEYS) {
+      const value = p[key as "range"];
+      if (value !== undefined) {
+        headers[header] = String(value);
+      }
     }
-    if (p.treeHash !== undefined) {
-      headers["x-amz-sha256-tree-hash"] = p.treeHash;
+    let body: JsonObject | undefined;
+    for (const key of BODY_KEYS) {
+      const value = p[key];
+      if (value !== undefined) {
+        body = { ...body, [key]: value };
+      }
     }
-    return this.send<ArchiveCreationOutput>(
-      "POST",
-      PATHS.archives,
-      { accountId: p.accountId, vaultName: p.vaultName },
-      { ...(o ?? {}), headers, body: p.body }
-    );
-  }
+    return this.send(method ?? "GET", template, pathParams, {
+      ...(o ?? {}),
+      query,
+      headers,
+      body: p.body === undefined ? body : p.body,
+    });
+  };
 }
 
 /** Creates a client with the given configuration. */
