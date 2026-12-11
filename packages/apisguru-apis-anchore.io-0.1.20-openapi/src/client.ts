@@ -7,7 +7,20 @@
  * Every operation is declared exactly once, in the {@link ROUTES} table, and
  * the typed methods dispatch through that table by index. That keeps each path
  * string in the minified bundle a single time instead of once per method.
+ *
+ * All untrusted values (path parameters, query keys/values, header names/values,
+ * JSON bodies) are validated by `./security` before they reach the network.
  */
+import {
+  assertMaxDepth,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+  substitutePathParams,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -223,21 +236,6 @@ function abortError(): Error {
   return error;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: string | number | boolean): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 /**
  * Parse a `Retry-After` header, which is either delta-seconds or an HTTP date.
  * Returns milliseconds, or `null` when the header is absent or unparseable.
@@ -311,36 +309,35 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a path template, substituting path and query params. */
+  /**
+   * Build a same-origin URL for a path template, substituting path and query
+   * params. Path segments and query keys/values are validated first, and the
+   * final origin is compared with the configured base origin (SSRF guard).
+   */
   buildUrl(pathTemplate: string, pathParams?: PathParams, query?: Record<string, QueryValue>): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams?.[key];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return sanitizePathParam(value);
-    });
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Credentials in the base URL are rejected");
+    }
+    const resolved = substitutePathParams(pathTemplate, pathParams);
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host || url.protocol !== base.protocol) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null) continue;
+      const safeKey = sanitizeQueryKey(key);
       if (Array.isArray(value)) {
         if (value.length === 0) continue;
-        url.searchParams.set(
-          key,
-          value.map((entry) => String(entry)).join(",")
-        );
+        url.searchParams.set(safeKey, sanitizeQueryValue(value.map((entry) => String(entry)).join(",")));
         continue;
       }
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(safeKey, sanitizeQueryValue(String(value)));
     }
     return url;
   }
@@ -348,6 +345,10 @@ export class OrchidClient {
   /** Low-level request helper used by every typed method. */
   async request<T>(method: string, pathTemplate: string, params: RequestParams = {}): Promise<T> {
     const url = this.buildUrl(pathTemplate, params.pathParams, params.query);
+    if (params.body !== undefined) {
+      assertMaxDepth(params.body);
+      sanitizeJsonValue(params.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -361,10 +362,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(params.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.token) headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.token}`));
         else if (this.basicAuth) headers.set("Authorization", this.basicAuth);
@@ -376,7 +377,7 @@ export class OrchidClient {
           headers.set("Content-Type", params.contentType ?? "application/json");
           body = JSON.stringify(params.body);
         } else if (body !== undefined && params.contentType) {
-          headers.set("Content-Type", params.contentType);
+          headers.set("Content-Type", sanitizeHeaderValue(params.contentType));
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -393,7 +394,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${redactSecrets(pathTemplate)}`,
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -416,7 +421,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(`Request failed: ${method} ${redactSecrets(pathTemplate)}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {

@@ -6,8 +6,12 @@
  * call and races the rotation endpoint against itself. {@link OAuthTokenManager}
  * collapses all concurrent refreshes into one in-flight promise and lets every
  * waiter observe the same result.
+ *
+ * Failures are scrubbed with {@link redactSecrets} before they are re-thrown, so
+ * a rotation error can never echo the credential it was rotating.
  */
 import type { FetchLike } from "./client";
+import { redactSecrets, sanitizeHeaderValue } from "./security";
 
 /** Source of the current token and the callback that rotates it. */
 export interface TokenSource {
@@ -22,6 +26,20 @@ function delay(ms: number): Promise<true> {
   return new Promise((resolve) => {
     setTimeout(() => resolve(true), ms);
   });
+}
+
+/** Copy an error while removing credential material from its message. */
+function scrub(error: unknown): unknown {
+  if (!(error instanceof Error)) {
+    return error;
+  }
+  const message = redactSecrets(error.message);
+  if (message === error.message) {
+    return error;
+  }
+  const clean = new Error(message);
+  clean.name = error.name;
+  return clean;
 }
 
 /**
@@ -74,9 +92,13 @@ export class OAuthTokenManager {
     }
     this.attempts += 1;
     const pending = (async (): Promise<string> => {
-      const token = await this.source.refreshToken();
-      this.token = token;
-      return token;
+      try {
+        const token = await this.source.refreshToken();
+        this.token = token;
+        return token;
+      } catch (error) {
+        throw scrub(error);
+      }
     })();
     this.pending = pending;
     const clear = (): void => {
@@ -105,7 +127,7 @@ export class OAuthTokenManager {
 function withAuthorization(init: RequestInit | undefined, token: string | undefined): RequestInit {
   const headers = new Headers(init?.headers);
   if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+    headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
   }
   headers.set("Accept", "application/json");
   const next: RequestInit = { ...init, headers };
@@ -124,7 +146,12 @@ export function createOAuthFetch(manager: OAuthTokenManager, inner: FetchLike = 
     if (response.status !== 401) {
       return response;
     }
-    const refreshed = await manager.refreshIfStale(token);
+    let refreshed: string;
+    try {
+      refreshed = await manager.refreshIfStale(token);
+    } catch (error) {
+      throw scrub(error);
+    }
     return inner(input, withAuthorization(init, refreshed));
   };
 }

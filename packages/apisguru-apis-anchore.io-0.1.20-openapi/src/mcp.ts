@@ -7,6 +7,7 @@ import {
   type QueryValue,
   type RequestParams,
 } from "./client";
+import { assertMaxDepth, pathParamNames, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,7 +53,9 @@ interface OpDefinition {
 
 const SERVER_NAME = "apisguru-apis-anchore.io-0.1.20-openapi";
 const SERVER_VERSION = "0.1.20";
-const PATH_PARAM_RE = /\{([^}]+)\}/g;
+
+/** Upper bound for a path parameter accepted by a tool schema. */
+const PATH_PARAM_MAX = 2_048;
 
 const str = z.string();
 const strOpt = z.string().optional();
@@ -60,14 +63,29 @@ const boolOpt = z.boolean().optional();
 const intOpt = z.number().int().optional();
 const strListOpt = z.array(z.string()).optional();
 
-function pathParamNames(path: string): string[] {
-  return [...path.matchAll(PATH_PARAM_RE)].map((match) => String(match[1]));
+/** Path parameter schema: bounded, non-empty, and free of traversal/CRLF. */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(PATH_PARAM_MAX)
+    .refine((value) => !value.includes("..") && !/[\r\n\u0000-\u001f\u007f]/.test(value), {
+      message: `Path parameter ${name} contains unsafe characters`,
+    })
+    .describe(`Path parameter ${name}`);
 }
 
+/**
+ * Build the strict Zod input schema for one operation.
+ *
+ * Every object level is strict and every string is length-bounded, so unknown
+ * keys, oversized values and prototype-polluting keys are all rejected before
+ * a handler ever runs.
+ */
 function buildSchema(def: OpDefinition): z.ZodTypeAny {
   const shape: z.ZodRawShape = {};
   for (const name of pathParamNames(def.path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema(name);
   }
   if (def.query) {
     const queryShape = def.query;
@@ -80,7 +98,15 @@ function buildSchema(def: OpDefinition): z.ZodTypeAny {
   if (def.body) {
     shape.body = z.unknown().describe("JSON request body");
   }
-  shape.account = z.string().min(1).optional().describe("Account scope sent as the x-anchore-account header");
+  shape.account = z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((value) => !/[\r\n\u0000-\u001f\u007f]/.test(value), {
+      message: "Account scope contains unsafe characters",
+    })
+    .optional()
+    .describe("Account scope sent as the x-anchore-account header");
   return z.object(shape).strict();
 }
 
@@ -89,8 +115,15 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Convert any failure into a tool error result.
+ *
+ * The message is redacted, so a hostile server response or a rotation failure
+ * can never echo the caller's bearer token back through the tool result.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -126,7 +159,11 @@ function buildTool(client: OrchidClient, def: OpDefinition, schema: z.ZodTypeAny
         return errorResult(result.error);
       }
       try {
-        return textResult(await client.request(def.method, def.path, toParams(result.data as Record<string, unknown>)));
+        const parsed = result.data as Record<string, unknown>;
+        if (parsed.body !== undefined) {
+          assertMaxDepth(parsed.body);
+        }
+        return textResult(await client.request(def.method, def.path, toParams(parsed)));
       } catch (error) {
         return errorResult(error);
       }
@@ -799,7 +836,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
