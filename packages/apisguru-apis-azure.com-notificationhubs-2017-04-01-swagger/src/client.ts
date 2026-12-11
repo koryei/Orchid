@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-notificationhubs-2017-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of a table; the typed methods are bound from the
+ * table, so there is no per-endpoint boilerplate at runtime.
  */
 
 import { abortError, isAborted } from "./abort";
@@ -25,57 +27,59 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const NS_BASE =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NotificationHubs/namespaces";
+const PROVIDER = "/providers/Microsoft.NotificationHubs";
+const SCOPED = "/subscriptions/{subscriptionId}";
+const NS_BASE = `${SCOPED}/resourceGroups/{resourceGroupName}${PROVIDER}/namespaces`;
 const NS_ONE = `${NS_BASE}/{namespaceName}`;
 const NS_RULE = `${NS_ONE}/AuthorizationRules/{authorizationRuleName}`;
 const HUB_BASE = `${NS_ONE}/notificationHubs`;
 const HUB_ONE = `${HUB_BASE}/{notificationHubName}`;
 const HUB_RULE = `${HUB_ONE}/AuthorizationRules/{authorizationRuleName}`;
+const RULES = "/AuthorizationRules";
+
+/** Row layout: `[method, path, operationId]`. */
+type Row = readonly [string, string, string];
+
+const TABLE: readonly Row[] = [
+  ["GET", `${PROVIDER}/operations`, "Operations_List"],
+  ["POST", `${SCOPED}${PROVIDER}/checkNamespaceAvailability`, "Namespaces_CheckAvailability"],
+  ["GET", `${SCOPED}${PROVIDER}/namespaces`, "Namespaces_ListAll"],
+  ["GET", NS_BASE, "Namespaces_List"],
+  ["DELETE", NS_ONE, "Namespaces_Delete"],
+  ["GET", NS_ONE, "Namespaces_Get"],
+  ["PATCH", NS_ONE, "Namespaces_Patch"],
+  ["PUT", NS_ONE, "Namespaces_CreateOrUpdate"],
+  ["GET", `${NS_ONE}${RULES}`, "Namespaces_ListAuthorizationRules"],
+  ["DELETE", NS_RULE, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", NS_RULE, "Namespaces_GetAuthorizationRule"],
+  ["PUT", NS_RULE, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${NS_RULE}/listKeys`, "Namespaces_ListKeys"],
+  ["POST", `${NS_RULE}/regenerateKeys`, "Namespaces_RegenerateKeys"],
+  ["POST", `${NS_ONE}/checkNotificationHubAvailability`, "NotificationHubs_CheckNotificationHubAvailability"],
+  ["GET", HUB_BASE, "NotificationHubs_List"],
+  ["DELETE", HUB_ONE, "NotificationHubs_Delete"],
+  ["GET", HUB_ONE, "NotificationHubs_Get"],
+  ["PATCH", HUB_ONE, "NotificationHubs_Patch"],
+  ["PUT", HUB_ONE, "NotificationHubs_CreateOrUpdate"],
+  ["GET", `${HUB_ONE}${RULES}`, "NotificationHubs_ListAuthorizationRules"],
+  ["DELETE", HUB_RULE, "NotificationHubs_DeleteAuthorizationRule"],
+  ["GET", HUB_RULE, "NotificationHubs_GetAuthorizationRule"],
+  ["PUT", HUB_RULE, "NotificationHubs_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${HUB_RULE}/listKeys`, "NotificationHubs_ListKeys"],
+  ["POST", `${HUB_RULE}/regenerateKeys`, "NotificationHubs_RegenerateKeys"],
+  ["POST", `${HUB_ONE}/debugsend`, "NotificationHubs_DebugSend"],
+  ["POST", `${HUB_ONE}/pnsCredentials`, "NotificationHubs_GetPnsCredentials"],
+];
+
+/** Indices of the operations that carry a JSON request body. */
+const BODY_OPS: ReadonlySet<number> = new Set([1, 6, 7, 11, 13, 14, 18, 19, 23, 25, 26]);
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.NotificationHubs/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.NotificationHubs/checkNamespaceAvailability",
-    operationId: "Namespaces_CheckAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.NotificationHubs/namespaces",
-    operationId: "Namespaces_ListAll",
-  },
-  { method: "GET", path: NS_BASE, operationId: "Namespaces_List" },
-  { method: "DELETE", path: NS_ONE, operationId: "Namespaces_Delete" },
-  { method: "GET", path: NS_ONE, operationId: "Namespaces_Get" },
-  { method: "PATCH", path: NS_ONE, operationId: "Namespaces_Patch" },
-  { method: "PUT", path: NS_ONE, operationId: "Namespaces_CreateOrUpdate" },
-  { method: "GET", path: `${NS_ONE}/AuthorizationRules`, operationId: "Namespaces_ListAuthorizationRules" },
-  { method: "DELETE", path: NS_RULE, operationId: "Namespaces_DeleteAuthorizationRule" },
-  { method: "GET", path: NS_RULE, operationId: "Namespaces_GetAuthorizationRule" },
-  { method: "PUT", path: NS_RULE, operationId: "Namespaces_CreateOrUpdateAuthorizationRule" },
-  { method: "POST", path: `${NS_RULE}/listKeys`, operationId: "Namespaces_ListKeys" },
-  { method: "POST", path: `${NS_RULE}/regenerateKeys`, operationId: "Namespaces_RegenerateKeys" },
-  {
-    method: "POST",
-    path: `${NS_ONE}/checkNotificationHubAvailability`,
-    operationId: "NotificationHubs_CheckNotificationHubAvailability",
-  },
-  { method: "GET", path: HUB_BASE, operationId: "NotificationHubs_List" },
-  { method: "DELETE", path: HUB_ONE, operationId: "NotificationHubs_Delete" },
-  { method: "GET", path: HUB_ONE, operationId: "NotificationHubs_Get" },
-  { method: "PATCH", path: HUB_ONE, operationId: "NotificationHubs_Patch" },
-  { method: "PUT", path: HUB_ONE, operationId: "NotificationHubs_CreateOrUpdate" },
-  { method: "GET", path: `${HUB_ONE}/AuthorizationRules`, operationId: "NotificationHubs_ListAuthorizationRules" },
-  { method: "DELETE", path: HUB_RULE, operationId: "NotificationHubs_DeleteAuthorizationRule" },
-  { method: "GET", path: HUB_RULE, operationId: "NotificationHubs_GetAuthorizationRule" },
-  { method: "PUT", path: HUB_RULE, operationId: "NotificationHubs_CreateOrUpdateAuthorizationRule" },
-  { method: "POST", path: `${HUB_RULE}/listKeys`, operationId: "NotificationHubs_ListKeys" },
-  { method: "POST", path: `${HUB_RULE}/regenerateKeys`, operationId: "NotificationHubs_RegenerateKeys" },
-  { method: "POST", path: `${HUB_ONE}/debugsend`, operationId: "NotificationHubs_DebugSend" },
-  { method: "POST", path: `${HUB_ONE}/pnsCredentials`, operationId: "NotificationHubs_GetPnsCredentials" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -358,6 +362,122 @@ export interface NotificationHubRuleOptions extends NotificationHubOptions {
   authorizationRuleName: string;
 }
 
+/** Path parameters of any operation, resolved against the endpoint table. */
+export type PathParams = SubscriptionOptions &
+  Partial<Omit<NotificationHubRuleOptions, keyof SubscriptionOptions>>;
+
+/** Typed operation surface of {@link OrchidClient} (100% OpenAPI parity). */
+export interface OrchidClient {
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  namespacesCheckAvailability(
+    body: CheckAvailabilityParameters,
+    params?: SubscriptionOptions,
+    options?: RequestOptions
+  ): Promise<CheckAvailabilityResult>;
+  namespacesListAll(
+    params?: SubscriptionOptions,
+    options?: RequestOptions
+  ): Promise<NamespaceListResult>;
+  namespacesList(params: ResourceGroupOptions, options?: RequestOptions): Promise<NamespaceListResult>;
+  namespacesDelete(params: NamespaceOptions, options?: RequestOptions): Promise<void>;
+  namespacesGet(params: NamespaceOptions, options?: RequestOptions): Promise<NamespaceResource>;
+  namespacesPatch(
+    body: NamespacePatchParameters,
+    params: NamespaceOptions,
+    options?: RequestOptions
+  ): Promise<NamespaceResource>;
+  namespacesCreateOrUpdate(
+    body: NamespaceCreateOrUpdateParameters,
+    params: NamespaceOptions,
+    options?: RequestOptions
+  ): Promise<NamespaceResource>;
+  namespacesListAuthorizationRules(
+    params: NamespaceOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleListResult>;
+  namespacesDeleteAuthorizationRule(
+    params: NamespaceRuleOptions,
+    options?: RequestOptions
+  ): Promise<void>;
+  namespacesGetAuthorizationRule(
+    params: NamespaceRuleOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleResource>;
+  namespacesCreateOrUpdateAuthorizationRule(
+    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+    params: NamespaceRuleOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleResource>;
+  namespacesListKeys(
+    params: NamespaceRuleOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleListResult>;
+  namespacesRegenerateKeys(
+    body: PolicykeyResource,
+    params: NamespaceRuleOptions,
+    options?: RequestOptions
+  ): Promise<ResourceListKeys>;
+  notificationHubsCheckNotificationHubAvailability(
+    body: CheckAvailabilityParameters,
+    params: NamespaceOptions,
+    options?: RequestOptions
+  ): Promise<CheckAvailabilityResult>;
+  notificationHubsList(
+    params: NamespaceOptions,
+    options?: RequestOptions
+  ): Promise<NotificationHubListResult>;
+  notificationHubsDelete(params: NotificationHubOptions, options?: RequestOptions): Promise<void>;
+  notificationHubsGet(
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<NotificationHubResource>;
+  notificationHubsPatch(
+    body: NotificationHubPatchParameters,
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<NotificationHubResource>;
+  notificationHubsCreateOrUpdate(
+    body: NotificationHubCreateOrUpdateParameters,
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<NotificationHubResource>;
+  notificationHubsListAuthorizationRules(
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleListResult>;
+  notificationHubsDeleteAuthorizationRule(
+    params: NotificationHubRuleOptions,
+    options?: RequestOptions
+  ): Promise<void>;
+  notificationHubsGetAuthorizationRule(
+    params: NotificationHubRuleOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleResource>;
+  notificationHubsCreateOrUpdateAuthorizationRule(
+    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
+    params: NotificationHubRuleOptions,
+    options?: RequestOptions
+  ): Promise<SharedAccessAuthorizationRuleResource>;
+  notificationHubsListKeys(
+    params: NotificationHubRuleOptions,
+    options?: RequestOptions
+  ): Promise<ResourceListKeys>;
+  notificationHubsRegenerateKeys(
+    body: PolicykeyResource,
+    params: NotificationHubRuleOptions,
+    options?: RequestOptions
+  ): Promise<ResourceListKeys>;
+  notificationHubsDebugSend(
+    body: DebugSendParameters,
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<DebugSendResponse>;
+  notificationHubsGetPnsCredentials(
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<PnsCredentialsResource>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -371,11 +491,8 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_DETAIL_CHARS = 240;
-const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -402,23 +519,20 @@ function describeFailure(body: unknown): string {
   if (body === null || body === undefined) {
     return "";
   }
-  if (typeof body === "string") {
-    return body.slice(0, MAX_DETAIL_CHARS);
+  if (typeof body !== "object") {
+    return String(body).slice(0, MAX_DETAIL_CHARS);
   }
-  if (typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    const parts: string[] = [];
-    for (const key of ["code", "message", "error", "primaryKey", "connectionString"]) {
-      const value = record[key];
-      if (typeof value === "string" && value.length > 0) {
-        parts.push(`${key}: ${value}`);
-      } else if (value !== undefined && value !== null && typeof value === "object") {
-        parts.push(`${key}: ${JSON.stringify(value)}`);
-      }
+  const record = body as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of ["code", "message", "error", "primaryKey", "connectionString"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.length > 0) {
+      parts.push(`${key}: ${value}`);
+    } else if (value !== undefined && value !== null && typeof value === "object") {
+      parts.push(`${key}: ${JSON.stringify(value)}`);
     }
-    return parts.join(" | ").slice(0, MAX_DETAIL_CHARS);
   }
-  return String(body).slice(0, MAX_DETAIL_CHARS);
+  return parts.join(" | ").slice(0, MAX_DETAIL_CHARS);
 }
 
 /**
@@ -431,28 +545,28 @@ function describeFailure(body: unknown): string {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly subscriptionId: string | undefined;
-  private readonly accessToken: string | undefined;
-  private readonly tokenCache: TokenCache | null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxPayloadChars: number;
-  private readonly fetchFn: FetchLike;
+  private readonly sub: string | undefined;
+  private readonly tok: string | undefined;
+  private readonly cache: TokenCache | null;
+  private readonly hdrs: Readonly<Record<string, string>>;
+  private readonly ms: number;
+  private readonly tries: number;
+  private readonly delay: number;
+  private readonly budget: number;
+  private readonly fx: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.subscriptionId = options.subscriptionId;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.tokenCache = options.tokenProvider ? new TokenCache(options.tokenProvider) : null;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxPayloadChars = options.maxPayloadChars ?? 1_000_000;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.sub = options.subscriptionId;
+    this.apiVersion = options.apiVersion ?? "2017-04-01";
+    this.tok = options.accessToken;
+    this.cache = options.tokenProvider ? new TokenCache(options.tokenProvider) : null;
+    this.hdrs = options.headers ?? {};
+    this.ms = options.timeoutMs ?? 15_000;
+    this.tries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.budget = options.maxPayloadChars ?? 1_000_000;
+    this.fx = options.fetch ?? globalThis.fetch;
   }
 
   /**
@@ -466,7 +580,7 @@ export class OrchidClient {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.startsWith("//")) {
-      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+      throw new SecurityError("URL origin mismatch");
     }
     for (const segment of relative.split("/")) {
       let decoded: string;
@@ -476,7 +590,7 @@ export class OrchidClient {
         throw new SecurityError("Malformed percent-encoding in request path");
       }
       if (decoded === "." || decoded === "..") {
-        throw new SecurityError("Path traversal is not allowed in request path");
+        throw new SecurityError("Path traversal is not allowed");
       }
     }
     const url = new URL(`${base}${relative}`);
@@ -484,11 +598,10 @@ export class OrchidClient {
       throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.username !== "" || url.password !== "") {
-      throw new SecurityError("Credentials in the URL are not allowed (SSRF blocked)");
+      throw new SecurityError("Credentials in the URL are not allowed");
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== new URL(base).origin) {
+      throw new SecurityError("URL origin mismatch");
     }
     for (const [key, value] of Object.entries(search ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -498,478 +611,71 @@ export class OrchidClient {
     return url;
   }
 
-  /** Resolve `{subscriptionId}` from the argument, the client option or throw. */
-  private subscription(value?: string): string {
-    const resolved = value ?? this.subscriptionId;
-    if (!resolved) {
-      throw new Error("subscriptionId is required (pass it to the client or the call)");
+  /** Fill every `{placeholder}` of a table path from the call parameters. */
+  private resolvePath(template: string, params: PathParams): string {
+    return template.replace(/\{(\w+)\}/g, (_match: string, name: string) => {
+      const value = params[name as keyof PathParams];
+      if (name === "subscriptionId") {
+        const sub = value ?? this.sub;
+        if (!sub) {
+          throw new Error("subscriptionId is required");
+        }
+        return encodePathSegment(name, sub);
+      }
+      if (typeof value !== "string" || value.length === 0) {
+        throw new Error(`Missing path parameter "${name}"`);
+      }
+      return encodePathSegment(name, value);
+    });
+  }
+
+  /** Dispatch one table row by index (see {@link TABLE}). */
+  private op<T>(
+    index: number,
+    params: PathParams,
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    const [method, template] = TABLE[index]!;
+    return this.request<T>(
+      method,
+      this.resolvePath(template, params),
+      { "api-version": this.apiVersion },
+      body,
+      options
+    );
+  }
+
+  static {
+    // Bind one typed method per table row, named after its operationId.
+    for (let index = 0; index < TABLE.length; index += 1) {
+      const template = TABLE[index]![1];
+      const hasPath = template.includes("{");
+      const takesBody = BODY_OPS.has(index);
+      const name = TABLE[index]![2]
+        .split("_")
+        .map((part, position) =>
+          position === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part
+        )
+        .join("");
+      (OrchidClient.prototype as unknown as Record<string, unknown>)[name] = async function (
+        this: OrchidClient,
+        first?: unknown,
+        second?: unknown,
+        third?: unknown
+      ): Promise<unknown> {
+        const params = (hasPath ? (takesBody ? second : first) : undefined) as
+          | PathParams
+          | undefined;
+        const options = (hasPath ? (takesBody ? third : second) : first) as
+          | RequestOptions
+          | undefined;
+        return this.op(index, params ?? {}, options ?? {}, takesBody ? first : undefined);
+      };
     }
-    return encodePathSegment("subscriptionId", resolved);
-  }
-
-  /** Credentials that must never appear in a message, log or tool result. */
-  private knownSecrets(): string[] {
-    const secrets: string[] = [];
-    if (this.accessToken) {
-      secrets.push(this.accessToken);
-    }
-    const cached = this.tokenCache?.current;
-    if (cached) {
-      secrets.push(cached);
-    }
-    return secrets;
-  }
-
-  // ------------------------------------------------------------------ Operations
-
-  /** `GET /providers/Microsoft.NotificationHubs/operations` */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.NotificationHubs/operations",
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  // ------------------------------------------------------------------ Namespaces
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.NotificationHubs/checkNamespaceAvailability` */
-  async namespacesCheckAvailability(
-    body: CheckAvailabilityParameters,
-    params: SubscriptionOptions = {},
-    options: RequestOptions = {}
-  ): Promise<CheckAvailabilityResult> {
-    return this.request<CheckAvailabilityResult>(
-      "POST",
-      `/subscriptions/${this.subscription(params.subscriptionId)}/providers/Microsoft.NotificationHubs/checkNamespaceAvailability`,
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.NotificationHubs/namespaces` */
-  async namespacesListAll(
-    params: SubscriptionOptions = {},
-    options: RequestOptions = {}
-  ): Promise<NamespaceListResult> {
-    return this.request<NamespaceListResult>(
-      "GET",
-      `/subscriptions/${this.subscription(params.subscriptionId)}/providers/Microsoft.NotificationHubs/namespaces`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/.../namespaces` */
-  async namespacesList(
-    params: ResourceGroupOptions,
-    options: RequestOptions = {}
-  ): Promise<NamespaceListResult> {
-    return this.request<NamespaceListResult>(
-      "GET",
-      this.namespaceCollectionPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}` */
-  async namespacesDelete(params: NamespaceOptions, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.namespacePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}` */
-  async namespacesGet(
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<NamespaceResource> {
-    return this.request<NamespaceResource>(
-      "GET",
-      this.namespacePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../namespaces/{namespaceName}` */
-  async namespacesPatch(
-    body: NamespacePatchParameters,
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<NamespaceResource> {
-    return this.request<NamespaceResource>(
-      "PATCH",
-      this.namespacePath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}` */
-  async namespacesCreateOrUpdate(
-    body: NamespaceCreateOrUpdateParameters,
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<NamespaceResource> {
-    return this.request<NamespaceResource>(
-      "PUT",
-      this.namespacePath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  // ----------------------------------------------------- Namespace auth rules
-
-  /** `GET .../namespaces/{namespaceName}/AuthorizationRules` */
-  async namespacesListAuthorizationRules(
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.request<SharedAccessAuthorizationRuleListResult>(
-      "GET",
-      `${this.namespacePath(params)}/AuthorizationRules`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesDeleteAuthorizationRule(
-    params: NamespaceRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.namespaceRulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesGetAuthorizationRule(
-    params: NamespaceRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.request<SharedAccessAuthorizationRuleResource>(
-      "GET",
-      this.namespaceRulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesCreateOrUpdateAuthorizationRule(
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    params: NamespaceRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.request<SharedAccessAuthorizationRuleResource>(
-      "PUT",
-      this.namespaceRulePath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/listKeys` */
-  async namespacesListKeys(
-    params: NamespaceRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.request<SharedAccessAuthorizationRuleListResult>(
-      "POST",
-      `${this.namespaceRulePath(params)}/listKeys`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys` */
-  async namespacesRegenerateKeys(
-    body: PolicykeyResource,
-    params: NamespaceRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.request<ResourceListKeys>(
-      "POST",
-      `${this.namespaceRulePath(params)}/regenerateKeys`,
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  // ------------------------------------------------------------ NotificationHubs
-
-  /** `POST .../namespaces/{namespaceName}/checkNotificationHubAvailability` */
-  async notificationHubsCheckNotificationHubAvailability(
-    body: CheckAvailabilityParameters,
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<CheckAvailabilityResult> {
-    return this.request<CheckAvailabilityResult>(
-      "POST",
-      `${this.namespacePath(params)}/checkNotificationHubAvailability`,
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/notificationHubs` */
-  async notificationHubsList(
-    params: NamespaceOptions,
-    options: RequestOptions = {}
-  ): Promise<NotificationHubListResult> {
-    return this.request<NotificationHubListResult>(
-      "GET",
-      `${this.namespacePath(params)}/notificationHubs`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../notificationHubs/{notificationHubName}` */
-  async notificationHubsDelete(
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.hubPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../notificationHubs/{notificationHubName}` */
-  async notificationHubsGet(
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<NotificationHubResource> {
-    return this.request<NotificationHubResource>(
-      "GET",
-      this.hubPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../notificationHubs/{notificationHubName}` */
-  async notificationHubsPatch(
-    body: NotificationHubPatchParameters,
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<NotificationHubResource> {
-    return this.request<NotificationHubResource>(
-      "PATCH",
-      this.hubPath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PUT .../notificationHubs/{notificationHubName}` */
-  async notificationHubsCreateOrUpdate(
-    body: NotificationHubCreateOrUpdateParameters,
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<NotificationHubResource> {
-    return this.request<NotificationHubResource>(
-      "PUT",
-      this.hubPath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `GET .../notificationHubs/{notificationHubName}/AuthorizationRules` */
-  async notificationHubsListAuthorizationRules(
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.request<SharedAccessAuthorizationRuleListResult>(
-      "GET",
-      `${this.hubPath(params)}/AuthorizationRules`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../notificationHubs/{notificationHubName}/AuthorizationRules/{authorizationRuleName}` */
-  async notificationHubsDeleteAuthorizationRule(
-    params: NotificationHubRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.hubRulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../notificationHubs/{notificationHubName}/AuthorizationRules/{authorizationRuleName}` */
-  async notificationHubsGetAuthorizationRule(
-    params: NotificationHubRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.request<SharedAccessAuthorizationRuleResource>(
-      "GET",
-      this.hubRulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../notificationHubs/{notificationHubName}/AuthorizationRules/{authorizationRuleName}` */
-  async notificationHubsCreateOrUpdateAuthorizationRule(
-    body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    params: NotificationHubRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.request<SharedAccessAuthorizationRuleResource>(
-      "PUT",
-      this.hubRulePath(params),
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `POST .../notificationHubs/{notificationHubName}/AuthorizationRules/{authorizationRuleName}/listKeys` */
-  async notificationHubsListKeys(
-    params: NotificationHubRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.request<ResourceListKeys>(
-      "POST",
-      `${this.hubRulePath(params)}/listKeys`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../notificationHubs/{notificationHubName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys` */
-  async notificationHubsRegenerateKeys(
-    body: PolicykeyResource,
-    params: NotificationHubRuleOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListKeys> {
-    return this.request<ResourceListKeys>(
-      "POST",
-      `${this.hubRulePath(params)}/regenerateKeys`,
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `POST .../notificationHubs/{notificationHubName}/debugsend` */
-  async notificationHubsDebugSend(
-    body: DebugSendParameters,
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<DebugSendResponse> {
-    return this.request<DebugSendResponse>(
-      "POST",
-      `${this.hubPath(params)}/debugsend`,
-      { "api-version": this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `POST .../notificationHubs/{notificationHubName}/pnsCredentials` */
-  async notificationHubsGetPnsCredentials(
-    params: NotificationHubOptions,
-    options: RequestOptions = {}
-  ): Promise<PnsCredentialsResource> {
-    return this.request<PnsCredentialsResource>(
-      "POST",
-      `${this.hubPath(params)}/pnsCredentials`,
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  // ----------------------------------------------------------------- Path helpers
-
-  private namespaceCollectionPath(params: ResourceGroupOptions): string {
-    return `/subscriptions/${this.subscription(params.subscriptionId)}/resourceGroups/${encodePathSegment(
-      "resourceGroupName",
-      params.resourceGroupName
-    )}/providers/Microsoft.NotificationHubs/namespaces`;
-  }
-
-  private namespacePath(params: NamespaceOptions): string {
-    return `${this.namespaceCollectionPath(params)}/${encodePathSegment(
-      "namespaceName",
-      params.namespaceName
-    )}`;
-  }
-
-  private namespaceRulePath(params: NamespaceRuleOptions): string {
-    return `${this.namespacePath(params)}/AuthorizationRules/${encodePathSegment(
-      "authorizationRuleName",
-      params.authorizationRuleName
-    )}`;
-  }
-
-  private hubPath(params: NotificationHubOptions): string {
-    return `${this.namespacePath(params)}/notificationHubs/${encodePathSegment(
-      "notificationHubName",
-      params.notificationHubName
-    )}`;
-  }
-
-  private hubRulePath(params: NotificationHubRuleOptions): string {
-    return `${this.hubPath(params)}/AuthorizationRules/${encodePathSegment(
-      "authorizationRuleName",
-      params.authorizationRuleName
-    )}`;
   }
 
   // -------------------------------------------------------------------- Transport
-
-  private async bearerToken(): Promise<string | undefined> {
-    if (this.tokenCache !== null) {
-      return this.tokenCache.get();
-    }
-    return this.accessToken;
-  }
 
   private async request<T>(
     method: string,
@@ -982,25 +688,25 @@ export class OrchidClient {
     const payload =
       body === undefined
         ? undefined
-        : assertPayloadBudget(JSON.stringify(sanitizeJson(body)), this.maxPayloadChars);
+        : assertPayloadBudget(JSON.stringify(sanitizeJson(body)), this.budget);
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.tries; attempt += 1) {
       // A caller abort is final: never start (or restart) a request for it.
       if (isAborted(options.signal)) {
         throw abortError();
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.ms);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.hdrs)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const token = await this.bearerToken();
+        const token = this.cache !== null ? await this.cache.get() : this.tok;
         if (token) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
@@ -1010,7 +716,7 @@ export class OrchidClient {
           init.body = payload;
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.fx(url, init);
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -1018,24 +724,34 @@ export class OrchidClient {
           return parsed as T;
         }
         if (response.status === 401) {
-          this.tokenCache?.invalidate();
+          this.cache?.invalidate();
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.tries) {
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.delay * (attempt + 1)
+          );
           continue;
         }
         const detail = describeFailure(parsed);
         const summary = detail.length > 0 ? `: ${detail}` : "";
+        const secrets: string[] = [];
+        if (this.tok) {
+          secrets.push(this.tok);
+        }
+        const cached = this.cache?.current;
+        if (cached) {
+          secrets.push(cached);
+        }
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}${summary}`, this.knownSecrets()),
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}${summary}`, secrets),
           response.status,
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (error instanceof SecurityError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         // Only timeouts and network faults are retried; a caller abort is not.
@@ -1043,8 +759,8 @@ export class OrchidClient {
           throw error instanceof Error ? error : abortError();
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.tries) {
+          await sleep(this.delay * (attempt + 1));
           continue;
         }
         throw error;
@@ -1058,14 +774,6 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
