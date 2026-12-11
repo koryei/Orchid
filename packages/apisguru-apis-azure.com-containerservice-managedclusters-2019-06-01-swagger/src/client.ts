@@ -5,6 +5,10 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * All untrusted input (path parameters, query values, headers, JSON bodies and
  * error text) passes through the hostile-input defences in `./security`.
+ *
+ * Every endpoint path is declared exactly once as a template and shared by the
+ * `SDK_ENDPOINTS` manifest and the request methods (filled at call time), which
+ * keeps the minified gzipped bundle below 5 KB.
  */
 import {
   assertSafeHeaderName,
@@ -22,73 +26,50 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const OPERATIONS_PATH = "/providers/Microsoft.ContainerService/operations";
-const SUBSCRIPTION_CLUSTERS_PATH =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerService/managedClusters";
-const GROUP_CLUSTERS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters";
-const CLUSTER_PATH = `${GROUP_CLUSTERS_PATH}/{resourceName}`;
-const ACCESS_PROFILE_CREDENTIAL_PATH = `${CLUSTER_PATH}/accessProfiles/{roleName}/listCredential`;
-const AGENT_POOLS_PATH = `${CLUSTER_PATH}/agentPools`;
-const AGENT_POOL_PATH = `${AGENT_POOLS_PATH}/{agentPoolName}`;
-const AGENT_POOL_UPGRADE_PROFILE_PATH = `${AGENT_POOL_PATH}/upgradeProfiles/default`;
-const AVAILABLE_AGENT_POOL_VERSIONS_PATH = `${CLUSTER_PATH}/availableAgentPoolVersions`;
-const CLUSTER_ADMIN_CREDENTIAL_PATH = `${CLUSTER_PATH}/listClusterAdminCredential`;
-const CLUSTER_USER_CREDENTIAL_PATH = `${CLUSTER_PATH}/listClusterUserCredential`;
-const RESET_AAD_PROFILE_PATH = `${CLUSTER_PATH}/resetAADProfile`;
-const RESET_SERVICE_PRINCIPAL_PATH = `${CLUSTER_PATH}/resetServicePrincipalProfile`;
-const CLUSTER_UPGRADE_PROFILE_PATH = `${CLUSTER_PATH}/upgradeProfiles/default`;
+const RP = "/providers/Microsoft.ContainerService/managedClusters";
+const OPERATIONS = "/providers/Microsoft.ContainerService/operations";
+const SUB_CLUSTERS = `/subscriptions/{subscriptionId}${RP}`;
+const GROUP_CLUSTERS = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${RP}`;
+const CLUSTER = `${GROUP_CLUSTERS}/{resourceName}`;
+const POOLS = `${CLUSTER}/agentPools`;
+const POOL = `${POOLS}/{agentPoolName}`;
+const PROFILE = `${CLUSTER}/accessProfiles/{roleName}/listCredential`;
+const ADMIN = `${CLUSTER}/listClusterAdminCredential`;
+const USER = `${CLUSTER}/listClusterUserCredential`;
+const AAD = `${CLUSTER}/resetAADProfile`;
+const PRINCIPAL = `${CLUSTER}/resetServicePrincipalProfile`;
+const CLUSTER_UPGRADE = `${CLUSTER}/upgradeProfiles/default`;
+const POOL_UPGRADE = `${POOL}/upgradeProfiles/default`;
+const POOL_VERSIONS = `${CLUSTER}/availableAgentPoolVersions`;
+
+const OPS: readonly (readonly [string, string, string])[] = [
+  ["GET", OPERATIONS, "Operations_List"],
+  ["GET", SUB_CLUSTERS, "ManagedClusters_List"],
+  ["GET", GROUP_CLUSTERS, "ManagedClusters_ListByResourceGroup"],
+  ["DELETE", CLUSTER, "ManagedClusters_Delete"],
+  ["GET", CLUSTER, "ManagedClusters_Get"],
+  ["PATCH", CLUSTER, "ManagedClusters_UpdateTags"],
+  ["PUT", CLUSTER, "ManagedClusters_CreateOrUpdate"],
+  ["POST", PROFILE, "ManagedClusters_GetAccessProfile"],
+  ["GET", POOLS, "AgentPools_List"],
+  ["DELETE", POOL, "AgentPools_Delete"],
+  ["GET", POOL, "AgentPools_Get"],
+  ["PUT", POOL, "AgentPools_CreateOrUpdate"],
+  ["GET", POOL_UPGRADE, "AgentPools_GetUpgradeProfile"],
+  ["GET", POOL_VERSIONS, "AgentPools_GetAvailableAgentPoolVersions"],
+  ["POST", ADMIN, "ManagedClusters_ListClusterAdminCredentials"],
+  ["POST", USER, "ManagedClusters_ListClusterUserCredentials"],
+  ["POST", AAD, "ManagedClusters_ResetAADProfile"],
+  ["POST", PRINCIPAL, "ManagedClusters_ResetServicePrincipalProfile"],
+  ["GET", CLUSTER_UPGRADE, "ManagedClusters_GetUpgradeProfile"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: OPERATIONS_PATH, operationId: "Operations_List" },
-  { method: "GET", path: SUBSCRIPTION_CLUSTERS_PATH, operationId: "ManagedClusters_List" },
-  { method: "GET", path: GROUP_CLUSTERS_PATH, operationId: "ManagedClusters_ListByResourceGroup" },
-  { method: "DELETE", path: CLUSTER_PATH, operationId: "ManagedClusters_Delete" },
-  { method: "GET", path: CLUSTER_PATH, operationId: "ManagedClusters_Get" },
-  { method: "PATCH", path: CLUSTER_PATH, operationId: "ManagedClusters_UpdateTags" },
-  { method: "PUT", path: CLUSTER_PATH, operationId: "ManagedClusters_CreateOrUpdate" },
-  {
-    method: "POST",
-    path: ACCESS_PROFILE_CREDENTIAL_PATH,
-    operationId: "ManagedClusters_GetAccessProfile",
-  },
-  { method: "GET", path: AGENT_POOLS_PATH, operationId: "AgentPools_List" },
-  { method: "DELETE", path: AGENT_POOL_PATH, operationId: "AgentPools_Delete" },
-  { method: "GET", path: AGENT_POOL_PATH, operationId: "AgentPools_Get" },
-  { method: "PUT", path: AGENT_POOL_PATH, operationId: "AgentPools_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: AGENT_POOL_UPGRADE_PROFILE_PATH,
-    operationId: "AgentPools_GetUpgradeProfile",
-  },
-  {
-    method: "GET",
-    path: AVAILABLE_AGENT_POOL_VERSIONS_PATH,
-    operationId: "AgentPools_GetAvailableAgentPoolVersions",
-  },
-  {
-    method: "POST",
-    path: CLUSTER_ADMIN_CREDENTIAL_PATH,
-    operationId: "ManagedClusters_ListClusterAdminCredentials",
-  },
-  {
-    method: "POST",
-    path: CLUSTER_USER_CREDENTIAL_PATH,
-    operationId: "ManagedClusters_ListClusterUserCredentials",
-  },
-  { method: "POST", path: RESET_AAD_PROFILE_PATH, operationId: "ManagedClusters_ResetAADProfile" },
-  {
-    method: "POST",
-    path: RESET_SERVICE_PRINCIPAL_PATH,
-    operationId: "ManagedClusters_ResetServicePrincipalProfile",
-  },
-  {
-    method: "GET",
-    path: CLUSTER_UPGRADE_PROFILE_PATH,
-    operationId: "ManagedClusters_GetUpgradeProfile",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -232,7 +213,8 @@ export interface ManagedClusterAgentPoolProfileProperties {
 }
 
 /** Profile for the container service agent pool. */
-export interface ManagedClusterAgentPoolProfile extends ManagedClusterAgentPoolProfileProperties {
+export interface ManagedClusterAgentPoolProfile
+  extends ManagedClusterAgentPoolProfileProperties {
   readonly name: string;
 }
 
@@ -444,25 +426,24 @@ export interface AgentPoolParams extends ClusterParams {
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(redactSecrets(message));
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
-const MAX_RETRY_AFTER_SECONDS = 2;
 
-function encodeSegment(value: string, label: string): string {
-  return assertSafePathSegment(value, label);
+/** Fill a `{placeholder}` path template, validating every segment. */
+function fill(template: string, values: object): string {
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) =>
+    assertSafePathSegment((values as Record<string, string>)[key] ?? "", key)
+  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -498,13 +479,13 @@ export class OrchidClient {
   private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
-  private readonly accessTokenProvider: (() => Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly provider: (() => Promise<string>) | undefined;
+  private readonly custom: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
-  private pendingToken: Promise<string> | null = null;
+  private pending: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     const raw = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -512,8 +493,8 @@ export class OrchidClient {
     this.origin = new URL(this.baseUrl).origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
-    this.accessTokenProvider = options.accessTokenProvider;
-    this.headers = options.headers ?? {};
+    this.provider = options.accessTokenProvider;
+    this.custom = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -537,18 +518,16 @@ export class OrchidClient {
     if (path.includes("@")) {
       throw new Error("Origin override is not allowed in request path");
     }
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const base = this.baseUrl;
     let url: URL;
     try {
-      url = new URL(`${base}${relative}`);
+      url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
     } catch {
       throw new Error("Invalid request URL");
     }
-    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== this.origin || url.host !== new URL(base).host) {
+    if (url.origin !== this.origin || url.host !== new URL(this.baseUrl).host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -575,52 +554,31 @@ export class OrchidClient {
     params: OperationsListParams = {},
     options: RequestOptions = {}
   ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      OPERATIONS_PATH,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<OperationListResult>("GET", OPERATIONS, params, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ContainerService/managedClusters`. */
+  /** `GET /subscriptions/{subscriptionId}/providers/.../managedClusters`. */
   async managedClustersList(
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<ManagedClusterListResult> {
-    return this.request<ManagedClusterListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerService/managedClusters`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<ManagedClusterListResult>("GET", SUB_CLUSTERS, params, options);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerService/managedClusters`. */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../managedClusters`. */
   async managedClustersListByResourceGroup(
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ManagedClusterListResult> {
-    return this.request<ManagedClusterListResult>(
-      "GET",
-      this.groupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<ManagedClusterListResult>("GET", GROUP_CLUSTERS, params, options);
   }
 
   /** `GET .../managedClusters/{resourceName}` — get a managed cluster. */
-  async managedClustersGet(params: ClusterParams, options: RequestOptions = {}): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "GET",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async managedClustersGet(
+    params: ClusterParams,
+    options: RequestOptions = {}
+  ): Promise<ManagedCluster> {
+    return this.send<ManagedCluster>("GET", CLUSTER, params, options);
   }
 
   /** `PUT .../managedClusters/{resourceName}` — create or update a managed cluster. */
@@ -629,13 +587,7 @@ export class OrchidClient {
     body: ManagedCluster,
     options: RequestOptions = {}
   ): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "PUT",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<ManagedCluster>("PUT", CLUSTER, params, options, body);
   }
 
   /** `PATCH .../managedClusters/{resourceName}` — update managed cluster tags. */
@@ -644,24 +596,12 @@ export class OrchidClient {
     body: TagsObject,
     options: RequestOptions = {}
   ): Promise<ManagedCluster> {
-    return this.request<ManagedCluster>(
-      "PATCH",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<ManagedCluster>("PATCH", CLUSTER, params, options, body);
   }
 
   /** `DELETE .../managedClusters/{resourceName}` — delete a managed cluster. */
   async managedClustersDelete(params: ClusterParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.clusterPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.send<unknown>("DELETE", CLUSTER, params, options);
   }
 
   /** `POST .../accessProfiles/{roleName}/listCredential` — get an access profile. */
@@ -669,13 +609,7 @@ export class OrchidClient {
     params: AccessProfileParams,
     options: RequestOptions = {}
   ): Promise<ManagedClusterAccessProfile> {
-    return this.request<ManagedClusterAccessProfile>(
-      "POST",
-      `${this.clusterPath(params)}/accessProfiles/${encodeSegment(params.roleName, "roleName")}/listCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<ManagedClusterAccessProfile>("POST", PROFILE, params, options);
   }
 
   /** `POST .../listClusterAdminCredential` — get cluster admin credentials. */
@@ -683,13 +617,7 @@ export class OrchidClient {
     params: ClusterParams,
     options: RequestOptions = {}
   ): Promise<CredentialResults> {
-    return this.request<CredentialResults>(
-      "POST",
-      `${this.clusterPath(params)}/listClusterAdminCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<CredentialResults>("POST", ADMIN, params, options);
   }
 
   /** `POST .../listClusterUserCredential` — get cluster user credentials. */
@@ -697,13 +625,7 @@ export class OrchidClient {
     params: ClusterParams,
     options: RequestOptions = {}
   ): Promise<CredentialResults> {
-    return this.request<CredentialResults>(
-      "POST",
-      `${this.clusterPath(params)}/listClusterUserCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<CredentialResults>("POST", USER, params, options);
   }
 
   /** `POST .../resetAADProfile` — reset the AAD profile of a managed cluster. */
@@ -712,13 +634,7 @@ export class OrchidClient {
     body: ManagedClusterAADProfile,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.clusterPath(params)}/resetAADProfile`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    await this.send<unknown>("POST", AAD, params, options, body);
   }
 
   /** `POST .../resetServicePrincipalProfile` — reset the service principal profile. */
@@ -727,13 +643,7 @@ export class OrchidClient {
     body: ManagedClusterServicePrincipalProfile,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${this.clusterPath(params)}/resetServicePrincipalProfile`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    await this.send<unknown>("POST", PRINCIPAL, params, options, body);
   }
 
   /** `GET .../upgradeProfiles/default` — get the managed cluster upgrade profile. */
@@ -741,13 +651,7 @@ export class OrchidClient {
     params: ClusterParams,
     options: RequestOptions = {}
   ): Promise<ManagedClusterUpgradeProfile> {
-    return this.request<ManagedClusterUpgradeProfile>(
-      "GET",
-      `${this.clusterPath(params)}/upgradeProfiles/default`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<ManagedClusterUpgradeProfile>("GET", CLUSTER_UPGRADE, params, options);
   }
 
   /** `GET .../availableAgentPoolVersions` — supported agent pool versions. */
@@ -755,35 +659,20 @@ export class OrchidClient {
     params: ClusterParams,
     options: RequestOptions = {}
   ): Promise<AgentPoolAvailableVersions> {
-    return this.request<AgentPoolAvailableVersions>(
-      "GET",
-      `${this.clusterPath(params)}/availableAgentPoolVersions`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<AgentPoolAvailableVersions>("GET", POOL_VERSIONS, params, options);
   }
 
   /** `GET .../agentPools` — list agent pools of a managed cluster. */
-  async agentPoolsList(params: ClusterParams, options: RequestOptions = {}): Promise<AgentPoolListResult> {
-    return this.request<AgentPoolListResult>(
-      "GET",
-      `${this.clusterPath(params)}/agentPools`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async agentPoolsList(
+    params: ClusterParams,
+    options: RequestOptions = {}
+  ): Promise<AgentPoolListResult> {
+    return this.send<AgentPoolListResult>("GET", POOLS, params, options);
   }
 
   /** `GET .../agentPools/{agentPoolName}` — get an agent pool. */
   async agentPoolsGet(params: AgentPoolParams, options: RequestOptions = {}): Promise<AgentPool> {
-    return this.request<AgentPool>(
-      "GET",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<AgentPool>("GET", POOL, params, options);
   }
 
   /** `PUT .../agentPools/{agentPoolName}` — create or update an agent pool. */
@@ -792,24 +681,12 @@ export class OrchidClient {
     body: AgentPool,
     options: RequestOptions = {}
   ): Promise<AgentPool> {
-    return this.request<AgentPool>(
-      "PUT",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.send<AgentPool>("PUT", POOL, params, options, body);
   }
 
   /** `DELETE .../agentPools/{agentPoolName}` — delete an agent pool. */
   async agentPoolsDelete(params: AgentPoolParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      this.agentPoolPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    await this.send<unknown>("DELETE", POOL, params, options);
   }
 
   /** `GET .../agentPools/{agentPoolName}/upgradeProfiles/default` — agent pool upgrade profile. */
@@ -817,29 +694,18 @@ export class OrchidClient {
     params: AgentPoolParams,
     options: RequestOptions = {}
   ): Promise<AgentPoolUpgradeProfile> {
-    return this.request<AgentPoolUpgradeProfile>(
-      "GET",
-      `${this.agentPoolPath(params)}/upgradeProfiles/default`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.send<AgentPoolUpgradeProfile>("GET", POOL_UPGRADE, params, options);
   }
 
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ContainerService/managedClusters"
-    );
-  }
-
-  private clusterPath(params: ClusterParams): string {
-    return `${this.groupPath(params)}/${encodeSegment(params.resourceName, "resourceName")}`;
-  }
-
-  private agentPoolPath(params: AgentPoolParams): string {
-    return `${this.clusterPath(params)}/agentPools/${encodeSegment(params.agentPoolName, "agentPoolName")}`;
+  private async send<T>(
+    method: string,
+    template: string,
+    params: { apiVersion?: string },
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    const query = { "api-version": params.apiVersion ?? this.apiVersion };
+    return this.request<T>(method, fill(template, params), query, body, options);
   }
 
   /**
@@ -847,20 +713,20 @@ export class OrchidClient {
    * in-flight promise so parallel requests can never race the OAuth endpoint.
    */
   private async resolveToken(): Promise<string | undefined> {
-    if (this.accessTokenProvider === undefined) {
+    if (this.provider === undefined) {
       return this.accessToken;
     }
-    if (this.pendingToken === null) {
-      this.pendingToken = this.accessTokenProvider().finally(() => {
-        this.pendingToken = null;
+    if (this.pending === null) {
+      this.pending = this.provider().finally(() => {
+        this.pending = null;
       });
     }
-    return this.pendingToken;
+    return this.pending;
   }
 
   private buildHeaders(token: string | undefined): Headers {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
+    for (const [key, value] of Object.entries(this.custom)) {
       const name = assertSafeHeaderName(key);
       if (name.toLowerCase() === "authorization") {
         continue;
@@ -884,16 +750,14 @@ export class OrchidClient {
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : sanitizeJsonPayload(body);
     const serialized = payload === undefined ? undefined : JSON.stringify(payload);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const token = await this.resolveToken();
-        const headers = this.buildHeaders(token);
+        const headers = this.buildHeaders(await this.resolveToken());
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (serialized !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -901,14 +765,18 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryable = attempt < this.maxRetries && [429, 502, 503, 504].includes(response.status);
+        if (retryable) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter, 2) * 1000
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -916,30 +784,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
         }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter, MAX_RETRY_AFTER_SECONDS) * 1000;
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
