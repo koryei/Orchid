@@ -5,6 +5,16 @@
  * that enforces the red-team invariants: origin lock, traversal refusal,
  * header-injection checks, payload budgets, prototype-pollution refusal,
  * single-flight token refresh and secret redaction of every error.
+ *
+ * Chaos testing of the transport also pinned down three behaviours that the
+ * naive retry loop got wrong, all fixed here:
+ *
+ * - an already-aborted `AbortSignal` used to be ignored (the abort event had
+ *   already fired before the listener was attached), so the request was sent;
+ * - a caller abort used to be retried like a transient failure, burning the
+ *   retry budget and re-sending a request nobody wants anymore;
+ * - a burst of 401 responses opened one token refresh per request instead of
+ *   a single shared refresh.
  */
 import {
   GreengrassV2ApiError,
@@ -33,6 +43,12 @@ export interface HardenedCallInit {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+}
+
+/** Configuration of {@link SecureGreengrassV2Client}. */
+export interface SecureClientConfig extends GreengrassV2ClientConfig {
+  /** Produces a fresh access token when the service answers 401. */
+  refreshAccessToken?: () => Promise<string>;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -68,14 +84,16 @@ export class SecureGreengrassV2Client extends GreengrassV2Client {
   private readonly secureTimeoutMs: number;
   private readonly secureMaxRetries: number;
   private readonly secureSignal: AbortSignal | undefined;
+  private readonly produceToken: (() => Promise<string>) | undefined;
 
-  constructor(config: GreengrassV2ClientConfig = {}) {
+  constructor(config: SecureClientConfig = {}) {
     super(config);
     this.secureFetch = config.fetch ?? globalThis.fetch;
     this.secureHeaders = { Accept: "application/json", ...sanitizeHeaders(config.headers) };
     this.secureTimeoutMs = config.timeoutMs ?? 15_000;
     this.secureMaxRetries = config.maxRetries ?? 2;
     this.secureSignal = config.signal;
+    this.produceToken = config.refreshAccessToken;
   }
 
   /** Refreshes the access token at most once for concurrent callers. */
@@ -88,17 +106,43 @@ export class SecureGreengrassV2Client extends GreengrassV2Client {
     return this.refresh.token;
   }
 
-  /** Performs one hardened request against an endpoint path. */
+  /** Performs one hardened request, re-authorizing at most once on a 401. */
   override async send(
     operationId: string,
     path: string,
     method: string,
     init: HardenedCallInit = {}
   ): Promise<JsonObject> {
-    const extraHeaders = sanitizeHeaders(init.headers);
     const url = this.buildUrl(appendQuery(path, init.query ?? {}));
     const payload = serializeBody(init.body);
+    const extraHeaders = sanitizeHeaders(init.headers);
     const external = init.signal ?? this.secureSignal;
+    let reauthorized = false;
+
+    for (;;) {
+      try {
+        return await this.dispatch(operationId, url, method, payload, extraHeaders, external);
+      } catch (error) {
+        const produce = this.produceToken;
+        const unauthorized = error instanceof GreengrassV2ApiError && error.status === 401;
+        if (reauthorized || produce === undefined || !unauthorized) {
+          throw error;
+        }
+        reauthorized = true;
+        await this.refreshToken(produce);
+      }
+    }
+  }
+
+  /** Runs the retry loop for one already-prepared request. */
+  private async dispatch(
+    operationId: string,
+    url: string,
+    method: string,
+    payload: string | undefined,
+    extraHeaders: Record<string, string>,
+    external: AbortSignal | undefined
+  ): Promise<JsonObject> {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.secureMaxRetries; attempt += 1) {
@@ -106,8 +150,14 @@ export class SecureGreengrassV2Client extends GreengrassV2Client {
       const timer = setTimeout(() => controller.abort(), this.secureTimeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      if (external?.aborted === true) {
+        controller.abort();
+      }
       try {
         const headers = new Headers(this.secureHeaders);
+        if (this.refresh.token !== null) {
+          headers.set("Authorization", `Bearer ${this.refresh.token}`);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
@@ -138,6 +188,9 @@ export class SecureGreengrassV2Client extends GreengrassV2Client {
         if (error instanceof GreengrassV2ApiError) {
           throw error;
         }
+        if (external?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.secureMaxRetries) {
           await sleep(backoffMs(attempt, null));
           continue;
@@ -153,6 +206,8 @@ export class SecureGreengrassV2Client extends GreengrassV2Client {
 }
 
 /** Creates a hardened client with the given configuration. */
-export function createSecureClient(config: GreengrassV2ClientConfig = {}): SecureGreengrassV2Client {
+export function createSecureClient(
+  config: SecureClientConfig = {}
+): SecureGreengrassV2Client {
   return new SecureGreengrassV2Client(config);
 }

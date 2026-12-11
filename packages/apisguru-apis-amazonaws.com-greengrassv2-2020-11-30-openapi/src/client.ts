@@ -785,7 +785,7 @@ function fillPath(template: string, values: Record<string, unknown>): string {
  *
  * Transport concerns (timeouts, abort signals, retries with backoff) live in a
  * single helper; every operation is one entry of `ROUTES` dispatched through
- * {@link GreengrassV2Client.request}.
+ * the compact `request` dispatcher.
  */
 export class GreengrassV2Client {
   private readonly baseUrl: string;
@@ -845,6 +845,9 @@ export class GreengrassV2Client {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      if (external?.aborted === true) {
+        controller.abort();
+      }
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
@@ -875,6 +878,9 @@ export class GreengrassV2Client {
       } catch (error) {
         lastError = error;
         if (error instanceof GreengrassV2ApiError) {
+          throw error;
+        }
+        if (external?.aborted === true) {
           throw error;
         }
         if (attempt < this.maxRetries) {
