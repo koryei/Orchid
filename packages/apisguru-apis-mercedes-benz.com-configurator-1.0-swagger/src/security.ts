@@ -147,17 +147,26 @@ export function sanitizeJsonValue(value: unknown): unknown {
   return value;
 }
 
+/** One in-flight refresh plus the generation it was started in. */
+interface Flight {
+  readonly promise: Promise<string>;
+  readonly generation: number;
+}
+
 /**
  * Single-flight token holder used for OAuth style refreshes.
  *
- * Concurrent callers share one in-flight refresh, a successful token is
- * cached, and a failed refresh clears the flight so the next caller retries
- * instead of reusing a rejected promise.
+ * Concurrent callers share one in-flight refresh and a successful token is
+ * cached. `invalidate()` (e.g. after a 401) bumps a generation counter: a
+ * flight started in an older generation is never joined again and never
+ * writes its now-suspect token back into the cache, even if it resolves
+ * after a newer refresh.
  */
 export class SingleFlightToken {
   private readonly refresh: () => Promise<string>;
-  private inFlight: Promise<string> | null = null;
+  private flight: Flight | null = null;
   private cached: string | null = null;
+  private generation = 0;
 
   constructor(refresh: () => Promise<string>) {
     this.refresh = refresh;
@@ -168,25 +177,34 @@ export class SingleFlightToken {
     if (this.cached !== null) {
       return Promise.resolve(this.cached);
     }
-    if (this.inFlight === null) {
-      this.inFlight = this.refresh().then(
-        (token: string) => {
-          this.cached = token;
-          this.inFlight = null;
-          return token;
-        },
-        (error: unknown) => {
-          this.inFlight = null;
-          throw error instanceof Error ? error : new Error("Token refresh failed");
-        }
-      );
+    const current = this.flight;
+    if (current !== null && current.generation === this.generation) {
+      return current.promise;
     }
-    return this.inFlight;
+    const generation = this.generation;
+    const promise = this.refresh().then(
+      (token: string) => {
+        if (this.generation === generation) {
+          this.cached = token;
+          this.flight = null;
+        }
+        return token;
+      },
+      (error: unknown) => {
+        if (this.generation === generation) {
+          this.flight = null;
+        }
+        throw error instanceof Error ? error : new Error("Token refresh failed");
+      }
+    );
+    this.flight = { promise, generation };
+    return promise;
   }
 
   /** Drop the cached token, e.g. after a 401 response. */
   invalidate(): void {
     this.cached = null;
+    this.generation += 1;
   }
 }
 /**

@@ -7,6 +7,7 @@
  * typed methods are generated from it at construction time and all calls go
  * through one generic request function, which keeps the bundle tiny.
  */
+import { beginAttempt, isAborted } from "./abort";
 import {
   assertSafeHeader,
   assertSafeKey,
@@ -88,6 +89,7 @@ const DEFAULT_BASE_URL = `https://api.mercedes-benz.com${BASE_PATH}`;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PARAM_PATTERN = /\{([^}]+)\}/g;
 const METHOD_SUFFIX = /(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -122,6 +124,29 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/**
+ * Honour `Retry-After` in both of its RFC 9110 forms: delay-seconds or an
+ * HTTP-date. Anything unparsable falls back to linear backoff.
+ */
+function retryAfterMs(header: string | null): number | null {
+  if (header === null) {
+    return null;
+  }
+  const raw = header.trim();
+  if (raw.length === 0) {
+    return null;
+  }
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, Math.min(seconds * 1000, MAX_RETRY_AFTER_MS));
+  }
+  const at = Date.parse(raw);
+  if (!Number.isNaN(at)) {
+    return Math.max(0, Math.min(at - Date.now(), MAX_RETRY_AFTER_MS));
+  }
+  return null;
 }
 
 function fillPath(path: string, params: Params): string {
@@ -273,6 +298,11 @@ export class OrchidClient {
     return scrubSecrets(message, this.secrets());
   }
 
+  /**
+   * One request with a per-attempt timeout, caller-abort forwarding and
+   * bounded retries. `429/502/503/504` are retried honouring `Retry-After`;
+   * network failures and timeouts are retried with linear backoff.
+   */
   private async request<T>(
     method: string,
     path: string,
@@ -281,13 +311,14 @@ export class OrchidClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const callerSignal = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (isAborted(callerSignal)) {
+        throw new Error(this.protectedMessage(`${method} ${path} failed: aborted`));
+      }
+      const scope = beginAttempt(this.timeoutMs, callerSignal);
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -295,7 +326,7 @@ export class OrchidClient {
           headers.set(key, value);
         }
         headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = { method, headers, signal: scope.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(sanitizeJsonValue(body));
@@ -308,7 +339,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await this.retryDelay(response, attempt);
+          await this.retryDelay(response.headers.get("Retry-After"), attempt);
           continue;
         }
         throw new ApiError(
@@ -320,16 +351,22 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(callerSignal)) {
+          throw new Error(this.protectedMessage(`${method} ${path} failed: aborted`));
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await this.retryDelay(null, attempt);
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
+        const message = scope.timedOut()
+          ? `Request timed out after ${this.timeoutMs}ms`
+          : error instanceof Error
+            ? error.message
+            : "Request failed";
         throw new Error(this.protectedMessage(`${method} ${path} failed: ${message}`));
       } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        scope.release();
       }
     }
 
@@ -339,10 +376,9 @@ export class OrchidClient {
     throw new Error(this.protectedMessage(`Request failed: ${method} ${path}`));
   }
 
-  private retryDelay(response: Response | null, attempt: number): Promise<void> {
-    const retryAfter = Number(response?.headers.get("Retry-After") ?? "0");
-    const ms =
-      Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+  private retryDelay(retryAfter: string | null, attempt: number): Promise<void> {
+    const headerMs = retryAfterMs(retryAfter);
+    const ms = headerMs !== null ? headerMs : this.baseDelayMs * (attempt + 1);
     return new Promise((resolve) => {
       setTimeout(resolve, ms);
     });

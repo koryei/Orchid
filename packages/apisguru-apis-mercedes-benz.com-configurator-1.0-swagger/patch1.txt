@@ -1,0 +1,7 @@
+/*
+ * Patch note (chaos-tests milestone)
+ *
+ * The attempt scope below replaces the hand-rolled controller/timer pair so
+ * the caller abort check runs through `isAborted()`, which returns a plain
+ * boolean instead of a narrowed literal union.
+ */

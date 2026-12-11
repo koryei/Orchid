@@ -183,8 +183,13 @@ function redact(message: string): string {
   return scrubSecrets(message.replace(SECRET_PATTERN, "[REDACTED]"), []);
 }
 
+/**
+ * Serialize a tool result. An empty (204) upstream body arrives as
+ * `undefined`, and `JSON.stringify(undefined)` is `undefined`, which is not a
+ * legal text content block, so the fallback keeps `text` a string.
+ */
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = typeof data === "string" ? data : (JSON.stringify(data) ?? "");
   return { content: [{ type: "text", text }] };
 }
 
