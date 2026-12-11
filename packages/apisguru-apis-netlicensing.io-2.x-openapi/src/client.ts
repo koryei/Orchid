@@ -100,6 +100,12 @@ export interface NetLicensingEnvelope {
   readonly items?: { readonly item?: NetLicensingItem | readonly NetLicensingItem[] };
 }
 
+/** A username/password pair produced by a credential refresh callback. */
+export interface AuthCredentials {
+  readonly username: string;
+  readonly password: string;
+}
+
 /** Constructor options for {@link NetLicensingClient}. */
 export interface ClientOptions {
   baseUrl?: string;
@@ -111,6 +117,7 @@ export interface ClientOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   fetch?: FetchLike;
+  refresh?: () => Promise<AuthCredentials>;
 }
 
 /** Per-call options. */
@@ -318,21 +325,32 @@ export type TransactionUpdateParams = {
   paymentMethod?: string;
 };
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/** Error thrown for non-2xx responses, malformed payloads or aborted calls. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryable: boolean;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryable = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryable = retryable;
+  }
+}
+
+/** Error thrown when a request is aborted by a deadline or a caller signal. */
+export class AbortError extends ApiError {
+  constructor(message = "Request aborted") {
+    super(message, 0, undefined, false);
+    this.name = "AbortError";
   }
 }
 
 const DEFAULT_BASE_URL = "https://go.netlicensing.io/core/v2/rest";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
 interface RequestInit2 {
   path?: PathParams;
@@ -340,10 +358,44 @@ interface RequestInit2 {
   form?: FormBody;
 }
 
+interface AuthSnapshot {
+  readonly header: string | undefined;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  const reason: unknown = signal.reason;
+  if (reason !== undefined) {
+    return reason;
+  }
+  return new AbortError();
+}
+
+/**
+ * Resolve a `Retry-After` header. Accepts delay-seconds and HTTP-date forms;
+ * anything unparseable or negative resolves to `undefined`.
+ */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const raw = value.trim();
+  if (raw.length === 0) {
+    return undefined;
+  }
+  if (/^\d+$/.test(raw)) {
+    return Number(raw) * 1000;
+  }
+  const date = Date.parse(raw);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, date - now);
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -394,19 +446,25 @@ function encodeForm(body: FormBody | undefined): URLSearchParams {
 /**
  * Typed client for the Labs64 NetLicensing RESTful API.
  *
+ * Every request is bounded by `timeoutMs`, retried for `429/502/503/504`
+ * (honouring `Retry-After`), and authorized through a single-flight credential
+ * refresh so concurrent calls share exactly one refresh round-trip.
+ *
  * @example
  * const client = new NetLicensingClient({ username: "demo", password: "demo" });
  * const products = await client.listProducts();
  */
 export class NetLicensingClient {
   readonly baseUrl: string;
-  private readonly authorization: string | undefined;
+  private authorization: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
-  private readonly secrets: readonly string[];
+  private readonly refreshFn: (() => Promise<AuthCredentials>) | undefined;
+  private secrets: readonly string[];
+  private pendingRefresh: Promise<AuthSnapshot> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
@@ -415,6 +473,7 @@ export class NetLicensingClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshFn = options.refresh;
     for (const [name, value] of Object.entries(this.headers)) {
       assertSafeHeader(name, value);
     }
@@ -431,6 +490,11 @@ export class NetLicensingClient {
     }
     this.authorization =
       user !== undefined ? `Basic ${btoa(`${user}:${secret ?? ""}`)}` : undefined;
+  }
+
+  /** Current `Authorization` header value (undefined when anonymous). */
+  get authorizationHeader(): string | undefined {
+    return this.authorization;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -781,6 +845,37 @@ export class NetLicensingClient {
     return this.request("GET", "/utility/licensingModels", {}, options);
   }
 
+  // --- Internals -------------------------------------------------------
+
+  /**
+   * Single-flight credential refresh: concurrent callers share one in-flight
+   * refresh promise, so N racing requests trigger exactly one refresh.
+   */
+  refreshAuth(): Promise<AuthSnapshot> {
+    if (this.refreshFn === undefined) {
+      return Promise.resolve({ header: this.authorization });
+    }
+    if (this.pendingRefresh !== null) {
+      return this.pendingRefresh;
+    }
+    const pending = this.refreshFn().then(
+      (credentials) => {
+        assertSafeHeader("Authorization", credentials.username);
+        assertSafeHeader("Authorization", credentials.password);
+        this.authorization = `Basic ${btoa(`${credentials.username}:${credentials.password}`)}`;
+        this.secrets = [...this.secrets, credentials.password];
+        this.pendingRefresh = null;
+        return { header: this.authorization };
+      },
+      (error: unknown) => {
+        this.pendingRefresh = null;
+        throw error;
+      }
+    );
+    this.pendingRefresh = pending;
+    return pending;
+  }
+
   private sanitize(error: unknown, method: string, resolvedPath: string): Error {
     const fallback = `Request failed: ${method} ${resolvedPath}`;
     const raw = error instanceof Error ? error.message : fallback;
@@ -796,13 +891,19 @@ export class NetLicensingClient {
     const resolvedPath = fillPath(path, init.path ?? {});
     const url = this.buildUrl(resolvedPath, init.query);
     const body = init.form === undefined ? undefined : encodeForm(init.form).toString();
-    let lastError: unknown = null;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortReason(options.signal);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
+      const timer = setTimeout(() => controller.abort(new AbortError("Request timed out")), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort(abortReason(options.signal as AbortSignal));
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+
+      let retryAfterMs: number | undefined;
+      let authExpired = false;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -823,39 +924,50 @@ export class NetLicensingClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (response.status === 401 && this.refreshFn !== undefined && !refreshed) {
+          refreshed = true;
+          authExpired = true;
+        } else if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          retryAfterMs = this.retryDelay(response, attempt, retryAfterMs);
+        } else {
+          throw new ApiError(
+            `HTTP ${response.status} for ${method} ${resolvedPath}`,
+            response.status,
+            parsed,
+            RETRYABLE_STATUS.has(response.status)
+          );
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${resolvedPath}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (controller.signal.aborted || options.signal?.aborted) {
+          const reason = controller.signal.aborted ? abortReason(controller.signal) : abortReason(options.signal as AbortSignal);
+          if (reason instanceof Error) {
+            throw reason;
+          }
+          throw new AbortError();
         }
-        throw this.sanitize(error, method, resolvedPath);
+        if (attempt >= this.maxRetries) {
+          throw this.sanitize(error, method, resolvedPath);
+        }
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
-    }
 
-    if (lastError instanceof Error) {
-      throw this.sanitize(lastError, method, resolvedPath);
+      if (authExpired) {
+        await this.refreshAuth();
+        continue;
+      }
+      await sleep(retryAfterMs ?? this.baseDelayMs * (attempt + 1));
     }
-    throw new Error(`Request failed: ${method} ${resolvedPath}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+  private retryDelay(response: Response, attempt: number, seen?: number): number {
+    const header = parseRetryAfter(response.headers.get("Retry-After"));
+    const delay = header ?? seen ?? this.baseDelayMs * (attempt + 1);
+    return Math.min(delay, MAX_RETRY_DELAY_MS);
   }
 }
 

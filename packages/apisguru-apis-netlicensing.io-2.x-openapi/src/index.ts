@@ -1,8 +1,11 @@
 export {
+  AbortError,
   ApiError,
   NetLicensingClient,
   SDK_ENDPOINTS,
   createClient,
+  parseRetryAfter,
+  type AuthCredentials,
   type ClientOptions,
   type EndpointSpec,
   type FetchLike,
