@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
+import { MAX_PARAM_LENGTH, assertSafeInput } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -37,7 +38,10 @@ const SERVER_NAME = "apisguru-apis-wikimedia.org-1.0.0-swagger";
 const SERVER_VERSION = "0.0.1";
 
 const SEGMENT = /\{([^}]+)\}/g;
-const str = z.string().min(1);
+/** Bounded string: rejects empty values and anything long enough to be a payload bomb. */
+const str = z.string().min(1).max(MAX_PARAM_LENGTH);
+/** Bounded free text for form bodies, which legitimately carry larger documents. */
+const text = z.string().max(100_000);
 
 /** Schema fragments keyed by camelCased parameter name. */
 const BASE: Record<string, z.ZodTypeAny> = {
@@ -67,8 +71,8 @@ const BASE: Record<string, z.ZodTypeAny> = {
   hash: str.describe("Hash of the previously checked formula"),
   format: z.enum(["svg", "mml", "png"]).describe("Output rendering format"),
   tool: z.enum(["mt", "dictionary"]).describe("Tool category"),
-  q: str.describe("TeX formula to check"),
-  html: z.string().describe("HTML content to translate"),
+  q: text.describe("TeX formula to check"),
+  html: text.describe("HTML content to translate"),
 };
 
 const MT_PROVIDER_OPERATIONS = new Set(["postTransformHtmlWithProvider"]);
@@ -124,10 +128,7 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -142,6 +143,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: endpoint.operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          assertSafeInput(input);
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
           return errorResult(parsed.error);

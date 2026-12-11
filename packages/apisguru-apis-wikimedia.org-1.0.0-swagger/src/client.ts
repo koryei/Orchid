@@ -7,6 +7,13 @@
  * generated from that table at construction time and one generic request
  * function resolves path parameters, query strings and form bodies.
  */
+import {
+  MAX_PARAM_LENGTH,
+  assertSafeBaseUrl,
+  assertSafePathValue,
+  redactError,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -200,6 +207,7 @@ export class TimeoutError extends Error {
  *
  * Concurrent callers that observe an expired or rejected token share exactly
  * one refresh round-trip, so a burst of 401s never stampedes the token endpoint.
+ * Refresh failures are re-thrown with any bearer value redacted.
  */
 export class TokenSource implements TokenSourceLike {
   private readonly mint: () => Promise<TokenResponse>;
@@ -236,15 +244,21 @@ export class TokenSource implements TokenSourceLike {
     if (current !== null && current !== rejected && this.clock() < this.expiresAt) {
       return current;
     }
-    const started = this.mint().then((response) => {
-      if (response.token.length === 0) {
-        throw new Error("OAuth refresh returned an empty token");
+    const secrets = [current, rejected];
+    const started = this.mint().then(
+      (response) => {
+        if (response.token.length === 0) {
+          throw new Error("OAuth refresh returned an empty token");
+        }
+        this.token = response.token;
+        this.expiresAt =
+          response.expiresInMs === undefined ? Number.POSITIVE_INFINITY : this.clock() + response.expiresInMs;
+        return response.token;
+      },
+      (error: unknown) => {
+        throw redactError(error, secrets);
       }
-      this.token = response.token;
-      this.expiresAt =
-        response.expiresInMs === undefined ? Number.POSITIVE_INFINITY : this.clock() + response.expiresInMs;
-      return response.token;
-    });
+    );
     this.refreshes += 1;
     this.inflight = started;
     try {
@@ -319,13 +333,6 @@ function abortError(): Error {
   return error;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -357,6 +364,13 @@ function decode(text: string): JsonValue {
     return JSON.parse(text || "null") as JsonValue;
   } catch {
     throw new ApiError("Malformed JSON response", 200, text);
+  }
+}
+
+/** Reject an over-long query or form value before it is serialised. */
+function assertSaneValue(value: string): void {
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error("Parameter exceeds the maximum length");
   }
 }
 
@@ -467,16 +481,19 @@ export class OrchidClient implements Api {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = assertSafeBaseUrl(base);
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin || url.host !== baseUrl.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSaneValue(text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -494,14 +511,20 @@ export class OrchidClient implements Api {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     const method = row[0];
-    const path = row[1].replace(SEGMENT, (_match, name: string) => encodeURIComponent(String(p[camel(name)])));
+    const path = row[1].replace(SEGMENT, (_match, name: string) => {
+      const value = String(p[camel(name)]);
+      assertSafePathValue(value);
+      return encodeURIComponent(value);
+    });
     let body: string | undefined;
     if (row[3] !== undefined) {
       const form = new URLSearchParams();
       for (const field of row[3]) {
         const value = p[field];
         if (value !== undefined) {
-          form.set(field, String(value));
+          const text = String(value);
+          assertSaneValue(text);
+          form.set(field, text);
         }
       }
       body = form.toString();
@@ -520,6 +543,7 @@ export class OrchidClient implements Api {
 
     let attempt = 0;
     let refreshUsed = false;
+    let usedToken: string | null = null;
 
     for (;;) {
       if (signal?.aborted) {
@@ -533,7 +557,7 @@ export class OrchidClient implements Api {
       }, timeoutMs);
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
-      let usedToken: string | null = null;
+      usedToken = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(extraHeaders)) {
@@ -582,7 +606,7 @@ export class OrchidClient implements Api {
           if (timedOut) {
             throw new TimeoutError(timeoutMs);
           }
-          throw error;
+          throw redactError(error, [usedToken]);
         }
         attempt += 1;
         await sleep(baseDelayMs * attempt, signal);
