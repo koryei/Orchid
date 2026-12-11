@@ -639,12 +639,15 @@ export class IpMessagingClient {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.cfg.headers ?? {})) headers.set(key, headerValue(value, key));
-      if (credentials !== undefined) headers.set("Authorization", headerValue(`Basic ${btoa(credentials)}`, "Authorization"));
+      if (credentials !== undefined) {
+        headers.set("Authorization", headerValue(`Basic ${btoa(credentials)}`, "Authorization"));
+      }
       headers.set("Accept", "application/json");
       if (payload !== undefined) headers.set("Content-Type", "application/x-www-form-urlencoded");
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let retryAfterMs = 0;
       try {
         const response = await fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
@@ -660,19 +663,16 @@ export class IpMessagingClient {
         if (response.ok) return parsed as T;
         if (RETRYABLE.has(response.status) && attempt < maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await delay(retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : baseDelayMs * (attempt + 1));
-          continue;
+          retryAfterMs = retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : baseDelayMs * (attempt + 1);
+          throw new IpMessagingError(`HTTP ${response.status}`, response.status, redactBody(parsed));
         }
         throw new IpMessagingError(`HTTP ${response.status}`, response.status, redactBody(parsed));
       } catch (error) {
         lastError = error;
         const status = error instanceof IpMessagingError ? error.status : 0;
-        if (status !== 0 && status < 500 && status !== 429) throw error;
-        if (attempt < maxRetries) {
-          await delay(baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        const retryable = status === 0 || RETRYABLE.has(status);
+        if (!retryable || attempt >= maxRetries) throw error;
+        await delay(retryAfterMs > 0 ? retryAfterMs : baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
       }
