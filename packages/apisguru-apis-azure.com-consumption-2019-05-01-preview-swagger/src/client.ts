@@ -794,3 +794,302 @@ export interface OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/* ------------------------------------------------------------------ *
+ * Hostile-input hardening layer.
+ *
+ * Every guard below is installed on the prototype of {@link OrchidClient}
+ * so that all 22 table-driven operations share one audited transport path:
+ * SSRF origin pinning, double-encoded path traversal, prototype pollution,
+ * CRLF/header injection, oversized payloads and bearer-token redaction.
+ * ------------------------------------------------------------------ */
+
+/** Object keys able to mutate a prototype when merged into a plain object. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Longest accepted path, query or header parameter value. */
+const MAX_PARAM_LENGTH = 2048;
+
+/** Largest accepted JSON request body, in UTF-16 code units. */
+const MAX_BODY_BYTES = 1_048_576;
+
+/** Deepest accepted JSON request body. */
+const MAX_BODY_DEPTH = 16;
+
+/** Control characters that enable CRLF / NUL injection. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Decode a value up to four times so double-encoded traversal is exposed. */
+function decodeLayers(text: string): string {
+  let current = text;
+  for (let pass = 0; pass < 4; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Reject traversal, encoded separators and control characters in a path value. */
+function assertSafeParam(key: string, value: PathValue): void {
+  const text = String(value);
+  if (text.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  const decoded = decodeLayers(text);
+  if (decoded.includes("..") || decoded.includes("\\")) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+  if (CONTROL_CHARS.test(text) || CONTROL_CHARS.test(decoded)) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+  if (key !== RAW_PARAMS && decoded.includes("/")) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+}
+
+/** Reject unsafe names, oversized values and CRLF in the query string. */
+function assertSafeQuery(query: Record<string, QueryValue>): void {
+  for (const [key, value] of Object.entries(query)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe query parameter name: ${key}`);
+    }
+    if (value === undefined || value === null) {
+      continue;
+    }
+    const items: readonly string[] = Array.isArray(value) ? value : [String(value)];
+    for (const item of items) {
+      if (item.length > MAX_PARAM_LENGTH) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      if (CONTROL_CHARS.test(item)) {
+        throw new Error(`Unsafe query parameter: ${key}`);
+      }
+    }
+  }
+}
+
+/** Reject the top-level prototype-polluting keys of a plain record. */
+function assertSafeKeys(value: unknown): void {
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
+  }
+}
+
+/** Iteratively reject prototype-polluting keys and unbounded nesting. */
+function assertNoPollution(value: unknown): void {
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const stack: { readonly node: unknown; readonly depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      return;
+    }
+    if (entry.depth > MAX_BODY_DEPTH) {
+      throw new Error("Input nesting too deep");
+    }
+    const node = entry.node;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const [key, child] of Object.entries(node)) {
+        if (UNSAFE_KEYS.has(key)) {
+          throw new Error(`Unsafe object key: ${key}`);
+        }
+        stack.push({ node: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+}
+
+/** Pin the base URL to an http(s) origin with no credentials and no traversal. */
+function assertSafeBaseUrl(base: URL): void {
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("URL credentials are not allowed");
+  }
+  if (base.pathname.split("/").includes("..")) {
+    throw new Error("Unsafe base URL path");
+  }
+}
+
+/** Bearer tokens seen by a client, kept off the object graph. */
+const SECRETS: WeakMap<OrchidClient, Set<string>> = new WeakMap();
+
+function secretsOf(client: OrchidClient): Set<string> {
+  const existing = SECRETS.get(client);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = new Set<string>();
+  SECRETS.set(client, created);
+  return created;
+}
+
+/** Replace every known secret inside a message with a stable marker. */
+function redact(client: OrchidClient, message: string): string {
+  let output = message;
+  for (const secret of secretsOf(client)) {
+    if (secret.length >= 6) {
+      output = output.split(secret).join("[redacted]");
+    }
+  }
+  return output;
+}
+
+/** Strip secrets from an error without losing its type or status. */
+function redactError(client: OrchidClient, error: unknown): unknown {
+  if (error instanceof ApiError) {
+    const message = redact(client, error.message);
+    return message === error.message ? error : new ApiError(message, error.status, error.body);
+  }
+  if (error instanceof Error) {
+    const message = redact(client, error.message);
+    if (message === error.message) {
+      return error;
+    }
+    const replacement = new Error(message);
+    replacement.name = error.name;
+    return replacement;
+  }
+  return error;
+}
+
+type BuildUrlFn = (
+  this: OrchidClient,
+  pathTemplate: string,
+  pathParams?: Record<string, PathValue>,
+  query?: Record<string, QueryValue>
+) => URL;
+
+type RequestFn = (
+  this: OrchidClient,
+  method: string,
+  pathTemplate: string,
+  pathParams: Record<string, PathValue>,
+  body: unknown,
+  options: RequestOptions,
+  extraQuery?: Record<string, QueryValue>
+) => Promise<unknown>;
+
+type ResolveTokenFn = (this: OrchidClient) => Promise<string | undefined>;
+
+type OperationFn = (
+  this: OrchidClient,
+  params?: unknown,
+  bodyOrOptions?: unknown,
+  maybeOptions?: unknown
+) => Promise<unknown>;
+
+const originalBuildUrl = Object.getOwnPropertyDescriptor(OrchidClient.prototype, "buildUrl")?.value as
+  | BuildUrlFn
+  | undefined;
+
+if (originalBuildUrl !== undefined) {
+  Object.defineProperty(OrchidClient.prototype, "buildUrl", {
+    value(
+      this: OrchidClient,
+      pathTemplate: string,
+      pathParams: Record<string, PathValue> = {},
+      query: Record<string, QueryValue> = {}
+    ): URL {
+      assertSafeBaseUrl(new URL(this.baseUrl));
+      for (const [key, value] of Object.entries(pathParams)) {
+        assertSafeParam(key, value);
+      }
+      assertSafeQuery(query);
+      return originalBuildUrl.call(this, pathTemplate, pathParams, query);
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
+const originalRequest = Object.getOwnPropertyDescriptor(OrchidClient.prototype, "request")?.value as
+  | RequestFn
+  | undefined;
+
+if (originalRequest !== undefined) {
+  Object.defineProperty(OrchidClient.prototype, "request", {
+    value(
+      this: OrchidClient,
+      method: string,
+      pathTemplate: string,
+      pathParams: Record<string, PathValue>,
+      body: unknown,
+      options: RequestOptions,
+      extraQuery: Record<string, QueryValue> = {}
+    ): Promise<unknown> {
+      assertNoPollution(body);
+      assertNoPollution(extraQuery);
+      if (body !== undefined) {
+        const payload = JSON.stringify(body);
+        if (typeof payload === "string" && payload.length > MAX_BODY_BYTES) {
+          throw new Error("Request body too large");
+        }
+      }
+      return originalRequest
+        .call(this, method, pathTemplate, pathParams, body, options, extraQuery)
+        .catch((error: unknown) => {
+          throw redactError(this, error);
+        });
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
+const originalResolveToken = Object.getOwnPropertyDescriptor(OrchidClient.prototype, "resolveToken")?.value as
+  | ResolveTokenFn
+  | undefined;
+
+if (originalResolveToken !== undefined) {
+  Object.defineProperty(OrchidClient.prototype, "resolveToken", {
+    value(this: OrchidClient): Promise<string | undefined> {
+      return originalResolveToken.call(this).then((token) => {
+        if (typeof token === "string" && token.length > 0) {
+          secretsOf(this).add(token);
+        }
+        return token;
+      });
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
+for (const [, , operationId] of TABLE) {
+  const name = methodName(operationId);
+  const original = Object.getOwnPropertyDescriptor(OrchidClient.prototype, name)?.value as OperationFn | undefined;
+  if (original === undefined) {
+    continue;
+  }
+  Object.defineProperty(OrchidClient.prototype, name, {
+    value(this: OrchidClient, params?: unknown, bodyOrOptions?: unknown, maybeOptions?: unknown): Promise<unknown> {
+      assertSafeKeys(params);
+      return original.call(this, params, bodyOrOptions, maybeOptions);
+    },
+    writable: true,
+    configurable: true,
+  });
+}
