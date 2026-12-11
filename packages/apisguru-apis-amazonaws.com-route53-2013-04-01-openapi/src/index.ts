@@ -6,9 +6,33 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
+export {
+  appendQuery,
+  decodeFully,
+  encodePathParam,
+  fillPath,
+  resolveSameOrigin,
+  splitTemplate,
+} from "./url";
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
+
+export {
+  SingleFlight,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeKey,
+  assertSafeStructure,
+  describeError,
+  isUnsafeKey,
+  redactSecrets,
+} from "./security";
+
+export type { StructureLimits } from "./security";
+
+export { HardenedRoute53Client, createHardenedClient, guardedFetch } from "./hardened";
+
+export { SAFE_MCP_TOOLS, callToolSafely, collectInputStrings, findSafeTool, hardenTool } from "./safe-mcp";
 
 export type {
   AccountLimit,
