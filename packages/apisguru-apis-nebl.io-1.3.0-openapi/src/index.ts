@@ -1,6 +1,7 @@
 export {
   ApiError,
   OrchidClient,
+  RefreshRaceError,
   SDK_ENDPOINTS,
   createClient,
   type BroadcastTxRequest,
@@ -23,6 +24,24 @@ export {
   type TokenRecipient,
   type TxsQuery,
 } from "./client";
+
+export {
+  MAX_MCP_DEPTH,
+  MAX_MCP_NODES,
+  MCP_LIMITS,
+  assertSafeBaseUrl,
+  assertSafeKey,
+  assertSafePath,
+  assertSafePathParam,
+  assertSafePayload,
+  decodeFully,
+  hasControlChars,
+  isSensitiveHeader,
+  jsonProblem,
+  redactSecrets,
+  sanitizeHeader,
+  type JsonLimits,
+} from "./security";
 
 export {
   MCP_SERVER,

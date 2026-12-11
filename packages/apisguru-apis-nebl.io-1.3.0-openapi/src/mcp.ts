@@ -10,6 +10,7 @@ import {
   type SendTokenRequest,
   type SendTxRequest,
 } from "./client";
+import { MCP_LIMITS, isSensitiveHeader, jsonProblem, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,13 +47,13 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-nebl.io-1.3.0-openapi";
 const SERVER_VERSION = "1.3.0";
 
-const addressSchema = z.string().min(1).describe("Neblio address, mainnet or testnet");
-const txidSchema = z.string().min(1).describe("Transaction id (txid)");
-const blockhashSchema = z.string().min(1).describe("Block hash");
-const blockindexSchema = z.number().int().min(0).describe("Block index (height)");
-const tokenidSchema = z.string().min(1).describe("Unique NTP1 token id");
-const tokensymbolSchema = z.string().min(1).describe("NTP1 token symbol, e.g. NIBBL");
-const utxoSchema = z.string().min(1).describe("Specific UTXO, formatted as txid:vout");
+const addressSchema = z.string().min(1).max(128).describe("Neblio address, mainnet or testnet");
+const txidSchema = z.string().min(1).max(128).describe("Transaction id (txid)");
+const blockhashSchema = z.string().min(1).max(128).describe("Block hash");
+const blockindexSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).describe("Block index (height)");
+const tokenidSchema = z.string().min(1).max(128).describe("Unique NTP1 token id");
+const tokensymbolSchema = z.string().min(1).max(64).describe("NTP1 token symbol, e.g. NIBBL");
+const utxoSchema = z.string().min(1).max(160).describe("Specific UTXO, formatted as txid:vout");
 const verbositySchema = z
   .number()
   .int()
@@ -63,65 +64,66 @@ const verbositySchema = z
 const statusQuerySchema = z
   .string()
   .min(1)
+  .max(32)
   .optional()
   .describe("Node function: getInfo, getDifficulty, getBestBlockHash or getLastBlockHash");
 const pageNumSchema = z.number().int().min(0).optional().describe("Page number to display");
 
 const rpcRequestSchema = z
   .object({
-    id: z.string().min(1).describe("Identifier of the RPC caller"),
-    jsonrpc: z.string().min(1).describe("JSON-RPC version, usually 1.0"),
-    method: z.string().min(1).describe("Name of the Neblio RPC method to call"),
-    params: z.array(z.string()).describe("String parameters passed to the RPC method"),
+    id: z.string().min(1).max(128).describe("Identifier of the RPC caller"),
+    jsonrpc: z.string().min(1).max(16).describe("JSON-RPC version, usually 1.0"),
+    method: z.string().min(1).max(128).describe("Name of the Neblio RPC method to call"),
+    params: z.array(z.string().max(1024)).max(64).describe("String parameters passed to the RPC method"),
   })
   .strict();
 
 const sendTxRequestSchema = z
-  .object({ rawtx: z.string().min(1).describe("Signed raw transaction hex to broadcast") })
+  .object({ rawtx: z.string().min(1).max(100_000).describe("Signed raw transaction hex to broadcast") })
   .strict();
 
 const broadcastTxRequestSchema = z
-  .object({ txHex: z.string().min(1).describe("Signed raw transaction hex to broadcast") })
+  .object({ txHex: z.string().min(1).max(100_000).describe("Signed raw transaction hex to broadcast") })
   .strict();
 
 const tokenAmountSchema = z
   .object({
     amount: z.number().optional().describe("Number of tokens"),
-    tokenId: z.string().min(1).optional().describe("Unique NTP1 token id"),
+    tokenId: z.string().min(1).max(128).optional().describe("Unique NTP1 token id"),
   })
   .strict();
 
 const burnTokenRequestSchema = z
   .object({
-    burn: z.array(tokenAmountSchema).min(1).describe("Tokens to burn"),
+    burn: z.array(tokenAmountSchema).min(1).max(256).describe("Tokens to burn"),
     fee: z.number().min(10_000).describe("Fee in satoshi, minimum 10000"),
-    from: z.array(z.string()).optional().describe("Addresses to send the token from"),
-    transfer: z.array(tokenAmountSchema).optional().describe("Tokens transferred alongside the burn"),
+    from: z.array(z.string().max(128)).max(256).optional().describe("Addresses to send the token from"),
+    transfer: z.array(tokenAmountSchema).max(256).optional().describe("Tokens transferred alongside the burn"),
   })
   .strict();
 
 const tokenRecipientSchema = z
   .object({
-    address: z.string().min(1).optional().describe("Address receiving the tokens"),
+    address: z.string().min(1).max(128).optional().describe("Address receiving the tokens"),
     amount: z.number().optional().describe("Number of tokens to send"),
-    tokenId: z.string().min(1).optional().describe("NTP1 token id"),
+    tokenId: z.string().min(1).max(128).optional().describe("NTP1 token id"),
   })
   .strict();
 
-const metadataSchema = z.record(z.string(), z.unknown()).describe("Token metadata object");
+const metadataSchema = z.record(z.string().max(256), z.unknown()).describe("Token metadata object");
 
 const issueTokenRequestSchema = z
   .object({
-    issueAddress: z.string().min(1).describe("Address issuing the token"),
+    issueAddress: z.string().min(1).max(128).describe("Address issuing the token"),
     amount: z.number().positive().describe("Number of tokens to issue"),
     divisibility: z.number().int().min(0).max(7).describe("Decimal places, 0-7"),
     fee: z.number().min(1_000_000_000).describe("Fee in satoshi, minimum 1000000000"),
     reissuable: z.boolean().describe("Whether the token stays reissuable"),
-    transfer: z.array(tokenRecipientSchema).min(1).describe("Initial token distribution"),
-    tokenName: z.string().min(1).optional().describe("Token symbol"),
+    transfer: z.array(tokenRecipientSchema).min(1).max(256).describe("Initial token distribution"),
+    tokenName: z.string().min(1).max(64).optional().describe("Token symbol"),
     metadata: metadataSchema.optional(),
     flags: metadataSchema.optional(),
-    urls: z.array(metadataSchema).optional(),
+    urls: z.array(metadataSchema).max(32).optional(),
     userData: metadataSchema.optional(),
   })
   .strict();
@@ -129,30 +131,46 @@ const issueTokenRequestSchema = z
 const sendTokenRequestSchema = z
   .object({
     fee: z.number().min(10_000).describe("Fee in satoshi, minimum 10000"),
-    to: z.array(tokenRecipientSchema).min(1).describe("Recipients of the token transfer"),
-    from: z.array(z.string()).optional().describe("Addresses to send the token from"),
-    sendutxo: z.array(z.string()).optional().describe("UTXOs to send the token from"),
-    tokenName: z.string().min(1).optional().describe("Token symbol"),
+    to: z.array(tokenRecipientSchema).min(1).max(256).describe("Recipients of the token transfer"),
+    from: z.array(z.string().max(128)).max(256).optional().describe("Addresses to send the token from"),
+    sendutxo: z.array(z.string().max(160)).max(256).optional().describe("UTXOs to send the token from"),
+    tokenName: z.string().min(1).max(64).optional().describe("Token symbol"),
     metadata: metadataSchema.optional(),
     flags: metadataSchema.optional(),
-    urls: z.array(metadataSchema).optional(),
+    urls: z.array(metadataSchema).max(32).optional(),
     userData: metadataSchema.optional(),
   })
   .strict();
 
 const txsShape = {
-  address: z.string().min(1).optional().describe("Address to list transactions for"),
+  address: z.string().min(1).max(128).optional().describe("Address to list transactions for"),
   block: blockhashSchema.optional(),
   pageNum: pageNumSchema,
 };
 
+/** Credential-shaped fragments that must never reach a tool result. */
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+  /\b[a-z0-9_]*(?:api[_-]?key|secret|password|token|authorization)\b\s*[:=]\s*["']?[^\s"',}]{4,}/gi,
+];
+
+/** Remove credentials from any text leaving a tool handler. */
+export function scrubSecrets(text: string, extra: readonly string[] = []): string {
+  let out = redactSecrets(text, extra);
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  return out;
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: scrubSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = scrubSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -165,6 +183,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const problem = jsonProblem(input, MCP_LIMITS);
+  if (problem !== null) {
+    return errorResult(new Error(problem));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -188,9 +210,7 @@ interface ToolConfig<Shape extends z.ZodRawShape, Out> {
   execute: (parsed: z.infer<z.ZodObject<Shape>>) => Promise<Out>;
 }
 
-function tool<Shape extends z.ZodRawShape, Out>(
-  config: ToolConfig<Shape, Out>
-): McpTool<z.ZodObject<Shape>> {
+function tool<Shape extends z.ZodRawShape, Out>(config: ToolConfig<Shape, Out>): McpTool<z.ZodObject<Shape>> {
   const schema = z.object(config.shape).strict();
   return {
     name: config.name,
@@ -220,6 +240,12 @@ function addressTool<Out>(
     shape: { address: addressSchema },
     execute: (parsed) => execute(parsed.address),
   });
+}
+
+/** True when any configured header of a client carries a credential. */
+export function clientHasSecretHeaders(client: OrchidClient): boolean {
+  const headers = (client as unknown as { headers?: Record<string, string> }).headers ?? {};
+  return Object.keys(headers).some((name) => isSensitiveHeader(name));
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -590,7 +616,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const found = tools.find((entry) => entry.name === name);
       if (!found) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${scrubSecrets(name)}` }], isError: true };
       }
       return found.handler(input);
     },
