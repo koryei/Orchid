@@ -8,46 +8,12 @@
  * configured origin, base URLs cannot smuggle credentials or a different host,
  * header names and values are validated, JSON bodies are stripped of
  * prototype-polluting keys, and errors never carry a bearer token.
+ *
+ * The operation surface is table driven: every OpenAPI `(METHOD, path)` pair is
+ * one compact row in {@link TABLE}, and both the client methods and
+ * {@link SDK_ENDPOINTS} are derived from it, so each path is stored exactly once.
  */
-import type {
-  ApplicationSettings,
-  BackupSettingsRequest,
-  BackupSettingsResponse,
-  BusinessProfile,
-  CheckContactRequest,
-  CheckContactResponse,
-  CheckHealthResponse,
-  CreateGroupRequest,
-  CreateUserRequest,
-  DetailedUserResponse,
-  EnableTwoStepRequest,
-  GetBusinessProfileResponse,
-  GetMediaProvidersResponse,
-  GetProfileAboutResponse,
-  GroupAdminRequest,
-  GroupInviteResponse,
-  GroupResponse,
-  GroupsResponse,
-  JsonObject,
-  LoginAdminRequest,
-  MarkMessageAsReadRequest,
-  MediaProvider,
-  MessageResponse,
-  ProfileAbout,
-  RegisterAccountRequest,
-  RemoveGroupParticipantRequest,
-  RequestCodeRequest,
-  RequestCodeResponse,
-  ResponseEnvelope,
-  RestoreSettingsRequest,
-  SendMessageRequest,
-  SetShardsRequest,
-  UpdateGroupInfoRequest,
-  UpdateUserRequest,
-  UploadMediaResponse,
-  UserLoginResponse,
-  UserResponse,
-} from "./types";
+import type { WhatsAppOperations } from "./ops";
 import { guardHeaderName, isUnsafeKey, redactSecrets, redactValue, sanitizeJsonBody, sanitizeUrlForLog } from "./sanitize";
 
 /** A single OpenAPI operation exposed by this SDK. */
@@ -111,7 +77,7 @@ const DEFAULT_BASE_URL = "http://whatsapp.local";
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const TEXTUAL_CONTENT = /^(?:text\/|application\/(?:json|xml|javascript|x-www-form-urlencoded)|[\w.-]+\/[\w.-]+\+(?:json|xml))/i;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const RETRY_AFTER_SECONDS = /^\d+(?:\.\d+)?$/;
+const PATH_PARAM = /\{([^}]+)\}/g;
 
 function guardHeader(value: string): string {
   if (CONTROL_CHARS.test(value)) {
@@ -133,8 +99,9 @@ export function parseRetryAfter(raw: string | null, now = Date.now()): number | 
   if (value.length === 0) {
     return undefined;
   }
-  if (RETRY_AFTER_SECONDS.test(value)) {
-    return Math.round(Number(value) * 1000);
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return Math.round(seconds * 1000);
   }
   const when = Date.parse(value);
   if (Number.isNaN(when)) {
@@ -188,7 +155,7 @@ export function buildUrl(
   if (template.startsWith("//")) {
     throw new Error("Path template must not be protocol-relative");
   }
-  const resolved = template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+  const resolved = template.replace(PATH_PARAM, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${name}`);
@@ -235,7 +202,189 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Typed client for the WhatsApp Business API. */
+function fileForm(file: Blob): FormData {
+  const form = new FormData();
+  form.set("File", file);
+  return form;
+}
+
+/** Marker meaning "the whole trailing argument is the query map". */
+const QUERY_MAP = "*";
+
+/**
+ * Every operation as one compact row: `<sdkName> <METHOD> <path> [arguments]`.
+ *
+ * Arguments are optional words after the path:
+ * - `body` a JSON body, `body()` a plain-text body, `file*` a multipart upload,
+ * - a second word names a trailing optional argument (a MIME type),
+ * - `?format` a named query parameter, `?*` the whole free-form query map,
+ * - `@text` / `@binary` forces how the response is decoded.
+ *
+ * Path parameters are read straight from the `{...}` placeholders of the path,
+ * and the operation id is derived from the SDK name, so nothing is repeated.
+ */
+const TABLE = [
+  "requestCode POST /account body",
+  "setShards POST /account/shards body",
+  "registerAccount POST /account/verify body",
+  "uploadCertificate POST /certificates/external certificate()",
+  "downloadCaCertificate GET /certificates/external/ca @text",
+  "deleteWebhookCaCertificate DELETE /certificates/webhooks/ca",
+  "downloadWebhookCaCertificate GET /certificates/webhooks/ca @text",
+  "uploadWebhookCaCertificate POST /certificates/webhooks/ca certificate()",
+  "checkContact POST /contacts body",
+  "getAllGroups GET /groups",
+  "createGroup POST /groups body",
+  "getGroupInfo GET /groups/{GroupId}",
+  "updateGroupInfo PUT /groups/{GroupId} body",
+  "demoteGroupAdmin DELETE /groups/{GroupId}/admins body",
+  "promoteToGroupAdmin PATCH /groups/{GroupId}/admins body",
+  "deleteGroupIcon DELETE /groups/{GroupId}/icon file*",
+  "getGroupIconBinary GET /groups/{GroupId}/icon @binary",
+  "setGroupIcon POST /groups/{GroupId}/icon file*",
+  "deleteGroupInvite DELETE /groups/{GroupId}/invite",
+  "getGroupInvite GET /groups/{GroupId}/invite",
+  "leaveGroup POST /groups/{GroupId}/leave",
+  "removeGroupParticipant DELETE /groups/{GroupId}/participants body",
+  "checkHealth GET /health ?*",
+  "getMetrics GET /metrics ?format",
+  "getAppStats GET /stats/app ?format",
+  "getDbStats GET /stats/db ?format",
+  "getSupportInfo GET /support ?*",
+  "uploadMedia POST /media file() contentType",
+  "deleteMedia DELETE /media/{MediaId}",
+  "downloadMedia GET /media/{MediaId}",
+  "sendMessage POST /messages body",
+  "markMessageAsRead PUT /messages/{MessageID} body",
+  "disableTwoStep DELETE /settings/account/two-step",
+  "enableTwoStep POST /settings/account/two-step body",
+  "resetApplicationSettings DELETE /settings/application",
+  "getApplicationSettings GET /settings/application",
+  "updateApplicationSettings PATCH /settings/application body",
+  "getMediaProviders GET /settings/application/media/providers",
+  "updateMediaProviders POST /settings/application/media/providers body",
+  "deleteMediaProviders DELETE /settings/application/media/providers/{ProviderName}",
+  "backupSettings POST /settings/backup body",
+  "getBusinessProfile GET /settings/business/profile",
+  "updateBusinessProfile POST /settings/business/profile body",
+  "getProfileAbout GET /settings/profile/about",
+  "updateProfileAbout PATCH /settings/profile/about body",
+  "deleteProfilePhoto DELETE /settings/profile/photo",
+  "getProfilePhoto GET /settings/profile/photo ?format",
+  "updateProfilePhoto POST /settings/profile/photo file*",
+  "restoreSettings POST /settings/restore body",
+  "createUser POST /users body",
+  "loginUser POST /users/login body",
+  "logoutUser POST /users/logout",
+  "deleteUser DELETE /users/{UserUsername}",
+  "getUser GET /users/{UserUsername}",
+  "updateUser PUT /users/{UserUsername} body",
+] as const;
+
+/** One parsed operation row. */
+interface Op {
+  /** SDK method name. */
+  name: string;
+  method: string;
+  path: string;
+  /** Path parameter names, in template order. */
+  params: string[];
+  /** Request body argument name, when the operation takes one. */
+  body?: string;
+  /** Body encoding: JSON by default, `()` plain text, `*` multipart. */
+  kind: "" | "()" | "*";
+  /** Trailing optional argument name (the media MIME type). */
+  extra?: string;
+  /** Query parameter name, {@link QUERY_MAP} for a free-form map. */
+  query?: string;
+  /** Forced response decoding. */
+  accept?: "text" | "binary";
+}
+
+function parseRow(row: string): Op {
+  const [name = "", method = "", path = "", ...rest] = row.split(" ");
+  const words = rest.filter(Boolean);
+  const queryWord = words.find((word) => word.startsWith("?"));
+  const acceptWord = words.find((word) => word.startsWith("@"));
+  const args = words.filter((word) => !word.startsWith("?") && !word.startsWith("@"));
+  const bodyWord = args[0];
+  return {
+    name,
+    method,
+    path,
+    params: [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? ""),
+    body: bodyWord?.replace(/\W+$/, ""),
+    kind: bodyWord?.endsWith("()") ? "()" : bodyWord?.endsWith("*") ? "*" : "",
+    extra: args[1],
+    query: queryWord?.slice(1),
+    accept: acceptWord === "@text" ? "text" : acceptWord === "@binary" ? "binary" : undefined,
+  };
+}
+
+const OPS: readonly Op[] = TABLE.map(parseRow);
+
+/**
+ * Machine-readable manifest of every operation implemented by this SDK.
+ * One entry per `(METHOD, path)` pair in the OpenAPI document.
+ */
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = OPS.map(({ method, path, name }) => ({
+  method,
+  path,
+  operationId: name.charAt(0).toUpperCase() + name.slice(1),
+}));
+
+/** Builds the transport options of one call from its positional arguments. */
+function callOptions(op: Op, args: readonly unknown[]): RequestOptions {
+  const opts: RequestOptions = {};
+  if (op.params.length > 0) {
+    const pathParams: Record<string, string> = {};
+    op.params.forEach((param, index) => {
+      pathParams[param] = String(args[index]);
+    });
+    opts.pathParams = pathParams;
+  }
+  const at = op.params.length;
+  if (op.body !== undefined) {
+    const value = args[at];
+    if (op.kind === "*") {
+      opts.body = value === undefined ? undefined : fileForm(value as Blob);
+    } else {
+      opts.body = value;
+      if (op.kind === "()") {
+        opts.headers = { "Content-Type": "text/plain" };
+      }
+    }
+  }
+  if (op.extra !== undefined) {
+    opts.headers = { "Content-Type": (args[at + 1] as string | undefined) ?? "image/jpeg" };
+  }
+  const last = args.at(-1);
+  if (op.query === QUERY_MAP) {
+    opts.query = last as RequestOptions["query"];
+  } else if (op.query !== undefined) {
+    opts.query = { [op.query]: last as string | undefined };
+  }
+  if (op.accept !== undefined) {
+    opts.responseType = op.accept;
+  }
+  return opts;
+}
+
+/**
+ * Installs the whole operation surface on a client instance with one loop, so
+ * the 56 operations cost a table instead of 56 hand written methods.
+ */
+function applyOps(target: object): void {
+  const self = target as WhatsAppClient;
+  const methods = target as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const op of OPS) {
+    methods[op.name] = (...args: unknown[]): Promise<unknown> =>
+      self.request(op.method, op.path, callOptions(op, args));
+  }
+}
+
+/** Typed client for the WhatsApp Business API, implementing {@link WhatsAppOperations}. */
+export interface WhatsAppClient extends WhatsAppOperations {}
 export class WhatsAppClient {
   readonly baseUrl: string;
   private readonly token?: string;
@@ -262,6 +411,7 @@ export class WhatsAppClient {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.maxRetryDelayMs = options.maxRetryDelayMs ?? 5000;
     this.timeoutMs = options.timeoutMs ?? 15000;
+    applyOps(this);
   }
 
   /** Every secret that must never reach a log or an error message. */
@@ -380,394 +530,4 @@ export class WhatsAppClient {
       clearTimeout(timer);
     }
   }
-
-  // ---- registration & account --------------------------------------------
-
-  /** `POST /account` - Request a registration code. */
-  requestCode(body: RequestCodeRequest): Promise<RequestCodeResponse> {
-    return this.request<RequestCodeResponse>("POST", "/account", { body });
-  }
-
-  /** `POST /account/shards` - Configure the number of application shards. */
-  setShards(body: SetShardsRequest): Promise<void> {
-    return this.request<void>("POST", "/account/shards", { body });
-  }
-
-  /** `POST /account/verify` - Register the account with the received code. */
-  registerAccount(body: RegisterAccountRequest): Promise<void> {
-    return this.request<void>("POST", "/account/verify", { body });
-  }
-
-  // ---- certificates ------------------------------------------------------
-
-  /** `POST /certificates/external` - Upload an external certificate. */
-  uploadCertificate(certificate: string): Promise<void> {
-    return this.request<void>("POST", "/certificates/external", {
-      body: certificate,
-      headers: { "Content-Type": "text/plain" },
-    });
-  }
-
-  /** `GET /certificates/external/ca` - Download the CA certificate as PEM text. */
-  downloadCaCertificate(): Promise<string> {
-    return this.request<string>("GET", "/certificates/external/ca", { responseType: "text" });
-  }
-
-  /** `DELETE /certificates/webhooks/ca` - Delete the webhook CA certificate. */
-  deleteWebhookCaCertificate(): Promise<void> {
-    return this.request<void>("DELETE", "/certificates/webhooks/ca");
-  }
-
-  /** `GET /certificates/webhooks/ca` - Download the webhook CA certificate as PEM text. */
-  downloadWebhookCaCertificate(): Promise<string> {
-    return this.request<string>("GET", "/certificates/webhooks/ca", { responseType: "text" });
-  }
-
-  /** `POST /certificates/webhooks/ca` - Upload the webhook CA certificate. */
-  uploadWebhookCaCertificate(certificate?: string): Promise<void> {
-    return this.request<void>("POST", "/certificates/webhooks/ca", {
-      body: certificate,
-      headers: { "Content-Type": "text/plain" },
-    });
-  }
-
-  // ---- contacts ----------------------------------------------------------
-
-  /** `POST /contacts` - Check whether phone numbers are WhatsApp users. */
-  checkContact(body: CheckContactRequest): Promise<CheckContactResponse> {
-    return this.request<CheckContactResponse>("POST", "/contacts", { body });
-  }
-
-  // ---- groups ------------------------------------------------------------
-
-  /** `GET /groups` - List every group. */
-  getAllGroups(): Promise<GroupsResponse> {
-    return this.request<GroupsResponse>("GET", "/groups");
-  }
-
-  /** `POST /groups` - Create a group. */
-  createGroup(body: CreateGroupRequest): Promise<GroupsResponse> {
-    return this.request<GroupsResponse>("POST", "/groups", { body });
-  }
-
-  /** `GET /groups/{GroupId}` - Fetch group information. */
-  getGroupInfo(groupId: string): Promise<GroupResponse> {
-    return this.request<GroupResponse>("GET", "/groups/{GroupId}", { pathParams: { GroupId: groupId } });
-  }
-
-  /** `PUT /groups/{GroupId}` - Update the group subject. */
-  updateGroupInfo(groupId: string, body: UpdateGroupInfoRequest): Promise<void> {
-    return this.request<void>("PUT", "/groups/{GroupId}", { pathParams: { GroupId: groupId }, body });
-  }
-
-  /** `DELETE /groups/{GroupId}/admins` - Demote group administrators. */
-  demoteGroupAdmin(groupId: string, body: GroupAdminRequest): Promise<void> {
-    return this.request<void>("DELETE", "/groups/{GroupId}/admins", { pathParams: { GroupId: groupId }, body });
-  }
-
-  /** `PATCH /groups/{GroupId}/admins` - Promote group members to administrators. */
-  promoteToGroupAdmin(groupId: string, body: GroupAdminRequest): Promise<void> {
-    return this.request<void>("PATCH", "/groups/{GroupId}/admins", { pathParams: { GroupId: groupId }, body });
-  }
-
-  /** `DELETE /groups/{GroupId}/icon` - Delete the group icon. */
-  deleteGroupIcon(groupId: string, file?: Blob): Promise<void> {
-    return this.request<void>("DELETE", "/groups/{GroupId}/icon", {
-      pathParams: { GroupId: groupId },
-      body: file === undefined ? undefined : fileForm(file),
-    });
-  }
-
-  /** `GET /groups/{GroupId}/icon` - Download the group icon binary. */
-  getGroupIconBinary(groupId: string): Promise<ArrayBuffer> {
-    return this.request<ArrayBuffer>("GET", "/groups/{GroupId}/icon", {
-      pathParams: { GroupId: groupId },
-      responseType: "binary",
-    });
-  }
-
-  /** `POST /groups/{GroupId}/icon` - Set the group icon. */
-  setGroupIcon(groupId: string, file?: Blob): Promise<void> {
-    return this.request<void>("POST", "/groups/{GroupId}/icon", {
-      pathParams: { GroupId: groupId },
-      body: file === undefined ? undefined : fileForm(file),
-    });
-  }
-
-  /** `DELETE /groups/{GroupId}/invite` - Revoke the group invite link. */
-  deleteGroupInvite(groupId: string): Promise<void> {
-    return this.request<void>("DELETE", "/groups/{GroupId}/invite", { pathParams: { GroupId: groupId } });
-  }
-
-  /** `GET /groups/{GroupId}/invite` - Fetch the group invite link. */
-  getGroupInvite(groupId: string): Promise<GroupInviteResponse> {
-    return this.request<GroupInviteResponse>("GET", "/groups/{GroupId}/invite", { pathParams: { GroupId: groupId } });
-  }
-
-  /** `POST /groups/{GroupId}/leave` - Leave a group. */
-  leaveGroup(groupId: string): Promise<void> {
-    return this.request<void>("POST", "/groups/{GroupId}/leave", { pathParams: { GroupId: groupId } });
-  }
-
-  /** `DELETE /groups/{GroupId}/participants` - Remove participants from a group. */
-  removeGroupParticipant(groupId: string, body: RemoveGroupParticipantRequest): Promise<void> {
-    return this.request<void>("DELETE", "/groups/{GroupId}/participants", {
-      pathParams: { GroupId: groupId },
-      body,
-    });
-  }
-
-  // ---- health ------------------------------------------------------------
-
-  /** `GET /health` - Check application health. */
-  checkHealth(query?: Record<string, string>): Promise<CheckHealthResponse> {
-    return this.request<CheckHealthResponse>("GET", "/health", { query });
-  }
-
-  /** `GET /metrics` - Prometheus or JSON metrics. */
-  getMetrics(format?: string): Promise<JsonObject | string> {
-    return this.request<JsonObject | string>("GET", "/metrics", { query: { format } });
-  }
-
-  /** `GET /stats/app` - Application statistics. */
-  getAppStats(format?: string): Promise<JsonObject | string> {
-    return this.request<JsonObject | string>("GET", "/stats/app", { query: { format } });
-  }
-
-  /** `GET /stats/db` - Database statistics. */
-  getDbStats(format?: string): Promise<JsonObject | string> {
-    return this.request<JsonObject | string>("GET", "/stats/db", { query: { format } });
-  }
-
-  /** `GET /support` - Support information. */
-  getSupportInfo(query?: Record<string, string>): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/support", { query });
-  }
-
-  // ---- media & messages --------------------------------------------------
-
-  /** `POST /media` - Upload media and receive its identifier. */
-  uploadMedia(file: Blob | string, contentType = "image/jpeg"): Promise<UploadMediaResponse> {
-    return this.request<UploadMediaResponse>("POST", "/media", { body: file, headers: { "Content-Type": contentType } });
-  }
-
-  /** `DELETE /media/{MediaId}` - Delete stored media. */
-  deleteMedia(mediaId: string): Promise<void> {
-    return this.request<void>("DELETE", "/media/{MediaId}", { pathParams: { MediaId: mediaId } });
-  }
-
-  /** `GET /media/{MediaId}` - Download stored media. */
-  downloadMedia(mediaId: string): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/media/{MediaId}", { pathParams: { MediaId: mediaId } });
-  }
-
-  /** `POST /messages` - Send a message. */
-  sendMessage(body: SendMessageRequest): Promise<MessageResponse> {
-    return this.request<MessageResponse>("POST", "/messages", { body });
-  }
-
-  /** `PUT /messages/{MessageID}` - Mark a message as read. */
-  markMessageAsRead(messageId: string, body: MarkMessageAsReadRequest): Promise<void> {
-    return this.request<void>("PUT", "/messages/{MessageID}", { pathParams: { MessageID: messageId }, body });
-  }
-
-  // ---- settings ----------------------------------------------------------
-
-  /** `DELETE /settings/account/two-step` - Disable two-step verification. */
-  disableTwoStep(): Promise<void> {
-    return this.request<void>("DELETE", "/settings/account/two-step");
-  }
-
-  /** `POST /settings/account/two-step` - Enable two-step verification. */
-  enableTwoStep(body: EnableTwoStepRequest): Promise<void> {
-    return this.request<void>("POST", "/settings/account/two-step", { body });
-  }
-
-  /** `DELETE /settings/application` - Reset application settings. */
-  resetApplicationSettings(): Promise<void> {
-    return this.request<void>("DELETE", "/settings/application");
-  }
-
-  /** `GET /settings/application` - Read application settings. */
-  getApplicationSettings(): Promise<ApplicationSettings> {
-    return this.request<ApplicationSettings>("GET", "/settings/application");
-  }
-
-  /** `PATCH /settings/application` - Update application settings. */
-  updateApplicationSettings(body: ApplicationSettings): Promise<ResponseEnvelope> {
-    return this.request<ResponseEnvelope>("PATCH", "/settings/application", { body });
-  }
-
-  /** `GET /settings/application/media/providers` - List media providers. */
-  getMediaProviders(): Promise<GetMediaProvidersResponse> {
-    return this.request<GetMediaProvidersResponse>("GET", "/settings/application/media/providers");
-  }
-
-  /** `POST /settings/application/media/providers` - Replace media providers. */
-  updateMediaProviders(providers: MediaProvider[]): Promise<void> {
-    return this.request<void>("POST", "/settings/application/media/providers", { body: providers });
-  }
-
-  /** `DELETE /settings/application/media/providers/{ProviderName}` - Delete a media provider. */
-  deleteMediaProviders(providerName: string): Promise<void> {
-    return this.request<void>("DELETE", "/settings/application/media/providers/{ProviderName}", {
-      pathParams: { ProviderName: providerName },
-    });
-  }
-
-  /** `POST /settings/backup` - Back up settings encrypted with a password. */
-  backupSettings(body: BackupSettingsRequest): Promise<BackupSettingsResponse> {
-    return this.request<BackupSettingsResponse>("POST", "/settings/backup", { body });
-  }
-
-  /** `GET /settings/business/profile` - Read the business profile. */
-  getBusinessProfile(): Promise<GetBusinessProfileResponse> {
-    return this.request<GetBusinessProfileResponse>("GET", "/settings/business/profile");
-  }
-
-  /** `POST /settings/business/profile` - Update the business profile. */
-  updateBusinessProfile(body: BusinessProfile): Promise<void> {
-    return this.request<void>("POST", "/settings/business/profile", { body });
-  }
-
-  /** `GET /settings/profile/about` - Read the profile About text. */
-  getProfileAbout(): Promise<GetProfileAboutResponse> {
-    return this.request<GetProfileAboutResponse>("GET", "/settings/profile/about");
-  }
-
-  /** `PATCH /settings/profile/about` - Update the profile About text. */
-  updateProfileAbout(body: ProfileAbout): Promise<void> {
-    return this.request<void>("PATCH", "/settings/profile/about", { body });
-  }
-
-  /** `DELETE /settings/profile/photo` - Delete the profile photo. */
-  deleteProfilePhoto(): Promise<void> {
-    return this.request<void>("DELETE", "/settings/profile/photo");
-  }
-
-  /** `GET /settings/profile/photo` - Download the profile photo (JSON link or JPEG binary). */
-  getProfilePhoto(format?: string): Promise<ArrayBuffer | JsonObject> {
-    return this.request<ArrayBuffer | JsonObject>("GET", "/settings/profile/photo", { query: { format } });
-  }
-
-  /** `POST /settings/profile/photo` - Update the profile photo. */
-  updateProfilePhoto(file?: Blob): Promise<void> {
-    return this.request<void>("POST", "/settings/profile/photo", {
-      body: file === undefined ? undefined : fileForm(file),
-    });
-  }
-
-  /** `POST /settings/restore` - Restore settings from a backup. */
-  restoreSettings(body: RestoreSettingsRequest): Promise<void> {
-    return this.request<void>("POST", "/settings/restore", { body });
-  }
-
-  // ---- users -------------------------------------------------------------
-
-  /** `POST /users` - Create a user. */
-  createUser(body: CreateUserRequest): Promise<UserResponse> {
-    return this.request<UserResponse>("POST", "/users", { body });
-  }
-
-  /** `POST /users/login` - Log in and receive a bearer token. */
-  loginUser(body?: LoginAdminRequest): Promise<UserLoginResponse> {
-    return this.request<UserLoginResponse>("POST", "/users/login", { body });
-  }
-
-  /** `POST /users/logout` - Invalidate the current token. */
-  logoutUser(): Promise<void> {
-    return this.request<void>("POST", "/users/logout");
-  }
-
-  /** `DELETE /users/{UserUsername}` - Delete a user. */
-  deleteUser(userUsername: string): Promise<UserResponse> {
-    return this.request<UserResponse>("DELETE", "/users/{UserUsername}", { pathParams: { UserUsername: userUsername } });
-  }
-
-  /** `GET /users/{UserUsername}` - Fetch a user with roles. */
-  getUser(userUsername: string): Promise<DetailedUserResponse> {
-    return this.request<DetailedUserResponse>("GET", "/users/{UserUsername}", {
-      pathParams: { UserUsername: userUsername },
-    });
-  }
-
-  /** `PUT /users/{UserUsername}` - Update a user password. */
-  updateUser(userUsername: string, body: UpdateUserRequest): Promise<UserResponse> {
-    return this.request<UserResponse>("PUT", "/users/{UserUsername}", {
-      pathParams: { UserUsername: userUsername },
-      body,
-    });
-  }
 }
-
-function fileForm(file: Blob): FormData {
-  const form = new FormData();
-  form.set("File", file);
-  return form;
-}
-
-/**
- * Machine-readable manifest of every operation implemented by this SDK.
- * One entry per `(METHOD, path)` pair in the OpenAPI document.
- */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "POST", path: "/account", operationId: "RequestCode" },
-  { method: "POST", path: "/account/shards", operationId: "SetShards" },
-  { method: "POST", path: "/account/verify", operationId: "RegisterAccount" },
-  { method: "POST", path: "/certificates/external", operationId: "UploadCertificate" },
-  { method: "GET", path: "/certificates/external/ca", operationId: "DownloadCaCertificate" },
-  { method: "DELETE", path: "/certificates/webhooks/ca", operationId: "DeleteWebhookCaCertificate" },
-  { method: "GET", path: "/certificates/webhooks/ca", operationId: "DownloadWebhookCaCertificate" },
-  { method: "POST", path: "/certificates/webhooks/ca", operationId: "UploadWebhookCaCertificate" },
-  { method: "POST", path: "/contacts", operationId: "CheckContact" },
-  { method: "GET", path: "/groups", operationId: "GetAllGroups" },
-  { method: "POST", path: "/groups", operationId: "CreateGroup" },
-  { method: "GET", path: "/groups/{GroupId}", operationId: "GetGroupInfo" },
-  { method: "PUT", path: "/groups/{GroupId}", operationId: "UpdateGroupInfo" },
-  { method: "DELETE", path: "/groups/{GroupId}/admins", operationId: "DemoteGroupAdmin" },
-  { method: "PATCH", path: "/groups/{GroupId}/admins", operationId: "PromoteToGroupAdmin" },
-  { method: "DELETE", path: "/groups/{GroupId}/icon", operationId: "DeleteGroupIcon" },
-  { method: "GET", path: "/groups/{GroupId}/icon", operationId: "GetGroupIconBinary" },
-  { method: "POST", path: "/groups/{GroupId}/icon", operationId: "SetGroupIcon" },
-  { method: "DELETE", path: "/groups/{GroupId}/invite", operationId: "DeleteGroupInvite" },
-  { method: "GET", path: "/groups/{GroupId}/invite", operationId: "GetGroupInvite" },
-  { method: "POST", path: "/groups/{GroupId}/leave", operationId: "LeaveGroup" },
-  { method: "DELETE", path: "/groups/{GroupId}/participants", operationId: "RemoveGroupParticipant" },
-  { method: "GET", path: "/health", operationId: "CheckHealth" },
-  { method: "POST", path: "/media", operationId: "UploadMedia" },
-  { method: "DELETE", path: "/media/{MediaId}", operationId: "DeleteMedia" },
-  { method: "GET", path: "/media/{MediaId}", operationId: "DownloadMedia" },
-  { method: "POST", path: "/messages", operationId: "SendMessage" },
-  { method: "PUT", path: "/messages/{MessageID}", operationId: "MarkMessageAsRead" },
-  { method: "GET", path: "/metrics", operationId: "GetMetrics" },
-  { method: "DELETE", path: "/settings/account/two-step", operationId: "DisableTwoStep" },
-  { method: "POST", path: "/settings/account/two-step", operationId: "EnableTwoStep" },
-  { method: "DELETE", path: "/settings/application", operationId: "ResetApplicationSettings" },
-  { method: "GET", path: "/settings/application", operationId: "GetApplicationSettings" },
-  { method: "PATCH", path: "/settings/application", operationId: "UpdateApplicationSettings" },
-  { method: "GET", path: "/settings/application/media/providers", operationId: "GetMediaProviders" },
-  { method: "POST", path: "/settings/application/media/providers", operationId: "UpdateMediaProviders" },
-  {
-    method: "DELETE",
-    path: "/settings/application/media/providers/{ProviderName}",
-    operationId: "DeleteMediaProviders",
-  },
-  { method: "POST", path: "/settings/backup", operationId: "BackupSettings" },
-  { method: "GET", path: "/settings/business/profile", operationId: "GetBusinessProfile" },
-  { method: "POST", path: "/settings/business/profile", operationId: "updateBusinessProfile" },
-  { method: "GET", path: "/settings/profile/about", operationId: "GetProfileAbout" },
-  { method: "PATCH", path: "/settings/profile/about", operationId: "UpdateProfileAbout" },
-  { method: "DELETE", path: "/settings/profile/photo", operationId: "DeleteProfilePhoto" },
-  { method: "GET", path: "/settings/profile/photo", operationId: "GetProfilePhoto" },
-  { method: "POST", path: "/settings/profile/photo", operationId: "UpdateProfilePhoto" },
-  { method: "POST", path: "/settings/restore", operationId: "RestoreSettings" },
-  { method: "GET", path: "/stats/app", operationId: "GetAppStats" },
-  { method: "GET", path: "/stats/db", operationId: "GetDbStats" },
-  { method: "GET", path: "/support", operationId: "GetSupportInfo" },
-  { method: "POST", path: "/users", operationId: "CreateUser" },
-  { method: "POST", path: "/users/login", operationId: "LoginUser" },
-  { method: "POST", path: "/users/logout", operationId: "LogoutUser" },
-  { method: "DELETE", path: "/users/{UserUsername}", operationId: "DeleteUser" },
-  { method: "GET", path: "/users/{UserUsername}", operationId: "GetUser" },
-  { method: "PUT", path: "/users/{UserUsername}", operationId: "UpdateUser" },
-];
