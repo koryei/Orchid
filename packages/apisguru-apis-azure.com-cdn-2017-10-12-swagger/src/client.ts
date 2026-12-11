@@ -14,172 +14,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/**
+ * Compact `METHOD path operationId` table. Kept as one delimited string so the
+ * minified bundle only pays for the data, not for repeated object keys.
+ */
+const ROUTE_TABLE = `POST /providers/Microsoft.Cdn/checkNameAvailability CheckNameAvailability
+GET /providers/Microsoft.Cdn/edgenodes EdgeNodes_List
+GET /providers/Microsoft.Cdn/operations Operations_List
+POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability CheckNameAvailabilityWithSubscription
+POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage ResourceUsage_List
+GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles Profiles_List
+POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe ValidateProbe
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles Profiles_ListByResourceGroup
+DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName} Profiles_Delete
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName} Profiles_Get
+PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName} Profiles_Update
+PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName} Profiles_Create
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/checkResourceUsage Profiles_ListResourceUsage
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints Endpoints_ListByProfile
+DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName} Endpoints_Delete
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName} Endpoints_Get
+PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName} Endpoints_Update
+PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName} Endpoints_Create
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/checkResourceUsage Endpoints_ListResourceUsage
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains CustomDomains_ListByEndpoint
+DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName} CustomDomains_Delete
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName} CustomDomains_Get
+PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName} CustomDomains_Create
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/disableCustomHttps CustomDomains_DisableCustomHttps
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/enableCustomHttps CustomDomains_EnableCustomHttps
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/load Endpoints_LoadContent
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins Origins_ListByEndpoint
+GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName} Origins_Get
+PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName} Origins_Update
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/purge Endpoints_PurgeContent
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/start Endpoints_Start
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/stop Endpoints_Stop
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/validateCustomDomain Endpoints_ValidateCustomDomain
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/generateSsoUri Profiles_GenerateSsoUri
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/getSupportedOptimizationTypes Profiles_ListSupportedOptimizationTypes`;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/providers/Microsoft.Cdn/checkNameAvailability", operationId: "CheckNameAvailability" },
-  { method: "GET", path: "/providers/Microsoft.Cdn/edgenodes", operationId: "EdgeNodes_List" },
-  { method: "GET", path: "/providers/Microsoft.Cdn/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability",
-    operationId: "CheckNameAvailabilityWithSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage",
-    operationId: "ResourceUsage_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles",
-    operationId: "Profiles_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe",
-    operationId: "ValidateProbe",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles",
-    operationId: "Profiles_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/checkResourceUsage",
-    operationId: "Profiles_ListResourceUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints",
-    operationId: "Endpoints_ListByProfile",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/checkResourceUsage",
-    operationId: "Endpoints_ListResourceUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains",
-    operationId: "CustomDomains_ListByEndpoint",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/disableCustomHttps",
-    operationId: "CustomDomains_DisableCustomHttps",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/enableCustomHttps",
-    operationId: "CustomDomains_EnableCustomHttps",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/load",
-    operationId: "Endpoints_LoadContent",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins",
-    operationId: "Origins_ListByEndpoint",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    operationId: "Origins_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    operationId: "Origins_Update",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/purge",
-    operationId: "Endpoints_PurgeContent",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/start",
-    operationId: "Endpoints_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/stop",
-    operationId: "Endpoints_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/validateCustomDomain",
-    operationId: "Endpoints_ValidateCustomDomain",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/generateSsoUri",
-    operationId: "Profiles_GenerateSsoUri",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/getSupportedOptimizationTypes",
-    operationId: "Profiles_ListSupportedOptimizationTypes",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.split("\n").map((row) => {
+  const [method = "", path = "", operationId = ""] = row.split(" ");
+  return { method, path, operationId };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -627,6 +506,16 @@ export interface ApiVersionParams {
   readonly apiVersion?: string;
 }
 
+/** Addressable ARM scope: every nested resource is optional. */
+interface Scope {
+  readonly subscriptionId?: string;
+  readonly resourceGroupName?: string;
+  readonly profileName?: string;
+  readonly endpointName?: string;
+  readonly originName?: string;
+  readonly customDomainName?: string;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -634,7 +523,6 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: unknown) {
     super(message);
-    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
@@ -642,7 +530,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-10-12";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 const PROVIDER = "/providers/Microsoft.Cdn";
 
 /** Maximum accepted length of a single path parameter. */
@@ -654,11 +542,16 @@ const MAX_BODY_LENGTH = 8 * 1024 * 1024;
 /** Maximum accepted JSON nesting depth. */
 const MAX_JSON_DEPTH = 32;
 
-const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const DANGEROUS_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const QUERY_NAME_PATTERN = /^[A-Za-z0-9_.\[\]-]+$/;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 const BEARER_PATTERN = /(bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
+
+/** One validated ARM path segment, or nothing when the scope is absent. */
+function segment(name: string, value: string | undefined): string {
+  return value === undefined ? "" : `/${name}/${encodeSegment(value, name)}`;
+}
 
 /**
  * Reject CRLF/NUL and oversized values so callers can never inject extra
@@ -714,7 +607,7 @@ export function encodeSegment(value: string, label: string): string {
 
 /** Reject prototype-polluting or malformed query parameter names. */
 export function sanitizeQueryKey(key: string): string {
-  if (!QUERY_NAME_PATTERN.test(key) || DANGEROUS_KEYS.has(key)) {
+  if (!QUERY_NAME_PATTERN.test(key) || DANGEROUS_KEYS.includes(key)) {
     throw new Error(`Invalid query parameter name: ${key.slice(0, 32)}`);
   }
   return key;
@@ -746,10 +639,9 @@ export function sanitizeJson(value: unknown, depth = 0): unknown {
     const source = value as Record<string, unknown>;
     const target: Record<string, unknown> = {};
     for (const key of Object.keys(source)) {
-      if (DANGEROUS_KEYS.has(key)) {
-        continue;
+      if (!DANGEROUS_KEYS.includes(key)) {
+        target[key] = sanitizeJson(source[key], depth + 1);
       }
-      target[key] = sanitizeJson(source[key], depth + 1);
     }
     return target;
   }
@@ -758,25 +650,23 @@ export function sanitizeJson(value: unknown, depth = 0): unknown {
 
 /** Replace bearer credentials and any known token with a redaction marker. */
 export function redactSecrets(text: string, knownToken?: string): string {
-  let output = text.replace(BEARER_PATTERN, "$1[redacted]");
-  if (knownToken !== undefined && knownToken.length >= 4) {
-    output = output.split(knownToken).join("[redacted]");
-  }
-  return output;
+  const output = text.replace(BEARER_PATTERN, "$1[redacted]");
+  return knownToken !== undefined && knownToken.length >= 4
+    ? output.split(knownToken).join("[redacted]")
+    : output;
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function parseBody(text: string, ok: boolean, redact: (value: string) => string): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  const status = ok ? 200 : 0;
   if (text.length > MAX_BODY_LENGTH) {
-    throw new ApiError("Response body exceeds the maximum accepted length", ok ? 200 : 0, undefined);
+    throw new ApiError("Response body exceeds the maximum accepted length", status, undefined);
   }
   let parsed: unknown;
   try {
@@ -790,7 +680,7 @@ function parseBody(text: string, ok: boolean, redact: (value: string) => string)
   try {
     return sanitizeJson(parsed);
   } catch {
-    throw new ApiError("Malformed JSON response: nesting too deep", ok ? 200 : 0, undefined);
+    throw new ApiError("Malformed JSON response: nesting too deep", status, undefined);
   }
 }
 
@@ -799,7 +689,7 @@ function parseBody(text: string, ok: boolean, redact: (value: string) => string)
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
- * const profiles = await client.profilesListAll({ subscriptionId: "sub" });
+ * const profiles = await client.profilesList({ subscriptionId: "sub" });
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -829,8 +719,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -875,500 +764,240 @@ export class OrchidClient {
   }
 
   /** `POST /providers/Microsoft.Cdn/checkNameAvailability` - check a globally unique resource name. */
-  async checkNameAvailability(
+  checkNameAvailability(
     body: CheckNameAvailabilityInput,
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
+    params?: ApiVersionParams,
+    options?: RequestOptions
   ): Promise<CheckNameAvailabilityOutput> {
-    return this.request<CheckNameAvailabilityOutput>(
-      "POST",
-      `${PROVIDER}/checkNameAvailability`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/checkNameAvailability", options, body);
   }
 
   /** `GET /providers/Microsoft.Cdn/edgenodes` - list the global points of presence. */
-  async edgeNodesList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<PageResult<EdgeNode>> {
-    return this.request<PageResult<EdgeNode>>(
-      "GET",
-      `${PROVIDER}/edgenodes`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  edgeNodesList(params?: ApiVersionParams, options?: RequestOptions): Promise<PageResult<EdgeNode>> {
+    return this.request("GET", params, "/edgenodes", options);
   }
 
   /** `GET /providers/Microsoft.Cdn/operations` - list all available CDN REST API operations. */
-  async operationsList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<PageResult<Operation>> {
-    return this.request<PageResult<Operation>>(
-      "GET",
-      `${PROVIDER}/operations`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  operationsList(params?: ApiVersionParams, options?: RequestOptions): Promise<PageResult<Operation>> {
+    return this.request("GET", params, "/operations", options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability`. */
-  async checkNameAvailabilityWithSubscription(
+  /** `POST .../checkNameAvailability` - name availability scoped to a subscription. */
+  checkNameAvailabilityWithSubscription(
     params: SubscriptionParams,
     body: CheckNameAvailabilityInput,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<CheckNameAvailabilityOutput> {
-    return this.request<CheckNameAvailabilityOutput>(
-      "POST",
-      this.subscriptionPath(params) + "/checkNameAvailability",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/checkNameAvailability", options, body);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage`. */
-  async resourceUsageList(
+  /** `POST .../checkResourceUsage` - quota and usage of the profiles in a subscription. */
+  resourceUsageList(
     params: SubscriptionParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PageResult<ResourceUsage>> {
-    return this.request<PageResult<ResourceUsage>>(
-      "POST",
-      this.subscriptionPath(params) + "/checkResourceUsage",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", params, "/checkResourceUsage", options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles` - list profiles in a subscription. */
-  async profilesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<PageResult<Profile>> {
-    return this.request<PageResult<Profile>>(
-      "GET",
-      this.subscriptionPath(params) + "/profiles",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  /** `GET .../profiles` - list profiles in a subscription. */
+  profilesList(params: SubscriptionParams, options?: RequestOptions): Promise<PageResult<Profile>> {
+    return this.request("GET", params, "/profiles", options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe`. */
-  async validateProbe(
+  /** `POST .../validateProbe` - validate a probe URL. */
+  validateProbe(
     params: SubscriptionParams,
     body: ValidateProbeInput,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ValidateProbeOutput> {
-    return this.request<ValidateProbeOutput>(
-      "POST",
-      this.subscriptionPath(params) + "/validateProbe",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/validateProbe", options, body);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles` - list profiles in a resource group. */
-  async profilesListByResourceGroup(
+  profilesListByResourceGroup(
     params: ResourceGroupParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PageResult<Profile>> {
-    return this.request<PageResult<Profile>>(
-      "GET",
-      this.profilesCollectionPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", params, "/profiles", options);
   }
 
   /** `DELETE .../profiles/{profileName}` - delete a profile and all of its sub-resources. */
-  async profilesDelete(params: ProfileParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.profilePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  profilesDelete(params: ProfileParams, options?: RequestOptions): Promise<void> {
+    return this.request("DELETE", params, "", options);
   }
 
   /** `GET .../profiles/{profileName}` - get a profile. */
-  async profilesGet(params: ProfileParams, options: RequestOptions = {}): Promise<Profile> {
-    return this.request<Profile>(
-      "GET",
-      this.profilePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  profilesGet(params: ProfileParams, options?: RequestOptions): Promise<Profile> {
+    return this.request("GET", params, "", options);
   }
 
   /** `PATCH .../profiles/{profileName}` - update a profile. */
-  async profilesUpdate(
+  profilesUpdate(
     params: ProfileParams,
     body: ProfileUpdateParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Profile> {
-    return this.request<Profile>(
-      "PATCH",
-      this.profilePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", params, "", options, body);
   }
 
   /** `PUT .../profiles/{profileName}` - create a profile. */
-  async profilesCreate(params: ProfileParams, body: Profile, options: RequestOptions = {}): Promise<Profile> {
-    return this.request<Profile>(
-      "PUT",
-      this.profilePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+  profilesCreate(params: ProfileParams, body: Profile, options?: RequestOptions): Promise<Profile> {
+    return this.request("PUT", params, "", options, body);
   }
 
   /** `POST .../profiles/{profileName}/checkResourceUsage` - quota and usage of endpoints under a profile. */
-  async profilesListResourceUsage(
+  profilesListResourceUsage(
     params: ProfileParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PageResult<ResourceUsage>> {
-    return this.request<PageResult<ResourceUsage>>(
-      "POST",
-      `${this.profilePath(params)}/checkResourceUsage`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", params, "/checkResourceUsage", options);
   }
 
   /** `GET .../profiles/{profileName}/endpoints` - list endpoints of a profile. */
-  async endpointsListByProfile(
-    params: ProfileParams,
-    options: RequestOptions = {}
-  ): Promise<PageResult<Endpoint>> {
-    return this.request<PageResult<Endpoint>>(
-      "GET",
-      `${this.profilePath(params)}/endpoints`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  endpointsListByProfile(params: ProfileParams, options?: RequestOptions): Promise<PageResult<Endpoint>> {
+    return this.request("GET", params, "/endpoints", options);
   }
 
   /** `DELETE .../endpoints/{endpointName}` - delete an endpoint. */
-  async endpointsDelete(params: EndpointParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.endpointPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  endpointsDelete(params: EndpointParams, options?: RequestOptions): Promise<void> {
+    return this.request("DELETE", params, "", options);
   }
 
   /** `GET .../endpoints/{endpointName}` - get an endpoint. */
-  async endpointsGet(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "GET",
-      this.endpointPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  endpointsGet(params: EndpointParams, options?: RequestOptions): Promise<Endpoint> {
+    return this.request("GET", params, "", options);
   }
 
   /** `PATCH .../endpoints/{endpointName}` - update an endpoint. */
-  async endpointsUpdate(
+  endpointsUpdate(
     params: EndpointParams,
     body: EndpointUpdateParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "PATCH",
-      this.endpointPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", params, "", options, body);
   }
 
   /** `PUT .../endpoints/{endpointName}` - create an endpoint. */
-  async endpointsCreate(
-    params: EndpointParams,
-    body: Endpoint,
-    options: RequestOptions = {}
-  ): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "PUT",
-      this.endpointPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+  endpointsCreate(params: EndpointParams, body: Endpoint, options?: RequestOptions): Promise<Endpoint> {
+    return this.request("PUT", params, "", options, body);
   }
 
   /** `POST .../endpoints/{endpointName}/checkResourceUsage` - quota and usage under an endpoint. */
-  async endpointsListResourceUsage(
+  endpointsListResourceUsage(
     params: EndpointParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PageResult<ResourceUsage>> {
-    return this.request<PageResult<ResourceUsage>>(
-      "POST",
-      `${this.endpointPath(params)}/checkResourceUsage`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("POST", params, "/checkResourceUsage", options);
   }
 
   /** `GET .../endpoints/{endpointName}/customDomains` - list custom domains of an endpoint. */
-  async customDomainsListByEndpoint(
+  customDomainsListByEndpoint(
     params: EndpointParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PageResult<CustomDomain>> {
-    return this.request<PageResult<CustomDomain>>(
-      "GET",
-      `${this.endpointPath(params)}/customDomains`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.request("GET", params, "/customDomains", options);
   }
 
   /** `DELETE .../customDomains/{customDomainName}` - delete a custom domain. */
-  async customDomainsDelete(params: CustomDomainParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.customDomainPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  customDomainsDelete(params: CustomDomainParams, options?: RequestOptions): Promise<void> {
+    return this.request("DELETE", params, "", options);
   }
 
   /** `GET .../customDomains/{customDomainName}` - get a custom domain. */
-  async customDomainsGet(params: CustomDomainParams, options: RequestOptions = {}): Promise<CustomDomain> {
-    return this.request<CustomDomain>(
-      "GET",
-      this.customDomainPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  customDomainsGet(params: CustomDomainParams, options?: RequestOptions): Promise<CustomDomain> {
+    return this.request("GET", params, "", options);
   }
 
   /** `PUT .../customDomains/{customDomainName}` - create a custom domain. */
-  async customDomainsCreate(
+  customDomainsCreate(
     params: CustomDomainParams,
     body: CustomDomainParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<CustomDomain> {
-    return this.request<CustomDomain>(
-      "PUT",
-      this.customDomainPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PUT", params, "", options, body);
   }
 
   /** `POST .../customDomains/{customDomainName}/disableCustomHttps` - disable HTTPS delivery. */
-  async customDomainsDisableCustomHttps(
-    params: CustomDomainParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.customDomainPath(params)}/disableCustomHttps`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  customDomainsDisableCustomHttps(params: CustomDomainParams, options?: RequestOptions): Promise<void> {
+    return this.request("POST", params, "/disableCustomHttps", options);
   }
 
   /** `POST .../customDomains/{customDomainName}/enableCustomHttps` - enable HTTPS delivery. */
-  async customDomainsEnableCustomHttps(
+  customDomainsEnableCustomHttps(
     params: CustomDomainParams,
     body?: CustomDomainHttpsParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.customDomainPath(params)}/enableCustomHttps`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/enableCustomHttps", options, body);
   }
 
   /** `POST .../endpoints/{endpointName}/load` - pre-load content into the CDN. */
-  async endpointsLoadContent(
+  endpointsLoadContent(
     params: EndpointParams,
     body: LoadParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.endpointPath(params)}/load`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/load", options, body);
   }
 
   /** `GET .../endpoints/{endpointName}/origins` - list origins of an endpoint. */
-  async originsListByEndpoint(
-    params: EndpointParams,
-    options: RequestOptions = {}
-  ): Promise<PageResult<Origin>> {
-    return this.request<PageResult<Origin>>(
-      "GET",
-      `${this.endpointPath(params)}/origins`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  originsListByEndpoint(params: EndpointParams, options?: RequestOptions): Promise<PageResult<Origin>> {
+    return this.request("GET", params, "/origins", options);
   }
 
   /** `GET .../origins/{originName}` - get an origin. */
-  async originsGet(params: OriginParams, options: RequestOptions = {}): Promise<Origin> {
-    return this.request<Origin>(
-      "GET",
-      this.originPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  originsGet(params: OriginParams, options?: RequestOptions): Promise<Origin> {
+    return this.request("GET", params, "", options);
   }
 
   /** `PATCH .../origins/{originName}` - update an origin. */
-  async originsUpdate(
+  originsUpdate(
     params: OriginParams,
     body: OriginUpdateParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Origin> {
-    return this.request<Origin>(
-      "PATCH",
-      this.originPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", params, "", options, body);
   }
 
   /** `POST .../endpoints/{endpointName}/purge` - remove content from the CDN. */
-  async endpointsPurgeContent(
+  endpointsPurgeContent(
     params: EndpointParams,
     body: PurgeParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.endpointPath(params)}/purge`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/purge", options, body);
   }
 
   /** `POST .../endpoints/{endpointName}/start` - start a stopped endpoint. */
-  async endpointsStart(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "POST",
-      `${this.endpointPath(params)}/start`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  endpointsStart(params: EndpointParams, options?: RequestOptions): Promise<Endpoint> {
+    return this.request("POST", params, "/start", options);
   }
 
   /** `POST .../endpoints/{endpointName}/stop` - stop a running endpoint. */
-  async endpointsStop(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "POST",
-      `${this.endpointPath(params)}/stop`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  endpointsStop(params: EndpointParams, options?: RequestOptions): Promise<Endpoint> {
+    return this.request("POST", params, "/stop", options);
   }
 
   /** `POST .../endpoints/{endpointName}/validateCustomDomain` - validate a custom domain mapping. */
-  async endpointsValidateCustomDomain(
+  endpointsValidateCustomDomain(
     params: EndpointParams,
     body: ValidateCustomDomainInput,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ValidateCustomDomainOutput> {
-    return this.request<ValidateCustomDomainOutput>(
-      "POST",
-      `${this.endpointPath(params)}/validateCustomDomain`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("POST", params, "/validateCustomDomain", options, body);
   }
 
   /** `POST .../profiles/{profileName}/generateSsoUri` - generate the supplemental portal SSO URI. */
-  async profilesGenerateSsoUri(params: ProfileParams, options: RequestOptions = {}): Promise<SsoUri> {
-    return this.request<SsoUri>(
-      "POST",
-      `${this.profilePath(params)}/generateSsoUri`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  profilesGenerateSsoUri(params: ProfileParams, options?: RequestOptions): Promise<SsoUri> {
+    return this.request("POST", params, "/generateSsoUri", options);
   }
 
   /** `POST .../profiles/{profileName}/getSupportedOptimizationTypes` - optimization types for a profile. */
-  async profilesListSupportedOptimizationTypes(
+  profilesListSupportedOptimizationTypes(
     params: ProfileParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<SupportedOptimizationTypesListResult> {
-    return this.request<SupportedOptimizationTypesListResult>(
-      "POST",
-      `${this.profilePath(params)}/getSupportedOptimizationTypes`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private subscriptionPath(params: SubscriptionParams): string {
-    return `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${PROVIDER}`;
-  }
-
-  private profilesCollectionPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      `${PROVIDER}/profiles`
-    );
-  }
-
-  private profilePath(params: ProfileParams): string {
-    return `${this.profilesCollectionPath(params)}/${encodeSegment(params.profileName, "profileName")}`;
-  }
-
-  private endpointPath(params: EndpointParams): string {
-    return `${this.profilePath(params)}/endpoints/${encodeSegment(params.endpointName, "endpointName")}`;
-  }
-
-  private customDomainPath(params: CustomDomainParams): string {
-    return (
-      `${this.endpointPath(params)}/customDomains/` +
-      `${encodeSegment(params.customDomainName, "customDomainName")}`
-    );
-  }
-
-  private originPath(params: OriginParams): string {
-    return `${this.endpointPath(params)}/origins/${encodeSegment(params.originName, "originName")}`;
+    return this.request("POST", params, "/getSupportedOptimizationTypes", options);
   }
 
   private redactError(error: unknown, token: string | undefined): Error {
@@ -1382,48 +1011,62 @@ export class OrchidClient {
     return new Error("Unknown error");
   }
 
+  /**
+   * Interpolate the ARM scope, attach the default `api-version` and execute the
+   * call. Path validation happens here, inside the async frame, so hostile
+   * path parameters always surface as a rejected promise.
+   */
   private async request<T>(
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    params: (ApiVersionParams & Scope) | undefined,
+    suffix: string,
+    options?: RequestOptions,
+    body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
+    const path =
+      segment("subscriptions", params?.subscriptionId) +
+      segment("resourceGroups", params?.resourceGroupName) +
+      PROVIDER +
+      segment("profiles", params?.profileName) +
+      segment("endpoints", params?.endpointName) +
+      segment("origins", params?.originName) +
+      segment("customDomains", params?.customDomainName) +
+      suffix;
+    const url = this.buildUrl(path, { "api-version": params?.apiVersion ?? this.apiVersion });
     const token = await this.resolveToken();
     const redact = (value: string): string => redactSecrets(value, token);
     const payload = body === undefined ? undefined : sanitizeJson(body);
-    let lastError: unknown = null;
+    const signal = options?.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
+        const headers: Record<string, string> = {};
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+          headers[sanitizeHeaderName(key)] = sanitizeHeaderValue(value);
         }
-        headers.set("Accept", "application/json");
+        headers.Accept = "application/json";
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+          headers.Authorization = `Bearer ${sanitizeHeaderValue(token)}`;
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
+          headers["Content-Type"] = "application/json";
           init.body = JSON.stringify(payload);
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, redact);
+        const parsed = parseBody(await response.text(), response.ok, redact);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
@@ -1431,30 +1074,17 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw this.redactError(error, token);
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt === this.maxRetries) {
+          throw this.redactError(error, token);
         }
-        throw this.redactError(error, token);
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw this.redactError(lastError, token);
-    }
     throw new Error(redact(`Request failed: ${method} ${path}`));
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
