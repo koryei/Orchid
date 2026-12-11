@@ -95,6 +95,11 @@ function delay(attempt: number, retryAfter: string | null): number {
   return 50 * (attempt + 1);
 }
 
+/** True when the caller's signal exists and has already fired. */
+function aborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 function dangerous(raw: string): boolean {
   if (CONTROL_CHARS.test(raw) || raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
     return true;
@@ -206,6 +211,7 @@ class Transport {
   private readonly signal: AbortSignal | undefined;
   private readonly getToken: (() => Promise<string>) | undefined;
   private pendingToken: Promise<string> | null = null;
+  private cachedToken: string | null = null;
 
   constructor(config: FinSpaceDataClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -240,16 +246,49 @@ class Transport {
 
   /**
    * Returns the bearer token, sharing one in-flight refresh between all
-   * concurrent callers so a rotating token is never fetched twice.
+   * concurrent callers so a rotating token is never fetched twice, and
+   * reusing the issued token until {@link releaseToken} clears it.
    */
   async token(): Promise<string> {
     if (this.getToken === undefined) return "";
+    if (this.cachedToken !== null) return this.cachedToken;
     if (this.pendingToken === null) {
-      this.pendingToken = this.getToken().finally(() => {
-        this.pendingToken = null;
-      });
+      this.pendingToken = this.getToken()
+        .then((value) => {
+          this.cachedToken = value;
+          return value;
+        })
+        .finally(() => {
+          this.pendingToken = null;
+        });
     }
     return this.pendingToken;
+  }
+
+  /** Drops the cached token so the next call performs a fresh refresh. */
+  releaseToken(): void {
+    this.cachedToken = null;
+  }
+
+  /**
+   * Runs `work` with a per-attempt timeout controller that is also aborted
+   * when the caller's signal fires.
+   */
+  private async withDeadline<T>(
+    external: AbortSignal | undefined,
+    work: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const onAbort = (): void => controller.abort();
+    external?.addEventListener("abort", onAbort);
+    if (aborted(external)) controller.abort();
+    try {
+      return await work(controller.signal);
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onAbort);
+    }
   }
 
   /** Sends one request for a table row, retrying transient failures. */
@@ -296,50 +335,43 @@ class Transport {
     const extraHeaders = options.headers ?? {};
 
     for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
+      if (aborted(external)) throw new Error(`Request aborted: ${operationId}`);
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.defaultHeaders)) {
-          assertHeader(key, String(value));
-          headers.set(key, String(value));
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          assertHeader(key, String(value));
-          headers.set(key, String(value));
-        }
-        const token = await this.token();
-        if (token.length > 0) {
-          assertHeader("Authorization", token);
-          headers.set("Authorization", `Bearer ${token}`);
-        }
-        if (payload !== undefined) headers.set("Content-Type", "application/json");
-        const response = await this.fetchImpl(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
+        const result = await this.withDeadline(external, async (signal) => {
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(this.defaultHeaders)) {
+            assertHeader(key, String(value));
+            headers.set(key, String(value));
+          }
+          for (const [key, value] of Object.entries(extraHeaders)) {
+            assertHeader(key, String(value));
+            headers.set(key, String(value));
+          }
+          const token = await this.token();
+          if (token.length > 0) {
+            assertHeader("Authorization", token);
+            headers.set("Authorization", `Bearer ${token}`);
+          }
+          if (payload !== undefined) headers.set("Content-Type", "application/json");
+          const response = await this.fetchImpl(url, { method, headers, body: payload, signal });
+          const parsed = parseBody(await response.text());
+          if (response.ok) return { done: true, value: parsed as T };
+          const retryAfter = response.headers.get("Retry-After");
+          if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+            await wait(delay(attempt, retryAfter));
+            return { done: false, value: undefined as T };
+          }
+          throw new FinSpaceDataApiError(
+            `HTTP ${response.status} for ${operationId}`,
+            response.status,
+            parsed
+          );
         });
-        const parsed = parseBody(await response.text());
-        if (response.ok) return parsed as T;
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await wait(delay(attempt, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new FinSpaceDataApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed
-        );
+        if (result.done) return result.value;
       } catch (error) {
         if (error instanceof FinSpaceDataApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries || aborted(external)) throw error;
         await wait(delay(attempt, null));
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
       }
     }
   }
