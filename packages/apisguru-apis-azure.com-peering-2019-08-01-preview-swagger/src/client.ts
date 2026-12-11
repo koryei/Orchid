@@ -318,6 +318,8 @@ export interface ClientOptions {
   readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
+  /** Upper bound of a single backoff delay in milliseconds (default 2000). */
+  readonly maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
@@ -382,8 +384,9 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Parse a JSON body; an empty body yields `undefined` (covers 204 responses). */
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (text.trim().length === 0) {
     return undefined;
   }
   try {
@@ -394,6 +397,22 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Milliseconds requested by a `Retry-After` header (delta seconds or HTTP date). */
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null || header.trim().length === 0) {
+    return undefined;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds >= 0 ? seconds * 1000 : undefined;
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(date - Date.now(), 0);
 }
 
 interface CallInit {
@@ -418,6 +437,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -428,6 +448,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -756,6 +777,13 @@ export class OrchidClient {
     return scrubSecrets(redactSecret(text, this.accessToken));
   }
 
+  /**
+   * Execute one request with retries.
+   *
+   * Retries cover 429/502/503/504 and network failures; a server supplied
+   * `Retry-After` wins over the exponential backoff, and an abort requested by
+   * the caller is never retried.
+   */
   private async call(method: string, path: string, init: CallInit = {}): Promise<RawResponse> {
     const options = init.options ?? {};
     const url = this.buildUrl(path, {
@@ -763,13 +791,13 @@ export class OrchidClient {
       ...init.query,
     });
     const payload = encodePayload(init.body);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let timedOut = false;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -794,43 +822,48 @@ export class OrchidClient {
           body: payload,
           signal: controller.signal,
         });
+        const retryAfter = retryAfterMs(response.headers.get("Retry-After"));
         const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return { status: response.status, etag: response.headers.get("ETag"), body: parsed };
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.delay(retryAfter, attempt));
           continue;
         }
-        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (options.signal?.aborted === true) {
+          throw error;
         }
-        throw error;
+        timedOut = controller.signal.aborted;
+        if (attempt >= this.maxRetries) {
+          if (timedOut && !(error instanceof Error && error.message.includes("timed out"))) {
+            throw new Error(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`);
+          }
+          throw error;
+        }
+        await sleep(this.delay(undefined, attempt));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  /** Backoff for one attempt: server hint first, then capped exponential growth. */
+  private delay(retryAfter: number | undefined, attempt: number): number {
+    if (retryAfter !== undefined) {
+      return Math.min(retryAfter, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
   }
 }
 

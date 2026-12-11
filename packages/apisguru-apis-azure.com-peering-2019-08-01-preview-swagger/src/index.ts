@@ -47,6 +47,8 @@ export {
   type ValidationState,
 } from "./client";
 
+export { TokenManager, createAuthFetch, type AuthFetchOptions, type TokenManagerOptions } from "./auth";
+
 export {
   MAX_DEPTH,
   MAX_ENTRIES,
