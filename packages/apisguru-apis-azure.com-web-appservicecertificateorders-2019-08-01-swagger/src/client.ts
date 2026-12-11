@@ -1,8 +1,11 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure App Service Certificate Orders
- * Resource Provider (`apisguru-apis-azure.com-web-appservicecertificateorders-2019-08-01-swagger`).
+ * Resource Provider.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation lives in one compact route table (`METHOD path operationId`)
+ * and is dispatched by a single generic request function, which keeps the
+ * minified gzipped bundle far below 5 KB. Only Web Standards are used:
+ * `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
 import {
@@ -20,109 +23,42 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CertificateRegistration/certificateOrders",
-    operationId: "AppServiceCertificateOrders_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.CertificateRegistration/validateCertificateRegistrationInformation",
-    operationId: "AppServiceCertificateOrders_ValidatePurchaseInformation",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders",
-    operationId: "AppServiceCertificateOrders_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}",
-    operationId: "AppServiceCertificateOrders_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates",
-    operationId: "AppServiceCertificateOrders_ListCertificates",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_DeleteCertificate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_GetCertificate",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_UpdateCertificate",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/certificates/{name}",
-    operationId: "AppServiceCertificateOrders_CreateOrUpdateCertificate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/reissue",
-    operationId: "AppServiceCertificateOrders_Reissue",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/renew",
-    operationId: "AppServiceCertificateOrders_Renew",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/resendEmail",
-    operationId: "AppServiceCertificateOrders_ResendEmail",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/resendRequestEmails",
-    operationId: "AppServiceCertificateOrders_ResendRequestEmails",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/retrieveSiteSeal",
-    operationId: "AppServiceCertificateOrders_RetrieveSiteSeal",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{certificateOrderName}/verifyDomainOwnership",
-    operationId: "AppServiceCertificateOrders_VerifyDomainOwnership",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{name}/retrieveCertificateActions",
-    operationId: "AppServiceCertificateOrders_RetrieveCertificateActions",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration/certificateOrders/{name}/retrieveEmailHistory",
-    operationId: "AppServiceCertificateOrders_RetrieveCertificateEmailHistory",
-  },
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.CertificateRegistration";
+const RG =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.CertificateRegistration";
+const ORDER = `${RG}/certificateOrders/{certificateOrderName}`;
+const CERT = `${ORDER}/certificates/{name}`;
+const NAMED = `${RG}/certificateOrders/{name}`;
+
+/** Compact route table, one `METHOD path operationId` entry per OpenAPI operation. */
+const ROUTES: readonly string[] = [
+  `GET ${SUB}/certificateOrders AppServiceCertificateOrders_List`,
+  `POST ${SUB}/validateCertificateRegistrationInformation AppServiceCertificateOrders_ValidatePurchaseInformation`,
+  `GET ${RG}/certificateOrders AppServiceCertificateOrders_ListByResourceGroup`,
+  `DELETE ${ORDER} AppServiceCertificateOrders_Delete`,
+  `GET ${ORDER} AppServiceCertificateOrders_Get`,
+  `PATCH ${ORDER} AppServiceCertificateOrders_Update`,
+  `PUT ${ORDER} AppServiceCertificateOrders_CreateOrUpdate`,
+  `GET ${ORDER}/certificates AppServiceCertificateOrders_ListCertificates`,
+  `DELETE ${CERT} AppServiceCertificateOrders_DeleteCertificate`,
+  `GET ${CERT} AppServiceCertificateOrders_GetCertificate`,
+  `PATCH ${CERT} AppServiceCertificateOrders_UpdateCertificate`,
+  `PUT ${CERT} AppServiceCertificateOrders_CreateOrUpdateCertificate`,
+  `POST ${ORDER}/reissue AppServiceCertificateOrders_Reissue`,
+  `POST ${ORDER}/renew AppServiceCertificateOrders_Renew`,
+  `POST ${ORDER}/resendEmail AppServiceCertificateOrders_ResendEmail`,
+  `POST ${ORDER}/resendRequestEmails AppServiceCertificateOrders_ResendRequestEmails`,
+  `POST ${ORDER}/retrieveSiteSeal AppServiceCertificateOrders_RetrieveSiteSeal`,
+  `POST ${ORDER}/verifyDomainOwnership AppServiceCertificateOrders_VerifyDomainOwnership`,
+  `POST ${NAMED}/retrieveCertificateActions AppServiceCertificateOrders_RetrieveCertificateActions`,
+  `POST ${NAMED}/retrieveEmailHistory AppServiceCertificateOrders_RetrieveCertificateEmailHistory`,
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => {
+  const [method = "", path = "", operationId = ""] = route.split(" ");
+  return { method, path, operationId };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -336,21 +272,13 @@ export interface ErrorDefinition {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -359,8 +287,13 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Common shape of every path/query/body parameter bag. */
+export interface Params {
+  readonly [key: string]: unknown;
+}
+
 /** Options accepted by subscription-scoped operations. */
-export interface SubscriptionParams {
+export interface SubscriptionParams extends Params {
   subscriptionId: string;
   apiVersion?: string;
 }
@@ -410,12 +343,12 @@ export interface RetrieveSiteSealParams extends CertificateOrderParams {
   body: SiteSealRequest;
 }
 
-/** Options accepted by `update` (PATCH certificate order). */
+/** Options accepted by `updateOrder` (PATCH certificate order). */
 export interface UpdateCertificateOrderParams extends CertificateOrderParams {
   body: AppServiceCertificateOrderPatchResource;
 }
 
-/** Options accepted by `createOrUpdate` (PUT certificate order). */
+/** Options accepted by `createOrUpdateOrder` (PUT certificate order). */
 export interface CreateOrUpdateCertificateOrderParams extends CertificateOrderParams {
   body: AppServiceCertificateOrder;
 }
@@ -443,13 +376,15 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_RETRY_AFTER_MS = 2_000;
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-08-01";
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const MAX_RETRY_AFTER = 2_000;
+const PLACEHOLDER = /\{(\w+)\}/g;
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
+/** Encode exactly one path segment, refusing empty, traversal and separator values. */
+function segment(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
   if (!isSafePathSegment(value)) {
@@ -464,25 +399,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-/** True once a caller signal has fired (retries and dispatch must stop). */
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
-}
-
 /**
  * Typed client for the Azure App Service Certificate Orders resource provider.
  *
@@ -493,18 +409,18 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly token: string | undefined;
+  private readonly headers: Record<string, string>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = OrchidClient.normalizeHeaders(options.headers ?? {});
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.token = options.accessToken;
+    this.headers = OrchidClient.normalize(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -512,33 +428,28 @@ export class OrchidClient {
   }
 
   /** Copy caller headers, dropping prototype-mutating keys and validating CRLF. */
-  private static normalizeHeaders(headers: Record<string, string>): Record<string, string> {
+  private static normalize(headers: Record<string, string>): Record<string, string> {
     const copy: Record<string, string> = {};
     for (const [key, value] of Object.entries(headers)) {
-      if (isDangerousKey(key)) {
-        continue;
+      if (!isDangerousKey(key)) {
+        copy[assertSafeHeaderValue(key)] = assertSafeHeaderValue(value);
       }
-      copy[assertSafeHeaderValue(key)] = assertSafeHeaderValue(value);
     }
     return copy;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (isDangerousKey(key)) {
-        continue;
-      }
-      if (value !== undefined && value !== null && value !== "") {
+    for (const [key, value] of Object.entries(query)) {
+      if (!isDangerousKey(key) && value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
@@ -546,351 +457,136 @@ export class OrchidClient {
   }
 
   /** `GET` all certificate orders in a subscription. */
-  async listOrders(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrderCollection> {
-    return this.request<AppServiceCertificateOrderCollection>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.CertificateRegistration/certificateOrders",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listOrders(p: SubscriptionParams, o: RequestOptions = {}): Promise<AppServiceCertificateOrderCollection> {
+    return this.op(0, p, o);
   }
 
   /** `POST` validate information for a certificate order. */
-  async validatePurchaseInformation(
-    params: ValidatePurchaseInformationParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.CertificateRegistration/validateCertificateRegistrationInformation",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  validatePurchaseInformation(p: ValidatePurchaseInformationParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(1, p, o);
   }
 
   /** `GET` certificate orders in a resource group. */
-  async listOrdersByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
+  listOrdersByResourceGroup(
+    p: ResourceGroupParams,
+    o: RequestOptions = {}
   ): Promise<AppServiceCertificateOrderCollection> {
-    return this.request<AppServiceCertificateOrderCollection>(
-      "GET",
-      `${this.rgPath(params)}/certificateOrders`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET` a single certificate order. */
-  async getOrder(
-    params: CertificateOrderParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    return this.request<AppServiceCertificateOrder>(
-      "GET",
-      this.orderPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT` create or update a certificate order. */
-  async createOrUpdateOrder(
-    params: CreateOrUpdateCertificateOrderParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    return this.request<AppServiceCertificateOrder>(
-      "PUT",
-      this.orderPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PATCH` create or update a certificate order. */
-  async updateOrder(
-    params: UpdateCertificateOrderParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateOrder> {
-    return this.request<AppServiceCertificateOrder>(
-      "PATCH",
-      this.orderPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.op(2, p, o);
   }
 
   /** `DELETE` an existing certificate order. */
-  async deleteOrder(params: CertificateOrderParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.orderPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  deleteOrder(p: CertificateOrderParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(3, p, o);
+  }
+
+  /** `GET` a single certificate order. */
+  getOrder(p: CertificateOrderParams, o: RequestOptions = {}): Promise<AppServiceCertificateOrder> {
+    return this.op(4, p, o);
+  }
+
+  /** `PATCH` create or update a certificate order. */
+  updateOrder(p: UpdateCertificateOrderParams, o: RequestOptions = {}): Promise<AppServiceCertificateOrder> {
+    return this.op(5, p, o);
+  }
+
+  /** `PUT` create or update a certificate order. */
+  createOrUpdateOrder(
+    p: CreateOrUpdateCertificateOrderParams,
+    o: RequestOptions = {}
+  ): Promise<AppServiceCertificateOrder> {
+    return this.op(6, p, o);
   }
 
   /** `GET` all certificates associated with a certificate order. */
-  async listCertificates(
-    params: CertificateOrderParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateCollection> {
-    return this.request<AppServiceCertificateCollection>(
-      "GET",
-      `${this.orderPath(params)}/certificates`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET` the certificate associated with a certificate order. */
-  async getCertificate(
-    params: CertificateParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    return this.request<AppServiceCertificateResource>(
-      "GET",
-      this.certificatePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT` create or update a certificate and associate it with a key vault secret. */
-  async createOrUpdateCertificate(
-    params: CreateOrUpdateCertificateParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    return this.request<AppServiceCertificateResource>(
-      "PUT",
-      this.certificatePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PATCH` create or update a certificate and associate it with a key vault secret. */
-  async updateCertificate(
-    params: UpdateCertificateParams,
-    options: RequestOptions = {}
-  ): Promise<AppServiceCertificateResource> {
-    return this.request<AppServiceCertificateResource>(
-      "PATCH",
-      this.certificatePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  listCertificates(p: CertificateOrderParams, o: RequestOptions = {}): Promise<AppServiceCertificateCollection> {
+    return this.op(7, p, o);
   }
 
   /** `DELETE` the certificate associated with a certificate order. */
-  async deleteCertificate(params: CertificateParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.certificatePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  deleteCertificate(p: CertificateParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(8, p, o);
+  }
+
+  /** `GET` the certificate associated with a certificate order. */
+  getCertificate(p: CertificateParams, o: RequestOptions = {}): Promise<AppServiceCertificateResource> {
+    return this.op(9, p, o);
+  }
+
+  /** `PATCH` create or update a certificate and associate it with a key vault secret. */
+  updateCertificate(p: UpdateCertificateParams, o: RequestOptions = {}): Promise<AppServiceCertificateResource> {
+    return this.op(10, p, o);
+  }
+
+  /** `PUT` create or update a certificate and associate it with a key vault secret. */
+  createOrUpdateCertificate(
+    p: CreateOrUpdateCertificateParams,
+    o: RequestOptions = {}
+  ): Promise<AppServiceCertificateResource> {
+    return this.op(11, p, o);
   }
 
   /** `POST` reissue an existing certificate order. */
-  async reissue(params: ReissueParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.orderPath(params)}/reissue`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  reissue(p: ReissueParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(12, p, o);
   }
 
   /** `POST` renew an existing certificate order. */
-  async renew(params: RenewParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.orderPath(params)}/renew`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  renew(p: RenewParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(13, p, o);
   }
 
   /** `POST` resend the certificate email. */
-  async resendEmail(params: CertificateOrderParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.orderPath(params)}/resendEmail`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  resendEmail(p: CertificateOrderParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(14, p, o);
   }
 
   /** `POST` resend the certificate request emails. */
-  async resendRequestEmails(params: ResendRequestEmailsParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.orderPath(params)}/resendRequestEmails`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  resendRequestEmails(p: ResendRequestEmailsParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(15, p, o);
   }
 
   /** `POST` retrieve the site seal for a certificate order. */
-  async retrieveSiteSeal(params: RetrieveSiteSealParams, options: RequestOptions = {}): Promise<SiteSeal> {
-    return this.request<SiteSeal>(
-      "POST",
-      `${this.orderPath(params)}/retrieveSiteSeal`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+  retrieveSiteSeal(p: RetrieveSiteSealParams, o: RequestOptions = {}): Promise<SiteSeal> {
+    return this.op(16, p, o);
   }
 
   /** `POST` verify domain ownership for a certificate order. */
-  async verifyDomainOwnership(params: CertificateOrderParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "POST",
-      `${this.orderPath(params)}/verifyDomainOwnership`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  verifyDomainOwnership(p: CertificateOrderParams, o: RequestOptions = {}): Promise<void> {
+    return this.op(17, p, o);
   }
 
   /** `POST` retrieve the list of certificate actions. */
-  async retrieveCertificateActions(
-    params: CertificateOrderNameParams,
-    options: RequestOptions = {}
+  retrieveCertificateActions(
+    p: CertificateOrderNameParams,
+    o: RequestOptions = {}
   ): Promise<readonly CertificateOrderAction[]> {
-    return this.request<readonly CertificateOrderAction[]>(
-      "POST",
-      `${this.namePath(params)}/retrieveCertificateActions`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.op(18, p, o);
   }
 
   /** `POST` retrieve the email history of a certificate order. */
-  async retrieveEmailHistory(
-    params: CertificateOrderNameParams,
-    options: RequestOptions = {}
-  ): Promise<readonly CertificateEmail[]> {
-    return this.request<readonly CertificateEmail[]>(
-      "POST",
-      `${this.namePath(params)}/retrieveEmailHistory`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  retrieveEmailHistory(p: CertificateOrderNameParams, o: RequestOptions = {}): Promise<readonly CertificateEmail[]> {
+    return this.op(19, p, o);
   }
 
-  private rgPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.CertificateRegistration"
-    );
-  }
-
-  private orderPath(params: CertificateOrderParams): string {
-    return `${this.rgPath(params)}/certificateOrders/${encodeSegment(params.certificateOrderName, "certificateOrderName")}`;
-  }
-
-  private namePath(params: CertificateOrderNameParams): string {
-    return `${this.rgPath(params)}/certificateOrders/${encodeSegment(params.name, "name")}`;
-  }
-
-  private certificatePath(params: CertificateParams): string {
-    return `${this.orderPath(params)}/certificates/${encodeSegment(params.name, "name")}`;
+  /** Resolve one route-table entry, fill its path placeholders and dispatch. */
+  private async op<T>(index: number, p: Params, o: RequestOptions): Promise<T> {
+    const [method = "", template = ""] = (ROUTES[index] ?? "").split(" ");
+    const path = template.replace(PLACEHOLDER, (_all, key: string) => segment(p[key], key));
+    const version = typeof p.apiVersion === "string" ? p.apiVersion : this.apiVersion;
+    return this.send<T>(method, path, { "api-version": version }, p.body, o);
   }
 
   /** Strip the bearer token from any message that may reach a log or caller. */
-  private redactError(error: Error): Error {
-    const message = redactSecret(error.message, this.accessToken);
+  private clean(error: unknown): unknown {
+    if (!(error instanceof Error)) {
+      return error;
+    }
+    const message = redactSecret(error.message, this.token);
     return message === error.message ? error : new Error(message);
   }
 
-  /** Attempt one request; a retryable failure returns null so the loop can back off. */
-  private async attempt<T>(
-    method: string,
-    path: string,
-    url: URL,
-    payload: string | undefined,
-    attemptIndex: number,
-    options: RequestOptions
-  ): Promise<{ done: true; value: T } | { done: false; delayMs: number }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    const forwardAbort = (): void => controller.abort();
-    if (isAborted(options.signal)) {
-      controller.abort();
-    }
-    options.signal?.addEventListener("abort", forwardAbort, { once: true });
-    try {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(key, assertSafeHeaderValue(value));
-      }
-      headers.set("Accept", "application/json");
-      if (this.accessToken !== undefined) {
-        headers.set("Authorization", `Bearer ${assertSafeHeaderValue(this.accessToken)}`);
-      }
-      const init: RequestInit = { method, headers, signal: controller.signal };
-      if (payload !== undefined) {
-        headers.set("Content-Type", "application/json");
-        init.body = payload;
-      }
-
-      const response = await this.fetchFn(url, init);
-      const text = await response.text();
-      const parsed = parseBody(text, response.ok);
-
-      if (response.ok) {
-        return { done: true, value: parsed as T };
-      }
-      if (RETRYABLE_STATUS.has(response.status) && attemptIndex < this.maxRetries && !isAborted(options.signal)) {
-        return { done: false, delayMs: this.retryDelay(response, attemptIndex) };
-      }
-      throw new ApiError(
-        redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.accessToken),
-        response.status,
-        parsed
-      );
-    } catch (error) {
-      if (error instanceof ApiError) {
-        throw this.redactError(error);
-      }
-      const canRetry = attemptIndex < this.maxRetries && !isAborted(options.signal);
-      if (canRetry) {
-        return { done: false, delayMs: this.baseDelayMs * (attemptIndex + 1) };
-      }
-      throw error instanceof Error ? this.redactError(error) : error;
-    } finally {
-      clearTimeout(timer);
-      options.signal?.removeEventListener("abort", forwardAbort);
-    }
-  }
-
-  private async request<T>(
+  /** Dispatch one request, retrying 429/502/503/504 and transport failures. */
+  private async send<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
@@ -899,27 +595,75 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(body));
+    const caller = options.signal;
 
-    for (let attemptIndex = 0; attemptIndex <= this.maxRetries; attemptIndex += 1) {
-      if (isAborted(options.signal)) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (caller?.aborted) {
         throw new Error(`Request aborted before dispatch: ${method} ${path}`);
       }
-      const outcome = await this.attempt<T>(method, path, url, payload, attemptIndex, options);
-      if (outcome.done) {
-        return outcome.value;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forward = (): void => controller.abort();
+      caller?.addEventListener("abort", forward, { once: true });
+      let delay = this.baseDelayMs * (attempt + 1);
+      let retry = false;
+
+      try {
+        const headers = new Headers(this.headers);
+        headers.set("Accept", "application/json");
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${assertSafeHeaderValue(this.token)}`);
+        }
+        const init: RequestInit = { method, headers, signal: controller.signal };
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+          init.body = payload;
+        }
+
+        const response = await this.fetchFn(url, init);
+        const text = await response.text();
+        let data: unknown;
+        if (text.length > 0) {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+            data = text;
+          }
+        }
+
+        if (response.ok) {
+          return data as T;
+        }
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          retry = true;
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          if (Number.isFinite(after) && after > 0) {
+            delay = Math.min(after * 1000, MAX_RETRY_AFTER);
+          }
+        } else {
+          throw new ApiError(
+            redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.token),
+            response.status,
+            data
+          );
+        }
+      } catch (error) {
+        if (error instanceof ApiError || attempt >= this.maxRetries || caller?.aborted) {
+          throw this.clean(error);
+        }
+        retry = true;
+      } finally {
+        clearTimeout(timer);
+        caller?.removeEventListener("abort", forward);
       }
-      await sleep(outcome.delayMs);
-    }
 
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
+      if (retry) {
+        await sleep(delay);
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
