@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { AppSyncClient, type JsonObject, type QueryParams } from "./client";
+import { assertSafeInput, defineOwn } from "./guard";
 import { SDK_ENDPOINTS, pathParams, queryParams } from "./routes";
 
 /** One MCP tool backed by exactly one OpenAPI operation. */
@@ -27,13 +28,13 @@ export interface McpToolContext {
 type Field = z.ZodTypeAny;
 
 const txt = (max = 65536): Field => z.string().min(1).max(max);
-const page = (): Field => z.string().min(1).optional();
+const page = (): Field => z.string().min(1).max(65536).optional();
 const limit = (): Field => z.number().int().min(0).max(25).optional();
 const format = (): Field => z.enum(["SDL", "JSON"]);
 
 /** Fields keyed by the path parameter name they fill. */
 const PATH_FIELDS: Record<string, Field> = {
-  apiId: z.string().min(1).describe("The GraphQL API ID."),
+  apiId: z.string().min(1).max(255).describe("The GraphQL API ID."),
   typeName: txt(),
   fieldName: txt(),
   functionId: txt(),
@@ -115,14 +116,15 @@ function buildTool(method: string, path: string, operationId: string): McpTool {
     path,
     inputSchema,
     handler: (input: unknown, client?: AppSyncClient): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = inputSchema.parse(input) as Record<string, unknown>;
       const params: Record<string, string> = {};
       for (const key of pathKeys) {
-        params[key] = String(parsed[key]);
+        defineOwn(params, key, String(parsed[key]));
       }
       const query: QueryParams = {};
       for (const key of queryKeys) {
-        query[key] = parsed[key] as QueryParams[string];
+        defineOwn(query, key, parsed[key] as QueryParams[string]);
       }
       const body: JsonObject = {};
       for (const [key, value] of Object.entries(parsed)) {
@@ -130,9 +132,9 @@ function buildTool(method: string, path: string, operationId: string): McpTool {
           continue;
         }
         if (readOnly) {
-          query[key] = value as QueryParams[string];
+          defineOwn(query, key, value as QueryParams[string]);
         } else {
-          body[key] = value;
+          defineOwn(body, key, value);
         }
       }
       const args: { params: Record<string, string>; query: QueryParams; body?: JsonObject } = {

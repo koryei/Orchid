@@ -5,6 +5,7 @@
  * every call goes through a single generic request function built on Web
  * Standards only (fetch, URL, Headers, AbortController).
  */
+import { assertSafeHeader, assertSafeInput, redact } from "./guard";
 import { abortError, backoffDelay, sleep } from "./resilience";
 import {
   appendQuery,
@@ -143,9 +144,13 @@ export class AppSyncClient {
     options?: RequestOptions
   ): Promise<ApiResult> {
     const url = this.buildUrl(path);
+    if (body !== undefined) {
+      assertSafeInput(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     const timeoutMs = this.timeoutMs;
+    const label = `${method} ${redact(path)}`;
 
     const once = async (): Promise<ApiResult> => {
       if (external?.aborted === true) {
@@ -161,6 +166,7 @@ export class AppSyncClient {
           headers.set("Content-Type", "application/json");
         }
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -173,7 +179,7 @@ export class AppSyncClient {
           return parsed as ApiResult;
         }
         throw new AppSyncApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          `HTTP ${response.status} for ${label}`,
           response.status,
           parsed,
           response.headers.get("Retry-After")
@@ -186,7 +192,7 @@ export class AppSyncClient {
       }
     };
 
-    let last: unknown = new Error(`Request failed: ${method} ${path}`);
+    let last: unknown = new Error(`Request failed: ${label}`);
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       try {
         return await once();

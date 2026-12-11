@@ -24,6 +24,18 @@ export type {
   RequestOptions,
 } from "./client";
 
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_STRING_LENGTH,
+  MAX_TOTAL_LENGTH,
+  UnsafeInputError,
+  assertSafeHeader,
+  assertSafeInput,
+  defineOwn,
+  redact,
+} from "./guard";
+
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

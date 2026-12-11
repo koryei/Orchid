@@ -115,10 +115,41 @@ export function queryParams(path: string): string[] {
 
 const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
+/** Path segments that would climb out of the routed prefix once decoded. */
+const DOT_SEGMENTS = new Set([".", ".."]);
+
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Rejects path parameter values that could traverse outside their segment.
+ *
+ * `..`, `%2e%2e`, encoded or raw slashes and control characters are all
+ * refused before the value is interpolated and encoded.
+ *
+ * @throws Error when `value` carries a traversal or injection sequence.
+ */
+export function assertSafePathParam(name: string, value: string): void {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  const decoded = decodeOnce(decodeOnce(value));
+  for (const segment of decoded.split(/[/\\]/)) {
+    if (DOT_SEGMENTS.has(segment.trim().toLowerCase())) {
+      throw new Error(`Unsafe path parameter: ${name}`);
+    }
+  }
+}
+
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
  *
- * @throws Error when a placeholder has no matching value.
+ * @throws Error when a placeholder has no matching value or the value is unsafe.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
@@ -126,6 +157,7 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
+    assertSafePathParam(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -162,16 +194,23 @@ export function appendQuery(path: string, params: QueryParams): string {
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
  * backslash-smuggled paths that would escape the base origin (SSRF guard).
  *
- * @throws Error when the resolved URL is not on the base origin.
+ * The base path (if any) is kept as a prefix, and the resolved URL must stay
+ * below it, so a `..` segment smuggled into a path cannot climb out.
+ *
+ * @throws Error when the resolved URL is not on the base origin and prefix.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  const prefix = base.pathname.replace(/\/+$/, "");
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
-  const url = new URL(`${base.origin}${relative}`);
+  const url = new URL(`${base.origin}${prefix}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (prefix.length > 0 && !url.pathname.startsWith(`${prefix}/`)) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
