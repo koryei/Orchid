@@ -12,58 +12,58 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const PROVIDER = "/providers/Microsoft.VMwareCloudSimple";
-const SUB = "/subscriptions/{subscriptionId}";
-const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
-const LOC = `${SUB}${PROVIDER}/locations/{regionId}`;
-const PC = `${LOC}/privateClouds/{pcName}`;
-const NODES_SUB = `${SUB}${PROVIDER}/dedicatedCloudNodes`;
-const SERVICES_SUB = `${SUB}${PROVIDER}/dedicatedCloudServices`;
-const VMS_SUB = `${SUB}${PROVIDER}/virtualMachines`;
-const NODES_RG = `${RG}${PROVIDER}/dedicatedCloudNodes`;
-const NODE_RG = `${NODES_RG}/{dedicatedCloudNodeName}`;
-const SERVICES_RG = `${RG}${PROVIDER}/dedicatedCloudServices`;
-const SERVICE_RG = `${SERVICES_RG}/{dedicatedCloudServiceName}`;
-const VMS_RG = `${RG}${PROVIDER}/virtualMachines`;
-const VM_RG = `${VMS_RG}/{virtualMachineName}`;
+const P = "/providers/Microsoft.VMwareCloudSimple";
+const S = "/subscriptions/{subscriptionId}";
+const R = "/resourceGroups/{resourceGroupName}";
+const SG = `${S}${P}`;
+const RG = `${S}${R}${P}`;
+const L = `${SG}/locations/{regionId}`;
+const PC = `${L}/privateClouds/{pcName}`;
+const N = "/dedicatedCloudNodes";
+const C = "/dedicatedCloudServices";
+const V = "/virtualMachines";
+const NR = `${RG}${N}/{dedicatedCloudNodeName}`;
+const CR = `${RG}${C}/{dedicatedCloudServiceName}`;
+const VR = `${RG}${V}/{virtualMachineName}`;
+const Q = "$filter,$top,$skipToken";
 
-type EndpointTuple = readonly [method: string, path: string, operationId: string];
+type Row = readonly [method: string, path: string, operationId: string, query?: string];
 
-const EPS: readonly EndpointTuple[] = [
-  ["GET", `${PROVIDER}/operations`, "Operations_List"],
-  ["GET", NODES_SUB, "DedicatedCloudNodes_ListBySubscription"],
-  ["GET", SERVICES_SUB, "DedicatedCloudServices_ListBySubscription"],
-  ["GET", `${LOC}/availabilities`, "SkusAvailability_List"],
-  ["GET", `${LOC}/operationResults/{operationId}`, "Operations_Get"],
-  ["GET", `${LOC}/privateClouds`, "PrivateClouds_List"],
+const EPS: readonly Row[] = [
+  ["GET", `${P}/operations`, "Operations_List"],
+  ["GET", `${SG}${N}`, "DedicatedCloudNodes_ListBySubscription", Q],
+  ["GET", `${SG}${C}`, "DedicatedCloudServices_ListBySubscription", Q],
+  ["GET", `${L}/availabilities`, "SkusAvailability_List", "skuId"],
+  ["GET", `${L}/operationResults/{operationId}`, "Operations_Get"],
+  ["GET", `${L}/privateClouds`, "PrivateClouds_List"],
   ["GET", PC, "PrivateClouds_Get"],
-  ["GET", `${PC}/customizationPolicies`, "customizationPolicies_List"],
+  ["GET", `${PC}/customizationPolicies`, "customizationPolicies_List", "$filter"],
   ["GET", `${PC}/customizationPolicies/{customizationPolicyName}`, "customizationPolicies_Get"],
   ["GET", `${PC}/resourcePools`, "ResourcePools_List"],
-  ["GET", `${PC}/resourcePools/{resourcePoolName}`, "ResourcePools_Get"],
-  ["GET", `${PC}/virtualMachineTemplates`, "VirtualMachineTemplates_List"],
+  ["GET", `${PC}/resourcePools/{resourcePoolName}`, "ResourcePools_Get", "resourcePoolName"],
+  ["GET", `${PC}/virtualMachineTemplates`, "VirtualMachineTemplates_List", "resourcePoolName"],
   ["GET", `${PC}/virtualMachineTemplates/{virtualMachineTemplateName}`, "VirtualMachineTemplates_Get"],
-  ["GET", `${PC}/virtualNetworks`, "VirtualNetworks_List"],
+  ["GET", `${PC}/virtualNetworks`, "VirtualNetworks_List", "resourcePoolName"],
   ["GET", `${PC}/virtualNetworks/{virtualNetworkName}`, "VirtualNetworks_Get"],
-  ["GET", `${LOC}/usages`, "Usages_List"],
-  ["GET", VMS_SUB, "VirtualMachines_ListBySubscription"],
-  ["GET", NODES_RG, "DedicatedCloudNodes_ListByResourceGroup"],
-  ["DELETE", NODE_RG, "DedicatedCloudNodes_Delete"],
-  ["GET", NODE_RG, "DedicatedCloudNodes_Get"],
-  ["PATCH", NODE_RG, "DedicatedCloudNodes_Update"],
-  ["PUT", NODE_RG, "DedicatedCloudNodes_CreateOrUpdate"],
-  ["GET", SERVICES_RG, "DedicatedCloudServices_ListByResourceGroup"],
-  ["DELETE", SERVICE_RG, "DedicatedCloudServices_Delete"],
-  ["GET", SERVICE_RG, "DedicatedCloudServices_Get"],
-  ["PATCH", SERVICE_RG, "DedicatedCloudServices_Update"],
-  ["PUT", SERVICE_RG, "DedicatedCloudServices_CreateOrUpdate"],
-  ["GET", VMS_RG, "VirtualMachines_ListByResourceGroup"],
-  ["DELETE", VM_RG, "VirtualMachines_Delete"],
-  ["GET", VM_RG, "VirtualMachines_Get"],
-  ["PATCH", VM_RG, "VirtualMachines_Update"],
-  ["PUT", VM_RG, "VirtualMachines_CreateOrUpdate"],
-  ["POST", `${VM_RG}/start`, "VirtualMachines_Start"],
-  ["POST", `${VM_RG}/stop`, "VirtualMachines_Stop"],
+  ["GET", `${L}/usages`, "Usages_List", "$filter"],
+  ["GET", `${SG}${V}`, "VirtualMachines_ListBySubscription", Q],
+  ["GET", `${RG}${N}`, "DedicatedCloudNodes_ListByResourceGroup", Q],
+  ["DELETE", NR, "DedicatedCloudNodes_Delete"],
+  ["GET", NR, "DedicatedCloudNodes_Get"],
+  ["PATCH", NR, "DedicatedCloudNodes_Update"],
+  ["PUT", NR, "DedicatedCloudNodes_CreateOrUpdate"],
+  ["GET", `${RG}${C}`, "DedicatedCloudServices_ListByResourceGroup", Q],
+  ["DELETE", CR, "DedicatedCloudServices_Delete"],
+  ["GET", CR, "DedicatedCloudServices_Get"],
+  ["PATCH", CR, "DedicatedCloudServices_Update"],
+  ["PUT", CR, "DedicatedCloudServices_CreateOrUpdate"],
+  ["GET", `${RG}${V}`, "VirtualMachines_ListByResourceGroup", Q],
+  ["DELETE", VR, "VirtualMachines_Delete"],
+  ["GET", VR, "VirtualMachines_Get"],
+  ["PATCH", VR, "VirtualMachines_Update"],
+  ["PUT", VR, "VirtualMachines_CreateOrUpdate"],
+  ["POST", `${VR}/start`, "VirtualMachines_Start"],
+  ["POST", `${VR}/stop`, "VirtualMachines_Stop", "mode"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -73,51 +73,14 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = EPS.map(([method, path, op
   operationId,
 }));
 
-/** Extra query parameters accepted by each endpoint (parallel to {@link SDK_ENDPOINTS}). */
-const LQ = "$filter,$top,$skipToken";
-
-const QUERY: readonly string[] = [
-  "",
-  LQ,
-  LQ,
-  "skuId",
-  "",
-  "",
-  "",
-  "$filter",
-  "",
-  "",
-  "",
-  "resourcePoolName",
-  "",
-  "resourcePoolName",
-  "",
-  "$filter",
-  LQ,
-  LQ,
-  "",
-  "",
-  "",
-  "",
-  LQ,
-  "",
-  "",
-  "",
-  "",
-  LQ,
-  "",
-  "",
-  "",
-  "",
-  "",
-  "mode",
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Parameters accepted by every operation method. */
+export type Params = { [key: string]: unknown };
 
 /** Free-form Azure tags. */
 export interface Tags {
@@ -529,16 +492,14 @@ export class ApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
+function seg(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
@@ -565,13 +526,194 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+type Handler = (this: OrchidClient, params?: Params, options?: RequestOptions) => Promise<unknown>;
+type Dispatcher = (index: number, params: Params, options: RequestOptions) => Promise<unknown>;
+
 /**
  * Typed client for the Azure VMwareCloudSimple Resource Provider.
+ *
+ * Every operation is one row of the shared route table installed on the
+ * prototype below; this interface only documents their typed signatures.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
  * const machines = await client.virtualMachinesListByResourceGroup({ subscriptionId: "s", resourceGroupName: "rg" });
  */
+export interface OrchidClient {
+  /** `GET /providers/Microsoft.VMwareCloudSimple/operations` — list provider operations. */
+  operationsList(
+    params?: { apiVersion?: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<AvailableOperation>>;
+  /** List dedicated cloud nodes in a subscription. */
+  dedicatedCloudNodesListBySubscription(
+    params: { subscriptionId: string } & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<DedicatedCloudNode>>;
+  /** List dedicated cloud services in a subscription. */
+  dedicatedCloudServicesListBySubscription(
+    params: { subscriptionId: string } & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<DedicatedCloudService>>;
+  /** List available SKUs in a region. */
+  skusAvailabilityList(
+    params: { subscriptionId: string; regionId: string; skuId?: string; apiVersion?: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<SkuAvailability>>;
+  /** Get an async operation result. */
+  operationsGet(
+    params: { subscriptionId: string; regionId: string; operationId: string; referer?: string; apiVersion?: string },
+    options?: RequestOptions
+  ): Promise<OperationResource | undefined>;
+  /** List private clouds in a region. */
+  privateCloudsList(
+    params: { subscriptionId: string; regionId: string; apiVersion?: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<PrivateCloud>>;
+  /** Get a private cloud by name. */
+  privateCloudsGet(params: PrivateCloudParams, options?: RequestOptions): Promise<PrivateCloud>;
+  /** List customization policies of a private cloud. */
+  customizationPoliciesList(
+    params: PrivateCloudParams & { filter?: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<CustomizationPolicy>>;
+  /** Get one customization policy. */
+  customizationPoliciesGet(
+    params: PrivateCloudParams & { customizationPolicyName: string },
+    options?: RequestOptions
+  ): Promise<CustomizationPolicy>;
+  /** List resource pools of a private cloud. */
+  resourcePoolsList(params: PrivateCloudParams, options?: RequestOptions): Promise<ListResponse<ResourcePool>>;
+  /** Get one resource pool. */
+  resourcePoolsGet(
+    params: PrivateCloudParams & { resourcePoolName: string },
+    options?: RequestOptions
+  ): Promise<ResourcePool>;
+  /** List VM templates of a resource pool. */
+  virtualMachineTemplatesList(
+    params: PrivateCloudParams & { resourcePoolName: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<VirtualMachineTemplate>>;
+  /** Get one VM template. */
+  virtualMachineTemplatesGet(
+    params: PrivateCloudParams & { virtualMachineTemplateName: string },
+    options?: RequestOptions
+  ): Promise<VirtualMachineTemplate>;
+  /** List virtual networks of a resource pool. */
+  virtualNetworksList(
+    params: PrivateCloudParams & { resourcePoolName: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<VirtualNetwork>>;
+  /** Get one virtual network. */
+  virtualNetworksGet(
+    params: PrivateCloudParams & { virtualNetworkName: string },
+    options?: RequestOptions
+  ): Promise<VirtualNetwork>;
+  /** List usages in a region. */
+  usagesList(
+    params: { subscriptionId: string; regionId: string; filter?: string; apiVersion?: string },
+    options?: RequestOptions
+  ): Promise<ListResponse<Usage>>;
+  /** List virtual machines in a subscription. */
+  virtualMachinesListBySubscription(
+    params: { subscriptionId: string } & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<VirtualMachine>>;
+  /** List dedicated cloud nodes in a resource group. */
+  dedicatedCloudNodesListByResourceGroup(
+    params: ResourceGroupParams & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<DedicatedCloudNode>>;
+  /** Delete a dedicated cloud node. */
+  dedicatedCloudNodesDelete(
+    params: ResourceGroupParams & { dedicatedCloudNodeName: string },
+    options?: RequestOptions
+  ): Promise<undefined>;
+  /** Get a dedicated cloud node. */
+  dedicatedCloudNodesGet(
+    params: ResourceGroupParams & { dedicatedCloudNodeName: string },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudNode>;
+  /** Patch dedicated cloud node properties. */
+  dedicatedCloudNodesUpdate(
+    params: ResourceGroupParams & { dedicatedCloudNodeName: string; body: PatchPayload },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudNode>;
+  /** Create or update a dedicated cloud node. */
+  dedicatedCloudNodesCreateOrUpdate(
+    params: ResourceGroupParams & { dedicatedCloudNodeName: string; body: DedicatedCloudNode; referer?: string },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudNode>;
+  /** List dedicated cloud services in a resource group. */
+  dedicatedCloudServicesListByResourceGroup(
+    params: ResourceGroupParams & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<DedicatedCloudService>>;
+  /** Delete a dedicated cloud service. */
+  dedicatedCloudServicesDelete(
+    params: ResourceGroupParams & { dedicatedCloudServiceName: string },
+    options?: RequestOptions
+  ): Promise<undefined>;
+  /** Get a dedicated cloud service. */
+  dedicatedCloudServicesGet(
+    params: ResourceGroupParams & { dedicatedCloudServiceName: string },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudService>;
+  /** Patch dedicated cloud service properties. */
+  dedicatedCloudServicesUpdate(
+    params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: PatchPayload },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudService>;
+  /** Create or update a dedicated cloud service. */
+  dedicatedCloudServicesCreateOrUpdate(
+    params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: DedicatedCloudService },
+    options?: RequestOptions
+  ): Promise<DedicatedCloudService>;
+  /** List virtual machines in a resource group. */
+  virtualMachinesListByResourceGroup(
+    params: ResourceGroupParams & ListParams,
+    options?: RequestOptions
+  ): Promise<ListResponse<VirtualMachine>>;
+  /** Delete a virtual machine. */
+  virtualMachinesDelete(
+    params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
+    options?: RequestOptions
+  ): Promise<undefined>;
+  /** Get a virtual machine. */
+  virtualMachinesGet(
+    params: ResourceGroupParams & { virtualMachineName: string },
+    options?: RequestOptions
+  ): Promise<VirtualMachine>;
+  /** Patch virtual machine properties. */
+  virtualMachinesUpdate(
+    params: ResourceGroupParams & { virtualMachineName: string; body: PatchPayload },
+    options?: RequestOptions
+  ): Promise<VirtualMachine>;
+  /** Create or update a virtual machine. */
+  virtualMachinesCreateOrUpdate(
+    params: ResourceGroupParams & { virtualMachineName: string; body: VirtualMachine; referer?: string },
+    options?: RequestOptions
+  ): Promise<VirtualMachine>;
+  /** Power on a virtual machine. */
+  virtualMachinesStart(
+    params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
+    options?: RequestOptions
+  ): Promise<undefined>;
+  /** Power off, suspend or reboot a virtual machine. */
+  virtualMachinesStop(
+    params: ResourceGroupParams & {
+      virtualMachineName: string;
+      referer?: string;
+      mode?: "reboot" | "suspend" | "shutdown" | "poweroff";
+      body?: VirtualMachineStopMode;
+    },
+    options?: RequestOptions
+  ): Promise<undefined>;
+  /** Build a same-origin URL for a known endpoint path. */
+  buildUrl(path: string, query?: Record<string, QueryValue>): URL;
+}
+
+/** Runtime implementation of {@link OrchidClient}. */
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
@@ -611,304 +753,19 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.VMwareCloudSimple/operations` — list provider operations. */
-  async operationsList(
-    params: { apiVersion?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ListResponse<AvailableOperation>> {
-    return this.call(0, params, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/.../dedicatedCloudNodes` — list nodes in a subscription. */
-  async dedicatedCloudNodesListBySubscription(
-    params: { subscriptionId: string } & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<DedicatedCloudNode>> {
-    return this.call(1, params, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/.../dedicatedCloudServices` — list services in a subscription. */
-  async dedicatedCloudServicesListBySubscription(
-    params: { subscriptionId: string } & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<DedicatedCloudService>> {
-    return this.call(2, params, options);
-  }
-
-  /** `GET .../locations/{regionId}/availabilities` — list available SKUs in a region. */
-  async skusAvailabilityList(
-    params: { subscriptionId: string; regionId: string; skuId?: string; apiVersion?: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<SkuAvailability>> {
-    return this.call(3, params, options);
-  }
-
-  /** `GET .../locations/{regionId}/operationResults/{operationId}` — get an async operation. */
-  async operationsGet(
-    params: {
-      subscriptionId: string;
-      regionId: string;
-      operationId: string;
-      referer?: string;
-      apiVersion?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<OperationResource | undefined> {
-    return this.call(4, params, options);
-  }
-
-  /** `GET .../locations/{regionId}/privateClouds` — list private clouds in a region. */
-  async privateCloudsList(
-    params: { subscriptionId: string; regionId: string; apiVersion?: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<PrivateCloud>> {
-    return this.call(5, params, options);
-  }
-
-  /** `GET .../privateClouds/{pcName}` — get a private cloud by name. */
-  async privateCloudsGet(params: PrivateCloudParams, options: RequestOptions = {}): Promise<PrivateCloud> {
-    return this.call(6, params, options);
-  }
-
-  /** `GET .../privateClouds/{pcName}/customizationPolicies` — list customization policies. */
-  async customizationPoliciesList(
-    params: PrivateCloudParams & { filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<CustomizationPolicy>> {
-    return this.call(7, params, options);
-  }
-
-  /** `GET .../customizationPolicies/{customizationPolicyName}` — get a customization policy. */
-  async customizationPoliciesGet(
-    params: PrivateCloudParams & { customizationPolicyName: string },
-    options: RequestOptions = {}
-  ): Promise<CustomizationPolicy> {
-    return this.call(8, params, options);
-  }
-
-  /** `GET .../privateClouds/{pcName}/resourcePools` — list resource pools. */
-  async resourcePoolsList(params: PrivateCloudParams, options: RequestOptions = {}): Promise<ListResponse<ResourcePool>> {
-    return this.call(9, params, options);
-  }
-
-  /** `GET .../resourcePools/{resourcePoolName}` — get a resource pool. */
-  async resourcePoolsGet(
-    params: PrivateCloudParams & { resourcePoolName: string },
-    options: RequestOptions = {}
-  ): Promise<ResourcePool> {
-    return this.call(10, params, options);
-  }
-
-  /** `GET .../virtualMachineTemplates` — list VM templates of a resource pool. */
-  async virtualMachineTemplatesList(
-    params: PrivateCloudParams & { resourcePoolName: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<VirtualMachineTemplate>> {
-    return this.call(11, params, options);
-  }
-
-  /** `GET .../virtualMachineTemplates/{virtualMachineTemplateName}` — get a VM template. */
-  async virtualMachineTemplatesGet(
-    params: PrivateCloudParams & { virtualMachineTemplateName: string },
-    options: RequestOptions = {}
-  ): Promise<VirtualMachineTemplate> {
-    return this.call(12, params, options);
-  }
-
-  /** `GET .../virtualNetworks` — list virtual networks of a resource pool. */
-  async virtualNetworksList(
-    params: PrivateCloudParams & { resourcePoolName: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<VirtualNetwork>> {
-    return this.call(13, params, options);
-  }
-
-  /** `GET .../virtualNetworks/{virtualNetworkName}` — get a virtual network. */
-  async virtualNetworksGet(
-    params: PrivateCloudParams & { virtualNetworkName: string },
-    options: RequestOptions = {}
-  ): Promise<VirtualNetwork> {
-    return this.call(14, params, options);
-  }
-
-  /** `GET .../locations/{regionId}/usages` — list usages in a region. */
-  async usagesList(
-    params: { subscriptionId: string; regionId: string; filter?: string; apiVersion?: string },
-    options: RequestOptions = {}
-  ): Promise<ListResponse<Usage>> {
-    return this.call(15, params, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/.../virtualMachines` — list VMs in a subscription. */
-  async virtualMachinesListBySubscription(
-    params: { subscriptionId: string } & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<VirtualMachine>> {
-    return this.call(16, params, options);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../dedicatedCloudNodes` — list nodes in a RG. */
-  async dedicatedCloudNodesListByResourceGroup(
-    params: ResourceGroupParams & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<DedicatedCloudNode>> {
-    return this.call(17, params, options);
-  }
-
-  /** `DELETE .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — delete a node. */
-  async dedicatedCloudNodesDelete(
-    params: ResourceGroupParams & { dedicatedCloudNodeName: string },
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.call(18, params, options);
-  }
-
-  /** `GET .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — get a node. */
-  async dedicatedCloudNodesGet(
-    params: ResourceGroupParams & { dedicatedCloudNodeName: string },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudNode> {
-    return this.call(19, params, options);
-  }
-
-  /** `PATCH .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — patch node properties. */
-  async dedicatedCloudNodesUpdate(
-    params: ResourceGroupParams & { dedicatedCloudNodeName: string; body: PatchPayload },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudNode> {
-    return this.call(20, params, options);
-  }
-
-  /** `PUT .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — create or update a node. */
-  async dedicatedCloudNodesCreateOrUpdate(
-    params: ResourceGroupParams & {
-      dedicatedCloudNodeName: string;
-      body: DedicatedCloudNode;
-      referer?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudNode> {
-    return this.call(21, params, options);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../dedicatedCloudServices` — list services in a RG. */
-  async dedicatedCloudServicesListByResourceGroup(
-    params: ResourceGroupParams & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<DedicatedCloudService>> {
-    return this.call(22, params, options);
-  }
-
-  /** `DELETE .../dedicatedCloudServices/{dedicatedCloudServiceName}` — delete a service. */
-  async dedicatedCloudServicesDelete(
-    params: ResourceGroupParams & { dedicatedCloudServiceName: string },
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.call(23, params, options);
-  }
-
-  /** `GET .../dedicatedCloudServices/{dedicatedCloudServiceName}` — get a service. */
-  async dedicatedCloudServicesGet(
-    params: ResourceGroupParams & { dedicatedCloudServiceName: string },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudService> {
-    return this.call(24, params, options);
-  }
-
-  /** `PATCH .../dedicatedCloudServices/{dedicatedCloudServiceName}` — patch service properties. */
-  async dedicatedCloudServicesUpdate(
-    params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: PatchPayload },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudService> {
-    return this.call(25, params, options);
-  }
-
-  /** `PUT .../dedicatedCloudServices/{dedicatedCloudServiceName}` — create or update a service. */
-  async dedicatedCloudServicesCreateOrUpdate(
-    params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: DedicatedCloudService },
-    options: RequestOptions = {}
-  ): Promise<DedicatedCloudService> {
-    return this.call(26, params, options);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../virtualMachines` — list VMs in a RG. */
-  async virtualMachinesListByResourceGroup(
-    params: ResourceGroupParams & ListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResponse<VirtualMachine>> {
-    return this.call(27, params, options);
-  }
-
-  /** `DELETE .../virtualMachines/{virtualMachineName}` — delete a virtual machine. */
-  async virtualMachinesDelete(
-    params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.call(28, params, options);
-  }
-
-  /** `GET .../virtualMachines/{virtualMachineName}` — get a virtual machine. */
-  async virtualMachinesGet(
-    params: ResourceGroupParams & { virtualMachineName: string },
-    options: RequestOptions = {}
-  ): Promise<VirtualMachine> {
-    return this.call(29, params, options);
-  }
-
-  /** `PATCH .../virtualMachines/{virtualMachineName}` — patch VM properties. */
-  async virtualMachinesUpdate(
-    params: ResourceGroupParams & { virtualMachineName: string; body: PatchPayload },
-    options: RequestOptions = {}
-  ): Promise<VirtualMachine> {
-    return this.call(30, params, options);
-  }
-
-  /** `PUT .../virtualMachines/{virtualMachineName}` — create or update a virtual machine. */
-  async virtualMachinesCreateOrUpdate(
-    params: ResourceGroupParams & { virtualMachineName: string; body: VirtualMachine; referer?: string },
-    options: RequestOptions = {}
-  ): Promise<VirtualMachine> {
-    return this.call(31, params, options);
-  }
-
-  /** `POST .../virtualMachines/{virtualMachineName}/start` — power on a virtual machine. */
-  async virtualMachinesStart(
-    params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.call(32, params, options);
-  }
-
-  /** `POST .../virtualMachines/{virtualMachineName}/stop` — power off, suspend or reboot a virtual machine. */
-  async virtualMachinesStop(
-    params: ResourceGroupParams & {
-      virtualMachineName: string;
-      referer?: string;
-      mode?: "reboot" | "suspend" | "shutdown" | "poweroff";
-      body?: VirtualMachineStopMode;
-    },
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.call(33, params, options);
-  }
-
-  /** Dispatch one operation through the shared route table. */
-  private async call<T>(index: number, params: object, options: RequestOptions): Promise<T> {
-    const values = params as Record<string, QueryValue>;
-    const endpoint = EPS[index]!;
+  /** Dispatch one row of the route table: path params, query params and body. */
+  private async call<T>(index: number, values: Params, options: RequestOptions = {}): Promise<T> {
+    const row = EPS[index]!;
     const query: Record<string, QueryValue> = {
       "api-version": (values.apiVersion as string | undefined) ?? this.apiVersion,
     };
-    const extra = QUERY[index];
-    if (extra) {
-      for (const key of extra.split(",")) {
-        query[key] = values[key.replace("$", "")];
+    if (row[3]) {
+      for (const key of row[3].split(",")) {
+        query[key] = values[key.replace("$", "")] as QueryValue;
       }
     }
-    const path = endpoint[1].replace(/\{(\w+)\}/g, (_match, name: string) =>
-      encodeSegment(String(values[name] ?? ""), name)
-    );
-    return this.request<T>(endpoint[0], path, query, values.body, {
+    const path = row[1].replace(/\{(\w+)\}/g, (_match, name: string) => seg(String(values[name] ?? ""), name));
+    return this.request<T>(row[0], path, query, values.body, {
       ...options,
       referer: values.referer as string | undefined,
     });
@@ -932,14 +789,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${clean(this.accessToken)}`);
         }
         if (options.referer !== undefined) {
-          headers.set("Referer", sanitizeHeaderValue(options.referer));
+          headers.set("Referer", clean(options.referer));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -953,7 +810,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -988,6 +845,22 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+const PROTO = OrchidClient.prototype as unknown as Record<string, Handler>;
+
+EPS.forEach((row, index) => {
+  const name = row[2]
+    .replace(/^(.)/, (first) => first.toLowerCase())
+    .replace(/_(\w)/g, (_match, next: string) => next.toUpperCase());
+  PROTO[name] = function (
+    this: OrchidClient,
+    params: Params = {},
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    const dispatch = (this as unknown as { call: Dispatcher }).call;
+    return dispatch.call(this, index, params, options);
+  };
+});
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
