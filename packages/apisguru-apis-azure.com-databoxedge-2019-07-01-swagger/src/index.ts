@@ -3,19 +3,13 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
-  type ApiVersionParam,
-  type BodyParam,
   type ClientOptions,
-  type DeviceParams,
   type EndpointSpec,
-  type ExpandParam,
   type FetchLike,
   type JsonObject,
-  type NamedDeviceParams,
-  type QueryValue,
+  type ParamValue,
+  type Params,
   type RequestOptions,
-  type ResourceGroupParams,
-  type SubscriptionParams,
 } from "./client";
 
 export {
