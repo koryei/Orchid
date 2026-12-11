@@ -4,8 +4,14 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Path templates, query parameters and JSON bodies are
  * resolved here once so each endpoint method stays a thin typed wrapper.
+ *
+ * Every endpoint is described by one row of the table in `./endpoints`, and
+ * the transport itself stays schema-free: a row names the input fields that
+ * travel in the path and the query, and everything left over becomes the JSON
+ * body.
  */
 import { assertBoundedValue, assertSafeHeader, redactBody, redactSecrets } from "./security";
+import { splitInput } from "./split";
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -69,6 +75,14 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
+/** Where each input field of one operation travels. */
+export interface FieldMap {
+  /** Names substituted into the `{placeholders}` of the path template. */
+  readonly p: readonly string[];
+  /** Names sent as query parameters. */
+  readonly q: readonly string[];
+}
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -125,6 +139,29 @@ export class WellArchitectedTransport {
   /** Resolves a concrete request path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
+  }
+
+  /** Runs one operation described by `method`, `operationId` and `template`. */
+  protected call<T>(
+    method: string,
+    operationId: string,
+    template: string,
+    input?: unknown,
+    fields: FieldMap = { p: [], q: [] },
+    options: RequestOptions = {}
+  ): Promise<T> {
+    const flat =
+      input !== null && typeof input === "object"
+        ? (input as Record<string, unknown>)
+        : ({} as Record<string, unknown>);
+    const split = splitInput(flat, fields);
+    return this.request<T>(method, operationId, template, {
+      pathParams: split.pathParams as CallOptions["pathParams"],
+      query: split.query,
+      body: split.body,
+      headers: options.headers,
+      signal: options.signal,
+    });
   }
 
   /** Executes one HTTP call against the configured origin. */

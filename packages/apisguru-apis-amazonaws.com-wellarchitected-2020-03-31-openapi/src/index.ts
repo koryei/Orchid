@@ -1,11 +1,14 @@
 export {
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  ROWS,
   SDK_ENDPOINTS,
   WellArchitectedApiError,
   WellArchitectedClient,
   createClient,
 } from "./client";
+
+export { splitInput } from "./split";
 
 export { appendQuery, encodePathParam, fillPath, isUnsafePathSegment, resolveSameOrigin, splitTemplate } from "./url";
 
@@ -25,100 +28,41 @@ export {
 
 export type { BoundOptions, TokenRefresher } from "./security";
 
-export type {
-  EndpointSpec,
-  JsonObject,
-  RequestOptions,
-  WellArchitectedClientConfig,
-} from "./transport";
+export { fields, methodName, pathNames, queryNames } from "./endpoints/row";
+
+export type { Row } from "./endpoints/row";
+
+export type { SplitInput } from "./split";
 
 export type {
-  AdditionalResourceType,
-  Answer,
-  AnswerReason,
-  AnswerSummary,
-  AwsAccountId,
-  AwsRegion,
-  CheckDetail,
-  CheckStatus,
-  CheckSummary,
-  ChoiceId,
-  ChoiceStatus,
-  ChoiceUpdate,
-  ClientRequestToken,
-  ConsolidatedReportMetric,
-  CreateWorkloadBody,
-  DefinitionType,
-  DifferenceStatus,
-  DiscoveryIntegrationStatus,
-  ImportLensStatus,
-  ImprovementSummary,
-  Lens,
-  LensAlias,
-  LensArn,
-  LensReview,
-  LensReviewReport,
-  LensReviewSummary,
-  LensShareSummary,
-  LensStatus,
-  LensStatusType,
-  LensSummary,
-  LensType,
-  Milestone,
-  MilestoneNumber,
-  MilestoneSummary,
-  NextToken,
-  NotificationSummary,
-  NotificationType,
-  OrganizationSharingStatus,
-  PageBody,
-  PermissionType,
-  PillarDifference,
-  PillarId,
-  PillarReviewSummary,
-  Profile,
-  ProfileArn,
-  ProfileNotificationSummary,
-  ProfileNotificationType,
-  ProfileOwnerType,
-  ProfileQuestionUpdate,
-  ProfileShareSummary,
-  ProfileSummary,
-  ProfileTemplate,
-  QuestionId,
-  QuestionPriority,
-  ReportFormat,
-  Risk,
-  RiskCounts,
+  ApiResult,
+  CallOptions,
+  EndpointSpec,
+  FieldMap,
+  Fn,
+  JsonObject,
+  Method,
+  MethodInput,
+  MethodOptions,
+  RequestOptions,
   SdkEndpoint,
-  ShareId,
-  ShareInvitation,
-  ShareInvitationAction,
-  ShareInvitationId,
-  ShareInvitationSummary,
-  ShareListQuery,
-  ShareResourceType,
-  ShareStatus,
-  TagsMap,
-  TagKey,
-  TagValue,
-  Timestamp,
-  TrustedAdvisorIntegrationStatus,
-  UpdateWorkloadBody,
-  VersionDifferences,
-  Workload,
-  WorkloadArn,
-  WorkloadDiscoveryConfig,
-  WorkloadEnvironment,
-  WorkloadId,
-  WorkloadImprovementStatus,
-  WorkloadProfile,
-  WorkloadShare,
-  WorkloadShareSummary,
-  WorkloadSummary,
+  WellArchitectedApi,
+  WellArchitectedClientConfig,
 } from "./client";
 
-export { MCP_INPUT_LIMITS, MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export type * from "./types";
+
+export { filterSchema, paramSchema, rowSchema } from "./schemas";
+
+export {
+  MCP_INPUT_LIMITS,
+  MCP_TOOLS,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+  toolMethod,
+} from "./mcp";
 
 export type {
   McpTool,

@@ -1,0 +1,33 @@
+/**
+ * Second half of the operation table; same row format as `./part-1`.
+ */
+export const ROWS_B: readonly string[] = [
+  "GET /lenses/{LensAlias}/versionDifference GetLensVersionDifference BaseLensVersion,TargetLensVersion",
+  "GET /workloads/{WorkloadId}/milestones/{MilestoneNumber} GetMilestone",
+  "GET /profiles/{ProfileArn} GetProfile ProfileVersion",
+  "PATCH /profiles/{ProfileArn} UpdateProfile",
+  "GET /profileTemplate GetProfileTemplate",
+  "GET /workloads/{WorkloadId} GetWorkload",
+  "PATCH /workloads/{WorkloadId} UpdateWorkload",
+  "PUT /importLens ImportLens",
+  "GET /workloads/{WorkloadId}/lensReviews/{LensAlias}/answers ListAnswers PillarId,MilestoneNumber,NextToken,MaxResults,QuestionPriority",
+  "POST /workloads/{WorkloadId}/checks ListCheckDetails MaxResults,NextToken",
+  "POST /workloads/{WorkloadId}/checkSummaries ListCheckSummaries MaxResults,NextToken",
+  "GET /workloads/{WorkloadId}/lensReviews/{LensAlias}/improvements ListLensReviewImprovements PillarId,MilestoneNumber,NextToken,MaxResults,QuestionPriority",
+  "GET /workloads/{WorkloadId}/lensReviews ListLensReviews MilestoneNumber,NextToken,MaxResults",
+  "GET /lenses ListLenses NextToken,MaxResults,LensType,LensStatus,LensName",
+  "POST /workloads/{WorkloadId}/milestonesSummaries ListMilestones MaxResults,NextToken",
+  "POST /notifications ListNotifications MaxResults,NextToken",
+  "GET /profileNotifications/ ListProfileNotifications WorkloadId,NextToken,MaxResults",
+  "GET /profileSummaries ListProfiles ProfileNamePrefix,ProfileOwnerType,NextToken,MaxResults",
+  "GET /shareInvitations ListShareInvitations WorkloadNamePrefix,LensNamePrefix,ShareResourceType,NextToken,MaxResults,ProfileNamePrefix",
+  "GET /tags/{WorkloadArn} ListTagsForResource",
+  "POST /tags/{WorkloadArn} TagResource",
+  "POST /workloadsSummaries ListWorkloads MaxResults,NextToken",
+  "DELETE /tags/{WorkloadArn}#tagKeys UntagResource",
+  "PATCH /global-settings UpdateGlobalSettings",
+  "PATCH /shareInvitations/{ShareInvitationId} UpdateShareInvitation",
+  "PATCH /workloads/{WorkloadId}/shares/{ShareId} UpdateWorkloadShare",
+  "PUT /workloads/{WorkloadId}/lensReviews/{LensAlias}/upgrade UpgradeLensReview",
+  "PUT /workloads/{WorkloadId}/profiles/{ProfileArn}/upgrade UpgradeProfileVersion",
+];
