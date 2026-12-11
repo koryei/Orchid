@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-blockchain-2018-06-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller-controlled value is validated by `./security` before it can
+ * reach the network (path traversal, SSRF, header injection, prototype
+ * pollution, oversized payloads and token leakage are all refused).
  */
+import {
+  assertEndpointPath,
+  assertHeaderName,
+  assertPathSegment,
+  assertQuery,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -144,6 +156,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Single-flight token refresh used when a request is rejected with 401. */
+  refreshAccessToken?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -335,23 +349,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function pathSegment(value: string, name: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`Missing path parameter: ${name}`);
-  }
-  if (/[\r\n]/.test(value)) {
-    throw new Error(`Invalid path parameter: ${name}`);
-  }
-  return encodeURIComponent(value);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -388,12 +385,14 @@ interface RequestInit2 {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly refreshAccessToken: (() => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -403,26 +402,38 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.refreshAccessToken = options.refreshAccessToken;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [key, value] of Object.entries(this.headers)) {
+      assertHeaderName(key);
+      sanitizeHeaderValue(value, key);
+    }
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Origin the client is pinned to; requests can never leave it. */
+  get origin(): string {
+    return new URL(this.baseUrl).origin;
+  }
+
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects non-HTTP protocols, dot-segment traversal, and any path that would
+   * resolve onto a different origin (SSRF), then validates query parameters.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${assertEndpointPath(relative)}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    for (const [key, value] of assertQuery(query ?? {})) {
+      url.searchParams.set(key, value);
     }
     return url;
   }
@@ -437,7 +448,7 @@ export class OrchidClient {
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<BlockchainMember>> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/blockchainMembers`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/blockchainMembers`;
     return this.request("GET", path, { options });
   }
 
@@ -448,7 +459,7 @@ export class OrchidClient {
     operationId: string,
     options: RequestOptions = {}
   ): Promise<OperationResult | undefined> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${pathSegment(locationName, "locationName")}/blockchainMemberOperationResults/${pathSegment(operationId, "operationId")}`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/blockchainMemberOperationResults/${assertPathSegment(operationId, "operationId")}`;
     return this.request("GET", path, { options });
   }
 
@@ -459,7 +470,7 @@ export class OrchidClient {
     body: NameAvailabilityRequest,
     options: RequestOptions = {}
   ): Promise<NameAvailability> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${pathSegment(locationName, "locationName")}/checkNameAvailability`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/checkNameAvailability`;
     return this.request("POST", path, { body, options });
   }
 
@@ -469,13 +480,13 @@ export class OrchidClient {
     locationName: string,
     options: RequestOptions = {}
   ): Promise<{ value?: Consortium[] }> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${pathSegment(locationName, "locationName")}/listConsortiums`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/locations/${assertPathSegment(locationName, "locationName")}/listConsortiums`;
     return this.request("POST", path, { options });
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Blockchain/skus` */
   async skusList(subscriptionId: string, options: RequestOptions = {}): Promise<{ value?: ResourceTypeSku[] }> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/skus`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/providers/Microsoft.Blockchain/skus`;
     return this.request("GET", path, { options });
   }
 
@@ -485,7 +496,7 @@ export class OrchidClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<PagedCollection<BlockchainMember>> {
-    const path = `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${pathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers`;
+    const path = `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${assertPathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers`;
     return this.request("GET", path, { options });
   }
 
@@ -659,7 +670,7 @@ export class OrchidClient {
   }
 
   private memberPath(subscriptionId: string, resourceGroupName: string, blockchainMemberName: string): string {
-    return `/subscriptions/${pathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${pathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers/${pathSegment(blockchainMemberName, "blockchainMemberName")}`;
+    return `/subscriptions/${assertPathSegment(subscriptionId, "subscriptionId")}/resourceGroups/${assertPathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Blockchain/blockchainMembers/${assertPathSegment(blockchainMemberName, "blockchainMemberName")}`;
   }
 
   private nodePath(
@@ -668,14 +679,51 @@ export class OrchidClient {
     blockchainMemberName: string,
     transactionNodeName: string
   ): string {
-    return `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/transactionNodes/${pathSegment(transactionNodeName, "transactionNodeName")}`;
+    return `${this.memberPath(subscriptionId, resourceGroupName, blockchainMemberName)}/transactionNodes/${assertPathSegment(transactionNodeName, "transactionNodeName")}`;
+  }
+
+  /** Redact every secret the client knows about from an outgoing message. */
+  private redact(message: string): string {
+    const secrets: string[] = [];
+    if (this.accessToken !== undefined) {
+      secrets.push(this.accessToken);
+    }
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (/authorization|token|key|secret|password/i.test(key)) {
+        secrets.push(value.replace(/^Bearer\s+/i, ""));
+      }
+    }
+    return redactSecrets(message, secrets);
+  }
+
+  /** Single-flight refresh: concurrent 401s share exactly one refresh call. */
+  private async refresh(): Promise<string> {
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const refreshAccessToken = this.refreshAccessToken;
+    if (refreshAccessToken === undefined) {
+      throw new Error("Unauthorized");
+    }
+    const pending = refreshAccessToken()
+      .then((token) => {
+        sanitizeHeaderValue(token, "Authorization");
+        this.accessToken = token;
+        return token;
+      })
+      .finally(() => {
+        this.refreshInFlight = null;
+      });
+    this.refreshInFlight = pending;
+    return pending;
   }
 
   private async request<T>(method: string, path: string, init: RequestInit2 = {}): Promise<T> {
     const url = this.buildUrl(path, init.query);
     const options = init.options ?? {};
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const payload = init.body === undefined ? undefined : JSON.stringify(sanitizeJson(init.body));
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -685,11 +733,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertHeaderName(key), sanitizeHeaderValue(value, key));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken, "Authorization")}`);
         }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -707,11 +755,20 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && !refreshed && this.refreshAccessToken !== undefined) {
+          refreshed = true;
+          try {
+            await this.refresh();
+          } catch (refreshError) {
+            throw new ApiError(this.redact(`HTTP 401 for ${method} ${path}`), 401, parsed);
+          }
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -721,6 +778,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -729,7 +789,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

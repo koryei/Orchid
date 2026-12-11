@@ -1,21 +1,6 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type ApiKey,
-  type ApiKeyCollection,
-  type BlockchainMember,
-  type BlockchainMemberUpdate,
-  type ClientOptions,
-  type ConsortiumMember,
-  type NameAvailability,
-  type NameAvailabilityRequest,
-  type OperationResult,
-  type ResourceProviderOperation,
-  type ResourceTypeSku,
-  type TransactionNode,
-  type TransactionNodeUpdate,
-} from "./client";
+import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { assertPathSegment, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,38 +37,128 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-blockchain-2018-06-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The Microsoft Azure subscription id");
-const resourceGroupName = z.string().min(1).describe("The resource group that contains the resource");
-const blockchainMemberName = z.string().min(1).describe("Blockchain member name");
-const transactionNodeName = z.string().min(1).describe("Transaction node name");
-const locationName = z.string().min(1).describe("Azure location name, e.g. southeastasia");
+const MAX_IDENTIFIER = 256;
+const MAX_TAG_VALUE = 1024;
+const MAX_SECRET = 512;
+const MAX_COLLECTION = 64;
+
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
+
+function isSafeKey(key: string): boolean {
+  return !FORBIDDEN_KEYS.includes(key);
+}
+
+/** A path parameter that must be one safe, bounded URL segment. */
+function pathParam(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_IDENTIFIER)
+    .refine((value: string) => {
+      try {
+        assertPathSegment(value, "parameter");
+        return true;
+      } catch {
+        return false;
+      }
+    }, "must be a single safe path segment without traversal or control characters")
+    .describe(description);
+}
+
+/**
+ * A bounded string map that can never pollute a prototype.
+ *
+ * The raw input is inspected before any assignment, and the result is built
+ * with `Object.defineProperty`, so `__proto__` / `constructor` / `prototype`
+ * keys are refused instead of being written onto the parsed object.
+ */
+function safeRecord(max: number): z.ZodType<Record<string, string>, z.ZodTypeDef, unknown> {
+  return z
+    .unknown()
+    .superRefine((value: unknown, ctx: z.RefinementCtx) => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "expected an object of strings" });
+        return;
+      }
+      const keys = Object.keys(value);
+      if (keys.length > MAX_COLLECTION) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "too many entries" });
+        return;
+      }
+      for (const key of keys) {
+        if (!isSafeKey(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "forbidden key" });
+          return;
+        }
+        if (key.length > MAX_IDENTIFIER) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "entry key too long" });
+          return;
+        }
+        const entry = (value as Record<string, unknown>)[key];
+        if (typeof entry !== "string" || entry.length > max) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "entry must be a bounded string" });
+          return;
+        }
+      }
+    })
+    .transform((value: unknown): Record<string, string> => {
+      const source = value as Record<string, string>;
+      const out: Record<string, string> = {};
+      for (const key of Object.keys(source)) {
+        Object.defineProperty(out, key, {
+          value: source[key],
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return out;
+    });
+}
+
+const subscriptionId = pathParam("The Microsoft Azure subscription id");
+const resourceGroupName = pathParam("The resource group that contains the resource");
+const blockchainMemberName = pathParam("Blockchain member name");
+const transactionNodeName = pathParam("Transaction node name");
+const locationName = pathParam("Azure location name, e.g. southeastasia");
+const operationIdParam = pathParam("Operation id");
 
 const firewallRuleSchema = z
   .object({
-    endIpAddress: z.string().optional().describe("End IP address of the firewall rule range"),
-    ruleName: z.string().optional().describe("Name of the firewall rule"),
-    startIpAddress: z.string().optional().describe("Start IP address of the firewall rule range"),
+    endIpAddress: z.string().max(64).optional().describe("End IP address of the firewall rule range"),
+    ruleName: z.string().max(MAX_IDENTIFIER).optional().describe("Name of the firewall rule"),
+    startIpAddress: z.string().max(64).optional().describe("Start IP address of the firewall rule range"),
   })
   .strict();
 
+const firewallRulesSchema = z.array(firewallRuleSchema).max(MAX_COLLECTION).describe("Firewall rules");
+
 const apiKeySchema = z
   .object({
-    keyName: z.string().optional().describe("API key name"),
-    value: z.string().optional().describe("API key value"),
+    keyName: z.string().max(MAX_IDENTIFIER).optional().describe("API key name"),
+    value: z.string().max(MAX_SECRET).optional().describe("API key value"),
   })
   .strict();
 
 const memberPropertiesSchema = z
   .object({
-    consortium: z.string().optional().describe("Consortium of the blockchain member"),
-    consortiumManagementAccountPassword: z.string().optional().describe("Consortium management account password"),
-    consortiumMemberDisplayName: z.string().optional().describe("Display name of the member in the consortium"),
-    consortiumRole: z.string().optional().describe("Role of the member in the consortium"),
-    firewallRules: z.array(firewallRuleSchema).optional().describe("Firewall rules"),
-    password: z.string().optional().describe("Basic auth password of the blockchain member"),
+    consortium: z.string().max(MAX_IDENTIFIER).optional().describe("Consortium of the blockchain member"),
+    consortiumManagementAccountPassword: z
+      .string()
+      .max(MAX_SECRET)
+      .optional()
+      .describe("Consortium management account password"),
+    consortiumMemberDisplayName: z
+      .string()
+      .max(MAX_IDENTIFIER)
+      .optional()
+      .describe("Display name of the member in the consortium"),
+    consortiumRole: z.string().max(MAX_IDENTIFIER).optional().describe("Role of the member in the consortium"),
+    firewallRules: firewallRulesSchema.optional(),
+    password: z.string().max(MAX_SECRET).optional().describe("Basic auth password of the blockchain member"),
     protocol: z.enum(["NotSpecified", "Parity", "Quorum", "Corda"]).optional().describe("Blockchain protocol"),
     validatorNodesSku: z
-      .object({ capacity: z.number().int().optional().describe("Nodes capacity") })
+      .object({ capacity: z.number().int().min(0).max(1000).optional().describe("Nodes capacity") })
       .strict()
       .optional()
       .describe("Validator nodes Sku"),
@@ -92,15 +167,15 @@ const memberPropertiesSchema = z
 
 const skuSchema = z
   .object({
-    name: z.string().optional().describe("Sku name"),
-    tier: z.string().optional().describe("Sku tier"),
+    name: z.string().max(MAX_IDENTIFIER).optional().describe("Sku name"),
+    tier: z.string().max(MAX_IDENTIFIER).optional().describe("Sku tier"),
   })
   .strict();
 
 const blockchainMemberSchema = z
   .object({
-    location: z.string().optional().describe("GEO location of the blockchain service"),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    location: z.string().max(MAX_IDENTIFIER).optional().describe("GEO location of the blockchain service"),
+    tags: safeRecord(MAX_TAG_VALUE).optional().describe("Resource tags"),
     properties: memberPropertiesSchema.optional(),
     sku: skuSchema.optional(),
   })
@@ -110,41 +185,40 @@ const blockchainMemberUpdateSchema = z
   .object({
     properties: z
       .object({
-        firewallRules: z.array(firewallRuleSchema).optional().describe("Firewall rules"),
-        password: z.string().optional().describe("Basic auth password"),
+        firewallRules: firewallRulesSchema.optional(),
+        password: z.string().max(MAX_SECRET).optional().describe("Basic auth password"),
         consortiumManagementAccountPassword: z
           .string()
+          .max(MAX_SECRET)
           .optional()
           .describe("Consortium management account password"),
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    tags: safeRecord(MAX_TAG_VALUE).optional().describe("Resource tags"),
   })
   .strict();
 
 const transactionNodePropertiesSchema = z
   .object({
-    firewallRules: z.array(firewallRuleSchema).optional().describe("Firewall rules"),
-    password: z.string().optional().describe("Basic auth password of the transaction node"),
+    firewallRules: firewallRulesSchema.optional(),
+    password: z.string().max(MAX_SECRET).optional().describe("Basic auth password of the transaction node"),
   })
   .strict();
 
 const transactionNodeSchema = z
   .object({
-    location: z.string().optional().describe("Transaction node location"),
+    location: z.string().max(MAX_IDENTIFIER).optional().describe("Transaction node location"),
     properties: transactionNodePropertiesSchema.optional(),
   })
   .strict();
 
-const transactionNodeUpdateSchema = z
-  .object({ properties: transactionNodePropertiesSchema.optional() })
-  .strict();
+const transactionNodeUpdateSchema = z.object({ properties: transactionNodePropertiesSchema.optional() }).strict();
 
 const nameAvailabilityRequestSchema = z
   .object({
-    name: z.string().optional().describe("Name to check"),
-    type: z.string().optional().describe("Type of the resource to check"),
+    name: z.string().max(MAX_IDENTIFIER).optional().describe("Name to check"),
+    type: z.string().max(MAX_IDENTIFIER).optional().describe("Type of the resource to check"),
   })
   .strict();
 
@@ -153,11 +227,32 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Convert any failure into a bounded, secret-free tool result.
+ *
+ * Zod issues are summarised structurally (never by echoing the offending
+ * input), and messages are truncated and redacted, so a hostile payload can
+ * neither leak a token nor flood the caller with a huge error string.
+ */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
+  let message: string;
+  let status = 0;
+  if (error instanceof z.ZodError) {
+    const first = error.issues[0];
+    const pathText = first ? first.path.join(".") : "";
+    const codeText = first ? first.code : "invalid_input";
+    message = `Invalid input${pathText ? ` at ${pathText}` : ""}: ${codeText}`;
+  } else if (error instanceof ApiError) {
+    status = error.status;
+    message = error.message;
+  } else if (error instanceof Error) {
+    message = error.message;
+  } else {
+    message = "Unknown error";
+  }
+  const safe = redactSecrets(message, []).slice(0, 200);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -167,14 +262,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -186,9 +279,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 
   const subscriptionSchema = z.object({ subscriptionId }).strict();
 
-  const operationResultSchema = z
-    .object({ subscriptionId, locationName, operationId: z.string().min(1).describe("Operation id") })
-    .strict();
+  const operationResultSchema = z.object({ subscriptionId, locationName, operationId: operationIdParam }).strict();
 
   const locationQuerySchema = z.object({ subscriptionId, locationName }).strict();
 
@@ -249,13 +340,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/providers/Microsoft.Blockchain/operations",
       operationId: "Operations_List",
       inputSchema: operationsListSchema,
-      handler: (input) =>
-        run(
-          operationsListSchema,
-          input,
-          async (): Promise<{ value?: ResourceProviderOperation[]; nextLink?: string }> =>
-            client.operationsList()
-        ),
+      handler: (input) => run(operationsListSchema, input, async () => client.operationsList()),
     },
     {
       name: "blockchain_members_list_all",
@@ -277,15 +362,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMemberOperationResults_Get",
       inputSchema: operationResultSchema,
       handler: (input) =>
-        run(
-          operationResultSchema,
-          input,
-          async (parsed): Promise<OperationResult | undefined> =>
-            client.blockchainMemberOperationResultsGet(
-              parsed.subscriptionId,
-              parsed.locationName,
-              parsed.operationId
-            )
+        run(operationResultSchema, input, async (parsed) =>
+          client.blockchainMemberOperationResultsGet(parsed.subscriptionId, parsed.locationName, parsed.operationId)
         ),
     },
     {
@@ -297,15 +375,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Locations_CheckNameAvailability",
       inputSchema: checkNameAvailabilitySchema,
       handler: (input) =>
-        run(
-          checkNameAvailabilitySchema,
-          input,
-          async (parsed): Promise<NameAvailability> =>
-            client.locationsCheckNameAvailability(
-              parsed.subscriptionId,
-              parsed.locationName,
-              parsed.body as NameAvailabilityRequest
-            )
+        run(checkNameAvailabilitySchema, input, async (parsed) =>
+          client.locationsCheckNameAvailability(parsed.subscriptionId, parsed.locationName, parsed.body)
         ),
     },
     {
@@ -330,11 +401,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Skus_List",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(
-          subscriptionSchema,
-          input,
-          async (parsed): Promise<{ value?: ResourceTypeSku[] }> => client.skusList(parsed.subscriptionId)
-        ),
+        run(subscriptionSchema, input, async (parsed) => client.skusList(parsed.subscriptionId)),
     },
     {
       name: "blockchain_members_list",
@@ -376,15 +443,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_Get",
       inputSchema: memberSchema,
       handler: (input) =>
-        run(
-          memberSchema,
-          input,
-          async (parsed): Promise<BlockchainMember> =>
-            client.blockchainMembersGet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName
-            )
+        run(memberSchema, input, async (parsed) =>
+          client.blockchainMembersGet(parsed.subscriptionId, parsed.resourceGroupName, parsed.blockchainMemberName)
         ),
     },
     {
@@ -396,16 +456,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_Update",
       inputSchema: memberUpdateSchema,
       handler: (input) =>
-        run(
-          memberUpdateSchema,
-          input,
-          async (parsed): Promise<BlockchainMember> =>
-            client.blockchainMembersUpdate(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.body as BlockchainMemberUpdate
-            )
+        run(memberUpdateSchema, input, async (parsed) =>
+          client.blockchainMembersUpdate(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.body
+          )
         ),
     },
     {
@@ -417,16 +474,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_Create",
       inputSchema: memberCreateSchema,
       handler: (input) =>
-        run(
-          memberCreateSchema,
-          input,
-          async (parsed): Promise<BlockchainMember> =>
-            client.blockchainMembersCreate(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.body as BlockchainMember
-            )
+        run(memberCreateSchema, input, async (parsed) =>
+          client.blockchainMembersCreate(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.body
+          )
         ),
     },
     {
@@ -438,15 +492,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_ListConsortiumMembers",
       inputSchema: memberSchema,
       handler: (input) =>
-        run(
-          memberSchema,
-          input,
-          async (parsed): Promise<{ value?: ConsortiumMember[]; nextLink?: string }> =>
-            client.blockchainMembersListConsortiumMembers(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName
-            )
+        run(memberSchema, input, async (parsed) =>
+          client.blockchainMembersListConsortiumMembers(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName
+          )
         ),
     },
     {
@@ -458,15 +509,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_ListApiKeys",
       inputSchema: memberSchema,
       handler: (input) =>
-        run(
-          memberSchema,
-          input,
-          async (parsed): Promise<ApiKeyCollection> =>
-            client.blockchainMembersListApiKeys(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName
-            )
+        run(memberSchema, input, async (parsed) =>
+          client.blockchainMembersListApiKeys(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName
+          )
         ),
     },
     {
@@ -478,16 +526,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "BlockchainMembers_ListRegenerateApiKeys",
       inputSchema: memberRegenerateSchema,
       handler: (input) =>
-        run(
-          memberRegenerateSchema,
-          input,
-          async (parsed): Promise<ApiKeyCollection> =>
-            client.blockchainMembersRegenerateApiKeys(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.body as ApiKey
-            )
+        run(memberRegenerateSchema, input, async (parsed) =>
+          client.blockchainMembersRegenerateApiKeys(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.body
+          )
         ),
     },
     {
@@ -499,15 +544,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_List",
       inputSchema: memberSchema,
       handler: (input) =>
-        run(
-          memberSchema,
-          input,
-          async (parsed): Promise<{ value?: TransactionNode[]; nextLink?: string }> =>
-            client.transactionNodesList(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName
-            )
+        run(memberSchema, input, async (parsed) =>
+          client.transactionNodesList(parsed.subscriptionId, parsed.resourceGroupName, parsed.blockchainMemberName)
         ),
     },
     {
@@ -538,16 +576,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_Get",
       inputSchema: nodeSchema,
       handler: (input) =>
-        run(
-          nodeSchema,
-          input,
-          async (parsed): Promise<TransactionNode> =>
-            client.transactionNodesGet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.transactionNodeName
-            )
+        run(nodeSchema, input, async (parsed) =>
+          client.transactionNodesGet(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.transactionNodeName
+          )
         ),
     },
     {
@@ -559,17 +594,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_Update",
       inputSchema: nodeUpdateSchema,
       handler: (input) =>
-        run(
-          nodeUpdateSchema,
-          input,
-          async (parsed): Promise<TransactionNode> =>
-            client.transactionNodesUpdate(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.transactionNodeName,
-              parsed.body as TransactionNodeUpdate
-            )
+        run(nodeUpdateSchema, input, async (parsed) =>
+          client.transactionNodesUpdate(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.transactionNodeName,
+            parsed.body
+          )
         ),
     },
     {
@@ -581,17 +613,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_Create",
       inputSchema: nodeCreateSchema,
       handler: (input) =>
-        run(
-          nodeCreateSchema,
-          input,
-          async (parsed): Promise<TransactionNode> =>
-            client.transactionNodesCreate(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.transactionNodeName,
-              parsed.body as TransactionNode
-            )
+        run(nodeCreateSchema, input, async (parsed) =>
+          client.transactionNodesCreate(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.transactionNodeName,
+            parsed.body
+          )
         ),
     },
     {
@@ -603,16 +632,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_ListApiKeys",
       inputSchema: nodeSchema,
       handler: (input) =>
-        run(
-          nodeSchema,
-          input,
-          async (parsed): Promise<ApiKeyCollection> =>
-            client.transactionNodesListApiKeys(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.transactionNodeName
-            )
+        run(nodeSchema, input, async (parsed) =>
+          client.transactionNodesListApiKeys(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.transactionNodeName
+          )
         ),
     },
     {
@@ -624,17 +650,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "TransactionNodes_ListRegenerateApiKeys",
       inputSchema: nodeRegenerateSchema,
       handler: (input) =>
-        run(
-          nodeRegenerateSchema,
-          input,
-          async (parsed): Promise<ApiKeyCollection> =>
-            client.transactionNodesRegenerateApiKeys(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.blockchainMemberName,
-              parsed.transactionNodeName,
-              parsed.body as ApiKey
-            )
+        run(nodeRegenerateSchema, input, async (parsed) =>
+          client.transactionNodesRegenerateApiKeys(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.blockchainMemberName,
+            parsed.transactionNodeName,
+            parsed.body
+          )
         ),
     },
   ];
@@ -656,7 +679,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
