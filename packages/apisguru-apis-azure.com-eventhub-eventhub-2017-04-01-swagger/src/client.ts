@@ -5,9 +5,14 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every caller-supplied value (base URL, path parameters, query values,
  * headers, payloads, tokens) is validated by `./security` before it is used.
+ *
+ * Bundle discipline: every path template is declared once, the endpoint
+ * manifest is derived from those same constants, headers are built once per
+ * client, and all operations funnel through one positional dispatch core.
  */
 
 import {
+  CONTROL_CHARS,
   assertSafeJson,
   assertSafeKey,
   encodeSegment,
@@ -25,161 +30,92 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const P = "/providers/Microsoft.EventHub";
 const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
-const NAMESPACES = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}`;
+const NAMESPACES = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}${P}/namespaces/{namespaceName}`;
 const EVENT_HUBS = `${NAMESPACES}/eventhubs`;
 const CONSUMER_GROUPS = `${EVENT_HUBS}/{eventHubName}/consumergroups`;
 const NAMESPACE_RULES = `${NAMESPACES}/AuthorizationRules`;
 const EVENT_HUB_RULES = `${EVENT_HUBS}/{eventHubName}/authorizationRules`;
 const DISASTER_RECOVERY = `${NAMESPACES}/disasterRecoveryConfigs`;
 const DISASTER_RECOVERY_RULES = `${DISASTER_RECOVERY}/{alias}/AuthorizationRules`;
+const OPERATIONS = `${P}/operations`;
+const CHECK_NAME = `${SUBSCRIPTIONS}${P}/CheckNameAvailability`;
+const NAMESPACE_COLLECTION = `${SUBSCRIPTIONS}${P}/namespaces`;
+const REGIONS = `${SUBSCRIPTIONS}${P}/sku/{sku}/regions`;
+const GROUP_NAMESPACE_COLLECTION = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}${P}/namespaces`;
+const RULE = "{authorizationRuleName}";
+const NAMESPACE_RULE = `${NAMESPACE_RULES}/${RULE}`;
+const NAMESPACE_KEYS = `${NAMESPACE_RULE}/listKeys`;
+const NAMESPACE_REGENERATE = `${NAMESPACE_RULE}/regenerateKeys`;
+const ALIAS = `${DISASTER_RECOVERY}/{alias}`;
+const ALIAS_RULE = `${DISASTER_RECOVERY_RULES}/${RULE}`;
+const ALIAS_KEYS = `${ALIAS_RULE}/listKeys`;
+const BREAK_PAIRING = `${ALIAS}/breakPairing`;
+const FAIL_OVER = `${ALIAS}/failover`;
+const CHECK_ALIAS_NAME = `${DISASTER_RECOVERY}/CheckNameAvailability`;
+const EVENT_HUB = `${EVENT_HUBS}/{eventHubName}`;
+const EVENT_HUB_RULE = `${EVENT_HUB_RULES}/${RULE}`;
+const EVENT_HUB_KEYS = `${EVENT_HUB_RULE}/ListKeys`;
+const EVENT_HUB_REGENERATE = `${EVENT_HUB_RULE}/regenerateKeys`;
+const CONSUMER_GROUP = `${CONSUMER_GROUPS}/{consumerGroupName}`;
+const MESSAGING_PLAN = `${NAMESPACES}/messagingplan`;
+const NETWORK_RULE_SETS = `${NAMESPACES}/networkRuleSets`;
+const NETWORK_RULE_SET = `${NETWORK_RULE_SETS}/default`;
+
+/** Compact `[method, path, operationId]` manifest of the OpenAPI document. */
+const TABLE: readonly (readonly [string, string, string])[] = [
+  ["GET", OPERATIONS, "Operations_List"],
+  ["POST", CHECK_NAME, "Namespaces_CheckNameAvailability"],
+  ["GET", NAMESPACE_COLLECTION, "Namespaces_List"],
+  ["GET", REGIONS, "Regions_ListBySku"],
+  ["GET", GROUP_NAMESPACE_COLLECTION, "Namespaces_ListByResourceGroup"],
+  ["DELETE", NAMESPACES, "Namespaces_Delete"],
+  ["GET", NAMESPACES, "Namespaces_Get"],
+  ["PATCH", NAMESPACES, "Namespaces_Update"],
+  ["PUT", NAMESPACES, "Namespaces_CreateOrUpdate"],
+  ["GET", NAMESPACE_RULES, "Namespaces_ListAuthorizationRules"],
+  ["DELETE", NAMESPACE_RULE, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", NAMESPACE_RULE, "Namespaces_GetAuthorizationRule"],
+  ["PUT", NAMESPACE_RULE, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["POST", NAMESPACE_KEYS, "Namespaces_ListKeys"],
+  ["POST", NAMESPACE_REGENERATE, "Namespaces_RegenerateKeys"],
+  ["GET", DISASTER_RECOVERY, "DisasterRecoveryConfigs_List"],
+  ["POST", CHECK_ALIAS_NAME, "DisasterRecoveryConfigs_CheckNameAvailability"],
+  ["DELETE", ALIAS, "DisasterRecoveryConfigs_Delete"],
+  ["GET", ALIAS, "DisasterRecoveryConfigs_Get"],
+  ["PUT", ALIAS, "DisasterRecoveryConfigs_CreateOrUpdate"],
+  ["GET", DISASTER_RECOVERY_RULES, "DisasterRecoveryConfigs_ListAuthorizationRules"],
+  ["GET", ALIAS_RULE, "DisasterRecoveryConfigs_GetAuthorizationRule"],
+  ["POST", ALIAS_KEYS, "DisasterRecoveryConfigs_ListKeys"],
+  ["POST", BREAK_PAIRING, "DisasterRecoveryConfigs_BreakPairing"],
+  ["POST", FAIL_OVER, "DisasterRecoveryConfigs_FailOver"],
+  ["GET", EVENT_HUBS, "EventHubs_ListByNamespace"],
+  ["DELETE", EVENT_HUB, "EventHubs_Delete"],
+  ["GET", EVENT_HUB, "EventHubs_Get"],
+  ["PUT", EVENT_HUB, "EventHubs_CreateOrUpdate"],
+  ["GET", EVENT_HUB_RULES, "EventHubs_ListAuthorizationRules"],
+  ["DELETE", EVENT_HUB_RULE, "EventHubs_DeleteAuthorizationRule"],
+  ["GET", EVENT_HUB_RULE, "EventHubs_GetAuthorizationRule"],
+  ["PUT", EVENT_HUB_RULE, "EventHubs_CreateOrUpdateAuthorizationRule"],
+  ["POST", EVENT_HUB_KEYS, "EventHubs_ListKeys"],
+  ["POST", EVENT_HUB_REGENERATE, "EventHubs_RegenerateKeys"],
+  ["GET", CONSUMER_GROUPS, "ConsumerGroups_ListByEventHub"],
+  ["DELETE", CONSUMER_GROUP, "ConsumerGroups_Delete"],
+  ["GET", CONSUMER_GROUP, "ConsumerGroups_Get"],
+  ["PUT", CONSUMER_GROUP, "ConsumerGroups_CreateOrUpdate"],
+  ["GET", MESSAGING_PLAN, "Namespaces_GetMessagingPlan"],
+  ["GET", NETWORK_RULE_SETS, "Namespaces_ListNetworkRuleSets"],
+  ["GET", NETWORK_RULE_SET, "Namespaces_GetNetworkRuleSet"],
+  ["PUT", NETWORK_RULE_SET, "Namespaces_CreateOrUpdateNetworkRuleSet"],
+];
 
 /** 100% of the operations defined in the Event Hubs OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.EventHub/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/CheckNameAvailability`,
-    operationId: "Namespaces_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/namespaces`,
-    operationId: "Namespaces_List",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/sku/{sku}/regions`,
-    operationId: "Regions_ListBySku",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`,
-    operationId: "Namespaces_ListByResourceGroup",
-  },
-  { method: "DELETE", path: NAMESPACES, operationId: "Namespaces_Delete" },
-  { method: "GET", path: NAMESPACES, operationId: "Namespaces_Get" },
-  { method: "PATCH", path: NAMESPACES, operationId: "Namespaces_Update" },
-  { method: "PUT", path: NAMESPACES, operationId: "Namespaces_CreateOrUpdate" },
-  { method: "GET", path: NAMESPACE_RULES, operationId: "Namespaces_ListAuthorizationRules" },
-  {
-    method: "DELETE",
-    path: `${NAMESPACE_RULES}/{authorizationRuleName}`,
-    operationId: "Namespaces_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: `${NAMESPACE_RULES}/{authorizationRuleName}`,
-    operationId: "Namespaces_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: `${NAMESPACE_RULES}/{authorizationRuleName}`,
-    operationId: "Namespaces_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: `${NAMESPACE_RULES}/{authorizationRuleName}/listKeys`,
-    operationId: "Namespaces_ListKeys",
-  },
-  {
-    method: "POST",
-    path: `${NAMESPACE_RULES}/{authorizationRuleName}/regenerateKeys`,
-    operationId: "Namespaces_RegenerateKeys",
-  },
-  { method: "GET", path: DISASTER_RECOVERY, operationId: "DisasterRecoveryConfigs_List" },
-  {
-    method: "POST",
-    path: `${DISASTER_RECOVERY}/CheckNameAvailability`,
-    operationId: "DisasterRecoveryConfigs_CheckNameAvailability",
-  },
-  { method: "DELETE", path: `${DISASTER_RECOVERY}/{alias}`, operationId: "DisasterRecoveryConfigs_Delete" },
-  { method: "GET", path: `${DISASTER_RECOVERY}/{alias}`, operationId: "DisasterRecoveryConfigs_Get" },
-  {
-    method: "PUT",
-    path: `${DISASTER_RECOVERY}/{alias}`,
-    operationId: "DisasterRecoveryConfigs_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: DISASTER_RECOVERY_RULES,
-    operationId: "DisasterRecoveryConfigs_ListAuthorizationRules",
-  },
-  {
-    method: "GET",
-    path: `${DISASTER_RECOVERY_RULES}/{authorizationRuleName}`,
-    operationId: "DisasterRecoveryConfigs_GetAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: `${DISASTER_RECOVERY_RULES}/{authorizationRuleName}/listKeys`,
-    operationId: "DisasterRecoveryConfigs_ListKeys",
-  },
-  {
-    method: "POST",
-    path: `${DISASTER_RECOVERY}/{alias}/breakPairing`,
-    operationId: "DisasterRecoveryConfigs_BreakPairing",
-  },
-  {
-    method: "POST",
-    path: `${DISASTER_RECOVERY}/{alias}/failover`,
-    operationId: "DisasterRecoveryConfigs_FailOver",
-  },
-  { method: "GET", path: EVENT_HUBS, operationId: "EventHubs_ListByNamespace" },
-  { method: "DELETE", path: `${EVENT_HUBS}/{eventHubName}`, operationId: "EventHubs_Delete" },
-  { method: "GET", path: `${EVENT_HUBS}/{eventHubName}`, operationId: "EventHubs_Get" },
-  { method: "PUT", path: `${EVENT_HUBS}/{eventHubName}`, operationId: "EventHubs_CreateOrUpdate" },
-  { method: "GET", path: EVENT_HUB_RULES, operationId: "EventHubs_ListAuthorizationRules" },
-  {
-    method: "DELETE",
-    path: `${EVENT_HUB_RULES}/{authorizationRuleName}`,
-    operationId: "EventHubs_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: `${EVENT_HUB_RULES}/{authorizationRuleName}`,
-    operationId: "EventHubs_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: `${EVENT_HUB_RULES}/{authorizationRuleName}`,
-    operationId: "EventHubs_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: `${EVENT_HUB_RULES}/{authorizationRuleName}/ListKeys`,
-    operationId: "EventHubs_ListKeys",
-  },
-  {
-    method: "POST",
-    path: `${EVENT_HUB_RULES}/{authorizationRuleName}/regenerateKeys`,
-    operationId: "EventHubs_RegenerateKeys",
-  },
-  { method: "GET", path: CONSUMER_GROUPS, operationId: "ConsumerGroups_ListByEventHub" },
-  {
-    method: "DELETE",
-    path: `${CONSUMER_GROUPS}/{consumerGroupName}`,
-    operationId: "ConsumerGroups_Delete",
-  },
-  { method: "GET", path: `${CONSUMER_GROUPS}/{consumerGroupName}`, operationId: "ConsumerGroups_Get" },
-  {
-    method: "PUT",
-    path: `${CONSUMER_GROUPS}/{consumerGroupName}`,
-    operationId: "ConsumerGroups_CreateOrUpdate",
-  },
-  { method: "GET", path: `${NAMESPACES}/messagingplan`, operationId: "Namespaces_GetMessagingPlan" },
-  { method: "GET", path: `${NAMESPACES}/networkRuleSets`, operationId: "Namespaces_ListNetworkRuleSets" },
-  {
-    method: "GET",
-    path: `${NAMESPACES}/networkRuleSets/default`,
-    operationId: "Namespaces_GetNetworkRuleSet",
-  },
-  {
-    method: "PUT",
-    path: `${NAMESPACES}/networkRuleSets/default`,
-    operationId: "Namespaces_CreateOrUpdateNetworkRuleSet",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -518,38 +454,11 @@ export class TimeoutError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-04-01";
-const DEFAULT_TIMEOUT_MS = 15_000;
-const DEFAULT_MAX_DELAY_MS = 30_000;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_QUERY_LENGTH = 2_048;
-
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-interface SendOptions {
-  readonly params?: Record<string, string>;
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
-  });
-}
-
-function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeSegment(key, value);
   });
 }
 
@@ -573,31 +482,18 @@ function parseRetryAfter(header: string | null): number | undefined {
     return undefined;
   }
   const trimmed = header.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
   const seconds = Number(trimmed);
-  if (Number.isFinite(seconds)) {
+  if (trimmed.length > 0 && Number.isFinite(seconds)) {
     return seconds > 0 ? seconds * 1_000 : undefined;
   }
   const date = Date.parse(trimmed);
-  if (Number.isNaN(date)) {
-    return undefined;
-  }
   const delta = date - Date.now();
-  return delta > 0 ? delta : undefined;
-}
-
-function isAborted(signal: AbortSignal | undefined): boolean {
-  return signal !== undefined && signal.aborted;
+  return Number.isNaN(date) || delta <= 0 ? undefined : delta;
 }
 
 function abortReason(signal: AbortSignal, method: string, path: string): Error {
   const reason: unknown = signal.reason;
-  if (reason instanceof Error) {
-    return reason;
-  }
-  return new Error(`Request aborted: ${method} ${path}`);
+  return reason instanceof Error ? reason : new Error(`Request aborted: ${method} ${path}`);
 }
 
 /**
@@ -610,38 +506,37 @@ function abortReason(signal: AbortSignal, method: string, path: string): Error {
 export class EventHubClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly origin: string;
-  private readonly tokenSource: string | TokenProvider | undefined;
-  private refresh: Promise<string> | null = null;
-  private cachedToken: string | null = null;
-  private staleToken: string | null = null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly o: string;
+  private readonly t: string | TokenProvider | undefined;
+  private readonly hd: Headers;
+  private readonly tm: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly md: number;
+  private readonly f: FetchLike;
+  private r: Promise<string> | null = null;
+  private c: string | null = null;
+  private s: string | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    const base = parseBaseUrl(this.baseUrl);
-    this.origin = base.origin;
+    this.o = parseBaseUrl(this.baseUrl).origin;
     this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION);
     if (typeof options.token === "string") {
       sanitizeHeaderValue(options.token);
     }
-    this.tokenSource = options.token;
-    const validatedHeaders: Record<string, string> = {};
+    this.t = options.token;
+    const headers = new Headers();
     for (const [key, value] of Object.entries(options.headers ?? {})) {
       assertSafeKey(key);
-      validatedHeaders[sanitizeHeaderName(key)] = sanitizeHeaderValue(value);
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
     }
-    this.headers = validatedHeaders;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.hd = headers;
+    this.tm = options.timeoutMs ?? 15_000;
+    this.mr = options.maxRetries ?? 2;
+    this.bd = options.baseDelayMs ?? 50;
+    this.md = options.maxDelayMs ?? 30_000;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -649,17 +544,14 @@ export class EventHubClient {
     const relative = normalizePath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== this.origin) {
+    if (url.origin !== this.o) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
-        if (/[\u0000-\u001f\u007f]/.test(text) || text.length > MAX_QUERY_LENGTH) {
+        if (CONTROL_CHARS.test(text) || text.length > 2_048) {
           throw new Error("Invalid query parameter value");
         }
         url.searchParams.set(key, text);
@@ -670,8 +562,8 @@ export class EventHubClient {
 
   /** Mark a token as rejected (e.g. after a 401) so the next resolve refreshes it. */
   invalidateToken(token: string | undefined): void {
-    if (token !== undefined && this.tokenSource !== undefined && typeof this.tokenSource !== "string") {
-      this.staleToken = token;
+    if (token !== undefined && this.t !== undefined && typeof this.t !== "string") {
+      this.s = token;
     }
   }
 
@@ -680,55 +572,75 @@ export class EventHubClient {
    * in-flight request so a token race can never issue parallel refreshes or
    * hand a half-refreshed token to a request.
    */
-  private async resolveToken(): Promise<string | undefined> {
-    const source = this.tokenSource;
+  private async tok(): Promise<string | undefined> {
+    const source = this.t;
     if (source === undefined) {
       return undefined;
     }
     if (typeof source === "string") {
       return source;
     }
-    if (this.cachedToken !== null && this.cachedToken !== this.staleToken) {
-      return this.cachedToken;
+    if (this.c !== null && this.c !== this.s) {
+      return this.c;
     }
-    if (this.refresh === null) {
+    if (this.r === null) {
       const pending: Promise<string> = Promise.resolve()
         .then(() => source())
         .then((value) => sanitizeHeaderValue(value));
-      this.refresh = pending;
+      this.r = pending;
       try {
         const token = await pending;
-        this.cachedToken = token;
-        this.staleToken = null;
+        this.c = token;
+        this.s = null;
         return token;
       } finally {
-        if (this.refresh === pending) {
-          this.refresh = null;
+        if (this.r === pending) {
+          this.r = null;
         }
       }
     }
-    return this.refresh;
+    return this.r;
   }
 
-  private async send<T>(method: string, template: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, template, options);
-    return result.data as T;
+  /** Exponential backoff capped at `maxDelayMs`, honouring `Retry-After` when present. */
+  private backoff(retryAfter: string | null, attempt: number): number {
+    const hinted = parseRetryAfter(retryAfter);
+    return Math.min(hinted === undefined ? this.bd * 2 ** attempt : hinted, this.md);
   }
 
-  private async sendRaw(method: string, template: string, options: SendOptions): Promise<RawResult> {
-    const path = fillPath(template, options.params ?? {});
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const safeBody = options.body === undefined ? undefined : assertSafeJson(options.body);
+  /**
+   * Single dispatch core. Path parameters are positional, so an operation only
+   * names its method, template and values instead of building a descriptor.
+   */
+  private async send<T>(
+    method: string,
+    template: string,
+    values: readonly string[],
+    options: RequestOptions,
+    body?: unknown,
+    query?: Record<string, QueryValue>
+  ): Promise<T> {
+    let index = 0;
+    const path = template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
+      const key = rawKey.trim();
+      const value = values[index];
+      index += 1;
+      if (value === undefined) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
+      return encodeSegment(key, value);
+    });
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const safeBody = body === undefined ? undefined : assertSafeJson(body);
     const bodyText = safeBody === undefined ? undefined : JSON.stringify(safeBody);
     const callerSignal = options.signal;
-    if (isAborted(callerSignal) && callerSignal !== undefined) {
+    if (callerSignal?.aborted) {
       throw new Error(`Request aborted before send: ${method} ${path}`);
     }
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const token = await this.resolveToken();
-      if (isAborted(callerSignal) && callerSignal !== undefined) {
+    for (let attempt = 0; ; attempt += 1) {
+      const token = await this.tok();
+      if (callerSignal?.aborted) {
         throw abortReason(callerSignal, method, path);
       }
       const controller = new AbortController();
@@ -736,14 +648,11 @@ export class EventHubClient {
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, this.timeoutMs);
+      }, this.tm);
       const forwardAbort = (): void => controller.abort();
       callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
+        const headers = new Headers(this.hd);
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -752,23 +661,22 @@ export class EventHubClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
+        const response = await this.f(url, {
           method,
           headers,
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed as T;
         }
         if (response.status === 401) {
           this.invalidateToken(token);
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response.headers.get("Retry-After"), attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.mr) {
+          await sleep(this.backoff(response.headers.get("Retry-After"), attempt));
           continue;
         }
         throw new ApiError(
@@ -780,51 +688,28 @@ export class EventHubClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (isAborted(callerSignal) && callerSignal !== undefined) {
+        if (callerSignal?.aborted) {
           throw abortReason(callerSignal, method, path);
         }
         const failure = timedOut
-          ? new TimeoutError(this.timeoutMs)
+          ? new TimeoutError(this.tm)
           : error instanceof Error
             ? new Error(redactSecrets(error.message, token))
             : new Error("Network request failed");
-        lastError = failure;
-        if (attempt < this.maxRetries) {
-          await sleep(this.backoff(attempt));
-          continue;
+        if (attempt >= this.mr) {
+          throw failure;
         }
-        throw failure;
+        await sleep(this.backoff(null, attempt));
       } finally {
         clearTimeout(timer);
         callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  /** Exponential backoff with a hard ceiling, used for network and timeout retries. */
-  private backoff(attempt: number): number {
-    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
-  }
-
-  /** Honour `Retry-After` (seconds or HTTP-date) when present, else exponential backoff. */
-  private retryDelay(retryAfter: string | null, attempt: number): number {
-    const hinted = parseRetryAfter(retryAfter);
-    if (hinted !== undefined) {
-      return Math.min(hinted, this.maxDelayMs);
-    }
-    return this.backoff(attempt);
   }
 
   /** `GET /providers/Microsoft.EventHub/operations` - list every Event Hub REST operation. */
   async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.EventHub/operations", {
-      signal: options.signal,
-    });
+    return this.send("GET", OPERATIONS, [], options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/CheckNameAvailability`. */
@@ -833,20 +718,12 @@ export class EventHubClient {
     body: CheckNameAvailabilityParameter,
     options: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
-    return this.send<CheckNameAvailabilityResult>(
-      "POST",
-      `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/CheckNameAvailability`,
-      { params: { subscriptionId }, body, signal: options.signal }
-    );
+    return this.send("POST", CHECK_NAME, [subscriptionId], options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces`. */
   async listNamespaces(subscriptionId: string, options: RequestOptions = {}): Promise<EHNamespaceListResult> {
-    return this.send<EHNamespaceListResult>(
-      "GET",
-      `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/namespaces`,
-      { params: { subscriptionId }, signal: options.signal }
-    );
+    return this.send("GET", NAMESPACE_COLLECTION, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.EventHub/sku/{sku}/regions`. */
@@ -855,11 +732,7 @@ export class EventHubClient {
     sku: string,
     options: RequestOptions = {}
   ): Promise<MessagingRegionsListResult> {
-    return this.send<MessagingRegionsListResult>(
-      "GET",
-      `${SUBSCRIPTIONS}/providers/Microsoft.EventHub/sku/{sku}/regions`,
-      { params: { subscriptionId, sku }, signal: options.signal }
-    );
+    return this.send("GET", REGIONS, [subscriptionId, sku], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`. */
@@ -868,11 +741,7 @@ export class EventHubClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<EHNamespaceListResult> {
-    return this.send<EHNamespaceListResult>(
-      "GET",
-      `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces`,
-      { params: { subscriptionId, resourceGroupName }, signal: options.signal }
-    );
+    return this.send("GET", GROUP_NAMESPACE_COLLECTION, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE .../namespaces/{namespaceName}` - deletes a namespace and every child resource. */
@@ -882,10 +751,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", NAMESPACES, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    await this.send("DELETE", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `GET .../namespaces/{namespaceName}`. */
@@ -895,10 +761,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    return this.send<EHNamespace>("GET", NAMESPACES, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `PATCH .../namespaces/{namespaceName}` - updates namespace tags and SKU. */
@@ -909,11 +772,7 @@ export class EventHubClient {
     body: EHNamespace,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    return this.send<EHNamespace>("PATCH", NAMESPACES, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      body,
-      signal: options.signal,
-    });
+    return this.send("PATCH", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options, body);
   }
 
   /** `PUT .../namespaces/{namespaceName}` - creates or updates a namespace. */
@@ -924,11 +783,7 @@ export class EventHubClient {
     body: EHNamespace,
     options: RequestOptions = {}
   ): Promise<EHNamespace> {
-    return this.send<EHNamespace>("PUT", NAMESPACES, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      body,
-      signal: options.signal,
-    });
+    return this.send("PUT", NAMESPACES, [subscriptionId, resourceGroupName, namespaceName], options, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules`. */
@@ -938,10 +793,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRuleListResult> {
-    return this.send<AuthorizationRuleListResult>("GET", NAMESPACE_RULES, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", NAMESPACE_RULES, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `DELETE .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
@@ -952,10 +804,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", `${NAMESPACE_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, authorizationRuleName },
-      signal: options.signal,
-    });
+    await this.send(
+      "DELETE",
+      NAMESPACE_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
+      options
+    );
   }
 
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
@@ -966,10 +820,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRule> {
-    return this.send<AuthorizationRule>("GET", `${NAMESPACE_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, authorizationRuleName },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      NAMESPACE_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
+      options
+    );
   }
 
   /** `PUT .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}`. */
@@ -981,11 +837,13 @@ export class EventHubClient {
     body: AuthorizationRule,
     options: RequestOptions = {}
   ): Promise<AuthorizationRule> {
-    return this.send<AuthorizationRule>("PUT", `${NAMESPACE_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, authorizationRuleName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "PUT",
+      NAMESPACE_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
+      options,
+      body
+    );
   }
 
   /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/listKeys`. */
@@ -996,10 +854,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AccessKeys> {
-    return this.send<AccessKeys>("POST", `${NAMESPACE_RULES}/{authorizationRuleName}/listKeys`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, authorizationRuleName },
-      signal: options.signal,
-    });
+    return this.send(
+      "POST",
+      NAMESPACE_KEYS,
+      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
+      options
+    );
   }
 
   /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys`. */
@@ -1011,11 +871,13 @@ export class EventHubClient {
     body: RegenerateAccessKeyParameters,
     options: RequestOptions = {}
   ): Promise<AccessKeys> {
-    return this.send<AccessKeys>("POST", `${NAMESPACE_RULES}/{authorizationRuleName}/regenerateKeys`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, authorizationRuleName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "POST",
+      NAMESPACE_REGENERATE,
+      [subscriptionId, resourceGroupName, namespaceName, authorizationRuleName],
+      options,
+      body
+    );
   }
 
   /** `GET .../namespaces/{namespaceName}/disasterRecoveryConfigs`. */
@@ -1025,10 +887,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<ArmDisasterRecoveryListResult> {
-    return this.send<ArmDisasterRecoveryListResult>("GET", DISASTER_RECOVERY, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", DISASTER_RECOVERY, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `POST .../disasterRecoveryConfigs/CheckNameAvailability`. */
@@ -1039,10 +898,12 @@ export class EventHubClient {
     body: CheckNameAvailabilityParameter,
     options: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
-    return this.send<CheckNameAvailabilityResult>(
+    return this.send(
       "POST",
-      `${DISASTER_RECOVERY}/CheckNameAvailability`,
-      { params: { subscriptionId, resourceGroupName, namespaceName }, body, signal: options.signal }
+      CHECK_ALIAS_NAME,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options,
+      body
     );
   }
 
@@ -1054,10 +915,7 @@ export class EventHubClient {
     alias: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", `${DISASTER_RECOVERY}/{alias}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      signal: options.signal,
-    });
+    await this.send("DELETE", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options);
   }
 
   /** `GET .../disasterRecoveryConfigs/{alias}`. */
@@ -1068,10 +926,7 @@ export class EventHubClient {
     alias: string,
     options: RequestOptions = {}
   ): Promise<ArmDisasterRecovery> {
-    return this.send<ArmDisasterRecovery>("GET", `${DISASTER_RECOVERY}/{alias}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      signal: options.signal,
-    });
+    return this.send("GET", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options);
   }
 
   /** `PUT .../disasterRecoveryConfigs/{alias}`. */
@@ -1083,11 +938,7 @@ export class EventHubClient {
     body: ArmDisasterRecovery,
     options: RequestOptions = {}
   ): Promise<ArmDisasterRecovery> {
-    return this.send<ArmDisasterRecovery>("PUT", `${DISASTER_RECOVERY}/{alias}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      body,
-      signal: options.signal,
-    });
+    return this.send("PUT", ALIAS, [subscriptionId, resourceGroupName, namespaceName, alias], options, body);
   }
 
   /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules`. */
@@ -1098,10 +949,12 @@ export class EventHubClient {
     alias: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRuleListResult> {
-    return this.send<AuthorizationRuleListResult>("GET", DISASTER_RECOVERY_RULES, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      DISASTER_RECOVERY_RULES,
+      [subscriptionId, resourceGroupName, namespaceName, alias],
+      options
+    );
   }
 
   /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}`. */
@@ -1113,10 +966,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRule> {
-    return this.send<AuthorizationRule>("GET", `${DISASTER_RECOVERY_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      ALIAS_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName],
+      options
+    );
   }
 
   /** `POST .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}/listKeys`. */
@@ -1128,13 +983,11 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AccessKeys> {
-    return this.send<AccessKeys>(
+    return this.send(
       "POST",
-      `${DISASTER_RECOVERY_RULES}/{authorizationRuleName}/listKeys`,
-      {
-        params: { subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName },
-        signal: options.signal,
-      }
+      ALIAS_KEYS,
+      [subscriptionId, resourceGroupName, namespaceName, alias, authorizationRuleName],
+      options
     );
   }
 
@@ -1146,10 +999,7 @@ export class EventHubClient {
     alias: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("POST", `${DISASTER_RECOVERY}/{alias}/breakPairing`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      signal: options.signal,
-    });
+    await this.send("POST", BREAK_PAIRING, [subscriptionId, resourceGroupName, namespaceName, alias], options);
   }
 
   /** `POST .../disasterRecoveryConfigs/{alias}/failover`. */
@@ -1160,10 +1010,7 @@ export class EventHubClient {
     alias: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("POST", `${DISASTER_RECOVERY}/{alias}/failover`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, alias },
-      signal: options.signal,
-    });
+    await this.send("POST", FAIL_OVER, [subscriptionId, resourceGroupName, namespaceName, alias], options);
   }
 
   /** `GET .../namespaces/{namespaceName}/eventhubs`. */
@@ -1174,11 +1021,14 @@ export class EventHubClient {
     list: ListOptions = {},
     options: RequestOptions = {}
   ): Promise<EventHubListResult> {
-    return this.send<EventHubListResult>("GET", EVENT_HUBS, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      query: { $skip: list.skip, $top: list.top },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      EVENT_HUBS,
+      [subscriptionId, resourceGroupName, namespaceName],
+      options,
+      undefined,
+      { $skip: list.skip, $top: list.top }
+    );
   }
 
   /** `DELETE .../eventhubs/{eventHubName}`. */
@@ -1189,10 +1039,7 @@ export class EventHubClient {
     eventHubName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", `${EVENT_HUBS}/{eventHubName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName },
-      signal: options.signal,
-    });
+    await this.send("DELETE", EVENT_HUB, [subscriptionId, resourceGroupName, namespaceName, eventHubName], options);
   }
 
   /** `GET .../eventhubs/{eventHubName}`. */
@@ -1203,10 +1050,7 @@ export class EventHubClient {
     eventHubName: string,
     options: RequestOptions = {}
   ): Promise<Eventhub> {
-    return this.send<Eventhub>("GET", `${EVENT_HUBS}/{eventHubName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName },
-      signal: options.signal,
-    });
+    return this.send("GET", EVENT_HUB, [subscriptionId, resourceGroupName, namespaceName, eventHubName], options);
   }
 
   /** `PUT .../eventhubs/{eventHubName}`. */
@@ -1218,11 +1062,13 @@ export class EventHubClient {
     body: Eventhub,
     options: RequestOptions = {}
   ): Promise<Eventhub> {
-    return this.send<Eventhub>("PUT", `${EVENT_HUBS}/{eventHubName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "PUT",
+      EVENT_HUB,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
+      options,
+      body
+    );
   }
 
   /** `GET .../eventhubs/{eventHubName}/authorizationRules`. */
@@ -1233,10 +1079,12 @@ export class EventHubClient {
     eventHubName: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRuleListResult> {
-    return this.send<AuthorizationRuleListResult>("GET", EVENT_HUB_RULES, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      EVENT_HUB_RULES,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
+      options
+    );
   }
 
   /** `DELETE .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
@@ -1248,10 +1096,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", `${EVENT_HUB_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName },
-      signal: options.signal,
-    });
+    await this.send(
+      "DELETE",
+      EVENT_HUB_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
+      options
+    );
   }
 
   /** `GET .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
@@ -1263,10 +1113,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AuthorizationRule> {
-    return this.send<AuthorizationRule>("GET", `${EVENT_HUB_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      EVENT_HUB_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
+      options
+    );
   }
 
   /** `PUT .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}`. */
@@ -1279,11 +1131,13 @@ export class EventHubClient {
     body: AuthorizationRule,
     options: RequestOptions = {}
   ): Promise<AuthorizationRule> {
-    return this.send<AuthorizationRule>("PUT", `${EVENT_HUB_RULES}/{authorizationRuleName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "PUT",
+      EVENT_HUB_RULE,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
+      options,
+      body
+    );
   }
 
   /** `POST .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
@@ -1295,10 +1149,12 @@ export class EventHubClient {
     authorizationRuleName: string,
     options: RequestOptions = {}
   ): Promise<AccessKeys> {
-    return this.send<AccessKeys>("POST", `${EVENT_HUB_RULES}/{authorizationRuleName}/ListKeys`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName },
-      signal: options.signal,
-    });
+    return this.send(
+      "POST",
+      EVENT_HUB_KEYS,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
+      options
+    );
   }
 
   /** `POST .../eventhubs/{eventHubName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
@@ -1311,11 +1167,13 @@ export class EventHubClient {
     body: RegenerateAccessKeyParameters,
     options: RequestOptions = {}
   ): Promise<AccessKeys> {
-    return this.send<AccessKeys>("POST", `${EVENT_HUB_RULES}/{authorizationRuleName}/regenerateKeys`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "POST",
+      EVENT_HUB_REGENERATE,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, authorizationRuleName],
+      options,
+      body
+    );
   }
 
   /** `GET .../eventhubs/{eventHubName}/consumergroups`. */
@@ -1327,11 +1185,14 @@ export class EventHubClient {
     list: ListOptions = {},
     options: RequestOptions = {}
   ): Promise<ConsumerGroupListResult> {
-    return this.send<ConsumerGroupListResult>("GET", CONSUMER_GROUPS, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName },
-      query: { $skip: list.skip, $top: list.top },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      CONSUMER_GROUPS,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName],
+      options,
+      undefined,
+      { $skip: list.skip, $top: list.top }
+    );
   }
 
   /** `DELETE .../consumergroups/{consumerGroupName}`. */
@@ -1343,10 +1204,12 @@ export class EventHubClient {
     consumerGroupName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("DELETE", `${CONSUMER_GROUPS}/{consumerGroupName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName },
-      signal: options.signal,
-    });
+    await this.send(
+      "DELETE",
+      CONSUMER_GROUP,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
+      options
+    );
   }
 
   /** `GET .../consumergroups/{consumerGroupName}`. */
@@ -1358,10 +1221,12 @@ export class EventHubClient {
     consumerGroupName: string,
     options: RequestOptions = {}
   ): Promise<ConsumerGroup> {
-    return this.send<ConsumerGroup>("GET", `${CONSUMER_GROUPS}/{consumerGroupName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName },
-      signal: options.signal,
-    });
+    return this.send(
+      "GET",
+      CONSUMER_GROUP,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
+      options
+    );
   }
 
   /** `PUT .../consumergroups/{consumerGroupName}`. */
@@ -1374,11 +1239,13 @@ export class EventHubClient {
     body: ConsumerGroup,
     options: RequestOptions = {}
   ): Promise<ConsumerGroup> {
-    return this.send<ConsumerGroup>("PUT", `${CONSUMER_GROUPS}/{consumerGroupName}`, {
-      params: { subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName },
-      body,
-      signal: options.signal,
-    });
+    return this.send(
+      "PUT",
+      CONSUMER_GROUP,
+      [subscriptionId, resourceGroupName, namespaceName, eventHubName, consumerGroupName],
+      options,
+      body
+    );
   }
 
   /** `GET .../namespaces/{namespaceName}/messagingplan`. */
@@ -1388,10 +1255,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<MessagingPlan> {
-    return this.send<MessagingPlan>("GET", `${NAMESPACES}/messagingplan`, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", MESSAGING_PLAN, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `GET .../namespaces/{namespaceName}/networkRuleSets`. */
@@ -1401,10 +1265,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<NetworkRuleSetListResult> {
-    return this.send<NetworkRuleSetListResult>("GET", `${NAMESPACES}/networkRuleSets`, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", NETWORK_RULE_SETS, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `GET .../namespaces/{namespaceName}/networkRuleSets/default`. */
@@ -1414,10 +1275,7 @@ export class EventHubClient {
     namespaceName: string,
     options: RequestOptions = {}
   ): Promise<NetworkRuleSet> {
-    return this.send<NetworkRuleSet>("GET", `${NAMESPACES}/networkRuleSets/default`, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      signal: options.signal,
-    });
+    return this.send("GET", NETWORK_RULE_SET, [subscriptionId, resourceGroupName, namespaceName], options);
   }
 
   /** `PUT .../namespaces/{namespaceName}/networkRuleSets/default`. */
@@ -1428,11 +1286,7 @@ export class EventHubClient {
     body: NetworkRuleSet,
     options: RequestOptions = {}
   ): Promise<NetworkRuleSet> {
-    return this.send<NetworkRuleSet>("PUT", `${NAMESPACES}/networkRuleSets/default`, {
-      params: { subscriptionId, resourceGroupName, namespaceName },
-      body,
-      signal: options.signal,
-    });
+    return this.send("PUT", NETWORK_RULE_SET, [subscriptionId, resourceGroupName, namespaceName], options, body);
   }
 }
 
