@@ -3,17 +3,14 @@
  * (`apisguru-apis-azure.com-notificationhubs-2017-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every operation is one row of a table; the typed methods are bound from the
- * table, so there is no per-endpoint boilerplate at runtime.
+ * Every operation is one row of a compact table; typed methods are bound from
+ * that table, so there is no per-endpoint boilerplate at runtime.
  */
 
-import { abortError, isAborted } from "./abort";
 import {
   SecurityError,
   TokenCache,
-  assertPayloadBudget,
   encodePathSegment,
-  redactSecrets,
   sanitizeHeaderName,
   sanitizeHeaderValue,
   sanitizeJson,
@@ -27,48 +24,48 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const PROVIDER = "/providers/Microsoft.NotificationHubs";
-const SCOPED = "/subscriptions/{subscriptionId}";
-const NS_BASE = `${SCOPED}/resourceGroups/{resourceGroupName}${PROVIDER}/namespaces`;
-const NS_ONE = `${NS_BASE}/{namespaceName}`;
-const NS_RULE = `${NS_ONE}/AuthorizationRules/{authorizationRuleName}`;
-const HUB_BASE = `${NS_ONE}/notificationHubs`;
-const HUB_ONE = `${HUB_BASE}/{notificationHubName}`;
-const HUB_RULE = `${HUB_ONE}/AuthorizationRules/{authorizationRuleName}`;
-const RULES = "/AuthorizationRules";
+const P = "/providers/Microsoft.NotificationHubs";
+const S = "/subscriptions/{subscriptionId}";
+const N = `${S}/resourceGroups/{resourceGroupName}${P}/namespaces`;
+const N1 = `${N}/{namespaceName}`;
+const R = "/AuthorizationRules";
+const NR = `${N1}${R}/{authorizationRuleName}`;
+const H = `${N1}/notificationHubs`;
+const H1 = `${H}/{notificationHubName}`;
+const HR = `${H1}${R}/{authorizationRuleName}`;
 
 /** Row layout: `[method, path, operationId]`. */
 type Row = readonly [string, string, string];
 
 const TABLE: readonly Row[] = [
-  ["GET", `${PROVIDER}/operations`, "Operations_List"],
-  ["POST", `${SCOPED}${PROVIDER}/checkNamespaceAvailability`, "Namespaces_CheckAvailability"],
-  ["GET", `${SCOPED}${PROVIDER}/namespaces`, "Namespaces_ListAll"],
-  ["GET", NS_BASE, "Namespaces_List"],
-  ["DELETE", NS_ONE, "Namespaces_Delete"],
-  ["GET", NS_ONE, "Namespaces_Get"],
-  ["PATCH", NS_ONE, "Namespaces_Patch"],
-  ["PUT", NS_ONE, "Namespaces_CreateOrUpdate"],
-  ["GET", `${NS_ONE}${RULES}`, "Namespaces_ListAuthorizationRules"],
-  ["DELETE", NS_RULE, "Namespaces_DeleteAuthorizationRule"],
-  ["GET", NS_RULE, "Namespaces_GetAuthorizationRule"],
-  ["PUT", NS_RULE, "Namespaces_CreateOrUpdateAuthorizationRule"],
-  ["POST", `${NS_RULE}/listKeys`, "Namespaces_ListKeys"],
-  ["POST", `${NS_RULE}/regenerateKeys`, "Namespaces_RegenerateKeys"],
-  ["POST", `${NS_ONE}/checkNotificationHubAvailability`, "NotificationHubs_CheckNotificationHubAvailability"],
-  ["GET", HUB_BASE, "NotificationHubs_List"],
-  ["DELETE", HUB_ONE, "NotificationHubs_Delete"],
-  ["GET", HUB_ONE, "NotificationHubs_Get"],
-  ["PATCH", HUB_ONE, "NotificationHubs_Patch"],
-  ["PUT", HUB_ONE, "NotificationHubs_CreateOrUpdate"],
-  ["GET", `${HUB_ONE}${RULES}`, "NotificationHubs_ListAuthorizationRules"],
-  ["DELETE", HUB_RULE, "NotificationHubs_DeleteAuthorizationRule"],
-  ["GET", HUB_RULE, "NotificationHubs_GetAuthorizationRule"],
-  ["PUT", HUB_RULE, "NotificationHubs_CreateOrUpdateAuthorizationRule"],
-  ["POST", `${HUB_RULE}/listKeys`, "NotificationHubs_ListKeys"],
-  ["POST", `${HUB_RULE}/regenerateKeys`, "NotificationHubs_RegenerateKeys"],
-  ["POST", `${HUB_ONE}/debugsend`, "NotificationHubs_DebugSend"],
-  ["POST", `${HUB_ONE}/pnsCredentials`, "NotificationHubs_GetPnsCredentials"],
+  ["GET", `${P}/operations`, "Operations_List"],
+  ["POST", `${S}${P}/checkNamespaceAvailability`, "Namespaces_CheckAvailability"],
+  ["GET", `${S}${P}/namespaces`, "Namespaces_ListAll"],
+  ["GET", N, "Namespaces_List"],
+  ["DELETE", N1, "Namespaces_Delete"],
+  ["GET", N1, "Namespaces_Get"],
+  ["PATCH", N1, "Namespaces_Patch"],
+  ["PUT", N1, "Namespaces_CreateOrUpdate"],
+  ["GET", `${N1}${R}`, "Namespaces_ListAuthorizationRules"],
+  ["DELETE", NR, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", NR, "Namespaces_GetAuthorizationRule"],
+  ["PUT", NR, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${NR}/listKeys`, "Namespaces_ListKeys"],
+  ["POST", `${NR}/regenerateKeys`, "Namespaces_RegenerateKeys"],
+  ["POST", `${N1}/checkNotificationHubAvailability`, "NotificationHubs_CheckNotificationHubAvailability"],
+  ["GET", H, "NotificationHubs_List"],
+  ["DELETE", H1, "NotificationHubs_Delete"],
+  ["GET", H1, "NotificationHubs_Get"],
+  ["PATCH", H1, "NotificationHubs_Patch"],
+  ["PUT", H1, "NotificationHubs_CreateOrUpdate"],
+  ["GET", `${H1}${R}`, "NotificationHubs_ListAuthorizationRules"],
+  ["DELETE", HR, "NotificationHubs_DeleteAuthorizationRule"],
+  ["GET", HR, "NotificationHubs_GetAuthorizationRule"],
+  ["PUT", HR, "NotificationHubs_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${HR}/listKeys`, "NotificationHubs_ListKeys"],
+  ["POST", `${HR}/regenerateKeys`, "NotificationHubs_RegenerateKeys"],
+  ["POST", `${H1}/debugsend`, "NotificationHubs_DebugSend"],
+  ["POST", `${H1}/pnsCredentials`, "NotificationHubs_GetPnsCredentials"],
 ];
 
 /** Indices of the operations that carry a JSON request body. */
@@ -378,7 +375,10 @@ export interface OrchidClient {
     params?: SubscriptionOptions,
     options?: RequestOptions
   ): Promise<NamespaceListResult>;
-  namespacesList(params: ResourceGroupOptions, options?: RequestOptions): Promise<NamespaceListResult>;
+  namespacesList(
+    params: ResourceGroupOptions,
+    options?: RequestOptions
+  ): Promise<NamespaceListResult>;
   namespacesDelete(params: NamespaceOptions, options?: RequestOptions): Promise<void>;
   namespacesGet(params: NamespaceOptions, options?: RequestOptions): Promise<NamespaceResource>;
   namespacesPatch(
@@ -426,7 +426,10 @@ export interface OrchidClient {
     params: NamespaceOptions,
     options?: RequestOptions
   ): Promise<NotificationHubListResult>;
-  notificationHubsDelete(params: NotificationHubOptions, options?: RequestOptions): Promise<void>;
+  notificationHubsDelete(
+    params: NotificationHubOptions,
+    options?: RequestOptions
+  ): Promise<void>;
   notificationHubsGet(
     params: NotificationHubOptions,
     options?: RequestOptions
@@ -491,13 +494,31 @@ export class ApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const MAX_DETAIL_CHARS = 240;
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const DETAIL_KEYS = ["code", "message", "error"] as const;
+const MAX_DETAIL = 240;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+
+const aborted = (signal: AbortSignal | undefined): boolean =>
+  signal !== undefined && signal.aborted;
+
+const abortErr = (): Error => new DOMException("The operation was aborted.", "AbortError");
+
+/** Collapse a token (and anything that looks like a credential) out of a message. */
+function redact(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  return out
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/(SharedAccessKey=)[^;\s"']+/gi, "$1[REDACTED]");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -514,17 +535,17 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/** Summarise an error payload for an exception message (secrets still redacted). */
-function describeFailure(body: unknown): string {
+/** Summarise an error payload for an exception message. */
+function describe(body: unknown): string {
   if (body === null || body === undefined) {
     return "";
   }
   if (typeof body !== "object") {
-    return String(body).slice(0, MAX_DETAIL_CHARS);
+    return String(body).slice(0, MAX_DETAIL);
   }
   const record = body as Record<string, unknown>;
   const parts: string[] = [];
-  for (const key of ["code", "message", "error", "primaryKey", "connectionString"]) {
+  for (const key of DETAIL_KEYS) {
     const value = record[key];
     if (typeof value === "string" && value.length > 0) {
       parts.push(`${key}: ${value}`);
@@ -532,7 +553,7 @@ function describeFailure(body: unknown): string {
       parts.push(`${key}: ${JSON.stringify(value)}`);
     }
   }
-  return parts.join(" | ").slice(0, MAX_DETAIL_CHARS);
+  return parts.join(" | ").slice(0, MAX_DETAIL);
 }
 
 /**
@@ -549,11 +570,7 @@ export class OrchidClient {
   private readonly tok: string | undefined;
   private readonly cache: TokenCache | null;
   private readonly hdrs: Readonly<Record<string, string>>;
-  private readonly ms: number;
-  private readonly tries: number;
-  private readonly delay: number;
-  private readonly budget: number;
-  private readonly fx: FetchLike;
+  private readonly opts: readonly [number, number, number, number];
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? "https://management.azure.com";
@@ -562,12 +579,16 @@ export class OrchidClient {
     this.tok = options.accessToken;
     this.cache = options.tokenProvider ? new TokenCache(options.tokenProvider) : null;
     this.hdrs = options.headers ?? {};
-    this.ms = options.timeoutMs ?? 15_000;
-    this.tries = options.maxRetries ?? 2;
-    this.delay = options.baseDelayMs ?? 50;
-    this.budget = options.maxPayloadChars ?? 1_000_000;
+    this.opts = [
+      options.timeoutMs ?? 15_000,
+      options.maxRetries ?? 2,
+      options.baseDelayMs ?? 50,
+      options.maxPayloadChars ?? 1_000_000,
+    ];
     this.fx = options.fetch ?? globalThis.fetch;
   }
+
+  private readonly fx: FetchLike;
 
   /**
    * Build a same-origin URL for a known endpoint path.
@@ -612,7 +633,7 @@ export class OrchidClient {
   }
 
   /** Fill every `{placeholder}` of a table path from the call parameters. */
-  private resolvePath(template: string, params: PathParams): string {
+  private resolve(template: string, params: PathParams): string {
     return template.replace(/\{(\w+)\}/g, (_match: string, name: string) => {
       const value = params[name as keyof PathParams];
       if (name === "subscriptionId") {
@@ -639,7 +660,7 @@ export class OrchidClient {
     const [method, template] = TABLE[index]!;
     return this.request<T>(
       method,
-      this.resolvePath(template, params),
+      this.resolve(template, params),
       { "api-version": this.apiVersion },
       body,
       options
@@ -649,10 +670,10 @@ export class OrchidClient {
   static {
     // Bind one typed method per table row, named after its operationId.
     for (let index = 0; index < TABLE.length; index += 1) {
-      const template = TABLE[index]![1];
-      const hasPath = template.includes("{");
+      const row = TABLE[index]!;
+      const hasPath = row[1].includes("{");
       const takesBody = BODY_OPS.has(index);
-      const name = TABLE[index]![2]
+      const name = row[2]
         .split("_")
         .map((part, position) =>
           position === 0 ? part.charAt(0).toLowerCase() + part.slice(1) : part
@@ -675,8 +696,6 @@ export class OrchidClient {
     }
   }
 
-  // -------------------------------------------------------------------- Transport
-
   private async request<T>(
     method: string,
     path: string,
@@ -685,21 +704,25 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, search);
-    const payload =
-      body === undefined
-        ? undefined
-        : assertPayloadBudget(JSON.stringify(sanitizeJson(body)), this.budget);
-    let lastError: unknown = null;
+    const [timeoutMs, tries, delay, budget] = this.opts;
+    let payload: string | undefined;
+    if (body !== undefined) {
+      payload = JSON.stringify(sanitizeJson(body));
+      if (payload.length > budget) {
+        throw new SecurityError(`JSON payload exceeds ${budget} characters`);
+      }
+    }
+    let last: unknown = null;
 
-    for (let attempt = 0; attempt <= this.tries; attempt += 1) {
+    for (let attempt = 0; attempt <= tries; attempt += 1) {
       // A caller abort is final: never start (or restart) a request for it.
-      if (isAborted(options.signal)) {
-        throw abortError();
+      if (aborted(options.signal)) {
+        throw abortErr();
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.ms);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.hdrs)) {
@@ -717,8 +740,7 @@ export class OrchidClient {
         }
 
         const response = await this.fx(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -727,26 +749,25 @@ export class OrchidClient {
           this.cache?.invalidate();
         }
         const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.tries) {
-          await sleep(
+        if (RETRYABLE.has(response.status) && attempt < tries) {
+          await wait(
             Number.isFinite(retryAfter) && retryAfter > 0
               ? Math.min(retryAfter * 1000, 2_000)
-              : this.delay * (attempt + 1)
+              : delay * (attempt + 1)
           );
           continue;
         }
-        const detail = describeFailure(parsed);
-        const summary = detail.length > 0 ? `: ${detail}` : "";
+        const detail = describe(parsed);
         const secrets: string[] = [];
         if (this.tok) {
           secrets.push(this.tok);
         }
-        const cached = this.cache?.current;
-        if (cached) {
-          secrets.push(cached);
+        if (this.cache?.current) {
+          secrets.push(this.cache.current);
         }
+        const suffix = detail.length > 0 ? `: ${detail}` : "";
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}${summary}`, secrets),
+          redact(`HTTP ${response.status} for ${method} ${path}${suffix}`, secrets),
           response.status,
           parsed
         );
@@ -755,23 +776,23 @@ export class OrchidClient {
           throw error;
         }
         // Only timeouts and network faults are retried; a caller abort is not.
-        if (isAborted(options.signal)) {
-          throw error instanceof Error ? error : abortError();
+        if (aborted(options.signal)) {
+          throw error instanceof Error ? error : abortErr();
         }
-        lastError = error;
-        if (attempt < this.tries) {
-          await sleep(this.delay * (attempt + 1));
+        last = error;
+        if (attempt < tries) {
+          await wait(delay * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
+    if (last instanceof Error) {
+      throw last;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
