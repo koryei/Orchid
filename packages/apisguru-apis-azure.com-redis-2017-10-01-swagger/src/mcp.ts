@@ -16,6 +16,7 @@ import {
   type RedisPatchScheduleListResult,
   type RedisResource,
 } from "./client";
+import { hasNoForbiddenKeys, inspectInput, isForbiddenKey } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -73,20 +74,48 @@ const UPGRADE_NOTIFICATIONS_PATH = `${CACHE}/listUpgradeNotifications`;
 const PATCH_SCHEDULE_PATH = `${CACHE}/patchSchedules/{default}`;
 const REGENERATE_KEY_PATH = `${CACHE}/regenerateKey`;
 
+/** Longest accepted path parameter (keeps generated URLs well formed). */
+const MAX_PATH_PARAM = 256;
+/** Longest accepted free-text body string. */
+const MAX_TEXT = 4_096;
+/** Largest accepted dictionary entry count. */
+const MAX_ENTRIES = 256;
+
+/**
+ * Bounded path parameter schema.
+ *
+ * Refuses prototype-polluting values so they can never reach the SDK path
+ * builder or a downstream merge, and caps the length so a multi-megabyte
+ * string cannot be used as a denial-of-service payload.
+ */
+const pathParam = (description: string) =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM)
+    .refine((value) => !isForbiddenKey(value), { message: "Forbidden path parameter value" })
+    .describe(description);
+
+const boundedText = z.string().max(MAX_TEXT);
+
+const safeRecord = z.record(boundedText).refine(hasNoForbiddenKeys, {
+  message: "Forbidden key in dictionary",
+});
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Client API version query parameter, e.g. 2017-10-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
+const subscriptionIdSchema = pathParam(
+  "Subscription credentials that uniquely identify the Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+const resourceGroupNameSchema = pathParam("The name of the resource group");
 
-const cacheNameSchema = z.string().min(1).describe("The name of the Redis cache");
+const cacheNameSchema = pathParam("The name of the Redis cache");
 
 const operationsSchema = z.object({ apiVersion: apiVersionSchema }).strict();
 
@@ -125,7 +154,7 @@ const firewallRuleSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     cacheName: cacheNameSchema,
-    ruleName: z.string().min(1).describe("The name of the firewall rule"),
+    ruleName: pathParam("The name of the firewall rule"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -135,7 +164,7 @@ const linkedServerSchema = z
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
     name: cacheNameSchema,
-    linkedServerName: z.string().min(1).describe("The name of the linked server"),
+    linkedServerName: pathParam("The name of the linked server"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -144,60 +173,60 @@ const skuSchema = z
   .object({
     name: z.enum(["Basic", "Standard", "Premium"]).optional(),
     family: z.enum(["C", "P"]).optional(),
-    capacity: z.number().int().optional(),
+    capacity: z.number().int().nonnegative().lte(1_000).optional(),
   })
   .strict();
 
 const commonPropertiesFields = {
   enableNonSslPort: z.boolean().optional(),
-  redisConfiguration: z.record(z.string()).optional(),
-  shardCount: z.number().int().optional(),
-  tenantSettings: z.record(z.string()).optional(),
+  redisConfiguration: safeRecord.optional(),
+  shardCount: z.number().int().nonnegative().lte(10).optional(),
+  tenantSettings: safeRecord.optional(),
 };
 
 const checkNameAvailabilityBodySchema = z
-  .object({ name: z.string().optional(), type: z.string().optional() })
+  .object({ name: boundedText.optional(), type: boundedText.optional() })
   .strict();
 
 const createBodySchema = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(MAX_PATH_PARAM),
     properties: z
       .object({
         sku: skuSchema,
-        staticIP: z.string().optional(),
-        subnetId: z.string().optional(),
+        staticIP: z.string().max(64).optional(),
+        subnetId: boundedText.optional(),
         ...commonPropertiesFields,
       })
       .strict(),
-    tags: z.record(z.string()).optional(),
-    zones: z.array(z.string()).optional(),
+    tags: safeRecord.optional(),
+    zones: z.array(boundedText).max(16).optional(),
   })
   .strict();
 
 const updateBodySchema = z
   .object({
     properties: z.object({ sku: skuSchema.optional(), ...commonPropertiesFields }).strict().optional(),
-    tags: z.record(z.string()).optional(),
+    tags: safeRecord.optional(),
   })
   .strict();
 
 const exportBodySchema = z
   .object({
-    container: z.string().optional(),
-    format: z.string().optional(),
-    prefix: z.string().optional(),
+    container: boundedText.optional(),
+    format: boundedText.optional(),
+    prefix: boundedText.optional(),
   })
   .strict();
 
 const importBodySchema = z
-  .object({ files: z.array(z.string()).optional(), format: z.string().optional() })
+  .object({ files: z.array(boundedText).max(64).optional(), format: boundedText.optional() })
   .strict();
 
 const rebootBodySchema = z
   .object({
     rebootType: z.enum(["PrimaryNode", "SecondaryNode", "AllNodes"]),
-    shardId: z.number().int().optional(),
+    shardId: z.number().int().nonnegative().lte(10).optional(),
   })
   .strict();
 
@@ -208,7 +237,7 @@ const regenerateKeyBodySchema = z
 const firewallRuleBodySchema = z
   .object({
     properties: z
-      .object({ startIP: z.string().optional(), endIP: z.string().optional() })
+      .object({ startIP: z.string().max(64).optional(), endIP: z.string().max(64).optional() })
       .strict(),
   })
   .strict();
@@ -217,8 +246,8 @@ const linkedServerBodySchema = z
   .object({
     properties: z
       .object({
-        linkedRedisCacheId: z.string().optional(),
-        linkedRedisCacheLocation: z.string().optional(),
+        linkedRedisCacheId: boundedText.optional(),
+        linkedRedisCacheLocation: boundedText.optional(),
         serverRole: z.enum(["Primary", "Secondary"]).optional(),
       })
       .strict(),
@@ -246,11 +275,12 @@ const patchScheduleBodySchema = z
                     "Weekend",
                   ])
                   .optional(),
-                maintenanceWindow: z.string().optional(),
-                startHourUtc: z.number().int().optional(),
+                maintenanceWindow: z.string().max(64).optional(),
+                startHourUtc: z.number().int().nonnegative().lte(23).optional(),
               })
               .strict()
           )
+          .max(MAX_ENTRIES)
           .optional(),
       })
       .strict(),
@@ -271,7 +301,9 @@ function textResult(data: unknown): McpToolResult {
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+    const detail = error.issues
+      .slice(0, 10)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
@@ -282,11 +314,22 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Validate with a bounded pre-pass, then Zod, then execute.
+ *
+ * The pre-pass rejects prototype keys, oversized strings and deeply nested or
+ * cyclic objects before Zod walks them, so hostile input cannot exhaust the
+ * stack or memory.
+ */
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const problem = inspectInput(input);
+  if (problem !== null) {
+    return { content: [{ type: "text", text: `Invalid input: ${problem}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -302,7 +345,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
+  const tools: McpTool[] = [
     {
       name: "operations_list",
       description: "Lists all available REST API operations of the Microsoft.Cache provider.",
@@ -311,11 +354,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Operations_List",
       inputSchema: operationsSchema,
       handler: (input) =>
-        run(
-          operationsSchema,
-          input,
-          async (parsed): Promise<OperationListResult> =>
-            client.operationsList({ apiVersion: parsed.apiVersion })
+        run(operationsSchema, input, async (parsed): Promise<OperationListResult> =>
+          client.operationsList({ apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -345,11 +385,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_List",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(
-          subscriptionSchema,
-          input,
-          async (parsed): Promise<RedisListResult> =>
-            client.redisList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
+        run(subscriptionSchema, input, async (parsed): Promise<RedisListResult> =>
+          client.redisList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -360,15 +397,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_ListByResourceGroup",
       inputSchema: resourceGroupSchema,
       handler: (input) =>
-        run(
-          resourceGroupSchema,
-          input,
-          async (parsed): Promise<RedisListResult> =>
-            client.redisListByResourceGroup({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(resourceGroupSchema, input, async (parsed): Promise<RedisListResult> =>
+          client.redisListByResourceGroup({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -379,16 +413,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "FirewallRules_ListByRedisResource",
       inputSchema: cacheNameParamsSchema,
       handler: (input) =>
-        run(
-          cacheNameParamsSchema,
-          input,
-          async (parsed): Promise<RedisFirewallRuleListResult> =>
-            client.firewallRulesListByRedisResource({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              cacheName: parsed.cacheName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(cacheNameParamsSchema, input, async (parsed): Promise<RedisFirewallRuleListResult> =>
+          client.firewallRulesListByRedisResource({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            cacheName: parsed.cacheName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -399,17 +430,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "FirewallRules_Delete",
       inputSchema: firewallRuleSchema,
       handler: (input) =>
-        run(
-          firewallRuleSchema,
-          input,
-          async (parsed): Promise<void> =>
-            client.firewallRulesDelete({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              cacheName: parsed.cacheName,
-              ruleName: parsed.ruleName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(firewallRuleSchema, input, async (parsed): Promise<void> =>
+          client.firewallRulesDelete({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            cacheName: parsed.cacheName,
+            ruleName: parsed.ruleName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -420,17 +448,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "FirewallRules_Get",
       inputSchema: firewallRuleSchema,
       handler: (input) =>
-        run(
-          firewallRuleSchema,
-          input,
-          async (parsed): Promise<RedisFirewallRule> =>
-            client.firewallRulesGet({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              cacheName: parsed.cacheName,
-              ruleName: parsed.ruleName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(firewallRuleSchema, input, async (parsed): Promise<RedisFirewallRule> =>
+          client.firewallRulesGet({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            cacheName: parsed.cacheName,
+            ruleName: parsed.ruleName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -463,16 +488,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "PatchSchedules_ListByRedisResource",
       inputSchema: cacheNameParamsSchema,
       handler: (input) =>
-        run(
-          cacheNameParamsSchema,
-          input,
-          async (parsed): Promise<RedisPatchScheduleListResult> =>
-            client.patchSchedulesListByRedisResource({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              cacheName: parsed.cacheName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(cacheNameParamsSchema, input, async (parsed): Promise<RedisPatchScheduleListResult> =>
+          client.patchSchedulesListByRedisResource({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            cacheName: parsed.cacheName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -483,16 +505,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_Delete",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<void> =>
-            client.redisDelete({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<void> =>
+          client.redisDelete({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -503,16 +522,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_Get",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<RedisResource> =>
-            client.redisGet({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<RedisResource> =>
+          client.redisGet({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -628,16 +644,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "LinkedServer_List",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<RedisLinkedServerWithPropertiesList> =>
-            client.linkedServerList({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<RedisLinkedServerWithPropertiesList> =>
+          client.linkedServerList({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -648,17 +661,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "LinkedServer_Delete",
       inputSchema: linkedServerSchema,
       handler: (input) =>
-        run(
-          linkedServerSchema,
-          input,
-          async (parsed): Promise<void> =>
-            client.linkedServerDelete({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              linkedServerName: parsed.linkedServerName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(linkedServerSchema, input, async (parsed): Promise<void> =>
+          client.linkedServerDelete({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            linkedServerName: parsed.linkedServerName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -669,17 +679,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "LinkedServer_Get",
       inputSchema: linkedServerSchema,
       handler: (input) =>
-        run(
-          linkedServerSchema,
-          input,
-          async (parsed): Promise<RedisLinkedServerWithProperties> =>
-            client.linkedServerGet({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              linkedServerName: parsed.linkedServerName,
-              apiVersion: parsed.apiVersion,
-            })
+        run(linkedServerSchema, input, async (parsed): Promise<RedisLinkedServerWithProperties> =>
+          client.linkedServerGet({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            linkedServerName: parsed.linkedServerName,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -712,16 +719,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_ListKeys",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<RedisAccessKeys> =>
-            client.redisListKeys({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<RedisAccessKeys> =>
+          client.redisListKeys({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -732,14 +736,24 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Redis_ListUpgradeNotifications",
       inputSchema: redisSchema
         .extend({
-          history: z.number().describe("How many minutes in the past to look for upgrade notifications"),
+          history: z
+            .number()
+            .int()
+            .nonnegative()
+            .lte(100_000)
+            .describe("How many minutes in the past to look for upgrade notifications"),
         })
         .strict(),
       handler: (input) =>
         run(
           redisSchema
             .extend({
-              history: z.number().describe("How many minutes in the past to look for upgrade notifications"),
+              history: z
+                .number()
+                .int()
+                .nonnegative()
+                .lte(100_000)
+                .describe("How many minutes in the past to look for upgrade notifications"),
             })
             .strict(),
           input,
@@ -761,17 +775,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "PatchSchedules_Delete",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<void> =>
-            client.patchSchedulesDelete({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              defaultName: "default",
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<void> =>
+          client.patchSchedulesDelete({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            defaultName: "default",
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -782,17 +793,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "PatchSchedules_Get",
       inputSchema: redisSchema,
       handler: (input) =>
-        run(
-          redisSchema,
-          input,
-          async (parsed): Promise<RedisPatchSchedule> =>
-            client.patchSchedulesGet({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              name: parsed.name,
-              defaultName: "default",
-              apiVersion: parsed.apiVersion,
-            })
+        run(redisSchema, input, async (parsed): Promise<RedisPatchSchedule> =>
+          client.patchSchedulesGet({
+            subscriptionId: parsed.subscriptionId,
+            resourceGroupName: parsed.resourceGroupName,
+            name: parsed.name,
+            defaultName: "default",
+            apiVersion: parsed.apiVersion,
+          })
         ),
     },
     {
@@ -839,6 +847,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         ),
     },
   ];
+
+  return tools;
 }
 
 /** Build a semantic MCP server over an SDK client. */
