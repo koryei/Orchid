@@ -831,9 +831,11 @@ export class ChimeIdentityClient {
     const url = this.buildUrl(path, a.q);
     const payload = a.b === undefined ? undefined : JSON.stringify(a.b);
     const caller = a.signal;
-    let last: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (caller?.aborted) {
+        throw caller.reason instanceof Error ? caller.reason : new Error("aborted");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
@@ -869,7 +871,9 @@ export class ChimeIdentityClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        last = error;
+        if (caller?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await wait(this.baseDelayMs * (attempt + 1));
           continue;
@@ -881,7 +885,7 @@ export class ChimeIdentityClient {
       }
     }
 
-    throw last instanceof Error ? last : new Error(`${method} ${path}`);
+    throw new Error(`${method} ${path}`);
   }
 }
 

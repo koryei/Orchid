@@ -78,3 +78,4 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+export { TokenRefresher, withAuth, type AuthFetchOptions, type TokenSource } from "./auth";
