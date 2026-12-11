@@ -3,11 +3,12 @@
  *
  * Only Web Standards are used: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation is one row of the table in `./table`, dispatched through a
- * single generic request function, which keeps the bundle far below 5 KB.
+ * single generic request function, which keeps the bundle small.
  */
 
 import { ENDPOINTS, type EndpointSpec } from "./table";
-import type { ClientOptions, FetchLike, QueryValue, RequestOptions, TokenProvider } from "./types";
+import { encodePathValue, redactSecrets, sanitizeHeaderName, sanitizeHeaderValue } from "./security";
+import type { ClientOptions, FetchLike, RequestOptions, TokenProvider } from "./types";
 
 export type * from "./types";
 export type { EndpointSpec } from "./table";
@@ -28,24 +29,10 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-21";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 const API_VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.-]{0,31}$/;
 const MAX_RETRY_DELAY_MS = 2_000;
 const PARAM = /\{([^}]+)\}/g;
-
-/** Raw result of one transport exchange. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -59,97 +46,14 @@ function abortError(message = "The operation was aborted"): Error {
 }
 
 /** Parse a `Retry-After` header (delta seconds or HTTP date) into milliseconds. */
-function parseRetryAfter(value: string | null): number | null {
-  if (value === null) {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
+function parseRetryAfter(value: string | null): number {
+  const trimmed = value?.trim() ?? "";
   const seconds = Number(trimmed);
-  if (Number.isFinite(seconds)) {
+  if (trimmed.length > 0 && Number.isFinite(seconds)) {
     return Math.max(0, seconds * 1000);
   }
   const date = Date.parse(trimmed);
-  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
-}
-
-function encodeParam(key: string, value: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  if (value.length > 512) {
-    throw new Error(`Path parameter too long: ${key}`);
-  }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error(`Control characters rejected in path parameter: ${key}`);
-  }
-  if (value.includes("/") || value.includes("\\")) {
-    throw new Error(`Path separators rejected in path parameter: ${key}`);
-  }
-  let decoded = value;
-  try {
-    decoded = decodeURIComponent(value);
-  } catch {
-    decoded = value;
-  }
-  if (value === "." || value === ".." || decoded === "." || decoded === ".." || /(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(decoded)) {
-    throw new Error("Path traversal segment rejected");
-  }
-  return encodeURIComponent(value);
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(PARAM, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeParam(key, value);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-function headerName(name: string): string {
-  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
-}
-
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
-    throw new Error("Invalid control character in header value");
-  }
-  return value;
-}
-
-function redact(message: string, secrets: readonly (string | undefined)[]): string {
-  let out = message;
-  for (const secret of secrets) {
-    if (secret !== undefined && secret.length > 0) {
-      out = out.split(secret).join("[REDACTED]");
-    }
-  }
-  return out;
+  return Number.isNaN(date) ? 0 : Math.max(0, date - Date.now());
 }
 
 /** Typed client for the Azure Kusto management API. */
@@ -182,17 +86,13 @@ export class KustoClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+  buildUrl(path: string): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
     const baseUrl = new URL(base);
-    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
-    }
     if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
       throw new Error("Credentials in base URL are rejected");
     }
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -205,11 +105,6 @@ export class KustoClient {
     if (url.hash.length > 0) {
       throw new Error("URL fragment rejected");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
     return url;
   }
 
@@ -217,7 +112,7 @@ export class KustoClient {
    * Call one operation of the table by operationId.
    *
    * Path parameters are taken from `params`, the request body from
-   * `params.body`, so a single implementation covers all 28 operations.
+   * `params.body`, so a single implementation covers every operation.
    */
   async call<T = unknown>(
     operationId: string,
@@ -228,19 +123,11 @@ export class KustoClient {
     if (spec === undefined) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    const values: Record<string, string> = {};
-    for (const key of Object.keys(params)) {
+    const path = spec.path.replace(PARAM, (_match, key: string) => {
       const value = params[key];
-      if (key !== "body" && typeof value === "string") {
-        values[key] = value;
-      }
-    }
-    const path = fillPath(spec.path, values);
-    const result = await this.sendRaw(spec.method, path, {
-      body: params.body,
-      signal: options.signal,
+      return encodePathValue(key, typeof value === "string" ? value : "");
     });
-    return result.data as T;
+    return (await this.sendRaw(spec.method, path, params.body, options.signal)) as T;
   }
 
   /** Resolve the bearer token for one attempt, single-flighting refreshes. */
@@ -268,7 +155,7 @@ export class KustoClient {
     if (!(error instanceof Error)) {
       return error;
     }
-    const message = redact(error.message, [this.token, this.lastToken]);
+    const message = redactSecrets(error.message, [this.token, this.lastToken]);
     if (message === error.message) {
       return error;
     }
@@ -280,56 +167,66 @@ export class KustoClient {
     return replacement;
   }
 
-  private async buildHeaders(hasBody: boolean): Promise<Headers> {
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(headerName(key), headerValue(value));
-    }
-    headers.set("Accept", "application/json");
-    if (hasBody) {
-      headers.set("Content-Type", "application/json");
-    }
-    const token = await this.acquireToken(false);
-    if (token !== undefined) {
-      headers.set("Authorization", `Bearer ${headerValue(token)}`);
-    }
-    return headers;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+  private async sendRaw(
+    method: string,
+    path: string,
+    body: unknown,
+    signal: AbortSignal | undefined
+  ): Promise<unknown> {
+    const url = this.buildUrl(path);
+    url.searchParams.set("api-version", this.apiVersion);
+    const bodyText = body === undefined ? undefined : JSON.stringify(body);
     let attempt = 0;
     let refreshed = false;
 
     for (;;) {
-      if (options.signal?.aborted) {
+      if (signal?.aborted) {
         throw abortError();
       }
       let headers: Headers;
       try {
-        headers = await this.buildHeaders(bodyText !== undefined);
+        headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        if (bodyText !== undefined) {
+          headers.set("Content-Type", "application/json");
+        }
+        const token = await this.acquireToken(false);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        }
       } catch (error) {
         throw this.redactError(error);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
+        const text = await response.text();
+        let parsed: unknown;
+        try {
+          parsed = text.length === 0 ? undefined : JSON.parse(text);
+        } catch {
+          if (response.ok) {
+            throw new ApiError("Malformed JSON response", 200, text);
+          }
+          parsed = text;
+        }
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed;
         }
         if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
           refreshed = true;
           await this.acquireToken(true);
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-          const delay = retryAfter !== null && retryAfter > 0
+          const delay = retryAfter > 0
             ? Math.min(retryAfter, MAX_RETRY_DELAY_MS)
             : this.baseDelayMs * (attempt + 1);
           attempt += 1;
@@ -341,7 +238,7 @@ export class KustoClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (options.signal?.aborted) {
+        if (signal?.aborted) {
           throw this.redactError(abortError());
         }
         if (attempt < this.maxRetries) {
@@ -352,7 +249,7 @@ export class KustoClient {
         throw this.redactError(error);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
   }

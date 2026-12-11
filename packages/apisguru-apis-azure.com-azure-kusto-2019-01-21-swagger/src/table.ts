@@ -14,18 +14,17 @@ export interface EndpointSpec {
 }
 
 const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
-const CLUSTER = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}`;
+const KUSTO = "/providers/Microsoft.Kusto";
+const CLUSTER = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${KUSTO}/clusters/{clusterName}`;
 const DATABASE = `${CLUSTER}/databases/{databaseName}`;
-const DATA_CONNECTION = `${DATABASE}/dataConnections/{dataConnectionName}`;
-const PROVIDER = "/providers/Microsoft.Kusto";
 
 /** 100% of the operations defined in the Kusto OpenAPI document. */
 const OPERATIONS: readonly string[] = [
-  `GET ${PROVIDER}/operations Operations_List`,
-  `GET ${SUBSCRIPTION}${PROVIDER}/clusters Clusters_List`,
-  `POST ${SUBSCRIPTION}${PROVIDER}/locations/{location}/checkNameAvailability Clusters_CheckNameAvailability`,
-  `GET ${SUBSCRIPTION}${PROVIDER}/skus Clusters_ListSkus`,
-  `GET ${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${PROVIDER}/clusters Clusters_ListByResourceGroup`,
+  `GET ${KUSTO}/operations Operations_List`,
+  `GET ${SUBSCRIPTION}${KUSTO}/clusters Clusters_List`,
+  `POST ${SUBSCRIPTION}${KUSTO}/locations/{location}/checkNameAvailability Clusters_CheckNameAvailability`,
+  `GET ${SUBSCRIPTION}${KUSTO}/skus Clusters_ListSkus`,
+  `GET ${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${KUSTO}/clusters Clusters_ListByResourceGroup`,
   `DELETE ${CLUSTER} Clusters_Delete`,
   `GET ${CLUSTER} Clusters_Get`,
   `PATCH ${CLUSTER} Clusters_Update`,
@@ -40,10 +39,10 @@ const OPERATIONS: readonly string[] = [
   `POST ${DATABASE}/checkNameAvailability DataConnections_CheckNameAvailability`,
   `POST ${DATABASE}/dataConnectionValidation DataConnections_dataConnectionValidation`,
   `GET ${DATABASE}/dataConnections DataConnections_ListByDatabase`,
-  `DELETE ${DATA_CONNECTION} DataConnections_Delete`,
-  `GET ${DATA_CONNECTION} DataConnections_Get`,
-  `PATCH ${DATA_CONNECTION} DataConnections_Update`,
-  `PUT ${DATA_CONNECTION} DataConnections_CreateOrUpdate`,
+  `DELETE ${DATABASE}/dataConnections/{dataConnectionName} DataConnections_Delete`,
+  `GET ${DATABASE}/dataConnections/{dataConnectionName} DataConnections_Get`,
+  `PATCH ${DATABASE}/dataConnections/{dataConnectionName} DataConnections_Update`,
+  `PUT ${DATABASE}/dataConnections/{dataConnectionName} DataConnections_CreateOrUpdate`,
   `POST ${DATABASE}/listPrincipals Databases_ListPrincipals`,
   `POST ${DATABASE}/removePrincipals Databases_RemovePrincipals`,
   `GET ${CLUSTER}/skus Clusters_ListSkusByResource`,
@@ -68,10 +67,4 @@ export function toolName(operationId: string): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/_+/g, "_")
     .toLowerCase();
-}
-
-/** One human readable sentence derived from an operationId. */
-export function describeOperation(spec: EndpointSpec): string {
-  const action = spec.operationId.split("_").slice(1).join(" ") || spec.operationId;
-  return `${spec.method} ${spec.path} (${action}).`;
 }
