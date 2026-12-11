@@ -2,13 +2,12 @@ export {
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
   ROWS,
+  ROW_LINES,
   SDK_ENDPOINTS,
   WellArchitectedApiError,
   WellArchitectedClient,
   createClient,
 } from "./client";
-
-export { splitInput } from "./split";
 
 export { appendQuery, encodePathParam, fillPath, isUnsafePathSegment, resolveSameOrigin, splitTemplate } from "./url";
 

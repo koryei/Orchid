@@ -8,17 +8,20 @@
  * by hand.
  */
 import { z } from "zod";
+import {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  assertBoundedValue,
+  methodName,
+  pathNames,
+  queryNames,
+} from "@factory/core";
 import { WellArchitectedClient } from "./client";
 import { ROWS } from "./endpoints";
-import { methodName, pathNames, queryNames } from "./endpoints/row";
 import { rowSchema } from "./schemas";
-import { assertBoundedValue, MAX_INPUT_DEPTH, MAX_INPUT_NODES } from "./security";
 
 /** Limits enforced on every MCP tool input. */
-export const MCP_INPUT_LIMITS = {
-  maxDepth: MAX_INPUT_DEPTH,
-  maxNodes: MAX_INPUT_NODES,
-} as const;
+export const MCP_INPUT_LIMITS = { maxDepth: MAX_INPUT_DEPTH, maxNodes: MAX_INPUT_NODES } as const;
 
 export { MAX_INPUT_DEPTH, MAX_INPUT_NODES };
 

@@ -324,3 +324,19 @@ export function appendPaging(
 
 export * from "./codebuild-models";
 export * from "./codebuild-requests";
+
+export * from "./origin-lock";
+export * from "./guarded-input";
+export * from "./sdk-table";
+export * from "./mcp-schema";
+export {
+  TableTransport,
+  SdkApiError,
+  type JsonObject,
+  type SdkEndpointSpec,
+  type SdkRequestOptions,
+  type TableClientConfig,
+  type SdkCallOptions,
+} from "./table-transport";
+
+export * from "./wellarchitected-types";
