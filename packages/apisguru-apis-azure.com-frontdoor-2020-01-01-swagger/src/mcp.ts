@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, FrontDoorClient, DEFAULT_API_VERSION } from "./client";
 import { ROUTES, pathParams, type Route } from "./endpoints";
+import { MAX_DEPTH, MAX_PATH_PARAM, MAX_PAYLOAD_CHARS, exceedsDepth, hasPollutedKey, isSafeSegment } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -47,6 +48,9 @@ const PARAMS: Record<string, string> = {
 /** Operations whose request carries no JSON body. */
 const NO_BODY = new Set(["FrontendEndpoints_DisableHttps"]);
 
+/** Bearer credentials that must never reach a tool response. */
+const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+
 /** True when the operation accepts a JSON request body. */
 function needsBody(route: Route): boolean {
   const mutating = route.method === "POST" || route.method === "PUT" || route.method === "PATCH";
@@ -67,23 +71,41 @@ export function toolName(operationId: string): string {
     .toLowerCase();
 }
 
+/** Bounded, traversal-free JSON body schema (depth and size are capped). */
+const bodySchema = z
+  .record(z.unknown())
+  .refine((value) => !exceedsDepth(value, MAX_DEPTH), "Payload exceeds maximum nesting depth")
+  .refine((value) => JSON.stringify(value).length <= MAX_PAYLOAD_CHARS, "Payload exceeds maximum size")
+  .describe("JSON request body of the operation");
+
 /** Zod schema of an operation, generated from its path template and body flag. */
 function buildSchema(route: Route): z.ZodObject<z.ZodRawShape, "strict"> {
   const shape: z.ZodRawShape = {};
   for (const name of pathParams(route.path)) {
-    const base = z.string().min(1).describe(PARAMS[name] ?? name);
+    const base = z
+      .string()
+      .min(1)
+      .max(MAX_PATH_PARAM)
+      .refine(isSafeSegment, "Unsafe path parameter")
+      .describe(PARAMS[name] ?? name);
     shape[name] = name === "subscriptionId" ? base.optional() : base;
   }
   if (needsBody(route)) {
-    shape.body = z.record(z.unknown()).describe("JSON request body of the operation");
+    shape.body = bodySchema;
   }
   return z.object(shape).strict();
+}
+
+/** Strip credentials from any text surfaced to an MCP caller. */
+function scrub(text: string): string {
+  return text.replace(BEARER, "Bearer [redacted]");
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
+  const text = scrub(status > 0 ? `${status}: ${message}` : message);
+  return { content: [{ type: "text", text }], isError: true };
 }
 
 function makeTool(client: FrontDoorClient, route: Route): McpTool {
@@ -101,6 +123,9 @@ function makeTool(client: FrontDoorClient, route: Route): McpTool {
     operationId: route.operationId,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      if (hasPollutedKey(input)) {
+        return errorResult(new Error("Prototype pollution key rejected"));
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);

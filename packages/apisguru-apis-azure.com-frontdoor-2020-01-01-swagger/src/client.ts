@@ -7,6 +7,7 @@
  * request path serves the whole API surface and keeps the bundle tiny.
  */
 import { ROUTES, expand, type Route } from "./endpoints";
+import { assertHeader, assertSafePayload, encodeSegment, isPollutedKey, isSafeSegment, redact } from "./guard";
 import type { ClientOptions, EndpointSpec, FetchLike, QueryValue } from "./types";
 
 export * from "./types";
@@ -59,17 +60,6 @@ export interface AuthOptions {
 
 /** Full option set accepted by {@link FrontDoorClient}. */
 export type FrontDoorOptions = ClientOptions & AuthOptions;
-
-/** Validate and encode one path segment. */
-function segment(value: string): string {
-  if (CRLF.test(value)) {
-    throw new Error("Invalid CRLF sequence");
-  }
-  if (value.includes("..") || value.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -164,7 +154,10 @@ function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
     return work;
   }
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new ApiError(`Request timed out after ${timeoutMs}ms`, TIMEOUT_STATUS, undefined)), timeoutMs);
+    const timer = setTimeout(
+      () => reject(new ApiError(`Request timed out after ${timeoutMs}ms`, TIMEOUT_STATUS, undefined)),
+      timeoutMs
+    );
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -208,19 +201,42 @@ export class FrontDoorClient {
     this.token = options.getToken ? tokenSource(options.getToken) : undefined;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The configured origin is the only one ever contacted: a path that could
+   * change the origin (absolute URLs, `//host`, `@host`, backslashes) is
+   * rejected, which blocks SSRF and origin-override injection.
+   */
   buildUrl(path: string, query: Readonly<Record<string, QueryValue>> = {}): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
+    if (CRLF.test(path)) {
+      throw new Error("Invalid CRLF sequence");
+    }
+    const baseRaw = this.baseUrl.replace(/\/+$/, "");
+    const base = new URL(baseRaw);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (path.includes("\\") || path.startsWith("//") || path.includes("://") || path.includes("@")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    const url = new URL(baseRaw + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== "") {
-        url.searchParams.set(k, String(v));
+        if (isPollutedKey(k)) {
+          throw new Error("Prototype pollution key rejected");
+        }
+        const text = String(v);
+        if (CRLF.test(text)) {
+          throw new Error("Invalid CRLF sequence");
+        }
+        url.searchParams.set(k, text);
       }
     }
     return url;
@@ -247,22 +263,21 @@ export class FrontDoorClient {
     const path = expand(route.path, (name) => {
       const v = p[name];
       const raw = typeof v === "string" && v.length > 0 ? v : name === "subscriptionId" ? this.subscriptionId : undefined;
-      return raw === undefined ? undefined : segment(raw);
+      return raw === undefined ? undefined : encodeSegment(raw);
     });
     const url = this.buildUrl(path, { ...init.query, "api-version": this.apiVersion });
+    assertSafePayload(init.body);
     const headers = new Headers();
     for (const [k, v] of Object.entries(this.h)) {
-      if (CRLF.test(v)) {
-        throw new Error("Invalid CRLF sequence");
-      }
+      assertHeader(k, v);
       headers.set(k, v);
     }
     headers.set("Accept", "application/json");
+    let secret: string | undefined;
     if (this.token) {
       const bearer = await this.token.get();
-      if (CRLF.test(bearer)) {
-        throw new Error("Invalid CRLF sequence");
-      }
+      assertHeader("Authorization", bearer);
+      secret = bearer;
       headers.set("Authorization", `Bearer ${bearer}`);
     }
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
@@ -297,7 +312,11 @@ export class FrontDoorClient {
         if (response.status === 401) {
           this.token?.clear();
         }
-        const error = new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        const error = new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, secret),
+          response.status,
+          data
+        );
         if (!RETRYABLE.has(response.status) || attempt >= this.r) {
           throw error;
         }
@@ -327,3 +346,6 @@ export class FrontDoorClient {
 export function createClient(options: FrontDoorOptions = {}): FrontDoorClient {
   return new FrontDoorClient(options);
 }
+
+/** Re-exported for callers that want to screen their own payloads. */
+export { isSafeSegment };
