@@ -117,7 +117,7 @@ export const MAX_URL_CHARS = 8_192;
 export const MAX_HEADER_VALUE_CHARS = 4_096;
 
 /** Keys that can mutate object prototypes when copied into a target object. */
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
 
 /** RFC 7230 token characters allowed in a header name. */
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -128,28 +128,43 @@ const REGION_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Carriage return, line feed and NUL are the header-splitting characters. */
 const CONTROL_CHARS = /[\r\n\0]/;
 
-/** Percent-encoded path traversal, separator and null-byte sequences. */
-const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+/** HTTP and HTTPS are the only accepted base URL schemes. */
+const HTTP_SCHEME = /^https?:$/;
+
+/** Dot-dot segments, whitespace, backslashes and encoded separators in a path. */
+const UNSAFE_PATH = /(?:^|\/)\.\.(?:\/|$)|[\s\\]|%2e|%2f|%5c|%00/i;
+
+/** Non-negative delay-seconds accepted by `Retry-After`. */
+const DELAY_SECONDS = /^\d+(?:\.\d+)?$/;
 
 /** Credential-shaped substrings that must never reach an error or a log. */
 const BEARER_PATTERN = /\bBearer\s+[^\s"',;]+/gi;
 const SECRET_PATTERN =
   /\b(access_token|refresh_token|id_token|client_secret|session_token)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi;
 
+/** Shared guard messages, kept in one place so they cost one string each. */
+const FOREIGN = "foreign origin";
+const INVALID_BASE = "invalid base URL";
+const NON_HTTP = "non-HTTP base URL";
+const CREDENTIALS = "base URL with embedded credentials";
+const SUSPICIOUS = "suspicious path";
+
+function bad(message: string): never {
+  throw new Error(message);
+}
+
 /**
  * Removes credentials from text that may be surfaced in errors, logs or
  * telemetry so a hostile upstream payload cannot leak a bearer token.
  */
 export function redact(text: string): string {
-  return text
-    .replace(BEARER_PATTERN, "Bearer [redacted]")
-    .replace(SECRET_PATTERN, (_match, key: string, separator: string) => `${key}${separator}[redacted]`);
+  return text.replace(BEARER_PATTERN, "Bearer [redacted]").replace(SECRET_PATTERN, "$1$2[redacted]");
 }
 
 /** Rejects object keys that could pollute a prototype when copied. */
 export function assertSafeKey(key: string): string {
-  if (UNSAFE_KEYS.has(key)) {
-    throw new Error(`Refusing unsafe object key: ${key}`);
+  if (UNSAFE_KEYS.includes(key)) {
+    bad(`unsafe object key: ${key}`);
   }
   return key;
 }
@@ -157,23 +172,23 @@ export function assertSafeKey(key: string): string {
 /** Rejects header names or values that could smuggle an extra header. */
 export function assertSafeHeader(name: string, value: string): void {
   if (!HEADER_NAME.test(name)) {
-    throw new Error("Refusing invalid header name");
+    bad("invalid header name");
   }
   if (CONTROL_CHARS.test(name) || CONTROL_CHARS.test(value)) {
-    throw new Error(`Refusing header ${name} containing control characters`);
+    bad(`control characters in ${name}`);
   }
   if (value.length > MAX_HEADER_VALUE_CHARS) {
-    throw new Error(`Refusing oversized value for header ${name}`);
+    bad(`oversized value for ${name}`);
   }
 }
 
 /** Rejects bearer tokens containing control characters or an empty value. */
 export function assertSafeToken(token: string): string {
   if (token.length === 0) {
-    throw new Error("Refusing empty bearer token");
+    bad("empty token");
   }
   if (CONTROL_CHARS.test(token)) {
-    throw new Error("Refusing bearer token containing control characters");
+    bad("control characters in token");
   }
   return token;
 }
@@ -198,7 +213,7 @@ export class RdsTimeoutError extends Error {
   readonly timeoutMs: number;
 
   constructor(timeoutMs: number) {
-    super(`Request timed out after ${timeoutMs}ms`);
+    super(`timed out after ${timeoutMs}ms`);
     this.name = "RdsTimeoutError";
     this.timeoutMs = timeoutMs;
   }
@@ -206,22 +221,19 @@ export class RdsTimeoutError extends Error {
 
 /** Error thrown when the caller aborts a request through an `AbortSignal`. */
 export class RdsAbortError extends Error {
-  constructor(message = "The request was aborted by the caller") {
+  constructor(message = "aborted by the caller") {
     super(message);
     this.name = "RdsAbortError";
   }
 }
 
-function param(name: string, kind: ParamKind = "str", required = false): OperationParam {
-  return { name, kind, required };
-}
-
 /**
  * Packed action table: one row per action, `<Action>:<parameter>,...` where a
- * parameter is its documented name (lower case unless the document spells it
- * with capitals), optionally followed by `~<kind>` (`n` number, `b` boolean,
- * `d` date, `l` list) and by `*` when it is required. Every action of the
- * OpenAPI document appears exactly once, in document order.
+ * parameter is its documented name, optionally followed by `~<kind>` (`n`
+ * number, `b` boolean, `d` date, `l` list) and by `*` when it is required.
+ * Every action of the OpenAPI document appears exactly once, in document
+ * order, so the table is the single source of truth for the SDK and the MCP
+ * server.
  */
 const ACTION_TABLE = [
   "AddSourceIdentifierToSubscription:SubscriptionName*,SourceIdentifier*",
@@ -280,16 +292,15 @@ const ACTION_TABLE = [
   "RevokeDBSecurityGroupIngress:DBSecurityGroupName*,CIDRIP,EC2SecurityGroupName,EC2SecurityGroupId,EC2SecurityGroupOwnerId",
 ] as const;
 
-const KIND_BY_MARKER: Record<string, ParamKind> = { n: "num", b: "bool", d: "date", l: "list" };
+const KINDS: Record<string, ParamKind> = { n: "num", b: "bool", d: "date", l: "list" };
 
 function decodeParam(token: string): OperationParam {
   const required = token.endsWith("*");
   const body = required ? token.slice(0, -1) : token;
   const at = body.indexOf("~");
-  if (at < 0) {
-    return param(body, "str", required);
-  }
-  return param(body.slice(0, at), KIND_BY_MARKER[body.slice(at + 1)] ?? "str", required);
+  return at < 0
+    ? { name: body, kind: "str", required }
+    : { name: body.slice(0, at), kind: KINDS[body.slice(at + 1)] ?? "str", required };
 }
 
 function decodeAction(row: string): Operation {
@@ -329,81 +340,36 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.flatMap((operat
   }))
 );
 
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 480, 500, 502, 503, 504]);
-const RETRYABLE_CODES: ReadonlySet<string> = new Set([
-  "Throttling",
-  "ThrottlingException",
-  "RequestLimitExceeded",
-  "ServiceUnavailable",
-  "InternalFailure",
-  "InternalServerError",
-  "SlowDown",
-]);
+const RETRYABLE_STATUS: readonly number[] = [429, 480, 500, 502, 503, 504];
+const RETRYABLE_CODES: readonly string[] =
+  "Throttling ThrottlingException RequestLimitExceeded ServiceUnavailable InternalFailure InternalServerError SlowDown".split(
+    " "
+  );
 
 /** Upper bound applied to any server-supplied retry hint. */
 const MAX_RETRY_AFTER_MS = 2_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function isAborted(signal: AbortSignal | undefined): boolean {
+function aborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
 }
 
 /**
  * Parses a `Retry-After` header value, accepting either delay-seconds or an
  * HTTP-date. Returns `undefined` for absent, malformed, oversized or past
- * values. The numeric form is validated with a linear scan instead of a
- * backtracking regular expression.
+ * values. The value is length-capped before matching, so the scan is linear.
  */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
   if (value === null || value.length > MAX_RETRY_AFTER_CHARS) {
     return undefined;
   }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return undefined;
+  const text = value.trim();
+  if (DELAY_SECONDS.test(text)) {
+    const seconds = Number(text);
+    return seconds > 0 ? seconds * 1000 : undefined;
   }
-  let numeric = true;
-  let dots = 0;
-  for (const char of trimmed) {
-    if (char === ".") {
-      dots += 1;
-      if (dots > 1) {
-        numeric = false;
-        break;
-      }
-    } else if (char < "0" || char > "9") {
-      numeric = false;
-      break;
-    }
-  }
-  if (numeric) {
-    const seconds = Number(trimmed);
-    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
-  }
-  const at = Date.parse(trimmed);
-  if (Number.isNaN(at)) {
-    return undefined;
-  }
+  const at = Date.parse(text);
   const delta = at - now;
-  return delta > 0 ? delta : undefined;
-}
-
-function backoffMs(
-  attempt: number,
-  retryAfter: string | null,
-  baseDelayMs: number,
-  maxDelayMs: number
-): number {
-  const hinted = parseRetryAfter(retryAfter);
-  if (hinted !== undefined) {
-    return Math.min(hinted, MAX_RETRY_AFTER_MS);
-  }
-  return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+  return Number.isNaN(at) || delta <= 0 ? undefined : delta;
 }
 
 /** Walks a parsed payload looking for `__proto__`, `constructor` or `prototype`. */
@@ -414,15 +380,11 @@ export function containsUnsafeKey(value: unknown, depth: number): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => containsUnsafeKey(item, depth + 1));
   }
-  for (const key of Object.keys(value)) {
-    if (UNSAFE_KEYS.has(key)) {
-      return true;
-    }
-    if (containsUnsafeKey((value as Record<string, unknown>)[key], depth + 1)) {
-      return true;
-    }
-  }
-  return false;
+  return Object.keys(value).some(
+    (key) =>
+      UNSAFE_KEYS.includes(key) ||
+      containsUnsafeKey((value as Record<string, unknown>)[key], depth + 1)
+  );
 }
 
 /**
@@ -442,7 +404,7 @@ export function parseData(text: string): unknown {
     return bounded;
   }
   if (containsUnsafeKey(parsed, 0)) {
-    throw new Error("Refusing response payload containing prototype-polluting keys");
+    bad("response payload with prototype-polluting keys");
   }
   return parsed;
 }
@@ -450,26 +412,27 @@ export function parseData(text: string): unknown {
 /** Extracts the first `<tag>value</tag>` field with a linear, non-backtracking scan. */
 function xmlField(text: string, tag: string): string | undefined {
   const open = `<${tag}>`;
-  const close = `</${tag}>`;
   const start = text.indexOf(open);
   if (start < 0) {
     return undefined;
   }
   const from = start + open.length;
-  const end = text.indexOf(close, from);
+  const end = text.indexOf(`</${tag}>`, from);
   return end < 0 ? undefined : text.slice(from, end);
 }
 
-function errorCode(text: string, status: number): string {
-  const code = xmlField(text.slice(0, MAX_ERROR_SCAN), "Code");
-  return code !== undefined && code.length > 0 ? code : `HttpStatus${status}`;
-}
-
-function errorMessage(text: string, status: number, code: string): string {
-  const message = xmlField(text.slice(0, MAX_ERROR_SCAN), "Message");
-  return redact(
-    message !== undefined && message.length > 0 ? `${code}: ${message}` : `HTTP ${status} ${code}`
-  );
+/** Reads the AWS error code and a redacted message from a `text/xml` payload. */
+function errorInfo(text: string, status: number): { code: string; message: string } {
+  const scan = text.slice(0, MAX_ERROR_SCAN);
+  const found = xmlField(scan, "Code");
+  const code = found !== undefined && found.length > 0 ? found : `HttpStatus${status}`;
+  const detail = xmlField(scan, "Message");
+  return {
+    code,
+    message: redact(
+      detail !== undefined && detail.length > 0 ? `${code}: ${detail}` : `HTTP ${status} ${code}`
+    ),
+  };
 }
 
 /**
@@ -481,44 +444,47 @@ function splitPath(path: string): { head: string; tail: string } {
   return cut < 0 ? { head: path, tail: "" } : { head: path.slice(0, cut), tail: path.slice(cut) };
 }
 
+/** Parses a base URL, refusing non-HTTP schemes and embedded credentials. */
+function parseBase(raw: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return bad(INVALID_BASE);
+  }
+  if (!HTTP_SCHEME.test(parsed.protocol)) {
+    bad(NON_HTTP);
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    bad(CREDENTIALS);
+  }
+  return parsed;
+}
+
 /**
  * Resolves `path` against the origin of `baseUrl`, refusing protocol-relative,
  * absolute, backslash-smuggled, credential-bearing or path-traversing paths
  * that would escape it (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  let base: URL;
-  try {
-    base = new URL(baseUrl);
-  } catch {
-    throw new Error("Refusing to use an invalid base URL");
-  }
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error("Refusing to use a non-HTTP base URL");
-  }
-  if (base.username.length > 0 || base.password.length > 0) {
-    throw new Error("Refusing to use a base URL with embedded credentials");
-  }
+  const base = parseBase(baseUrl);
   const { head, tail } = splitPath(path);
-  const traversal = /(?:^|\/)\.\.(?:\/|$)/.test(head);
-  if (/[\s\\]/.test(head) || traversal || ENCODED_TRAVERSAL.test(head)) {
-    throw new Error("Refusing to send a request with a suspicious path");
+  if (UNSAFE_PATH.test(head)) {
+    bad(SUSPICIOUS);
   }
   const relative = head.startsWith("/") ? `${head}${tail}` : `/${head}${tail}`;
   if (relative.startsWith("//")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    bad(FOREIGN);
   }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  const resolved = url.toString();
+  if (url.origin !== base.origin || url.username.length > 0 || url.password.length > 0) {
+    bad(FOREIGN);
   }
-  if (url.username.length > 0 || url.password.length > 0) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (resolved.length > MAX_URL_CHARS) {
+    bad("oversized request URL");
   }
-  if (url.toString().length > MAX_URL_CHARS) {
-    throw new Error("Refusing to send an oversized request URL");
-  }
-  return url.toString();
+  return resolved;
 }
 
 /**
@@ -537,31 +503,30 @@ export function appendQuery(path: string, params: Record<string, ParamValue>): s
       for (const item of value) {
         search.append(key, String(item));
       }
-    } else if (typeof value === "string" || typeof value === "boolean") {
-      search.append(key, String(value));
-    } else if (typeof value === "number") {
-      if (!Number.isFinite(value)) {
-        throw new Error(`Parameter "${key}" must be a finite number`);
-      }
-      search.append(key, String(value));
-    } else {
-      throw new Error(`Parameter "${key}" must be a primitive value`);
+      continue;
     }
+    if (typeof value === "object") {
+      bad(`parameter "${key}" must be primitive`);
+    }
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      bad(`parameter "${key}" must be finite`);
+    }
+    search.append(key, String(value));
   }
   const qs = search.toString();
   if (qs.length === 0) {
     return path;
   }
   const { head, tail } = splitPath(path);
-  const separator = head.includes("?") ? "&" : "?";
-  return `${head}${separator}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
+/** One attempt's outcome: `k` is the verdict, `v` the result, `e` the error. */
 interface AttemptOutcome {
-  readonly kind: "ok" | "retry" | "fatal";
-  readonly result?: RdsResult;
-  readonly error?: unknown;
-  readonly retryAfter?: string | null;
+  readonly k: "ok" | "retry" | "fatal";
+  readonly v?: RdsResult;
+  readonly e?: unknown;
+  readonly r?: string | null;
 }
 
 /**
@@ -573,79 +538,72 @@ interface AttemptOutcome {
  * installed from {@link OPERATIONS} on the prototype.
  */
 export class RdsClient {
-  private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly signal: AbortSignal | undefined;
-  private readonly tokens: TokenSource | undefined;
-  private cachedToken: string | null = null;
+  private readonly u: string;
+  private readonly h: Record<string, string>;
+  private readonly f: typeof globalThis.fetch;
+  private readonly t: number;
+  private readonly n: number;
+  private readonly d: number;
+  private readonly m: number;
+  private readonly s: AbortSignal | undefined;
+  private readonly k: TokenSource | undefined;
+  private c: string | null = null;
 
   constructor(config: RdsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     if (!REGION_NAME.test(region)) {
-      throw new Error("Refusing invalid AWS region");
+      bad("invalid AWS region");
     }
-    this.baseUrl = resolveBaseUrl(config.baseUrl ?? `https://rds.${region}.amazonaws.com`);
-    this.defaultHeaders = {
-      Accept: "text/xml, application/xml",
-      ...config.headers,
-    };
-    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+    this.u = resolveBaseUrl(config.baseUrl ?? `https://rds.${region}.amazonaws.com`);
+    this.h = { Accept: "text/xml, application/xml", ...config.headers };
+    for (const [name, value] of Object.entries(this.h)) {
       assertSafeHeader(name, value);
     }
-    this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.baseDelayMs = config.baseDelayMs ?? 25;
-    this.maxDelayMs = config.maxDelayMs ?? 1_000;
-    this.signal = config.signal;
-    this.tokens = config.tokens;
+    this.f = config.fetch ?? globalThis.fetch;
+    this.t = config.timeoutMs ?? 15_000;
+    this.n = config.maxRetries ?? 2;
+    this.d = config.baseDelayMs ?? 25;
+    this.m = config.maxDelayMs ?? 1_000;
+    this.s = config.signal;
+    this.k = config.tokens;
   }
 
   /** Resolves an action path against the configured base URL, locked to its origin. */
   buildUrl(path: string): string {
-    return resolveSameOrigin(this.baseUrl, path);
+    return resolveSameOrigin(this.u, path);
   }
 
   /** Validates the request parameters of an action against the OpenAPI document. */
   static validateParams(operationId: string, params: Record<string, ParamValue>): Operation {
     const operation = OPERATIONS_BY_ID.get(operationId);
     if (operation === undefined) {
-      throw new Error(`Unknown RDS operation: ${operationId}`);
+      bad(`Unknown RDS operation: ${operationId}`);
     }
-    const known = new Set(operation.params.map((entry) => entry.name));
+    const known = operation.params.map((entry) => entry.name);
     for (const [name, value] of Object.entries(params)) {
       assertSafeKey(name);
-      if (!known.has(name)) {
-        throw new Error(`Unknown parameter "${name}" for ${operationId}`);
+      if (!known.includes(name)) {
+        bad(`Unknown parameter "${name}" for ${operationId}`);
       }
       if (value === undefined || value === "") {
         continue;
       }
       if (Array.isArray(value)) {
         if (value.length === 0) {
-          throw new Error(`Parameter "${name}" must not be an empty list`);
+          bad(`Parameter "${name}" must not be an empty list`);
         }
         continue;
       }
-      if (typeof value === "number" && !Number.isFinite(value)) {
-        throw new Error(`Parameter "${name}" must be a finite number`);
-      }
       if (typeof value === "object") {
-        throw new Error(`Parameter "${name}" must be a primitive value`);
+        bad(`Parameter "${name}" must be primitive`);
+      }
+      if (typeof value === "number" && !Number.isFinite(value)) {
+        bad(`Parameter "${name}" must be finite`);
       }
     }
     for (const entry of operation.params) {
-      if (!entry.required) {
-        continue;
-      }
-      const value = params[entry.name];
-      if (value === undefined || value === "") {
-        throw new Error(`Missing required parameter "${entry.name}" for ${operationId}`);
+      if (entry.required && (params[entry.name] === undefined || params[entry.name] === "")) {
+        bad(`Missing required parameter "${entry.name}" for ${operationId}`);
       }
     }
     return operation;
@@ -653,34 +611,23 @@ export class RdsClient {
 
   /** Returns a cached bearer token, refreshing it single-flight when needed. */
   async authToken(): Promise<string | null> {
-    if (this.tokens === undefined) {
+    if (this.k === undefined) {
       return null;
     }
-    if (this.cachedToken === null) {
-      this.cachedToken = assertSafeToken(await this.tokens.getToken());
+    if (this.c === null) {
+      this.c = assertSafeToken(await this.k.getToken());
     }
-    return this.cachedToken;
+    return this.c;
   }
 
-  /**
-   * Refreshes the bearer token after a `401`, unless another concurrent caller
-   * already refreshed it since `seenGeneration` (single-flight refresh race).
-   */
-  private async refreshToken(seenGeneration: number): Promise<void> {
-    if (this.tokens === undefined) {
-      return;
-    }
-    this.cachedToken = assertSafeToken(await this.tokens.refreshIfStale(seenGeneration));
-  }
-
-  private buildRequest(
+  private req(
     verb: string,
     body: string | undefined,
     headers: Record<string, string>,
     token: string | null,
     controller: AbortController
   ): RequestInit {
-    const merged = new Headers(this.defaultHeaders);
+    const merged = new Headers(this.h);
     if (verb === "POST") {
       merged.set("Content-Type", "application/x-www-form-urlencoded");
     }
@@ -695,7 +642,7 @@ export class RdsClient {
     return { method: verb, headers: merged, body, signal: controller.signal };
   }
 
-  private async attempt(
+  private async go(
     url: string,
     verb: string,
     body: string | undefined,
@@ -703,28 +650,25 @@ export class RdsClient {
     token: string | null,
     external: AbortSignal | undefined
   ): Promise<AttemptOutcome> {
-    if (isAborted(external)) {
-      return { kind: "fatal", error: new RdsAbortError() };
+    if (aborted(external)) {
+      return { k: "fatal", e: new RdsAbortError() };
     }
     const controller = new AbortController();
-    const state = { timedOut: false };
+    let timedOut = false;
     const timer = setTimeout(() => {
-      state.timedOut = true;
+      timedOut = true;
       controller.abort();
-    }, this.timeoutMs);
+    }, this.t);
     const onAbort = (): void => controller.abort();
     external?.addEventListener("abort", onAbort);
     try {
-      const response = await this.fetchImpl(
-        url,
-        this.buildRequest(verb, body, headers, token, controller)
-      );
+      const response = await this.f(url, this.req(verb, body, headers, token, controller));
       const text = await response.text();
       if (response.ok) {
         const bounded = text.length > MAX_RESPONSE_CHARS ? text.slice(0, MAX_RESPONSE_CHARS) : text;
         return {
-          kind: "ok",
-          result: {
+          k: "ok",
+          v: {
             status: response.status,
             headers: response.headers,
             text: bounded,
@@ -732,26 +676,20 @@ export class RdsClient {
           },
         };
       }
-      const code = errorCode(text, response.status);
-      const retryable = RETRYABLE_STATUS.has(response.status) || RETRYABLE_CODES.has(code);
+      const info = errorInfo(text, response.status);
       return {
-        kind: retryable ? "retry" : "fatal",
-        retryAfter: response.headers.get("Retry-After"),
-        error: new RdsApiError(
-          errorMessage(text, response.status, code),
-          response.status,
-          code,
-          text.slice(0, MAX_ERROR_SCAN)
-        ),
+        k:
+          RETRYABLE_STATUS.includes(response.status) || RETRYABLE_CODES.includes(info.code)
+            ? "retry"
+            : "fatal",
+        r: response.headers.get("Retry-After"),
+        e: new RdsApiError(info.message, response.status, info.code, text.slice(0, MAX_ERROR_SCAN)),
       };
     } catch (error) {
-      if (isAborted(external)) {
-        return { kind: "fatal", error: new RdsAbortError() };
+      if (aborted(external)) {
+        return { k: "fatal", e: new RdsAbortError() };
       }
-      if (state.timedOut) {
-        return { kind: "retry", error: new RdsTimeoutError(this.timeoutMs), retryAfter: null };
-      }
-      return { kind: "retry", error, retryAfter: null };
+      return { k: "retry", e: timedOut ? new RdsTimeoutError(this.t) : error, r: null };
     } finally {
       clearTimeout(timer);
       external?.removeEventListener("abort", onAbort);
@@ -767,17 +705,17 @@ export class RdsClient {
   ): Promise<RdsResult> {
     const verb = method.toUpperCase();
     if (!HTTP_METHODS.includes(verb)) {
-      throw new Error(`Unsupported HTTP method: ${method}`);
+      bad(`Unsupported HTTP method: ${method}`);
     }
     RdsClient.validateParams(operationId, params);
 
     const control: Record<string, ParamValue> = { Action: operationId, Version: API_VERSION };
-    let path: string;
+    let path = actionPath(operationId);
     let body: string | undefined;
     if (verb === "GET") {
-      path = appendQuery(actionPath(operationId), { ...params, ...control });
+      path = appendQuery(path, { ...params, ...control });
     } else {
-      path = appendQuery(actionPath(operationId), control);
+      path = appendQuery(path, control);
       const form = new URLSearchParams();
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined || value === "") {
@@ -792,36 +730,36 @@ export class RdsClient {
       body = form.toString();
     }
     const url = this.buildUrl(path);
-    const external = options.signal ?? this.signal;
+    const external = options.signal ?? this.s;
     const headers = options.headers ?? {};
     let token = await this.authToken();
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const generation = this.tokens?.generation() ?? 0;
-      const outcome = await this.attempt(url, verb, body, headers, token, external);
-      if (outcome.kind === "ok" && outcome.result !== undefined) {
-        return outcome.result;
+    for (let attempt = 0; ; attempt += 1) {
+      const generation = this.k?.generation() ?? 0;
+      const outcome = await this.go(url, verb, body, headers, token, external);
+      if (outcome.k === "ok" && outcome.v !== undefined) {
+        return outcome.v;
       }
-      lastError = outcome.error;
-      if (outcome.kind === "fatal") {
-        const status = outcome.error instanceof RdsApiError ? outcome.error.status : 0;
-        if (status === 401 && this.tokens !== undefined && attempt < this.maxRetries) {
-          await this.refreshToken(generation);
-          token = this.cachedToken;
+      if (outcome.k === "fatal") {
+        const status = outcome.e instanceof RdsApiError ? outcome.e.status : 0;
+        if (status === 401 && this.k !== undefined && attempt < this.n) {
+          token = this.c = assertSafeToken(await this.k.refreshIfStale(generation));
           continue;
         }
-        throw outcome.error;
+        throw outcome.e;
       }
-      if (attempt < this.maxRetries) {
-        await sleep(
-          backoffMs(attempt, outcome.retryAfter ?? null, this.baseDelayMs, this.maxDelayMs)
-        );
-        continue;
+      if (attempt === this.n) {
+        throw outcome.e;
       }
-      throw outcome.error;
+      const hinted = parseRetryAfter(outcome.r ?? null);
+      const wait =
+        hinted !== undefined
+          ? Math.min(hinted, MAX_RETRY_AFTER_MS)
+          : Math.min(this.d * 2 ** attempt, this.m);
+      await new Promise((resolve) => {
+        setTimeout(resolve, wait);
+      });
     }
-    throw lastError;
   }
 }
 
@@ -846,8 +784,8 @@ export interface RdsClient extends ActionMethods {}
  * distinct function.
  */
 for (const operation of OPERATIONS) {
-  const method = operation.id.charAt(0).toLowerCase() + operation.id.slice(1);
-  (RdsClient.prototype as unknown as Record<string, unknown>)[method] = function (
+  const name = operation.id.charAt(0).toLowerCase() + operation.id.slice(1);
+  (RdsClient.prototype as unknown as Record<string, unknown>)[name] = function (
     this: RdsClient,
     params: Record<string, ParamValue> = {},
     options?: RequestOptions
@@ -858,18 +796,7 @@ for (const operation of OPERATIONS) {
 
 /** Validates and normalises a configured base URL (scheme, host, path prefix). */
 export function resolveBaseUrl(baseUrl: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(baseUrl);
-  } catch {
-    throw new Error("Refusing to use an invalid base URL");
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("Refusing to use a non-HTTP base URL");
-  }
-  if (parsed.username.length > 0 || parsed.password.length > 0) {
-    throw new Error("Refusing to use a base URL with embedded credentials");
-  }
+  const parsed = parseBase(baseUrl);
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
 }
 
