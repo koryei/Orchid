@@ -7,6 +7,15 @@
  * the `SDK_ENDPOINTS` manifest and the per-operation methods are derived, so
  * the shipped bundle stays tiny.
  */
+import {
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  isPrototypePollutionKey,
+  redactSecrets,
+  serializeBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -355,13 +364,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://io.adafruit.com/api/v2";
 const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -373,12 +375,12 @@ function encodeSegment(key: string, params: PathParams): string {
   if (value === undefined) {
     throw new Error(`Missing path parameter: ${key}`);
   }
-  return encodeURIComponent(String(value));
+  return encodeURIComponent(assertSafePathParam(key, String(value)));
 }
 
 /** Substitute `{name}` and `:name` placeholders of an endpoint template. */
 export function fillPath(template: string, params: PathParams = {}): string {
-  return template
+  const filled = template
     .split("/")
     .map((segment) => {
       if (segment.startsWith(":")) {
@@ -390,6 +392,11 @@ export function fillPath(template: string, params: PathParams = {}): string {
       return segment;
     })
     .join("/");
+  const segments = filled.split("/");
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error("Path traversal rejected in endpoint path");
+  }
+  return filled;
 }
 
 function parseBody(text: string, ok: boolean, raw: boolean): unknown {
@@ -419,11 +426,7 @@ function install(proto: OrchidClient, routes: readonly Route[]): void {
       const path = needsPath ? (first as PathParams) : undefined;
       const call = (needsPath ? second : first) as Call | undefined;
       const options: Call = { ...call, path };
-      return this.request(
-        method,
-        template,
-        raw === 1 ? { ...options, raw: true } : options
-      );
+      return this.request(method, template, raw === 1 ? { ...options, raw: true } : options);
     };
   }
 }
@@ -564,12 +567,16 @@ export interface OrchidClient extends EndpointMethods {}
 /**
  * Typed client for the Adafruit IO REST API.
  *
+ * Requests are hardened against SSRF origin overrides, path traversal, header
+ * injection, prototype pollution and credential leakage in error messages.
+ *
  * @example
  * const client = new OrchidClient({ apiKey: process.env.AIO_KEY });
  * const feeds = await client.allFeeds({ username: "io_username" });
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiKey: string | undefined;
   private readonly apiKeyInQuery: boolean;
   private readonly headers: Readonly<Record<string, string>>;
@@ -585,6 +592,7 @@ export class OrchidClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.origin = new URL(this.baseUrl).origin;
     this.apiKey = options.apiKey;
     this.apiKeyInQuery = options.apiKeyInQuery ?? false;
     this.headers = options.headers ?? {};
@@ -598,17 +606,32 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    let url: URL;
+    try {
+      url = new URL(`${base}${relative}`);
+    } catch {
+      throw new Error("Malformed request URL");
+    }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    const segments = url.pathname.split("/");
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      throw new Error("Path traversal rejected in request URL");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isPrototypePollutionKey(key)) {
+        throw new Error(`Prototype pollution attempt rejected in query parameter: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     if (this.apiKeyInQuery && this.apiKey !== undefined) {
@@ -620,6 +643,8 @@ export class OrchidClient {
   /** Execute one OpenAPI operation with retries, timeouts and typed decoding. */
   async request<T>(method: string, template: string, call: Call = {}): Promise<T> {
     const url = this.buildUrl(fillPath(template, call.path), call.query);
+    const hasBody = call.body !== undefined && method !== "GET" && method !== "HEAD";
+    const payload = hasBody ? serializeBody(call.body) : undefined;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -634,21 +659,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(key, value));
         }
         if (this.apiKey !== undefined && !this.apiKeyInQuery) {
-          headers.set("X-AIO-Key", sanitizeHeaderValue(this.apiKey));
+          headers.set("X-AIO-Key", assertSafeHeaderValue("X-AIO-Key", this.apiKey));
         }
         headers.set("Accept", "application/json");
-
-        const hasBody = call.body !== undefined && method !== "GET" && method !== "HEAD";
-        if (hasBody) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: hasBody ? JSON.stringify(call.body) : undefined,
+          body: payload,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -662,7 +685,10 @@ export class OrchidClient {
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for ${method} ${template}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${template}`, [
+            this.apiKey,
+            url.searchParams.get("X-AIO-Key") ?? undefined,
+          ]),
           response.status,
           parsed
         );
@@ -701,3 +727,16 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_PATH_PARAM_LENGTH,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  isPrototypePollutionKey,
+  redactSecrets,
+  sanitizeDeep,
+  serializeBody,
+} from "./security";

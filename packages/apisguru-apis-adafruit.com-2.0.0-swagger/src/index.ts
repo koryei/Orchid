@@ -38,6 +38,23 @@ export {
 } from "./client";
 
 export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_LENGTH,
+  MAX_HEADER_VALUE_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeKey,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  isPrototypePollutionKey,
+  redactSecrets,
+  sanitizeDeep,
+  serializeBody,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

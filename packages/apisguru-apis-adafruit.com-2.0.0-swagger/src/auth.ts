@@ -7,8 +7,12 @@
  * time, so {@link createSingleFlightTokenStore} collapses concurrent refreshes
  * into one provider call and {@link withAuthRefresh} retries a request exactly
  * once with the refreshed credential.
+ *
+ * The credential is treated as a secret: it is validated before being placed in
+ * a header, and it is redacted from every error that leaves this module.
  */
 import type { FetchLike } from "./client";
+import { assertSafeHeaderName, assertSafeHeaderValue, redactSecrets } from "./security";
 
 /** Credential cache with single-flight refresh semantics. */
 export interface TokenStore {
@@ -52,7 +56,8 @@ export function createSingleFlightTokenStore(provider: () => Promise<string>): T
           },
           (error: unknown) => {
             inflight = null;
-            throw error;
+            const message = error instanceof Error ? error.message : "token refresh failed";
+            throw new Error(redactSecrets(message, [current]));
           }
         );
       inflight = pending;
@@ -81,7 +86,7 @@ export function withAuthRefresh(
   store: TokenStore,
   options: AuthRefreshOptions = {}
 ): FetchLike {
-  const headerName = options.headerName ?? "X-AIO-Key";
+  const headerName = assertSafeHeaderName(options.headerName ?? "X-AIO-Key");
   const shouldRefresh = options.shouldRefresh ?? ((response: Response) => response.status === 401);
   const maxRefreshAttempts = options.maxRefreshAttempts ?? 1;
 
@@ -91,21 +96,33 @@ export function withAuthRefresh(
     token: string
   ): Promise<Response> => {
     const headers = new Headers(init?.headers);
-    headers.set(headerName, token);
+    headers.set(headerName, assertSafeHeaderValue(headerName, token));
     return base(input, { ...init, headers });
   };
 
   return async (input, init) => {
     let token = await store.get();
-    let response = await send(input, init, token);
+    let response: Response;
+    try {
+      response = await send(input, init, token);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "request failed";
+      throw new Error(redactSecrets(message, [token]));
+    }
     let attempt = 0;
     while (shouldRefresh(response) && attempt < maxRefreshAttempts) {
       attempt += 1;
       if (store.peek() === token) {
         store.invalidate();
       }
+      const stale = token;
       token = await store.get();
-      response = await send(input, init, token);
+      try {
+        response = await send(input, init, token);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(redactSecrets(message, [stale, token]));
+      }
     }
     return response;
   };
