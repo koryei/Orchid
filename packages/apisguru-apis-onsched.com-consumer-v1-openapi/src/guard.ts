@@ -10,11 +10,17 @@ export const MAX_NODES = 20_000;
 /** Maximum length of a single string accepted from untrusted input. */
 export const MAX_STRING_LENGTH = 100_000;
 
-const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const DANGEROUS_KEY = /^(?:__proto__|constructor|prototype)$/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE_FORBIDDEN = /[\0\r\n\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const BEARER_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+const SECRET_PAIR =
+  /(access_token|refresh_token|id_token|client_secret|client_id|token|password|secret|api[_-]?key)(["']?\s*[:=]\s*["']?)([^"'\s&,;]+)/gi;
+const CONTROL_CHARS = /[\0\r\n]/;
 
 /** True when `key` could mutate an object prototype. */
 export function isDangerousKey(key: string): boolean {
-  return DANGEROUS_KEYS.has(key);
+  return DANGEROUS_KEY.test(key);
 }
 
 /** Reject prototype-polluting keys. */
@@ -75,9 +81,6 @@ export function assertSafeStructure(value: unknown, label = "payload"): void {
   }
 }
 
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const HEADER_VALUE_FORBIDDEN = /[\0\r\n\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-
 /** Validate a header name/value pair against CRLF and control-character injection. */
 export function sanitizeHeader(name: string, value: string): { name: string; value: string } {
   if (!HEADER_NAME.test(name)) {
@@ -89,10 +92,6 @@ export function sanitizeHeader(name: string, value: string): { name: string; val
   return { name, value };
 }
 
-const BEARER_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
-const SECRET_PAIR =
-  /(access_token|refresh_token|id_token|client_secret|client_id|token|password|secret|api[_-]?key)(["']?\s*[:=]\s*["']?)([^"'\s&,;]+)/gi;
-
 /** Remove bearer tokens and secret-looking pairs from a message before it is surfaced. */
 export function redact(text: string): string {
   return text
@@ -102,7 +101,7 @@ export function redact(text: string): string {
 
 /** Reject control characters in URLs, paths and query values. */
 export function assertNoControlChars(value: string, label: string): void {
-  if (/[\0\r\n]/.test(value)) {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error(`Invalid control character in ${label}`);
   }
 }
