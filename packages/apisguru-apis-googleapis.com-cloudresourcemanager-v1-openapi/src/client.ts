@@ -405,6 +405,8 @@ export interface ClientOptions {
   fetch?: FetchLike;
   /** Bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /** Called with the rejected token when the API answers 401 (single-flight). */
+  refreshToken?: (rejected: string) => Promise<string>;
 }
 
 /** Per-call options. */
@@ -428,37 +430,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://cloudresourcemanager.googleapis.com/";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/**
- * Encodes one path parameter. Resource names in this API legitimately contain
- * slashes (`projects/123`, `liens/abc`), so every segment is encoded
- * individually while `.`, `..` and empty segments stay rejected.
- */
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("\\") || /%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return raw
-    .split("/")
-    .map((segment) => {
-      if (segment.length === 0 || segment === "." || segment === "..") {
-        throw new Error(`Unsafe path parameter: ${raw}`);
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -494,23 +465,42 @@ export class CloudResourceManagerClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
+  private readonly tokens: TokenRefresher | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = new URL(options.baseUrl ?? DEFAULT_BASE_URL);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new SecurityError(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username !== "" || base.password !== "") {
+      throw new SecurityError("Credentials in the base URL are not allowed");
+    }
+    this.baseUrl = base.toString();
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.accessToken = options.accessToken;
+    this.tokens =
+      options.refreshToken === undefined ? undefined : new TokenRefresher(() => {
+        const rejected = this.accessToken ?? "";
+        return options.refreshToken === undefined
+          ? Promise.resolve(rejected)
+          : options.refreshToken(rejected);
+      });
+  }
+
+  private secrets(): readonly string[] {
+    return this.accessToken === undefined ? [] : [this.accessToken];
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, PathValue> = {}, query?: GoogleQuery): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${base.protocol}`);
     }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
@@ -522,12 +512,13 @@ export class CloudResourceManagerClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== base.origin || url.host !== base.host) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        sanitizeQueryKey(key);
+        url.searchParams.set(key, sanitizeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -861,7 +852,13 @@ export class CloudResourceManagerClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+      payload = JSON.stringify(body);
+    }
     let lastError: unknown = null;
+    const started = this.accessToken;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -871,20 +868,27 @@ export class CloudResourceManagerClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+
+        if (response.status === 401 && this.tokens !== undefined && this.accessToken === started) {
+          this.accessToken = await this.tokens.get(true);
+          lastError = new ApiError(`HTTP 401 for ${method} ${path}`, 401, undefined);
+          continue;
+        }
+
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -904,7 +908,7 @@ export class CloudResourceManagerClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, this.secrets());
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -930,3 +934,27 @@ export class CloudResourceManagerClient {
 export function createClient(options: ClientOptions = {}): CloudResourceManagerClient {
   return new CloudResourceManagerClient(options);
 }
+
+export { SecurityError, TokenRefresher, redactSecrets } from "./security";
+export {
+  assertSafeJson,
+  isForbiddenKey,
+  redactError,
+  redactValue,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+} from "./security";
+import {
+  SecurityError,
+  TokenRefresher,
+  assertSafeJson,
+  redactError,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+} from "./security";
