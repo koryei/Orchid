@@ -12,81 +12,40 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = "/resourceGroups/{resourceGroupName}";
+const BOX = "/providers/Microsoft.DataBox";
+const JOBS = `${BOX}/jobs`;
+const LOC = `${BOX}/locations/{location}`;
+const SUB_JOBS = SUB + JOBS;
+const SUB_LOC = SUB + LOC;
+const RG_JOBS = SUB + RG + JOBS;
+const RG_JOB = `${RG_JOBS}/{jobName}`;
+const RG_LOC = SUB + RG + LOC;
+const OPERATIONS = `${BOX}/operations`;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DataBox/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBox/jobs", operationId: "Jobs_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/availableSkus",
-    operationId: "Service_ListAvailableSkus",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/regionConfiguration",
-    operationId: "Service_RegionConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/validateAddress",
-    operationId: "Service_ValidateAddress",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/validateInputs",
-    operationId: "Service_ValidateInputs",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs",
-    operationId: "Jobs_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}",
-    operationId: "Jobs_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}",
-    operationId: "Jobs_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}",
-    operationId: "Jobs_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}",
-    operationId: "Jobs_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/bookShipmentPickUp",
-    operationId: "Jobs_BookShipmentPickUp",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/cancel",
-    operationId: "Jobs_Cancel",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/listCredentials",
-    operationId: "Jobs_ListCredentials",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/locations/{location}/availableSkus",
-    operationId: "Service_ListAvailableSkusByResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/locations/{location}/validateInputs",
-    operationId: "Service_ValidateInputsByResourceGroup",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = `GET ${OPERATIONS} Operations_List
+GET ${SUB_JOBS} Jobs_List
+POST ${SUB_LOC}/availableSkus Service_ListAvailableSkus
+POST ${SUB_LOC}/regionConfiguration Service_RegionConfiguration
+POST ${SUB_LOC}/validateAddress Service_ValidateAddress
+POST ${SUB_LOC}/validateInputs Service_ValidateInputs
+GET ${RG_JOBS} Jobs_ListByResourceGroup
+DELETE ${RG_JOB} Jobs_Delete
+GET ${RG_JOB} Jobs_Get
+PATCH ${RG_JOB} Jobs_Update
+PUT ${RG_JOB} Jobs_Create
+POST ${RG_JOB}/bookShipmentPickUp Jobs_BookShipmentPickUp
+POST ${RG_JOB}/cancel Jobs_Cancel
+POST ${RG_JOB}/listCredentials Jobs_ListCredentials
+POST ${RG_LOC}/availableSkus Service_ListAvailableSkusByResourceGroup
+POST ${RG_LOC}/validateInputs Service_ValidateInputsByResourceGroup`
+  .split("\n")
+  .map((row) => {
+    const [method, path, operationId] = row.split(" ") as [string, string, string];
+    return { method, path, operationId };
+  });
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -627,37 +586,36 @@ export interface ValidateInputsByResourceGroupParams extends ValidateInputsParam
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-09-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-09-01";
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+/** Call-site bag: path parameters plus optional query, body and If-Match values. */
+interface CallParams {
+  body?: unknown;
+  skipToken?: string;
+  expand?: string;
+  ifMatch?: string;
+}
+
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error("Invalid CRLF sequence");
+  }
+  if (value.includes("..") || value.includes("\\")) {
+    throw new Error(`Unsafe path parameter: ${value}`);
   }
   return value;
-}
-
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -698,8 +656,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.subscriptionId = options.subscriptionId;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -710,13 +668,11 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const url = new URL(path, this.baseUrl);
+    if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -727,49 +683,35 @@ export class OrchidClient {
     return url;
   }
 
-  private subscriptionOf(subscriptionId: string | undefined): string {
-    const resolved = subscriptionId ?? this.subscriptionId;
-    if (!resolved) {
-      throw new Error("Missing required path parameter: subscriptionId");
+  private path(template: string, params: object): string {
+    const values: Record<string, unknown> = { subscriptionId: this.subscriptionId };
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        values[key] = value;
+      }
     }
-    return resolved;
-  }
-
-  private jobPath(resourceGroupName: string, jobName: string, sub: string, suffix = ""): string {
-    return `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-      resourceGroupName
-    )}/providers/Microsoft.DataBox/jobs/${encodeSegment(jobName)}${suffix}`;
+    return template.replace(/\{(\w+)\}/g, (_, key: string) => {
+      const value = values[key];
+      if (typeof value !== "string" || value.length === 0) {
+        throw new Error(`Missing required path parameter: ${key}`);
+      }
+      return encodeURIComponent(clean(value));
+    });
   }
 
   /** `GET /providers/Microsoft.DataBox/operations` — list supported operations. */
   async listOperations(options: RequestOptions = {}): Promise<OperationList> {
-    return this.request<OperationList>("GET", "/providers/Microsoft.DataBox/operations", {}, undefined, options);
+    return this.send("GET", OPERATIONS, {}, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBox/jobs` — list jobs in a subscription. */
   async listJobs(params: ListJobsParams = {}, options: RequestOptions = {}): Promise<JobResourceList> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<JobResourceList>(
-      "GET",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.DataBox/jobs`,
-      { $skipToken: params.skipToken },
-      undefined,
-      options
-    );
+    return this.send("GET", SUB_JOBS, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/availableSkus`. */
   async listAvailableSkus(params: ListAvailableSkusParams, options: RequestOptions = {}): Promise<AvailableSkusResult> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<AvailableSkusResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.DataBox/locations/${encodeSegment(
-        params.location
-      )}/availableSkus`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${SUB_LOC}/availableSkus`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/regionConfiguration`. */
@@ -777,44 +719,17 @@ export class OrchidClient {
     params: RegionConfigurationParams,
     options: RequestOptions = {}
   ): Promise<RegionConfigurationResponse> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<RegionConfigurationResponse>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.DataBox/locations/${encodeSegment(
-        params.location
-      )}/regionConfiguration`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${SUB_LOC}/regionConfiguration`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/validateAddress`. */
   async validateAddress(params: ValidateAddressParams, options: RequestOptions = {}): Promise<AddressValidationOutput> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<AddressValidationOutput>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.DataBox/locations/${encodeSegment(
-        params.location
-      )}/validateAddress`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${SUB_LOC}/validateAddress`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DataBox/locations/{location}/validateInputs`. */
   async validateInputs(params: ValidateInputsParams, options: RequestOptions = {}): Promise<ValidationResponse> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ValidationResponse>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.DataBox/locations/${encodeSegment(
-        params.location
-      )}/validateInputs`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${SUB_LOC}/validateInputs`, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs`. */
@@ -822,69 +737,27 @@ export class OrchidClient {
     params: ListJobsByResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<JobResourceList> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<JobResourceList>(
-      "GET",
-      `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-        params.resourceGroupName
-      )}/providers/Microsoft.DataBox/jobs`,
-      { $skipToken: params.skipToken },
-      undefined,
-      options
-    );
+    return this.send("GET", RG_JOBS, params, options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}`. */
   async deleteJob(params: DeleteJobParams, options: RequestOptions = {}): Promise<void> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    await this.request<unknown>(
-      "DELETE",
-      this.jobPath(params.resourceGroupName, params.jobName, sub),
-      {},
-      undefined,
-      options
-    );
+    await this.send("DELETE", RG_JOB, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}`. */
   async getJob(params: GetJobParams, options: RequestOptions = {}): Promise<JobResource> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<JobResource>(
-      "GET",
-      this.jobPath(params.resourceGroupName, params.jobName, sub),
-      { $expand: params.expand },
-      undefined,
-      options
-    );
+    return this.send("GET", RG_JOB, params, options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}`. */
   async updateJob(params: UpdateJobParams, options: RequestOptions = {}): Promise<JobResource> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    const extraHeaders: Record<string, string> = {};
-    if (params.ifMatch) {
-      extraHeaders["If-Match"] = params.ifMatch;
-    }
-    return this.request<JobResource>(
-      "PATCH",
-      this.jobPath(params.resourceGroupName, params.jobName, sub),
-      {},
-      params.body,
-      options,
-      extraHeaders
-    );
+    return this.send("PATCH", RG_JOB, params, options);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}`. */
   async createJob(params: CreateJobParams, options: RequestOptions = {}): Promise<JobResource> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<JobResource>(
-      "PUT",
-      this.jobPath(params.resourceGroupName, params.jobName, sub),
-      {},
-      params.body,
-      options
-    );
+    return this.send("PUT", RG_JOB, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/bookShipmentPickUp`. */
@@ -892,41 +765,17 @@ export class OrchidClient {
     params: BookShipmentPickUpParams,
     options: RequestOptions = {}
   ): Promise<ShipmentPickUpResponse> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ShipmentPickUpResponse>(
-      "POST",
-      this.jobPath(params.resourceGroupName, params.jobName, sub, "/bookShipmentPickUp"),
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${RG_JOB}/bookShipmentPickUp`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/cancel`. */
   async cancelJob(params: CancelJobParams, options: RequestOptions = {}): Promise<void> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    await this.request<unknown>(
-      "POST",
-      this.jobPath(params.resourceGroupName, params.jobName, sub, "/cancel"),
-      {},
-      params.body,
-      options
-    );
+    await this.send("POST", `${RG_JOB}/cancel`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/jobs/{jobName}/listCredentials`. */
-  async listCredentials(
-    params: ListCredentialsParams,
-    options: RequestOptions = {}
-  ): Promise<UnencryptedCredentialsList> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<UnencryptedCredentialsList>(
-      "POST",
-      this.jobPath(params.resourceGroupName, params.jobName, sub, "/listCredentials"),
-      {},
-      undefined,
-      options
-    );
+  async listCredentials(params: ListCredentialsParams, options: RequestOptions = {}): Promise<UnencryptedCredentialsList> {
+    return this.send("POST", `${RG_JOB}/listCredentials`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/locations/{location}/availableSkus`. */
@@ -934,16 +783,7 @@ export class OrchidClient {
     params: ListAvailableSkusByResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<AvailableSkusResult> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<AvailableSkusResult>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-        params.resourceGroupName
-      )}/providers/Microsoft.DataBox/locations/${encodeSegment(params.location)}/availableSkus`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${RG_LOC}/availableSkus`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBox/locations/{location}/validateInputs`. */
@@ -951,94 +791,57 @@ export class OrchidClient {
     params: ValidateInputsByResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ValidationResponse> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ValidationResponse>(
-      "POST",
-      `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-        params.resourceGroupName
-      )}/providers/Microsoft.DataBox/locations/${encodeSegment(params.location)}/validateInputs`,
-      {},
-      params.body,
-      options
-    );
+    return this.send("POST", `${RG_LOC}/validateInputs`, params, options);
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions,
-    extraHeaders: Record<string, string> = {}
-  ): Promise<T> {
-    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
+  private async send<T>(method: string, template: string, params: object, options: RequestOptions): Promise<T> {
+    const { body, skipToken, expand, ifMatch } = params as CallParams;
+    const path = this.path(template, params);
+    const url = this.buildUrl(path, {
+      $skipToken: skipToken,
+      $expand: expand,
+      "api-version": this.apiVersion,
+    });
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const relay = (): void => controller.abort();
+      options.signal?.addEventListener("abort", relay, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        const merged = { ...this.headers, Accept: "application/json", ...(ifMatch ? { "If-Match": ifMatch } : {}) };
+        for (const [key, value] of Object.entries(merged)) {
+          headers.set(key, clean(value));
         }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
         let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           payload = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", relay);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 

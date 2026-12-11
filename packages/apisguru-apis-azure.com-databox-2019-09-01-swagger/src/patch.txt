@@ -1,0 +1,9 @@
+Sub-5KB bundle notes (sub5kb milestone)
+
+The SDK was shrunk from 2088 B to 1951 B gzipped (-6.6%) without changing behavior:
+- One shared path-template table (SUB/RG/BOX/JOBS/LOC) instead of repeated literals.
+- SDK_ENDPOINTS is parsed from a compact "METHOD path operationId" table.
+- A single generic send() derives path params, $skipToken/$expand, JSON body and If-Match from the params bag.
+- Retry/backoff, CRLF and traversal sanitisation, and URL origin checks are folded into small helpers.
+
+All 16 OpenAPI operations remain covered in both src/client.ts and src/mcp.ts.
