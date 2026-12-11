@@ -12,115 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Consumption OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances",
-    operationId: "Balances_GetForBillingPeriodByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances",
-    operationId: "Balances_GetByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails",
-    operationId: "ReservationsDetails_ListByReservationOrder",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries",
-    operationId: "ReservationsSummaries_ListByReservationOrder",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationDetails",
-    operationId: "ReservationsDetails_ListByReservationOrderAndReservation",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationSummaries",
-    operationId: "ReservationsSummaries_ListByReservationOrderAndReservation",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Consumption/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/Microsoft.Consumption/aggregatedcost",
-    operationId: "AggregatedCost_GetForBillingPeriodByManagementGroup",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Consumption/aggregatedcost",
-    operationId: "AggregatedCost_GetByManagementGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/pricesheets/default",
-    operationId: "PriceSheet_GetByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/forecasts",
-    operationId: "Forecasts_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/pricesheets/default",
-    operationId: "PriceSheet_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/reservationRecommendations",
-    operationId: "ReservationRecommendations_List",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/budgets",
-    operationId: "Budgets_List",
-  },
-  {
-    method: "DELETE",
-    path: "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_Get",
-  },
-  {
-    method: "PUT",
-    path: "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/charges",
-    operationId: "Charges_ListByScope",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "Marketplaces_List",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/tags",
-    operationId: "Tags_Get",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetails_List",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -573,17 +464,46 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-01-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set(["scope"]);
+/**
+ * Compact route table: `[method, path template, operationId]` for 100% of the
+ * operations in the Consumption OpenAPI document. Each path is stored exactly
+ * once and shared by the manifest and the typed client methods.
+ */
+const EP = [
+  ["GET", "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances", "Balances_GetForBillingPeriodByBillingAccount"],
+  ["GET", "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances", "Balances_GetByBillingAccount"],
+  ["GET", "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails", "ReservationsDetails_ListByReservationOrder"],
+  ["GET", "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries", "ReservationsSummaries_ListByReservationOrder"],
+  ["GET", "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationDetails", "ReservationsDetails_ListByReservationOrderAndReservation"],
+  ["GET", "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationSummaries", "ReservationsSummaries_ListByReservationOrderAndReservation"],
+  ["GET", "/providers/Microsoft.Consumption/operations", "Operations_List"],
+  ["GET", "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/Microsoft.Consumption/aggregatedcost", "AggregatedCost_GetForBillingPeriodByManagementGroup"],
+  ["GET", "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Consumption/aggregatedcost", "AggregatedCost_GetByManagementGroup"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/pricesheets/default", "PriceSheet_GetByBillingPeriod"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/forecasts", "Forecasts_List"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/pricesheets/default", "PriceSheet_Get"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/reservationRecommendations", "ReservationRecommendations_List"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/budgets", "Budgets_List"],
+  ["DELETE", "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", "Budgets_Delete"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", "Budgets_Get"],
+  ["PUT", "/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", "Budgets_CreateOrUpdate"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/charges", "Charges_ListByScope"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/marketplaces", "Marketplaces_List"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/tags", "Tags_Get"],
+  ["GET", "/{scope}/providers/Microsoft.Consumption/usageDetails", "UsageDetails_List"],
+] as const;
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
+/** 100% of the operations defined in the Consumption OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = EP.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const BASE = "https://management.azure.com";
+const VER = "2019-01-01";
+const TRAVERSAL = "Path traversal segment rejected";
+const RETRYABLE = [429, 502, 503, 504];
 
 /** Extra request settings used by the internal transport. */
 interface SendOptions {
@@ -592,7 +512,7 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -605,44 +525,38 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeResourcePath(value: string): string {
-  const segments: string[] = [];
-  for (const part of value.split("/")) {
-    if (part.length === 0) {
-      continue;
-    }
-    if (part === "." || part === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
-    segments.push(encodeURIComponent(part));
-  }
+function scopePath(value: string): string {
+  const segments = value
+    .split("/")
+    .filter(Boolean)
+    .map((part) => {
+      if (part === "." || part === "..") {
+        throw new Error(TRAVERSAL);
+      }
+      return encodeURIComponent(part);
+    });
   if (segments.length === 0) {
     throw new Error("Missing path parameter: scope");
   }
   return `/${segments.join("/")}`;
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  const filled = template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return PATH_LIKE_PARAMS.has(key) ? encodeResourcePath(value) : encodeSegment(key, value);
-  });
-  return filled.replace(/\/{2,}/g, "/");
+function fill(template: string, params: Readonly<Record<string, string | undefined>>): string {
+  return template
+    .replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = params[key];
+      if (!value) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
+      if (key === "scope") {
+        return scopePath(value);
+      }
+      if (value === "." || value === "..") {
+        throw new Error(TRAVERSAL);
+      }
+      return encodeURIComponent(value);
+    })
+    .replace(/\/{2,}/g, "/");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -669,29 +583,28 @@ function parseBody(text: string, ok: boolean): unknown {
 export class ConsumptionClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly tk: string | undefined;
+  private readonly hd: Readonly<Record<string, string>>;
+  private readonly ms: number;
+  private readonly mx: number;
+  private readonly dl: number;
+  private readonly fx: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VER;
+    this.tk = options.token;
+    this.hd = options.headers ?? {};
+    this.ms = options.timeoutMs ?? 15_000;
+    this.mx = options.maxRetries ?? 2;
+    this.dl = options.baseDelayMs ?? 50;
+    this.fx = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -710,57 +623,38 @@ export class ConsumptionClient {
   async getBalanceForBillingPeriodByBillingAccount(
     billingAccountId: string,
     billingPeriodName: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Balance> {
-    const path = fillPath(
-      "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances",
-      { billingAccountId, billingPeriodName }
-    );
-    return this.send<Balance>("GET", path, { signal: options.signal });
+    return this.send<Balance>("GET", fill(EP[0][1], { billingAccountId, billingPeriodName }), { signal: o.signal });
   }
 
   /** `GET /providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances`. */
-  async getBalanceByBillingAccount(
-    billingAccountId: string,
-    options: RequestOptions = {}
-  ): Promise<Balance> {
-    const path = fillPath(
-      "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances",
-      { billingAccountId }
-    );
-    return this.send<Balance>("GET", path, { signal: options.signal });
+  async getBalanceByBillingAccount(billingAccountId: string, o: RequestOptions = {}): Promise<Balance> {
+    return this.send<Balance>("GET", fill(EP[1][1], { billingAccountId }), { signal: o.signal });
   }
 
-  /** `GET /providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails`. */
+  /** `GET .../reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails`. */
   async listReservationDetailsByReservationOrder(
     reservationOrderId: string,
     filter: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReservationDetailsListResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails",
-      { reservationOrderId }
-    );
-    return this.send<ReservationDetailsListResult>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+    return this.send<ReservationDetailsListResult>("GET", fill(EP[2][1], { reservationOrderId }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
-  /** `GET /providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries`. */
+  /** `GET .../reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries`. */
   async listReservationSummariesByReservationOrder(
     reservationOrderId: string,
     grain: DataGrain,
     filter?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReservationSummariesListResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries",
-      { reservationOrderId }
-    );
-    return this.send<ReservationSummariesListResult>("GET", path, {
-      query: { grain, "$filter": filter },
-      signal: options.signal,
+    return this.send<ReservationSummariesListResult>("GET", fill(EP[3][1], { reservationOrderId }), {
+      query: { grain, $filter: filter },
+      signal: o.signal,
     });
   }
 
@@ -769,15 +663,11 @@ export class ConsumptionClient {
     reservationOrderId: string,
     reservationId: string,
     filter: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReservationDetailsListResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationDetails",
-      { reservationOrderId, reservationId }
-    );
-    return this.send<ReservationDetailsListResult>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+    return this.send<ReservationDetailsListResult>("GET", fill(EP[4][1], { reservationOrderId, reservationId }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
@@ -787,51 +677,41 @@ export class ConsumptionClient {
     reservationId: string,
     grain: DataGrain,
     filter?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReservationSummariesListResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationSummaries",
-      { reservationOrderId, reservationId }
-    );
-    return this.send<ReservationSummariesListResult>("GET", path, {
-      query: { grain, "$filter": filter },
-      signal: options.signal,
+    return this.send<ReservationSummariesListResult>("GET", fill(EP[5][1], { reservationOrderId, reservationId }), {
+      query: { grain, $filter: filter },
+      signal: o.signal,
     });
   }
 
   /** `GET /providers/Microsoft.Consumption/operations` - list every Consumption REST operation. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.Consumption/operations", {
-      signal: options.signal,
-    });
+  async listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.send<OperationListResult>("GET", EP[6][1], { signal: o.signal });
   }
 
-  /** `GET .../managementGroups/{managementGroupId}/.../billingPeriods/{billingPeriodName}/Microsoft.Consumption/aggregatedcost`. */
+  /** `GET .../managementGroups/{managementGroupId}/.../billingPeriods/{billingPeriodName}/.../aggregatedcost`. */
   async getAggregatedCostForBillingPeriodByManagementGroup(
     managementGroupId: string,
     billingPeriodName: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ManagementGroupAggregatedCostResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/Microsoft.Consumption/aggregatedcost",
-      { managementGroupId, billingPeriodName }
+    return this.send<ManagementGroupAggregatedCostResult>(
+      "GET",
+      fill(EP[7][1], { managementGroupId, billingPeriodName }),
+      { signal: o.signal }
     );
-    return this.send<ManagementGroupAggregatedCostResult>("GET", path, { signal: options.signal });
   }
 
   /** `GET /providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Consumption/aggregatedcost`. */
   async getAggregatedCostByManagementGroup(
     managementGroupId: string,
     filter?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ManagementGroupAggregatedCostResult> {
-    const path = fillPath(
-      "/providers/Microsoft.Management/managementGroups/{managementGroupId}/providers/Microsoft.Consumption/aggregatedcost",
-      { managementGroupId }
-    );
-    return this.send<ManagementGroupAggregatedCostResult>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+    return this.send<ManagementGroupAggregatedCostResult>("GET", fill(EP[8][1], { managementGroupId }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
@@ -840,15 +720,11 @@ export class ConsumptionClient {
     subscriptionId: string,
     billingPeriodName: string,
     params: PriceSheetParams = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PriceSheetResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/pricesheets/default",
-      { subscriptionId, billingPeriodName }
-    );
-    return this.send<PriceSheetResult>("GET", path, {
-      query: { "$expand": params.expand, "$skiptoken": params.skipToken, "$top": params.top },
-      signal: options.signal,
+    return this.send<PriceSheetResult>("GET", fill(EP[9][1], { subscriptionId, billingPeriodName }), {
+      query: { $expand: params.expand, $skiptoken: params.skipToken, $top: params.top },
+      signal: o.signal,
     });
   }
 
@@ -856,14 +732,11 @@ export class ConsumptionClient {
   async listForecasts(
     subscriptionId: string,
     filter?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ForecastsListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/forecasts", {
-      subscriptionId,
-    });
-    return this.send<ForecastsListResult>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+    return this.send<ForecastsListResult>("GET", fill(EP[10][1], { subscriptionId }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
@@ -871,14 +744,11 @@ export class ConsumptionClient {
   async getPriceSheet(
     subscriptionId: string,
     params: PriceSheetParams = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PriceSheetResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/pricesheets/default", {
-      subscriptionId,
-    });
-    return this.send<PriceSheetResult>("GET", path, {
-      query: { "$expand": params.expand, "$skiptoken": params.skipToken, "$top": params.top },
-      signal: options.signal,
+    return this.send<PriceSheetResult>("GET", fill(EP[11][1], { subscriptionId }), {
+      query: { $expand: params.expand, $skiptoken: params.skipToken, $top: params.top },
+      signal: o.signal,
     });
   }
 
@@ -886,34 +756,27 @@ export class ConsumptionClient {
   async listReservationRecommendations(
     subscriptionId: string,
     filter?: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReservationRecommendationsListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/reservationRecommendations",
-      { subscriptionId }
-    );
-    return this.send<ReservationRecommendationsListResult>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+    return this.send<ReservationRecommendationsListResult>("GET", fill(EP[12][1], { subscriptionId }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
   /** `GET /{scope}/providers/Microsoft.Consumption/budgets`. */
-  async listBudgets(scope: string, options: RequestOptions = {}): Promise<BudgetsListResult> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/budgets", { scope });
-    return this.send<BudgetsListResult>("GET", path, { signal: options.signal });
+  async listBudgets(scope: string, o: RequestOptions = {}): Promise<BudgetsListResult> {
+    return this.send<BudgetsListResult>("GET", fill(EP[13][1], { scope }), { signal: o.signal });
   }
 
   /** `DELETE /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
-  async deleteBudget(scope: string, budgetName: string, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", { scope, budgetName });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+  async deleteBudget(scope: string, budgetName: string, o: RequestOptions = {}): Promise<void> {
+    await this.sendRaw("DELETE", fill(EP[14][1], { scope, budgetName }), { signal: o.signal });
   }
 
   /** `GET /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
-  async getBudget(scope: string, budgetName: string, options: RequestOptions = {}): Promise<Budget> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", { scope, budgetName });
-    return this.send<Budget>("GET", path, { signal: options.signal });
+  async getBudget(scope: string, budgetName: string, o: RequestOptions = {}): Promise<Budget> {
+    return this.send<Budget>("GET", fill(EP[15][1], { scope, budgetName }), { signal: o.signal });
   }
 
   /** `PUT /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
@@ -921,22 +784,16 @@ export class ConsumptionClient {
     scope: string,
     budgetName: string,
     body: Budget,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Budget> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/budgets/{budgetName}", { scope, budgetName });
-    return this.send<Budget>("PUT", path, { body, signal: options.signal });
+    return this.send<Budget>("PUT", fill(EP[16][1], { scope, budgetName }), { body, signal: o.signal });
   }
 
   /** `GET /{scope}/providers/Microsoft.Consumption/charges`. */
-  async listCharges(
-    scope: string,
-    filter?: string,
-    options: RequestOptions = {}
-  ): Promise<ChargeSummary> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/charges", { scope });
-    return this.send<ChargeSummary>("GET", path, {
-      query: { "$filter": filter },
-      signal: options.signal,
+  async listCharges(scope: string, filter?: string, o: RequestOptions = {}): Promise<ChargeSummary> {
+    return this.send<ChargeSummary>("GET", fill(EP[17][1], { scope }), {
+      query: { $filter: filter },
+      signal: o.signal,
     });
   }
 
@@ -944,37 +801,34 @@ export class ConsumptionClient {
   async listMarketplaces(
     scope: string,
     params: MarketplacesParams = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<MarketplacesListResult> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/marketplaces", { scope });
-    return this.send<MarketplacesListResult>("GET", path, {
-      query: { "$filter": params.filter, "$top": params.top, "$skiptoken": params.skipToken },
-      signal: options.signal,
+    return this.send<MarketplacesListResult>("GET", fill(EP[18][1], { scope }), {
+      query: { $filter: params.filter, $top: params.top, $skiptoken: params.skipToken },
+      signal: o.signal,
     });
   }
 
   /** `GET /{scope}/providers/Microsoft.Consumption/tags`. */
-  async getTags(scope: string, options: RequestOptions = {}): Promise<TagsResult> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/tags", { scope });
-    return this.send<TagsResult>("GET", path, { signal: options.signal });
+  async getTags(scope: string, o: RequestOptions = {}): Promise<TagsResult> {
+    return this.send<TagsResult>("GET", fill(EP[19][1], { scope }), { signal: o.signal });
   }
 
   /** `GET /{scope}/providers/Microsoft.Consumption/usageDetails`. */
   async listUsageDetails(
     scope: string,
     params: UsageDetailsParams = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<UsageDetailsListResult> {
-    const path = fillPath("/{scope}/providers/Microsoft.Consumption/usageDetails", { scope });
-    return this.send<UsageDetailsListResult>("GET", path, {
+    return this.send<UsageDetailsListResult>("GET", fill(EP[20][1], { scope }), {
       query: {
-        "$expand": params.expand,
-        "$filter": params.filter,
-        "$skiptoken": params.skipToken,
-        "$top": params.top,
-        "$apply": params.apply,
+        $expand: params.expand,
+        $filter: params.filter,
+        $skiptoken: params.skipToken,
+        $top: params.top,
+        $apply: params.apply,
       },
-      signal: options.signal,
+      signal: o.signal,
     });
   }
 
@@ -983,74 +837,47 @@ export class ConsumptionClient {
     return result.data as T;
   }
 
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
+  private async sendRaw(method: string, path: string, options: SendOptions): Promise<{ data: unknown }> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.ms);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.hd)) {
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (this.tk !== undefined) {
+          headers.set("Authorization", `Bearer ${clean(this.tk)}`);
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fx(url, { method, headers, body, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return { data: parsed };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.mx) {
+          const wait = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(Number.isFinite(wait) && wait > 0 ? Math.min(wait * 1000, 2_000) : this.dl * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.mx) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.dl * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
