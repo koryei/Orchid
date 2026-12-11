@@ -44,11 +44,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-getpostman.com-1.20.0-openapi";
 const SERVER_VERSION = "1.20.0";
 const PARAM = /\{([^}]+)\}/g;
-const CONTROL = /[\u0000-\u001f\u007f]/;
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -77,19 +75,10 @@ function wrapperKey(path: string): string {
 
 /** Path parameter names of a template. */
 function paramNames(path: string): string[] {
-  const names: string[] = [];
-  for (const match of path.matchAll(PARAM)) {
-    names.push(match[1] ?? "");
-  }
-  return names;
+  return [...path.matchAll(PARAM)].map((match) => match[1] ?? "");
 }
 
-/**
- * Schema of one path parameter.
- *
- * Traversal payloads are refused here, before any request is built, even when
- * they are hidden behind several layers of percent-encoding.
- */
+/** Schema of one path parameter, refusing traversal before a request is built. */
 export function pathParamSchema(name: string): z.ZodTypeAny {
   return z
     .string()
@@ -105,7 +94,7 @@ export function queryParamSchema(): z.ZodTypeAny {
     .string()
     .min(1)
     .max(200)
-    .refine((value) => !CONTROL.test(value), "Unsafe query parameter workspace")
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Unsafe query parameter workspace")
     .optional()
     .describe("Workspace context of the request");
 }
@@ -123,9 +112,7 @@ export function bodySchema(): z.ZodTypeAny {
     .refine((value) => value !== undefined, "JSON body is required")
     .superRefine((value, ctx) => {
       const problem = payloadProblem(value, true);
-      if (problem !== null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
-      }
+      if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
     })
     .describe("JSON body of the request");
 }
@@ -133,18 +120,10 @@ export function bodySchema(): z.ZodTypeAny {
 /** Strict Zod input schema generated from an operation's path and arguments. */
 export function schemaFor(path: string, code: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of paramNames(path)) {
-    shape[name] = pathParamSchema(name);
-  }
-  if (code.includes("q")) {
-    shape.workspace = queryParamSchema();
-  }
-  if (code.includes("b")) {
-    shape[wrapperKey(path)] = bodySchema();
-  }
-  if (code.includes("t")) {
-    shape.payload = z.string().min(1).max(100_000).describe("Payload of the request");
-  }
+  for (const name of paramNames(path)) shape[name] = pathParamSchema(name);
+  if (code.includes("q")) shape.workspace = queryParamSchema();
+  if (code.includes("b")) shape[wrapperKey(path)] = bodySchema();
+  if (code.includes("t")) shape.payload = z.string().min(1).max(100_000).describe("Payload of the request");
   return z.object(shape).strict();
 }
 
@@ -154,21 +133,15 @@ function argsFor(path: string, code: string, input: Record<string, unknown>): Ca
   const names = paramNames(path);
   if (names.length > 0) {
     const params: Record<string, unknown> = {};
-    for (const name of names) {
-      params[name] = input[name];
-    }
+    for (const name of names) params[name] = input[name];
     args.path = params;
   }
-  if (code.includes("q") && input.workspace !== undefined) {
-    args.query = { workspace: input.workspace };
-  }
+  if (code.includes("q") && input.workspace !== undefined) args.query = { workspace: input.workspace };
   if (code.includes("b")) {
     const key = wrapperKey(path);
     args.body = { [key]: input[key] };
   }
-  if (code.includes("t")) {
-    args.body = { payload: input.payload };
-  }
+  if (code.includes("t")) args.body = { payload: input.payload };
   return args;
 }
 
@@ -177,7 +150,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   return SDK_ENDPOINTS.map((endpoint) => {
     const code = endpointArgs(endpoint.operationId);
     const schema = schemaFor(endpoint.path, code);
-    const tool: McpTool = {
+    return {
       name: toolName(endpoint.operationId),
       description: `${endpoint.method} ${endpoint.path} (${endpoint.operationId})`,
       method: endpoint.method,
@@ -186,9 +159,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
         const parsed = schema.safeParse(input);
-        if (!parsed.success) {
-          return errorResult(parsed.error);
-        }
+        if (!parsed.success) return errorResult(parsed.error);
         try {
           const result = await client.call(
             endpoint.method,
@@ -201,7 +172,6 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         }
       },
     };
-    return tool;
   });
 }
 
@@ -220,10 +190,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
       })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
-      }
-      return tool.handler(input);
+      return tool ? tool.handler(input) : { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
     },
   };
 }

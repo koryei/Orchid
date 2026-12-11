@@ -6,16 +6,6 @@
  * oversized or deeply nested payloads, and secret leakage into error text.
  */
 
-const CRLF = /[\r\n]/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
-const SLASH = /[\\/]/;
-const DOT_SEGMENT = /(?:^|[\\/])\.\.?(?:$|[\\/])/;
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const DECODE_PASSES = 3;
-const MAX_DEPTH = 10;
-const MAX_NODES = 20_000;
-const MAX_TEXT = 1_000_000;
-
 const SECRETS: readonly RegExp[] = [
   /(Bearer\s+)[^\s"',;]+/gi,
   /\b(PMAK-)[A-Za-z0-9-]{4,}/g,
@@ -24,7 +14,7 @@ const SECRETS: readonly RegExp[] = [
 
 /** Reject a header value that could split the request into two messages. */
 export function sanitizeHeaderValue(value: string): string {
-  if (CRLF.test(value)) {
+  if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -32,34 +22,32 @@ export function sanitizeHeaderValue(value: string): string {
 
 /** Reject keys that would mutate an object prototype when assigned. */
 export function isForbiddenKey(key: string): boolean {
-  return FORBIDDEN_KEYS.has(key);
+  return /^(__proto__|constructor|prototype)$/.test(key);
 }
 
 /**
- * Decode a value up to {@link DECODE_PASSES} times.
+ * Decode a value up to three times.
  *
  * Attackers hide traversal behind layers of percent-encoding (`%252e%252e`),
  * so every value is inspected in its fully decoded form.
  */
 function decodeRepeatedly(text: string): string {
-  let probe = text;
-  for (let pass = 0; pass < DECODE_PASSES; pass += 1) {
-    let next: string;
+  for (let pass = 0; pass < 3; pass += 1) {
     try {
-      next = decodeURIComponent(probe);
+      const next = decodeURIComponent(text);
+      if (next === text) break;
+      text = next;
     } catch {
-      return probe;
+      break;
     }
-    if (next === probe) return probe;
-    probe = next;
   }
-  return probe;
+  return text;
 }
 
 /** True when a path parameter cannot escape its own URL segment. */
 export function isSafePathValue(value: string): boolean {
   const probe = decodeRepeatedly(value);
-  return !CONTROL.test(probe) && !SLASH.test(probe) && !DOT_SEGMENT.test(probe);
+  return !/[\u0000-\u001f\u007f\\/]/.test(probe) && !/(?:^|[\\/])\.\.?(?:$|[\\/])/.test(probe);
 }
 
 /** Throw unless a path parameter stays inside its own URL segment. */
@@ -70,37 +58,43 @@ export function assertSafePathValue(value: string, key: string): void {
 }
 
 interface Budget {
-  nodes: number;
-  text: number;
+  n: number;
+  t: number;
 }
 
-function inspect(value: unknown, depth: number, budget: Budget, rejectKeys: boolean): string | null {
-  budget.nodes += 1;
-  if (budget.nodes > MAX_NODES) return "Payload has too many values";
-  if (depth > MAX_DEPTH) return "Payload nesting is too deep";
+/**
+ * Inspect a value and return its sanitised copy.
+ *
+ * Throws on oversized, deeply nested or (when `reject`) polluted payloads, and
+ * drops prototype pollution keys otherwise, without ever assigning to a
+ * prototype.
+ */
+function scan(value: unknown, depth: number, budget: Budget, reject: boolean): unknown {
+  budget.n += 1;
+  if (budget.n > 20_000) throw new Error("Payload has too many values");
+  if (depth > 10) throw new Error("Payload nesting is too deep");
   if (typeof value === "string") {
-    budget.text += value.length;
-    return budget.text > MAX_TEXT ? "Payload text is too large" : null;
+    budget.t += value.length;
+    if (budget.t > 1_000_000) throw new Error("Payload text is too large");
+    return value;
   }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const problem = inspect(item, depth + 1, budget, rejectKeys);
-      if (problem !== null) return problem;
+  if (Array.isArray(value)) return value.map((item) => scan(item, depth + 1, budget, reject));
+  if (value === null || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value);
+  const out: Record<string, unknown> | null = proto === Object.prototype || proto === null ? {} : null;
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (isForbiddenKey(key)) {
+      if (reject) throw new Error(`Forbidden object key: ${key}`);
+      continue;
     }
-    return null;
+    const next = scan(item, depth + 1, budget, reject);
+    if (out !== null) out[key] = next;
   }
-  if (value !== null && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      if (isForbiddenKey(key)) {
-        if (rejectKeys) return `Forbidden object key: ${key}`;
-        continue;
-      }
-      const problem = inspect(record[key], depth + 1, budget, rejectKeys);
-      if (problem !== null) return problem;
-    }
-  }
-  return null;
+  return out ?? value;
+}
+
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : "Invalid payload";
 }
 
 /**
@@ -110,25 +104,12 @@ function inspect(value: unknown, depth: number, budget: Budget, rejectKeys: bool
  * dropping them, which is what a strict MCP schema wants.
  */
 export function payloadProblem(value: unknown, rejectKeys = false): string | null {
-  return inspect(value, 0, { nodes: 0, text: 0 }, rejectKeys);
-}
-
-function isPlainObject(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function strip(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(strip);
-  if (value !== null && typeof value === "object" && isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (isForbiddenKey(key)) continue;
-      out[key] = strip(item);
-    }
-    return out;
+  try {
+    scan(value, 0, { n: 0, t: 0 }, rejectKeys);
+    return null;
+  } catch (error) {
+    return reason(error);
   }
-  return value;
 }
 
 /**
@@ -138,9 +119,11 @@ function strip(value: unknown): unknown {
  * body cannot exhaust the stack of a downstream consumer.
  */
 export function sanitizePayload(value: unknown): unknown {
-  const problem = payloadProblem(value);
-  if (problem !== null) throw new Error(problem);
-  return strip(value);
+  try {
+    return scan(value, 0, { n: 0, t: 0 }, false);
+  } catch (error) {
+    throw new Error(reason(error));
+  }
 }
 
 /** Mask credentials so an error message can never leak a token. */
