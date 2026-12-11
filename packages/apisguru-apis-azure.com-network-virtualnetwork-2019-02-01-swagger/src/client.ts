@@ -8,7 +8,12 @@
  * Every operation of the OpenAPI document is implemented here and declared in
  * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
  * `specs/valid/apisguru-apis-azure.com-network-virtualnetwork-2019-02-01-swagger.json`.
+ *
+ * Transport hardening: origin pinning (SSRF), path-segment validation
+ * (traversal), header/CRLF injection rejection, bounded error messages with
+ * credential redaction, and a single-flight OAuth refresh mutex.
  */
+import { encodePathValue } from "./pathseg";
 import type {
   IPAddressAvailabilityResult,
   PrepareNetworkPoliciesRequest,
@@ -109,29 +114,67 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-02-01";
 
+/** Maximum number of query parameters accepted per request. */
+const MAX_QUERY_PARAMS = 32;
+/** Maximum length of a serialized query value. */
+const MAX_QUERY_VALUE = 2048;
+/** Maximum number of characters of a URL echoed back in an error message. */
+const MAX_ERROR_URL = 512;
+
+/** Header names that must never be set from untrusted input. */
+const FORBIDDEN_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection", "upgrade"]);
+
+/** Placeholder substituted for anything that looks like a credential. */
+const REDACTED = "[REDACTED]";
+
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /bearer\s+[^\s,;]+/gi,
+  /(authorization|access_token|refresh_token|id_token|client_secret|sig|token|api[-_]?key)["']?\s*[:=]\s*["']?[^\s&,;"']+/gi,
+  /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+];
+
+/**
+ * Removes anything that looks like a bearer token, JWT or signed query
+ * credential from a string that is about to be surfaced in an error message.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, REDACTED);
+  }
+  return out;
+}
+
 function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error("Refusing to send a header value containing CR, LF or NUL");
   }
   return value;
 }
 
-function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
+function assertHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${JSON.stringify(name.slice(0, 64))}`);
   }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Refusing to override transport-controlled header: ${name}`);
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
+  return name;
 }
 
 function encodeQueryComponent(raw: string): string {
   // Azure uses OData-style `$`-prefixed query names that must stay literal.
   return encodeURIComponent(raw).replace(/%24/g, "$");
+}
+
+function encodeQueryValue(raw: string): string {
+  if (raw.length > MAX_QUERY_VALUE) {
+    throw new Error(`Query value exceeds ${MAX_QUERY_VALUE} characters`);
+  }
+  if (/[\r\n\0]/.test(raw)) {
+    throw new Error("Query value must not contain CR, LF or NUL");
+  }
+  return encodeQueryComponent(raw);
 }
 
 /**
@@ -148,6 +191,9 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username || base.password) {
+    throw new Error("Base URL must not embed credentials");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -159,12 +205,16 @@ export function buildUrl(
     throw new Error(`Path template must be absolute: ${pathTemplate}`);
   }
   const basePath = base.pathname.replace(/\/+$/, "");
+  const entries = Object.entries(query ?? {}).filter(([, value]) => value !== undefined);
+  if (entries.length > MAX_QUERY_PARAMS) {
+    throw new Error(`Too many query parameters (${entries.length} > ${MAX_QUERY_PARAMS})`);
+  }
   const pairs: string[] = [];
-  for (const [key, value] of Object.entries(query ?? {})) {
+  for (const [key, value] of entries) {
     if (value === undefined) {
       continue;
     }
-    pairs.push(`${encodeQueryComponent(key)}=${encodeQueryComponent(String(value))}`);
+    pairs.push(`${encodeQueryComponent(key)}=${encodeQueryValue(String(value))}`);
   }
   const search = pairs.length > 0 ? `?${pairs.join("&")}` : "";
   return `${base.origin}${basePath}${resolved}${search}`;
@@ -190,7 +240,7 @@ function errorCode(body: unknown): string | undefined {
     return undefined;
   }
   const code = (inner as { code?: unknown }).code;
-  return typeof code === "string" ? code : undefined;
+  return typeof code === "string" ? code.slice(0, 128) : undefined;
 }
 
 function isRetryable(err: unknown): boolean {
@@ -221,6 +271,11 @@ function sameOrigin(candidate: string, origin: string): boolean {
   }
 }
 
+function safeUrlForMessage(url: string): string {
+  const redacted = redactSecrets(url);
+  return redacted.length > MAX_ERROR_URL ? `${redacted.slice(0, MAX_ERROR_URL)}[TRUNCATED]` : redacted;
+}
+
 /** Typed client for the Azure Network (virtualNetworks) management API. */
 export class AzureNetworkClient {
   readonly baseUrl: string;
@@ -237,6 +292,8 @@ export class AzureNetworkClient {
   private readonly maxPollAttempts: number;
   private readonly pollDelayMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly origin: string;
+  private inflightToken?: Promise<string | undefined>;
 
   constructor(options: AzureNetworkClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -253,11 +310,17 @@ export class AzureNetworkClient {
     this.maxPollAttempts = options.maxPollAttempts ?? 10;
     this.pollDelayMs = options.pollDelayMs ?? 100;
     this.sleep = options.sleep ?? sleepWithTimer;
+    const parsed = new URL(this.baseUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+    }
+    this.origin = parsed.origin;
   }
 
   /** Low-level transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, this.pathParams(opts), this.query(opts));
+    this.assertPinned(url);
     const res = await this.execute(method, url, opts);
     return res.body as T;
   }
@@ -268,14 +331,14 @@ export class AzureNetworkClient {
    */
   async requestLongRunning<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, this.pathParams(opts), this.query(opts));
+    this.assertPinned(url);
     let res = await this.execute(method, url, opts);
     if (!this.pollLongRunning || res.status !== 202) {
       return res.body as T;
     }
-    const origin = new URL(this.baseUrl).origin;
     let pollUrl = operationUrl(res.headers);
     for (let attempt = 0; pollUrl && attempt < this.maxPollAttempts; attempt += 1) {
-      if (!sameOrigin(pollUrl, origin)) {
+      if (!sameOrigin(pollUrl, this.origin)) {
         break;
       }
       await this.sleep(this.pollDelayMs);
@@ -286,6 +349,49 @@ export class AzureNetworkClient {
       pollUrl = operationUrl(res.headers) ?? pollUrl;
     }
     return res.body as T;
+  }
+
+  /** Rejects any URL that escaped the configured origin. */
+  private assertPinned(url: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error("Refusing to request a malformed URL");
+    }
+    if (parsed.origin !== this.origin) {
+      throw new Error(`Refusing to request a cross-origin URL (${parsed.origin})`);
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("Refusing to request a URL with embedded credentials");
+    }
+  }
+
+  /**
+   * Single-flight token resolution: concurrent callers share one in-flight
+   * `getToken` promise so a refresh race cannot issue duplicate exchanges or
+   * leak a stale token.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return undefined;
+    }
+    const existing = this.inflightToken;
+    if (existing) {
+      return existing;
+    }
+    const pending: Promise<string | undefined> = Promise.resolve()
+      .then(() => this.getToken?.())
+      .finally(() => {
+        if (this.inflightToken === pending) {
+          this.inflightToken = undefined;
+        }
+      });
+    this.inflightToken = pending;
+    return pending;
   }
 
   private pathParams(opts: RequestOptions): Record<string, string | number | boolean> {
@@ -323,12 +429,12 @@ export class AzureNetworkClient {
   private async attempt(method: string, url: string, opts: RequestOptions): Promise<RawResponse> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.defaultHeaders)) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertHeaderName(key), rejectHeaderInjection(value));
     }
     for (const [key, value] of Object.entries(opts.headers ?? {})) {
-      headers.set(key, rejectHeaderInjection(value));
+      headers.set(assertHeaderName(key), rejectHeaderInjection(value));
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = await this.resolveToken();
     if (bearer) {
       headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
     }
@@ -352,7 +458,7 @@ export class AzureNetworkClient {
         return { status: response.status, headers: response.headers, body: parsed };
       }
       const error = new AzureApiError(
-        `HTTP ${response.status} for ${method} ${url}`,
+        redactSecrets(`HTTP ${response.status} for ${method} ${safeUrlForMessage(url)}`),
         response.status,
         parsed,
         errorCode(parsed)
@@ -370,7 +476,7 @@ export class AzureNetworkClient {
 
   // ---- virtual networks ---------------------------------------------------
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks` - Gets all virtual networks in a subscription. */
+  /** `listAllVirtualNetworks` - Gets all virtual networks in a subscription. */
   listAllVirtualNetworks(opts: CallOptions = {}): Promise<VirtualNetworkListResult> {
     return this.request<VirtualNetworkListResult>(
       "GET",
@@ -379,7 +485,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks` - Gets all virtual networks in a resource group. */
+  /** `listVirtualNetworks` - Gets all virtual networks in a resource group. */
   listVirtualNetworks(resourceGroupName: string, opts: CallOptions = {}): Promise<VirtualNetworkListResult> {
     return this.request<VirtualNetworkListResult>(
       "GET",
@@ -388,7 +494,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}` - Gets the specified virtual network by resource group. */
+  /** `getVirtualNetwork` - Gets the specified virtual network by resource group. */
   getVirtualNetwork(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -402,7 +508,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}` - Creates or updates a virtual network. */
+  /** `createOrUpdateVirtualNetwork` - Creates or updates a virtual network. */
   createOrUpdateVirtualNetwork(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -416,7 +522,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}` - Updates a virtual network tags. */
+  /** `updateVirtualNetworkTags` - Updates a virtual network tags. */
   updateVirtualNetworkTags(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -430,7 +536,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}` - Deletes the specified virtual network. */
+  /** `deleteVirtualNetwork` - Deletes the specified virtual network. */
   deleteVirtualNetwork(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -443,7 +549,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/CheckIPAddressAvailability` - Checks whether a private IP address is available for use. */
+  /** `checkIpAddressAvailability` - Checks whether a private IP address is available. */
   checkIpAddressAvailability(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -457,7 +563,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/usages` - Lists usage stats. */
+  /** `listVirtualNetworkUsage` - Lists usage stats. */
   listVirtualNetworkUsage(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -472,7 +578,7 @@ export class AzureNetworkClient {
 
   // ---- subnets ------------------------------------------------------------
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets` - Gets all subnets in a virtual network. */
+  /** `listSubnets` - Gets all subnets in a virtual network. */
   listSubnets(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -485,7 +591,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}` - Gets the specified subnet. */
+  /** `getSubnet` - Gets the specified subnet. */
   getSubnet(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -504,7 +610,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}` - Creates or updates a subnet. */
+  /** `createOrUpdateSubnet` - Creates or updates a subnet. */
   createOrUpdateSubnet(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -519,7 +625,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}` - Deletes the specified subnet. */
+  /** `deleteSubnet` - Deletes the specified subnet. */
   deleteSubnet(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -533,7 +639,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/PrepareNetworkPolicies` - Prepares a subnet by applying network intent policies. */
+  /** `prepareNetworkPolicies` - Prepares a subnet by applying network intent policies. */
   prepareNetworkPolicies(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -548,7 +654,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ResourceNavigationLinks` - Gets resource navigation links for a subnet. */
+  /** `getResourceNavigationLinks` - Gets resource navigation links for a subnet. */
   getResourceNavigationLinks(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -562,7 +668,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}/ServiceAssociationLinks` - Gets service association links for a subnet. */
+  /** `getServiceAssociationLinks` - Gets service association links for a subnet. */
   getServiceAssociationLinks(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -578,7 +684,7 @@ export class AzureNetworkClient {
 
   // ---- virtual network peerings -------------------------------------------
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings` - Gets all virtual network peerings in a virtual network. */
+  /** `listVirtualNetworkPeerings` - Gets all virtual network peerings in a virtual network. */
   listVirtualNetworkPeerings(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -591,7 +697,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}` - Gets the specified virtual network peering. */
+  /** `getVirtualNetworkPeering` - Gets the specified virtual network peering. */
   getVirtualNetworkPeering(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -605,7 +711,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}` - Creates or updates a peering. */
+  /** `createOrUpdateVirtualNetworkPeering` - Creates or updates a peering. */
   createOrUpdateVirtualNetworkPeering(
     resourceGroupName: string,
     virtualNetworkName: string,
@@ -620,7 +726,7 @@ export class AzureNetworkClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/virtualNetworkPeerings/{virtualNetworkPeeringName}` - Deletes the specified peering. */
+  /** `deleteVirtualNetworkPeering` - Deletes the specified virtual network peering. */
   deleteVirtualNetworkPeering(
     resourceGroupName: string,
     virtualNetworkName: string,

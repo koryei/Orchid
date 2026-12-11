@@ -5,9 +5,15 @@
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to
  * {@link AzureNetworkClient}.
+ *
+ * Untrusted arguments pass through {@link assertSafeInput} (prototype-pollution
+ * keys, depth/node budgets, oversized strings) before Zod validation, and every
+ * string field is length-capped with linear-time patterns only, so hostile
+ * payloads cannot trigger ReDoS or a deep-nesting stack overflow.
  */
 import { z } from "zod";
 import { AzureNetworkClient } from "./client";
+import { assertSafeInput } from "./guard";
 
 /** A single MCP tool exposing one Azure management operation. */
 export interface McpTool {
@@ -39,12 +45,17 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: AzureNetworkClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: AzureNetworkClient): Promise<unknown> => {
+      assertSafeInput(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
 
 // ---- shared parameter schemas --------------------------------------------
+
+/** ARM resource name: letters, digits, dots, underscores, hyphens, parentheses. */
+const ARM_NAME_PATTERN = /^[A-Za-z0-9._()-]+$/;
 
 const subscriptionId = z
   .string()
@@ -57,28 +68,57 @@ const resourceGroupName = z
   .string()
   .min(1)
   .max(90)
+  .regex(ARM_NAME_PATTERN)
   .describe("Name of the resource group holding the virtual network");
 
-const virtualNetworkName = z.string().min(1).max(64).describe("Name of the virtual network");
+const virtualNetworkName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(ARM_NAME_PATTERN)
+  .describe("Name of the virtual network");
 
-const subnetName = z.string().min(1).max(80).describe("Name of the subnet");
+const subnetName = z.string().min(1).max(80).regex(ARM_NAME_PATTERN).describe("Name of the subnet");
 
-const virtualNetworkPeeringName = z.string().min(1).max(80).describe("Name of the virtual network peering");
+const virtualNetworkPeeringName = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(ARM_NAME_PATTERN)
+  .describe("Name of the virtual network peering");
 
 const apiVersion = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
   .describe("Client API version, e.g. 2019-02-01; defaults to the client configuration");
 
-const expand = z.string().min(1).describe("Expands referenced resources");
+const expand = z.string().min(1).max(256).describe("Expands referenced resources");
 
-const ipAddress = z.string().min(1).describe("The private IP address to be verified");
+const ipAddress = z.string().min(1).max(64).describe("The private IP address to be verified");
 
 const subscriptionField = { subscriptionId: subscriptionId.optional() };
 const versionField = { apiVersion: apiVersion.optional() };
 const commonFields = { ...subscriptionField, ...versionField };
 
-const tags = z.record(z.string(), z.string()).describe("Resource tags as string key/value pairs");
+/** Maximum number of entries accepted in a free-form tags record. */
+const MAX_TAG_ENTRIES = 64;
+/** Maximum length of a single tag key or value. */
+const MAX_TAG_LENGTH = 256;
+
+const tags = z
+  .record(
+    z.string().max(MAX_TAG_LENGTH),
+    z.string().max(MAX_TAG_LENGTH)
+  )
+  .refine((value) => Object.keys(value).length <= MAX_TAG_ENTRIES, {
+    message: `A tags object accepts at most ${MAX_TAG_ENTRIES} entries`,
+  })
+  .refine((value) => Object.keys(value).every((key) => key !== "__proto__" && key !== "constructor" && key !== "prototype"), {
+    message: "Tag keys must not be prototype-mutating names",
+  })
+  .describe("Resource tags as string key/value pairs");
 
 /**
  * Reference to an ARM resource whose shape lives in another Azure document
@@ -86,14 +126,15 @@ const tags = z.record(z.string(), z.string()).describe("Resource tags as string 
  * field is modelled; any additional ARM members pass through untouched.
  */
 const armResourceRef = z
-  .object({ id: z.string().optional().describe("Resource ID") })
+  .object({ id: z.string().max(2048).optional().describe("Resource ID") })
   .catchall(z.unknown())
   .describe("Reference to an ARM resource defined in another Azure document");
 
 const addressSpace = z
   .object({
     addressPrefixes: z
-      .array(z.string())
+      .array(z.string().max(128))
+      .max(64)
       .optional()
       .describe("A list of address blocks reserved for this virtual network in CIDR notation"),
   })
@@ -102,17 +143,18 @@ const addressSpace = z
 
 const dhcpOptions = z
   .object({
-    dnsServers: z.array(z.string()).optional().describe("The list of DNS servers IP addresses"),
+    dnsServers: z.array(z.string().max(256)).max(32).optional().describe("The list of DNS servers IP addresses"),
   })
   .strict()
   .describe("DHCP options available to VMs deployed in the virtual network");
 
 const serviceDelegationProperties = z
   .object({
-    actions: z.array(z.string()).optional().describe("Actions permitted to the service upon delegation"),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource"),
+    actions: z.array(z.string().max(256)).max(64).optional().describe("Actions permitted to the service upon delegation"),
+    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
     serviceName: z
       .string()
+      .max(256)
       .optional()
       .describe("The name of the service to whom the subnet should be delegated (e.g. Microsoft.Sql/servers)"),
   })
@@ -120,9 +162,9 @@ const serviceDelegationProperties = z
 
 const delegation = z
   .object({
-    id: z.string().optional().describe("Resource ID"),
-    etag: z.string().optional().describe("A unique read-only string that changes whenever the resource is updated"),
-    name: z.string().optional().describe("The name of the resource that is unique within a subnet"),
+    id: z.string().max(2048).optional().describe("Resource ID"),
+    etag: z.string().max(256).optional().describe("A unique read-only string that changes whenever the resource is updated"),
+    name: z.string().max(256).optional().describe("The name of the resource that is unique within a subnet"),
     properties: serviceDelegationProperties.optional(),
   })
   .strict()
@@ -130,38 +172,38 @@ const delegation = z
 
 const serviceEndpointProperties = z
   .object({
-    locations: z.array(z.string()).optional().describe("A list of locations"),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource"),
-    service: z.string().optional().describe("The type of the endpoint service"),
+    locations: z.array(z.string().max(128)).max(64).optional().describe("A list of locations"),
+    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
+    service: z.string().max(256).optional().describe("The type of the endpoint service"),
   })
   .strict();
 
 const subnetProperties = z
   .object({
-    addressPrefix: z.string().optional().describe("The address prefix for the subnet"),
-    addressPrefixes: z.array(z.string()).optional().describe("List of address prefixes for the subnet"),
-    delegations: z.array(delegation).optional().describe("An array of references to the delegations on the subnet"),
-    interfaceEndpoints: z.array(armResourceRef).optional(),
-    ipConfigurationProfiles: z.array(armResourceRef).optional(),
-    ipConfigurations: z.array(armResourceRef).optional(),
+    addressPrefix: z.string().max(128).optional().describe("The address prefix for the subnet"),
+    addressPrefixes: z.array(z.string().max(128)).max(64).optional().describe("List of address prefixes for the subnet"),
+    delegations: z.array(delegation).max(64).optional().describe("An array of references to the delegations on the subnet"),
+    interfaceEndpoints: z.array(armResourceRef).max(64).optional(),
+    ipConfigurationProfiles: z.array(armResourceRef).max(64).optional(),
+    ipConfigurations: z.array(armResourceRef).max(64).optional(),
     natGateway: armResourceRef.optional(),
     networkSecurityGroup: armResourceRef.optional(),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource"),
-    purpose: z.string().optional().describe("A read-only string identifying the intention of use for this subnet"),
-    resourceNavigationLinks: z.array(armResourceRef).optional(),
+    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
+    purpose: z.string().max(256).optional().describe("A read-only string identifying the intention of use for this subnet"),
+    resourceNavigationLinks: z.array(armResourceRef).max(64).optional(),
     routeTable: armResourceRef.optional(),
-    serviceAssociationLinks: z.array(armResourceRef).optional(),
-    serviceEndpointPolicies: z.array(armResourceRef).optional(),
-    serviceEndpoints: z.array(serviceEndpointProperties).optional().describe("An array of service endpoints"),
+    serviceAssociationLinks: z.array(armResourceRef).max(64).optional(),
+    serviceEndpointPolicies: z.array(armResourceRef).max(64).optional(),
+    serviceEndpoints: z.array(serviceEndpointProperties).max(64).optional().describe("An array of service endpoints"),
   })
   .strict()
   .describe("Properties of the subnet");
 
 const subnetBody = z
   .object({
-    id: z.string().optional().describe("Resource ID"),
-    etag: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(2048).optional().describe("Resource ID"),
+    etag: z.string().max(256).optional(),
+    name: z.string().max(256).optional(),
     properties: subnetProperties.optional(),
   })
   .strict()
@@ -176,7 +218,7 @@ const peeringProperties = z
       .enum(["Initiated", "Connected", "Disconnected"])
       .optional()
       .describe("The status of the virtual network peering"),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource"),
+    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
     remoteAddressSpace: addressSpace.optional(),
     remoteVirtualNetwork: armResourceRef.optional(),
     useRemoteGateways: z.boolean().optional().describe("Whether remote gateways can be used on this network"),
@@ -186,9 +228,9 @@ const peeringProperties = z
 
 const peeringBody = z
   .object({
-    id: z.string().optional().describe("Resource ID"),
-    etag: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(2048).optional().describe("Resource ID"),
+    etag: z.string().max(256).optional(),
+    name: z.string().max(256).optional(),
     properties: peeringProperties.optional(),
   })
   .strict()
@@ -201,22 +243,22 @@ const virtualNetworkProperties = z
     dhcpOptions: dhcpOptions.optional(),
     enableDdosProtection: z.boolean().optional().describe("Indicates if DDoS protection is enabled"),
     enableVmProtection: z.boolean().optional().describe("Indicates if VM protection is enabled"),
-    provisioningState: z.string().optional().describe("The provisioning state of the resource"),
-    resourceGuid: z.string().optional().describe("The resourceGuid property of the virtual network"),
-    subnets: z.array(subnetBody).optional().describe("A list of subnets in the virtual network"),
-    virtualNetworkPeerings: z.array(peeringBody).optional().describe("A list of peerings in the virtual network"),
+    provisioningState: z.string().max(64).optional().describe("The provisioning state of the resource"),
+    resourceGuid: z.string().max(128).optional().describe("The resourceGuid property of the virtual network"),
+    subnets: z.array(subnetBody).max(64).optional().describe("A list of subnets in the virtual network"),
+    virtualNetworkPeerings: z.array(peeringBody).max(64).optional().describe("A list of peerings in the virtual network"),
   })
   .strict()
   .describe("Properties of the virtual network");
 
 const virtualNetworkBody = z
   .object({
-    id: z.string().optional().describe("Resource ID"),
-    location: z.string().optional().describe("Resource location"),
-    name: z.string().optional().describe("Resource name"),
-    type: z.string().optional().describe("Resource type"),
+    id: z.string().max(2048).optional().describe("Resource ID"),
+    location: z.string().max(128).optional().describe("Resource location"),
+    name: z.string().max(256).optional().describe("Resource name"),
+    type: z.string().max(256).optional().describe("Resource type"),
     tags: tags.optional(),
-    etag: z.string().optional().describe("A unique read-only string that changes whenever the resource is updated"),
+    etag: z.string().max(256).optional().describe("A unique read-only string that changes whenever the resource is updated"),
     properties: virtualNetworkProperties.optional(),
   })
   .strict()
@@ -231,16 +273,17 @@ const intentPolicyConfiguration = z
   .object({
     networkIntentPolicyName: z
       .string()
+      .max(256)
       .optional()
       .describe("The name of the Network Intent Policy for storing in the target subscription"),
     sourceNetworkIntentPolicy: z
       .object({
-        id: z.string().optional(),
-        location: z.string().optional(),
-        name: z.string().optional(),
+        id: z.string().max(2048).optional(),
+        location: z.string().max(128).optional(),
+        name: z.string().max(256).optional(),
         tags: tags.optional(),
-        type: z.string().optional(),
-        etag: z.string().optional(),
+        type: z.string().max(256).optional(),
+        etag: z.string().max(256).optional(),
       })
       .strict()
       .optional(),
@@ -251,13 +294,15 @@ const prepareNetworkPoliciesRequest = z
   .object({
     networkIntentPolicyConfigurations: z
       .array(intentPolicyConfiguration)
+      .max(32)
       .optional()
       .describe("A list of NetworkIntentPolicyConfiguration"),
     resourceGroupName: z
       .string()
+      .max(90)
       .optional()
       .describe("The resource group where the Network Intent Policy will be stored"),
-    serviceName: z.string().optional().describe("The name of the service the subnet is prepared for"),
+    serviceName: z.string().max(256).optional().describe("The name of the service the subnet is prepared for"),
   })
   .strict()
   .describe("Details of PrepareNetworkPolicies for a subnet");
