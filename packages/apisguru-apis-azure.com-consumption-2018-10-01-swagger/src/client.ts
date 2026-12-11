@@ -209,6 +209,7 @@ export interface Forecast extends Resource {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-10-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -245,6 +246,72 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Parse a `Retry-After` header (delta-seconds or HTTP date) into milliseconds. */
+function parseRetryAfter(header: string | null): number {
+  if (header === null) {
+    return 0;
+  }
+  const trimmed = header.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isFinite(at)) {
+    return Math.max(0, at - Date.now());
+  }
+  return 0;
+}
+
+function abortError(signal: AbortSignal): unknown {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  if (typeof reason === "string") {
+    return new Error(reason);
+  }
+  return new Error("The operation was aborted");
+}
+
+function isAbortLike(error: unknown): boolean {
+  if (error === null || typeof error !== "object") {
+    return false;
+  }
+  const named = error as { name?: unknown; code?: unknown };
+  return (
+    named.name === "AbortError" ||
+    named.name === "TimeoutError" ||
+    named.code === "ABORT_ERR" ||
+    named.code === "ETIMEDOUT"
+  );
+}
+
+/** Sleep that rejects as soon as the caller aborts. */
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) {
+    return sleep(ms);
+  }
+  if (signal.aborted) {
+    return Promise.reject(abortError(signal));
+  }
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError(signal));
+    };
+    timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /**
@@ -294,17 +361,29 @@ export class OrchidClient {
     return url;
   }
 
-  /** Execute one operation: path templating, query encoding, retries and decoding. */
+  /**
+   * Execute one operation: path templating, query encoding, retries and decoding.
+   *
+   * A caller abort is terminal: it is never retried and never masked by a
+   * transport error. A per-attempt timeout is terminal as well and surfaces as
+   * a `Request timed out after <n>ms` error, while 429/502/503/504 responses and
+   * transport failures are retried with `Retry-After`-aware exponential backoff.
+   */
   async request<T>(method: string, pathTemplate: string, options: CallOptions = {}): Promise<T> {
     const path = fillPath(pathTemplate, options.pathParams);
     const url = this.buildUrl(path, { "api-version": this.apiVersion, ...options.query });
+    const caller = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (caller?.aborted) {
+        throw abortError(caller);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort(caller?.reason ?? new Error("The operation was aborted"));
+      caller?.addEventListener("abort", forwardAbort, { once: true });
+      let retry: number | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -328,23 +407,34 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+          retry = this.retryDelay(response, attempt);
+        } else {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (caller?.aborted) {
+          throw abortError(caller);
         }
-        throw error;
+        if (controller.signal.aborted) {
+          throw controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error(`Request timed out after ${this.timeoutMs}ms`);
+        }
+        lastError = isAbortLike(error) ? new Error(`Request aborted: ${method} ${path}`) : error;
+        if (attempt < this.maxRetries) {
+          retry = this.baseDelayMs * 2 ** attempt;
+        }
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
+      }
+
+      if (retry !== null) {
+        await delay(retry, caller);
+        continue;
       }
     }
 
@@ -354,12 +444,13 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  /** Retry delay in milliseconds, honouring `Retry-After` up to a bounded cap. */
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter > 0) {
+      return Math.min(retryAfter, MAX_RETRY_AFTER_MS);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.baseDelayMs * 2 ** attempt;
   }
 
   /** `Tenants_Get` — gets a Tenant Properties. */
