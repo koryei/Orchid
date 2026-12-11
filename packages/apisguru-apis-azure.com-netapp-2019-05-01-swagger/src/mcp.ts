@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import {
+  MAX_PAYLOAD_BYTES,
+  MAX_SEGMENT_LENGTH,
+  assertSafeSegment,
+  hasControlChars,
+  inspectPayload,
+  isDangerousKey,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,26 +43,91 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-netapp-2019-05-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_COLLECTION_ITEMS = 64;
+const MAX_TAG_KEY = 256;
+
+/** A bounded, control-character-free string. */
+function safeText(max: number, description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !hasControlChars(value), "Control characters are not allowed")
+    .describe(description);
+}
+
+/** A path parameter that cannot traverse or escape its URL segment. */
+function safeSegment(name: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_LENGTH)
+    .superRefine((value, ctx) => {
+      try {
+        assertSafeSegment(name, value);
+      } catch (error) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: error instanceof Error ? error.message : `Invalid path parameter: ${name}`,
+        });
+      }
+    });
+}
 
 const serviceLevel = z.enum(["Standard", "Premium", "Ultra"]).describe("Service level of the file system");
-const tags = z.record(z.string()).describe("Azure resource tags");
 
-const subscriptionId = z
-  .string()
-  .min(1)
+/**
+ * Azure tags. Validated as a raw record so that hostile own keys such as
+ * `__proto__` are rejected before any object is rebuilt.
+ */
+const tags: z.ZodType<Record<string, string>> = z
+  .custom<Record<string, string>>(
+    (value) => value !== null && typeof value === "object" && !Array.isArray(value),
+    "Tags must be an object"
+  )
+  .superRefine((record, ctx) => {
+    const keys = Object.keys(record);
+    if (keys.length > MAX_COLLECTION_ITEMS) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many tag entries" });
+      return;
+    }
+    for (const key of keys) {
+      if (isDangerousKey(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Prototype-polluting key is not allowed: ${key}` });
+        return;
+      }
+      if (key.length > MAX_TAG_KEY) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Tag key is too long" });
+        return;
+      }
+      const value = record[key];
+      if (typeof value !== "string") {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Tag value must be a string: ${key}` });
+        return;
+      }
+      if (hasControlChars(value)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Control characters are not allowed in tag: ${key}` });
+        return;
+      }
+    }
+  })
+  .describe("Azure resource tags");
+
+const subscriptionId = safeSegment("subscriptionId")
   .optional()
   .describe("Azure subscription id; falls back to the client default");
-const apiVersion = z.string().min(1).optional().describe("API version, defaults to 2019-05-01");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group");
-const accountName = z.string().min(1).describe("The name of the NetApp account");
-const poolName = z.string().min(1).describe("The name of the capacity pool");
-const volumeName = z.string().min(1).describe("The name of the volume");
-const snapshotName = z.string().min(1).describe("The name of the snapshot");
-const location = z.string().min(1).describe("The Azure location, e.g. eastus");
+const apiVersion = safeText(64, "API version, defaults to 2019-05-01").optional();
+const resourceGroupName = safeSegment("resourceGroupName").describe("The name of the resource group");
+const accountName = safeSegment("accountName").describe("The name of the NetApp account");
+const poolName = safeSegment("poolName").describe("The name of the capacity pool");
+const volumeName = safeSegment("volumeName").describe("The name of the volume");
+const snapshotName = safeSegment("snapshotName").describe("The name of the snapshot");
+const location = safeSegment("location").describe("The Azure location, e.g. eastus");
+const optionalLocation = safeSegment("location").optional();
 
 const exportPolicyRule = z
   .object({
-    allowedClients: z.string().optional(),
+    allowedClients: z.string().max(1024).optional(),
     cifs: z.boolean().optional(),
     nfsv3: z.boolean().optional(),
     nfsv4: z.boolean().optional(),
@@ -64,27 +137,27 @@ const exportPolicyRule = z
   })
   .strict();
 
-const exportPolicy = z.object({ rules: z.array(exportPolicyRule).optional() }).strict();
+const exportPolicy = z
+  .object({ rules: z.array(exportPolicyRule).max(MAX_COLLECTION_ITEMS).optional() })
+  .strict();
+
+const activeDirectory = z
+  .object({
+    activeDirectoryId: z.string().max(1024).optional(),
+    dns: z.string().max(1024).optional(),
+    domain: z.string().max(1024).optional(),
+    organizationalUnit: z.string().max(1024).optional(),
+    password: z.string().max(1024).optional(),
+    smbServerName: z.string().max(256).optional(),
+    status: z.string().max(64).optional(),
+    username: z.string().max(256).optional(),
+  })
+  .strict();
 
 const accountProperties = z
   .object({
-    activeDirectories: z
-      .array(
-        z
-          .object({
-            activeDirectoryId: z.string().optional(),
-            dns: z.string().optional(),
-            domain: z.string().optional(),
-            organizationalUnit: z.string().optional(),
-            password: z.string().optional(),
-            smbServerName: z.string().optional(),
-            status: z.string().optional(),
-            username: z.string().optional(),
-          })
-          .strict()
-      )
-      .optional(),
-    provisioningState: z.string().optional(),
+    activeDirectories: z.array(activeDirectory).max(MAX_COLLECTION_ITEMS).optional(),
+    provisioningState: z.string().max(64).optional(),
   })
   .strict();
 
@@ -94,7 +167,7 @@ const accountBody = z
 
 const accountPatchBody = z
   .object({
-    location: z.string().optional(),
+    location: optionalLocation,
     properties: accountProperties.optional(),
     tags: tags.optional(),
   })
@@ -102,13 +175,11 @@ const accountPatchBody = z
 
 const poolProperties = z.object({ serviceLevel, size: z.number().int().positive() }).strict();
 
-const poolBody = z
-  .object({ location, properties: poolProperties, tags: tags.optional() })
-  .strict();
+const poolBody = z.object({ location, properties: poolProperties, tags: tags.optional() }).strict();
 
 const poolPatchBody = z
   .object({
-    location: z.string().optional(),
+    location: optionalLocation,
     properties: z
       .object({ serviceLevel: serviceLevel.optional(), size: z.number().int().positive().optional() })
       .strict()
@@ -121,21 +192,19 @@ const volumeProperties = z
   .object({
     creationToken: z.string().min(16).max(40),
     exportPolicy: exportPolicy.optional(),
-    protocolTypes: z.array(z.string()).optional(),
+    protocolTypes: z.array(z.string().max(64)).max(16).optional(),
     serviceLevel: serviceLevel.optional(),
-    snapshotId: z.string().optional(),
-    subnetId: z.string().min(1),
+    snapshotId: z.string().max(1024).optional(),
+    subnetId: z.string().min(1).max(1024),
     usageThreshold: z.number().int().positive(),
   })
   .strict();
 
-const volumeBody = z
-  .object({ location, properties: volumeProperties, tags: tags.optional() })
-  .strict();
+const volumeBody = z.object({ location, properties: volumeProperties, tags: tags.optional() }).strict();
 
 const volumePatchBody = z
   .object({
-    location: z.string().optional(),
+    location: optionalLocation,
     properties: z
       .object({
         exportPolicy: exportPolicy.optional(),
@@ -151,7 +220,7 @@ const volumePatchBody = z
 const snapshotBody = z
   .object({
     location,
-    properties: z.object({ fileSystemId: z.string().optional() }).strict().optional(),
+    properties: z.object({ fileSystemId: z.string().max(1024).optional() }).strict().optional(),
     tags: tags.optional(),
   })
   .strict();
@@ -160,8 +229,8 @@ const snapshotPatchBody = z.object({ tags: tags.optional() }).strict();
 
 const nameAvailabilityBody = z
   .object({
-    name: z.string().min(1),
-    resourceGroup: z.string().min(1),
+    name: safeText(256, "The resource name to check"),
+    resourceGroup: safeText(256, "The resource group name"),
     type: z.enum([
       "Microsoft.NetApp/netAppAccounts",
       "Microsoft.NetApp/netAppAccounts/capacityPools",
@@ -171,7 +240,26 @@ const nameAvailabilityBody = z
   })
   .strict();
 
-const jsonBody = z.record(z.unknown()).describe("Free-form JSON request body");
+const jsonBody = z
+  .record(z.unknown())
+  .superRefine((value, ctx) => {
+    const problem = inspectPayload(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+      return;
+    }
+    let encoded: string;
+    try {
+      encoded = JSON.stringify(value);
+    } catch {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload must be JSON serializable" });
+      return;
+    }
+    if (encoded.length > MAX_PAYLOAD_BYTES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload is too large" });
+    }
+  })
+  .describe("Free-form JSON request body");
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined || data === null) {
@@ -181,8 +269,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, redact: (text: string) => string = (text) => text): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -193,16 +282,20 @@ function errorResult(error: unknown): McpToolResult {
 async function run<Schema extends z.ZodTypeAny>(
   schema: Schema,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<unknown>
+  execute: (parsed: z.infer<Schema>) => Promise<unknown>,
+  redact: (text: string) => string
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(`Invalid input: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`));
+    return errorResult(
+      new Error(`Invalid input: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`),
+      redact
+    );
   }
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, redact);
   }
 }
 
@@ -216,6 +309,8 @@ interface ToolMeta {
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+  const redact = (text: string): string => client.redact(text);
+
   function tool<Schema extends z.ZodTypeAny>(
     meta: ToolMeta,
     schema: Schema,
@@ -228,7 +323,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: meta.path,
       operationId: meta.operationId,
       inputSchema: schema,
-      handler: (input) => run(schema, input, execute),
+      handler: (input) => run(schema, input, execute, redact),
     };
   }
 
@@ -535,7 +630,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: client.redact(`Unknown tool: ${name}`) }], isError: true };
       }
       return tool.handler(input);
     },

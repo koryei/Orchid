@@ -3,7 +3,18 @@
  * Provider API (`apisguru-apis-azure.com-netapp-2019-05-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All externally supplied values are validated by `./security` before they
+ * reach a URL, a header or a request body.
  */
+import {
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePayload,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  assertSafeSegment,
+  redactSecret,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -411,13 +422,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-05-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -445,8 +450,15 @@ function fillPath(template: string, values: Record<string, string>): string {
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafeSegment(key, value));
   });
+}
+
+function assertSafeMethod(method: string): string {
+  if (!/^[A-Z]+$/.test(method)) {
+    throw new Error("Invalid HTTP method");
+  }
+  return method;
 }
 
 /**
@@ -479,21 +491,36 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Origin of `baseUrl`; every request URL must stay on this origin. */
+  private baseOrigin(): string {
+    const base = new URL(this.baseUrl);
+    if (!ALLOWED_PROTOCOLS.has(base.protocol)) {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    return base.origin;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    const origin = this.baseOrigin();
+    if (!path.startsWith("/") || path.startsWith("//")) {
+      throw new Error("Endpoint path must be absolute and single-rooted");
+    }
+    if (/[\u0000-\u001f\u007f]/.test(path)) {
+      throw new Error("Control characters are not allowed in endpoint path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const url = new URL(`${base}${path}`);
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        assertSafeQueryKey(key);
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -510,6 +537,11 @@ export class OrchidClient {
 
   private scopeQuery(scope: ScopeParams): Record<string, QueryValue> {
     return { "api-version": scope.apiVersion ?? this.apiVersion };
+  }
+
+  /** Redact the bearer token from text that may end up in an error. */
+  redact(text: string): string {
+    return redactSecret(this.token, text);
   }
 
   /** `GET /providers/Microsoft.NetApp/operations` — list provider operations. */
@@ -708,15 +740,31 @@ export class OrchidClient {
   }
 
   private poolPath(params: PoolParams): string {
-    return `${this.accountPath(params)}/capacityPools/${encodeURIComponent(params.poolName)}`;
+    return `${this.accountPath(params)}/capacityPools/${encodeURIComponent(assertSafeSegment("poolName", params.poolName))}`;
   }
 
   private volumePath(params: VolumeParams): string {
-    return `${this.poolPath(params)}/volumes/${encodeURIComponent(params.volumeName)}`;
+    return `${this.poolPath(params)}/volumes/${encodeURIComponent(assertSafeSegment("volumeName", params.volumeName))}`;
   }
 
   private snapshotPath(params: SnapshotParams): string {
-    return `${this.volumePath(params)}/snapshots/${encodeURIComponent(params.snapshotName)}`;
+    const snapshot = assertSafeSegment("snapshotName", params.snapshotName);
+    return `${this.volumePath(params)}/snapshots/${encodeURIComponent(snapshot)}`;
+  }
+
+  private buildHeaders(hasBody: boolean): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
+    }
+    if (this.token !== undefined && this.token.length > 0) {
+      headers.set("Authorization", assertSafeHeaderValue(`Bearer ${this.token}`));
+    }
+    headers.set("Accept", "application/json");
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
   }
 
   private async request<T>(
@@ -726,7 +774,13 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
+    const safeMethod = assertSafeMethod(method);
     const url = this.buildUrl(path, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafePayload(body);
+      payload = JSON.stringify(body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -735,18 +789,13 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.token !== undefined && this.token.length > 0) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.token}`));
-        }
-        headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        const init: RequestInit = {
+          method: safeMethod,
+          headers: this.buildHeaders(payload !== undefined),
+          signal: controller.signal,
+        };
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -760,7 +809,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${safeMethod} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -770,7 +823,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.scrubError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -778,9 +831,16 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.scrubError(lastError);
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.redact(`Request failed: ${safeMethod} ${path}`));
+  }
+
+  private scrubError(error: unknown): unknown {
+    if (!(error instanceof Error) || this.token === undefined || error instanceof ApiError) {
+      return error;
+    }
+    return new Error(this.redact(error.message));
   }
 
   private retryDelay(response: Response, attempt: number): number {
