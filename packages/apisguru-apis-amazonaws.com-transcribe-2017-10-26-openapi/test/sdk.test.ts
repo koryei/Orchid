@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   DEFAULT_BASE_URL,
   JSON_CONTENT_TYPE,
@@ -15,6 +15,7 @@ import {
   type JsonObject,
 } from "../src/client";
 import { MCP_TOOLS, callTool, findTool, listTools } from "../src/mcp";
+import { MockTranscribeServer } from "./mock-server";
 
 interface RecordedCall {
   url: URL;
@@ -39,7 +40,7 @@ function mockFetch(responder: Responder): { fetch: typeof globalThis.fetch; call
     calls.push(call);
     return responder(call);
   };
-  return { fetch: impl as typeof globalThis.fetch, calls };
+  return { fetch: impl as unknown as typeof globalThis.fetch, calls };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -75,9 +76,14 @@ describe("TranscribeClient", () => {
 
   test("startTranscriptionJob POSTs the JSON body to / with the X-Amz-Target header", async () => {
     const { fetch, calls } = mockFetch(() =>
-      json({ TranscriptionJob: { TranscriptionJobName: "job-1", TranscriptionJobStatus: "IN_PROGRESS" } })
+      json({
+        TranscriptionJob: { TranscriptionJobName: "job-1", TranscriptionJobStatus: "IN_PROGRESS" },
+      })
     );
-    const client = new TranscribeClient({ fetch, headers: { Authorization: "AWS4-HMAC-SHA256 test" } });
+    const client = new TranscribeClient({
+      fetch,
+      headers: { Authorization: "AWS4-HMAC-SHA256 test" },
+    });
 
     const res = await client.startTranscriptionJob({
       TranscriptionJobName: "job-1",
@@ -102,7 +108,12 @@ describe("TranscribeClient", () => {
 
   test("getTranscriptionJob sends the job name in the body", async () => {
     const { fetch, calls } = mockFetch(() =>
-      json({ TranscriptionJob: { TranscriptionJobName: "job-9", Transcript: { TranscriptFileUri: "s3://b/t.json" } } })
+      json({
+        TranscriptionJob: {
+          TranscriptionJobName: "job-9",
+          Transcript: { TranscriptFileUri: "s3://b/t.json" },
+        },
+      })
     );
     const client = new TranscribeClient({ fetch });
 
@@ -175,7 +186,10 @@ describe("TranscribeClient", () => {
     await client.tagResource({ ResourceArn: arn, Tags: [{ Key: "team", Value: "orchid" }] });
     await client.untagResource({ ResourceArn: arn, TagKeys: ["team"] });
 
-    expect(bodyAt(calls, 0)).toEqual({ ResourceArn: arn, Tags: [{ Key: "team", Value: "orchid" }] });
+    expect(bodyAt(calls, 0)).toEqual({
+      ResourceArn: arn,
+      Tags: [{ Key: "team", Value: "orchid" }],
+    });
     expect(bodyAt(calls, 1)).toEqual({ ResourceArn: arn, TagKeys: ["team"] });
   });
 
@@ -188,7 +202,7 @@ describe("TranscribeClient", () => {
       }
       return json({ Vocabularies: [] });
     });
-    const client = new TranscribeClient({ fetch, maxRetries: 2 });
+    const client = new TranscribeClient({ fetch, maxRetries: 2, retryBaseDelayMs: 1 });
 
     const res = await client.listVocabularies();
 
@@ -218,7 +232,7 @@ describe("TranscribeClient", () => {
 
   test("stops retrying a 503 after maxRetries", async () => {
     const { fetch, calls } = mockFetch(() => new Response("unavailable", { status: 503 }));
-    const client = new TranscribeClient({ fetch, maxRetries: 1 });
+    const client = new TranscribeClient({ fetch, maxRetries: 1, retryBaseDelayMs: 1 });
 
     await expect(client.listVocabularies()).rejects.toBeInstanceOf(TranscribeApiError);
     expect(calls).toHaveLength(2);
@@ -270,7 +284,9 @@ describe("helpers", () => {
       query: {},
       body: { VocabularyName: "v", MaxResults: 5 },
     });
-    expect(splitQuery("ListVocabularies", { MaxResults: 5, NextToken: "n", NameContains: "a" })).toEqual({
+    expect(
+      splitQuery("ListVocabularies", { MaxResults: 5, NextToken: "n", NameContains: "a" })
+    ).toEqual({
       query: { MaxResults: 5, NextToken: "n" },
       body: { NameContains: "a" },
     });
@@ -294,7 +310,7 @@ describe("SDK_ENDPOINTS", () => {
       path: "/#X-Amz-Target=Transcribe.GetVocabulary",
       operationId: "GetVocabulary",
     });
-    expect(() => endpointFor("Missing" as "GetVocabulary")).toThrow(/Unknown operation/);
+    expect(() => endpointFor("Missing")).toThrow(/Unknown operation/);
   });
 });
 
@@ -323,21 +339,29 @@ describe("MCP_TOOLS", () => {
 
   test("input schemas are strict and reject invalid payloads", () => {
     expect(findTool("GetVocabulary")?.inputSchema.safeParse({}).success).toBe(false);
-    expect(findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "v" }).success).toBe(true);
-    expect(findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "v", extra: 1 }).success).toBe(
+    expect(findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "v" }).success).toBe(
+      true
+    );
+    expect(
+      findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "v", extra: 1 }).success
+    ).toBe(false);
+    expect(
+      findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "not valid!" }).success
+    ).toBe(false);
+    expect(findTool("ListVocabularies")?.inputSchema.safeParse({ MaxResults: 0 }).success).toBe(
       false
     );
-    expect(findTool("GetVocabulary")?.inputSchema.safeParse({ VocabularyName: "not valid!" }).success).toBe(
-      false
+    expect(findTool("ListVocabularies")?.inputSchema.safeParse({ MaxResults: 10 }).success).toBe(
+      true
     );
-    expect(findTool("ListVocabularies")?.inputSchema.safeParse({ MaxResults: 0 }).success).toBe(false);
-    expect(findTool("ListVocabularies")?.inputSchema.safeParse({ MaxResults: 10 }).success).toBe(true);
     expect(findTool("MissingTool")).toBeUndefined();
   });
 
   test("handler executes the SDK call through callTool", async () => {
     const { fetch, calls } = mockFetch(() =>
-      json({ TranscriptionJob: { TranscriptionJobName: "job-1", TranscriptionJobStatus: "QUEUED" } })
+      json({
+        TranscriptionJob: { TranscriptionJobName: "job-1", TranscriptionJobStatus: "QUEUED" },
+      })
     );
     const client = new TranscribeClient({ fetch });
 
@@ -382,5 +406,24 @@ describe("MCP_TOOLS", () => {
 
   test("callTool rejects unknown tool names", async () => {
     await expect(callTool("Nope", {})).rejects.toThrow(/Unknown MCP tool/);
+  });
+});
+
+describe("real HTTP transport", () => {
+  let server: MockTranscribeServer | null = null;
+
+  afterEach(() => {
+    server?.stop();
+    server = null;
+  });
+
+  test("talks to a real Bun.serve socket end to end", async () => {
+    server = new MockTranscribeServer().start();
+    server.push({ type: "json", status: 200, body: { Vocabularies: [{ VocabularyName: "v9" }] } });
+    const client = new TranscribeClient({ baseUrl: server.url });
+    const res = await client.listVocabularies({ MaxResults: 3 });
+    expect(res.Vocabularies).toEqual([{ VocabularyName: "v9" }]);
+    expect(server.requests[0]?.target).toBe("Transcribe.ListVocabularies");
+    expect(server.requests[0]?.url.searchParams.get("MaxResults")).toBe("3");
   });
 });
