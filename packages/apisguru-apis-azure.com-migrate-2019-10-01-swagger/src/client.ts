@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-migrate-2019-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one short row of {@link ROWS}; the typed methods,
+ * `SDK_ENDPOINTS` and the request pipeline are all driven by that table, so no
+ * endpoint is written out twice.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,165 +15,67 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Migrate/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Migrate/assessmentProjects",
-    operationId: "Projects_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/assessments",
-    operationId: "Assessments_ListByProject",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups",
-    operationId: "Groups_ListByProject",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}",
-    operationId: "Groups_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}",
-    operationId: "Groups_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}",
-    operationId: "Groups_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments",
-    operationId: "Assessments_ListByGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}",
-    operationId: "Assessments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}",
-    operationId: "Assessments_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}",
-    operationId: "Assessments_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}/assessedMachines",
-    operationId: "AssessedMachines_ListByAssessment",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}/assessedMachines/{assessedMachineName}",
-    operationId: "AssessedMachines_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/assessments/{assessmentName}/downloadUrl",
-    operationId: "Assessments_GetReportDownloadUrl",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/groups/{groupName}/updateMachines",
-    operationId: "Groups_UpdateMachines",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/hypervcollectors",
-    operationId: "HyperVCollectors_ListByProject",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/hypervcollectors/{hyperVCollectorName}",
-    operationId: "HyperVCollectors_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/hypervcollectors/{hyperVCollectorName}",
-    operationId: "HyperVCollectors_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/hypervcollectors/{hyperVCollectorName}",
-    operationId: "HyperVCollectors_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/machines",
-    operationId: "Machines_ListByProject",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/machines/{machineName}",
-    operationId: "Machines_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/vmwarecollectors",
-    operationId: "VMwareCollectors_ListByProject",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/vmwarecollectors/{vmWareCollectorName}",
-    operationId: "VMwareCollectors_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/vmwarecollectors/{vmWareCollectorName}",
-    operationId: "VMwareCollectors_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/vmwarecollectors/{vmWareCollectorName}",
-    operationId: "VMwareCollectors_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects",
-    operationId: "Projects_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}",
-    operationId: "Projects_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}",
-    operationId: "Projects_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}",
-    operationId: "Projects_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}",
-    operationId: "Projects_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/assessmentOptions",
-    operationId: "Project_AssessmentOptionsList",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects/{projectName}/assessmentOptions/{assessmentOptionsName}",
-    operationId: "Project_AssessmentOptions",
-  },
+/** Argument layout of a generated method. */
+const OPTIONS_ONLY = 0;
+const PARAMS_ONLY = 1;
+const PARAMS_AND_BODY = 2;
+
+/** One dispatch row: method, path template, operationId, method name, arity. */
+type Row = readonly [method: string, path: string, operationId: string, name: string, kind: number];
+
+const ROOT = "/subscriptions/{subscriptionId}";
+const PROVIDER = "/providers/Microsoft.Migrate/assessmentProjects";
+const RG = `${ROOT}/resourceGroups/{resourceGroupName}${PROVIDER}`;
+const LRG = `${ROOT}/resourcegroups/{resourceGroupName}${PROVIDER}`;
+const PJ = `${RG}/{projectName}`;
+const LPJ = `${LRG}/{projectName}`;
+const GRP = `${PJ}/groups/{groupName}`;
+const ASM = `${GRP}/assessments/{assessmentName}`;
+const HVC = `${PJ}/hypervcollectors/{hyperVCollectorName}`;
+const VMC = `${PJ}/vmwarecollectors/{vmWareCollectorName}`;
+
+/** 100% of the operations defined in the OpenAPI document, one row each. */
+const ROWS: readonly Row[] = [
+  ["GET", "/providers/Microsoft.Migrate/operations", "Operations_List", "listOperations", OPTIONS_ONLY],
+  ["GET", `${ROOT}${PROVIDER}`, "Projects_ListBySubscription", "listProjectsBySubscription", OPTIONS_ONLY],
+  ["GET", `${PJ}/assessments`, "Assessments_ListByProject", "listAssessmentsByProject", PARAMS_ONLY],
+  ["GET", `${PJ}/groups`, "Groups_ListByProject", "listGroups", PARAMS_ONLY],
+  ["DELETE", GRP, "Groups_Delete", "deleteGroup", PARAMS_ONLY],
+  ["GET", GRP, "Groups_Get", "getGroup", PARAMS_ONLY],
+  ["PUT", GRP, "Groups_Create", "createGroup", PARAMS_AND_BODY],
+  ["GET", `${GRP}/assessments`, "Assessments_ListByGroup", "listAssessmentsByGroup", PARAMS_ONLY],
+  ["DELETE", ASM, "Assessments_Delete", "deleteAssessment", PARAMS_ONLY],
+  ["GET", ASM, "Assessments_Get", "getAssessment", PARAMS_ONLY],
+  ["PUT", ASM, "Assessments_Create", "createAssessment", PARAMS_AND_BODY],
+  ["GET", `${ASM}/assessedMachines`, "AssessedMachines_ListByAssessment", "listAssessedMachines", PARAMS_ONLY],
+  ["GET", `${ASM}/assessedMachines/{assessedMachineName}`, "AssessedMachines_Get", "getAssessedMachine", PARAMS_ONLY],
+  ["POST", `${ASM}/downloadUrl`, "Assessments_GetReportDownloadUrl", "getAssessmentReportDownloadUrl", PARAMS_ONLY],
+  ["POST", `${GRP}/updateMachines`, "Groups_UpdateMachines", "updateGroupMachines", PARAMS_AND_BODY],
+  ["GET", `${PJ}/hypervcollectors`, "HyperVCollectors_ListByProject", "listHyperVCollectors", PARAMS_ONLY],
+  ["DELETE", HVC, "HyperVCollectors_Delete", "deleteHyperVCollector", PARAMS_ONLY],
+  ["GET", HVC, "HyperVCollectors_Get", "getHyperVCollector", PARAMS_ONLY],
+  ["PUT", HVC, "HyperVCollectors_Create", "createHyperVCollector", PARAMS_AND_BODY],
+  ["GET", `${PJ}/machines`, "Machines_ListByProject", "listMachines", PARAMS_ONLY],
+  ["GET", `${PJ}/machines/{machineName}`, "Machines_Get", "getMachine", PARAMS_ONLY],
+  ["GET", `${PJ}/vmwarecollectors`, "VMwareCollectors_ListByProject", "listVMwareCollectors", PARAMS_ONLY],
+  ["DELETE", VMC, "VMwareCollectors_Delete", "deleteVMwareCollector", PARAMS_ONLY],
+  ["GET", VMC, "VMwareCollectors_Get", "getVMwareCollector", PARAMS_ONLY],
+  ["PUT", VMC, "VMwareCollectors_Create", "createVMwareCollector", PARAMS_AND_BODY],
+  ["GET", LRG, "Projects_List", "listProjects", PARAMS_ONLY],
+  ["DELETE", LPJ, "Projects_Delete", "deleteProject", PARAMS_ONLY],
+  ["GET", LPJ, "Projects_Get", "getProject", PARAMS_ONLY],
+  ["PATCH", LPJ, "Projects_Update", "updateProject", PARAMS_AND_BODY],
+  ["PUT", LPJ, "Projects_Create", "createProject", PARAMS_AND_BODY],
+  ["GET", `${LPJ}/assessmentOptions`, "Project_AssessmentOptionsList", "listAssessmentOptions", PARAMS_ONLY],
+  ["GET", `${LPJ}/assessmentOptions/{assessmentOptionsName}`, "Project_AssessmentOptions", "getAssessmentOptions", PARAMS_ONLY],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -621,13 +526,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-10-01";
-const PROJECTS_PATH = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects";
-const PROJECT_PATH = `${PROJECTS_PATH}/{projectName}`;
-const GROUP_PATH = `${PROJECT_PATH}/groups/{groupName}`;
-const ASSESSMENT_PATH = `${GROUP_PATH}/assessments/{assessmentName}`;
-const LOWER_PROJECTS_PATH = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects";
-const LOWER_PROJECT_PATH = `${LOWER_PROJECTS_PATH}/{projectName}`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
 /** Upper bound for any single path parameter before encoding. */
 const MAX_PATH_PARAM_LENGTH = 4_096;
@@ -672,10 +571,9 @@ export function stripUnsafeKeys(value: unknown): unknown {
   const source = value as Record<string, unknown>;
   const target: Record<string, unknown> = {};
   for (const key of Object.keys(source)) {
-    if (isUnsafeKey(key)) {
-      continue;
+    if (!isUnsafeKey(key)) {
+      target[key] = stripUnsafeKeys(source[key]);
     }
-    target[key] = stripUnsafeKeys(source[key]);
   }
   return target;
 }
@@ -701,8 +599,7 @@ function sanitizePathParam(value: PathValue): string {
   } catch {
     decoded = raw;
   }
-  const candidates = [raw, decoded];
-  for (const candidate of candidates) {
+  for (const candidate of [raw, decoded]) {
     const normalized = candidate.replace(/%2e/gi, ".").replace(/%2f/gi, "/").replace(/%5c/gi, "\\");
     if (
       normalized.includes("..") ||
@@ -745,6 +642,9 @@ interface TokenFlight {
 
 /**
  * Typed client for the Azure Migrate V2 API.
+ *
+ * Every operation is reachable both as a named method (`client.getProject`,
+ * `client.listMachines`, ...) and generically through `client.call(operationId)`.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token, subscriptionId });
@@ -814,265 +714,18 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.Migrate/operations` — list supported operations. */
-  listOperations(options: RequestOptions = {}): Promise<OperationResultList> {
-    return this.request<OperationResultList>("GET", "/providers/Microsoft.Migrate/operations", {}, undefined, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Migrate/assessmentProjects` — all projects in the subscription. */
-  listProjectsBySubscription(options: RequestOptions = {}): Promise<ProjectResultList> {
-    return this.request<ProjectResultList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Migrate/assessmentProjects",
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../assessmentProjects/{projectName}/assessments` — assessments created in the project. */
-  listAssessmentsByProject(params: ProjectParams, options: RequestOptions = {}): Promise<AssessmentResultList> {
-    return this.request<AssessmentResultList>("GET", `${PROJECT_PATH}/assessments`, { ...params }, undefined, options);
-  }
-
-  /** `GET .../assessmentProjects/{projectName}/groups` — groups created in the project. */
-  listGroups(params: ProjectParams, options: RequestOptions = {}): Promise<GroupResultList> {
-    return this.request<GroupResultList>("GET", `${PROJECT_PATH}/groups`, { ...params }, undefined, options);
-  }
-
-  /** `DELETE .../groups/{groupName}` — delete a group from the project. */
-  async deleteGroup(params: GroupParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", GROUP_PATH, { ...params }, undefined, options);
-  }
-
-  /** `GET .../groups/{groupName}` — get one group. */
-  getGroup(params: GroupParams, options: RequestOptions = {}): Promise<Group> {
-    return this.request<Group>("GET", GROUP_PATH, { ...params }, undefined, options);
-  }
-
-  /** `PUT .../groups/{groupName}` — create or replace a group. */
-  createGroup(params: GroupParams, body: Group, options: RequestOptions = {}): Promise<Group> {
-    return this.request<Group>("PUT", GROUP_PATH, { ...params }, body, options);
-  }
-
-  /** `GET .../groups/{groupName}/assessments` — assessments created for the group. */
-  listAssessmentsByGroup(params: GroupParams, options: RequestOptions = {}): Promise<AssessmentResultList> {
-    return this.request<AssessmentResultList>(
-      "GET",
-      `${GROUP_PATH}/assessments`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../assessments/{assessmentName}` — delete an assessment. */
-  async deleteAssessment(params: AssessmentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", ASSESSMENT_PATH, { ...params }, undefined, options);
-  }
-
-  /** `GET .../assessments/{assessmentName}` — get one assessment. */
-  getAssessment(params: AssessmentParams, options: RequestOptions = {}): Promise<Assessment> {
-    return this.request<Assessment>("GET", ASSESSMENT_PATH, { ...params }, undefined, options);
-  }
-
-  /** `PUT .../assessments/{assessmentName}` — create or update an assessment. */
-  createAssessment(params: AssessmentParams, body: Assessment, options: RequestOptions = {}): Promise<Assessment> {
-    return this.request<Assessment>("PUT", ASSESSMENT_PATH, { ...params }, body, options);
-  }
-
-  /** `GET .../assessments/{assessmentName}/assessedMachines` — machines evaluated in the assessment. */
-  listAssessedMachines(params: AssessmentParams, options: RequestOptions = {}): Promise<AssessedMachineResultList> {
-    return this.request<AssessedMachineResultList>(
-      "GET",
-      `${ASSESSMENT_PATH}/assessedMachines`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../assessments/{assessmentName}/assessedMachines/{assessedMachineName}` — one assessed machine. */
-  getAssessedMachine(
-    params: AssessmentParams & { readonly assessedMachineName: string },
+  /** Invoke any operation of the document by its `operationId`. */
+  call(
+    operationId: string,
+    params: Record<string, PathValue> = {},
+    body?: unknown,
     options: RequestOptions = {}
-  ): Promise<AssessedMachine> {
-    return this.request<AssessedMachine>(
-      "GET",
-      `${ASSESSMENT_PATH}/assessedMachines/{assessedMachineName}`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../assessments/{assessmentName}/downloadUrl` — report download URL. */
-  getAssessmentReportDownloadUrl(params: AssessmentParams, options: RequestOptions = {}): Promise<DownloadUrl> {
-    return this.request<DownloadUrl>("POST", `${ASSESSMENT_PATH}/downloadUrl`, { ...params }, undefined, options);
-  }
-
-  /** `POST .../groups/{groupName}/updateMachines` — add or remove machines in a group. */
-  updateGroupMachines(params: GroupParams, body: UpdateGroupBody, options: RequestOptions = {}): Promise<Group> {
-    return this.request<Group>("POST", `${GROUP_PATH}/updateMachines`, { ...params }, body, options);
-  }
-
-  /** `GET .../hypervcollectors` — Hyper-V collectors of the project. */
-  listHyperVCollectors(params: ProjectParams, options: RequestOptions = {}): Promise<HyperVCollectorList> {
-    return this.request<HyperVCollectorList>(
-      "GET",
-      `${PROJECT_PATH}/hypervcollectors`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../hypervcollectors/{hyperVCollectorName}` — delete a Hyper-V collector. */
-  async deleteHyperVCollector(params: HyperVCollectorParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../hypervcollectors/{hyperVCollectorName}` — one Hyper-V collector. */
-  getHyperVCollector(params: HyperVCollectorParams, options: RequestOptions = {}): Promise<HyperVCollector> {
-    return this.request<HyperVCollector>(
-      "GET",
-      `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../hypervcollectors/{hyperVCollectorName}` — create or update a Hyper-V collector. */
-  createHyperVCollector(
-    params: HyperVCollectorParams,
-    body: HyperVCollector,
-    options: RequestOptions = {}
-  ): Promise<HyperVCollector> {
-    return this.request<HyperVCollector>(
-      "PUT",
-      `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      { ...params },
-      body,
-      options
-    );
-  }
-
-  /** `GET .../machines` — machines available in the project. */
-  listMachines(params: ProjectParams, options: RequestOptions = {}): Promise<MachineResultList> {
-    return this.request<MachineResultList>("GET", `${PROJECT_PATH}/machines`, { ...params }, undefined, options);
-  }
-
-  /** `GET .../machines/{machineName}` — one machine. */
-  getMachine(
-    params: ProjectParams & { readonly machineName: string },
-    options: RequestOptions = {}
-  ): Promise<Machine> {
-    return this.request<Machine>("GET", `${PROJECT_PATH}/machines/{machineName}`, { ...params }, undefined, options);
-  }
-
-  /** `GET .../vmwarecollectors` — VMware collectors of the project. */
-  listVMwareCollectors(params: ProjectParams, options: RequestOptions = {}): Promise<VMwareCollectorList> {
-    return this.request<VMwareCollectorList>(
-      "GET",
-      `${PROJECT_PATH}/vmwarecollectors`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../vmwarecollectors/{vmWareCollectorName}` — delete a VMware collector. */
-  async deleteVMwareCollector(params: VMwareCollectorParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../vmwarecollectors/{vmWareCollectorName}` — one VMware collector. */
-  getVMwareCollector(params: VMwareCollectorParams, options: RequestOptions = {}): Promise<VMwareCollector> {
-    return this.request<VMwareCollector>(
-      "GET",
-      `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../vmwarecollectors/{vmWareCollectorName}` — create or update a VMware collector. */
-  createVMwareCollector(
-    params: VMwareCollectorParams,
-    body: VMwareCollector,
-    options: RequestOptions = {}
-  ): Promise<VMwareCollector> {
-    return this.request<VMwareCollector>(
-      "PUT",
-      `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      { ...params },
-      body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/.../assessmentProjects` — projects in a resource group. */
-  listProjects(params: { readonly resourceGroupName: string }, options: RequestOptions = {}): Promise<ProjectResultList> {
-    return this.request<ProjectResultList>("GET", LOWER_PROJECTS_PATH, { ...params }, undefined, options);
-  }
-
-  /** `DELETE .../assessmentProjects/{projectName}` — delete a project. */
-  async deleteProject(params: ProjectParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", LOWER_PROJECT_PATH, { ...params }, undefined, options);
-  }
-
-  /** `GET .../assessmentProjects/{projectName}` — one project. */
-  getProject(params: ProjectParams, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("GET", LOWER_PROJECT_PATH, { ...params }, undefined, options);
-  }
-
-  /** `PATCH .../assessmentProjects/{projectName}` — partial project update. */
-  updateProject(params: ProjectParams, body: Project, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("PATCH", LOWER_PROJECT_PATH, { ...params }, body, options);
-  }
-
-  /** `PUT .../assessmentProjects/{projectName}` — create or update a project. */
-  createProject(params: ProjectParams, body: Project, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("PUT", LOWER_PROJECT_PATH, { ...params }, body, options);
-  }
-
-  /** `GET .../assessmentProjects/{projectName}/assessmentOptions` — available assessment options. */
-  listAssessmentOptions(params: ProjectParams, options: RequestOptions = {}): Promise<AssessmentOptionsResultList> {
-    return this.request<AssessmentOptionsResultList>(
-      "GET",
-      `${LOWER_PROJECT_PATH}/assessmentOptions`,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../assessmentOptions/{assessmentOptionsName}` — one assessment options resource. */
-  getAssessmentOptions(
-    params: ProjectParams & { readonly assessmentOptionsName: string },
-    options: RequestOptions = {}
-  ): Promise<AssessmentOptions> {
-    return this.request<AssessmentOptions>(
-      "GET",
-      `${LOWER_PROJECT_PATH}/assessmentOptions/{assessmentOptionsName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  ): Promise<unknown> {
+    const row = ROWS.find((entry) => entry[2] === operationId);
+    if (!row) {
+      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
+    }
+    return this.request(row[0], row[1], params, body, options);
   }
 
   /**
@@ -1145,7 +798,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1179,6 +832,101 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+const CLIENT_PROTO = OrchidClient.prototype as unknown as Record<string, unknown>;
+for (const [, , operationId, name, kind] of ROWS) {
+  CLIENT_PROTO[name] = function generated(this: OrchidClient, a?: unknown, b?: unknown, c?: unknown): Promise<unknown> {
+    const options = (kind === PARAMS_AND_BODY ? c : kind === PARAMS_ONLY ? b : a) as RequestOptions | undefined;
+    return this.call(
+      operationId,
+      (kind === OPTIONS_ONLY ? {} : a) as Record<string, PathValue>,
+      kind === PARAMS_AND_BODY ? b : undefined,
+      options ?? {}
+    );
+  };
+}
+
+/** Typed surface of the generated methods (one per OpenAPI operation). */
+export interface OrchidClient {
+  /** `GET /providers/Microsoft.Migrate/operations` — list supported operations. */
+  listOperations(options?: RequestOptions): Promise<OperationResultList>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Migrate/assessmentProjects` — all projects in the subscription. */
+  listProjectsBySubscription(options?: RequestOptions): Promise<ProjectResultList>;
+  /** `GET .../assessmentProjects/{projectName}/assessments` — assessments created in the project. */
+  listAssessmentsByProject(params: ProjectParams, options?: RequestOptions): Promise<AssessmentResultList>;
+  /** `GET .../assessmentProjects/{projectName}/groups` — groups created in the project. */
+  listGroups(params: ProjectParams, options?: RequestOptions): Promise<GroupResultList>;
+  /** `DELETE .../groups/{groupName}` — delete a group from the project. */
+  deleteGroup(params: GroupParams, options?: RequestOptions): Promise<void>;
+  /** `GET .../groups/{groupName}` — get one group. */
+  getGroup(params: GroupParams, options?: RequestOptions): Promise<Group>;
+  /** `PUT .../groups/{groupName}` — create or replace a group. */
+  createGroup(params: GroupParams, body: Group, options?: RequestOptions): Promise<Group>;
+  /** `GET .../groups/{groupName}/assessments` — assessments created for the group. */
+  listAssessmentsByGroup(params: GroupParams, options?: RequestOptions): Promise<AssessmentResultList>;
+  /** `DELETE .../assessments/{assessmentName}` — delete an assessment. */
+  deleteAssessment(params: AssessmentParams, options?: RequestOptions): Promise<void>;
+  /** `GET .../assessments/{assessmentName}` — get one assessment. */
+  getAssessment(params: AssessmentParams, options?: RequestOptions): Promise<Assessment>;
+  /** `PUT .../assessments/{assessmentName}` — create or update an assessment. */
+  createAssessment(params: AssessmentParams, body: Assessment, options?: RequestOptions): Promise<Assessment>;
+  /** `GET .../assessments/{assessmentName}/assessedMachines` — machines evaluated in the assessment. */
+  listAssessedMachines(params: AssessmentParams, options?: RequestOptions): Promise<AssessedMachineResultList>;
+  /** `GET .../assessments/{assessmentName}/assessedMachines/{assessedMachineName}` — one assessed machine. */
+  getAssessedMachine(
+    params: AssessmentParams & { readonly assessedMachineName: string },
+    options?: RequestOptions
+  ): Promise<AssessedMachine>;
+  /** `POST .../assessments/{assessmentName}/downloadUrl` — report download URL. */
+  getAssessmentReportDownloadUrl(params: AssessmentParams, options?: RequestOptions): Promise<DownloadUrl>;
+  /** `POST .../groups/{groupName}/updateMachines` — add or remove machines in a group. */
+  updateGroupMachines(params: GroupParams, body: UpdateGroupBody, options?: RequestOptions): Promise<Group>;
+  /** `GET .../hypervcollectors` — Hyper-V collectors of the project. */
+  listHyperVCollectors(params: ProjectParams, options?: RequestOptions): Promise<HyperVCollectorList>;
+  /** `DELETE .../hypervcollectors/{hyperVCollectorName}` — delete a Hyper-V collector. */
+  deleteHyperVCollector(params: HyperVCollectorParams, options?: RequestOptions): Promise<void>;
+  /** `GET .../hypervcollectors/{hyperVCollectorName}` — one Hyper-V collector. */
+  getHyperVCollector(params: HyperVCollectorParams, options?: RequestOptions): Promise<HyperVCollector>;
+  /** `PUT .../hypervcollectors/{hyperVCollectorName}` — create or update a Hyper-V collector. */
+  createHyperVCollector(
+    params: HyperVCollectorParams,
+    body: HyperVCollector,
+    options?: RequestOptions
+  ): Promise<HyperVCollector>;
+  /** `GET .../machines` — machines available in the project. */
+  listMachines(params: ProjectParams, options?: RequestOptions): Promise<MachineResultList>;
+  /** `GET .../machines/{machineName}` — one machine. */
+  getMachine(params: ProjectParams & { readonly machineName: string }, options?: RequestOptions): Promise<Machine>;
+  /** `GET .../vmwarecollectors` — VMware collectors of the project. */
+  listVMwareCollectors(params: ProjectParams, options?: RequestOptions): Promise<VMwareCollectorList>;
+  /** `DELETE .../vmwarecollectors/{vmWareCollectorName}` — delete a VMware collector. */
+  deleteVMwareCollector(params: VMwareCollectorParams, options?: RequestOptions): Promise<void>;
+  /** `GET .../vmwarecollectors/{vmWareCollectorName}` — one VMware collector. */
+  getVMwareCollector(params: VMwareCollectorParams, options?: RequestOptions): Promise<VMwareCollector>;
+  /** `PUT .../vmwarecollectors/{vmWareCollectorName}` — create or update a VMware collector. */
+  createVMwareCollector(
+    params: VMwareCollectorParams,
+    body: VMwareCollector,
+    options?: RequestOptions
+  ): Promise<VMwareCollector>;
+  /** `GET .../resourcegroups/{resourceGroupName}/.../assessmentProjects` — projects in a resource group. */
+  listProjects(params: { readonly resourceGroupName: string }, options?: RequestOptions): Promise<ProjectResultList>;
+  /** `DELETE .../assessmentProjects/{projectName}` — delete a project. */
+  deleteProject(params: ProjectParams, options?: RequestOptions): Promise<void>;
+  /** `GET .../assessmentProjects/{projectName}` — one project. */
+  getProject(params: ProjectParams, options?: RequestOptions): Promise<Project>;
+  /** `PATCH .../assessmentProjects/{projectName}` — partial project update. */
+  updateProject(params: ProjectParams, body: Project, options?: RequestOptions): Promise<Project>;
+  /** `PUT .../assessmentProjects/{projectName}` — create or update a project. */
+  createProject(params: ProjectParams, body: Project, options?: RequestOptions): Promise<Project>;
+  /** `GET .../assessmentProjects/{projectName}/assessmentOptions` — available assessment options. */
+  listAssessmentOptions(params: ProjectParams, options?: RequestOptions): Promise<AssessmentOptionsResultList>;
+  /** `GET .../assessmentOptions/{assessmentOptionsName}` — one assessment options resource. */
+  getAssessmentOptions(
+    params: ProjectParams & { readonly assessmentOptionsName: string },
+    options?: RequestOptions
+  ): Promise<AssessmentOptions>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */

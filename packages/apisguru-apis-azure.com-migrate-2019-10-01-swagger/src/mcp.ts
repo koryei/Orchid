@@ -2,29 +2,11 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  SDK_ENDPOINTS,
   redactSecrets,
   stripUnsafeKeys,
-  type Assessment,
-  type AssessmentOptions,
-  type AssessmentOptionsResultList,
-  type AssessmentResultList,
-  type AssessedMachine,
-  type AssessedMachineResultList,
   type ClientOptions,
-  type DownloadUrl,
-  type Group,
-  type GroupResultList,
-  type HyperVCollector,
-  type HyperVCollectorList,
-  type Machine,
-  type MachineResultList,
-  type OperationResultList,
-  type Project,
-  type ProjectResultList,
   type RequestOptions,
-  type UpdateGroupBody,
-  type VMwareCollector,
-  type VMwareCollectorList,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -67,14 +49,8 @@ export const MAX_TOOL_INPUT_CHARS = 1_000_000;
 /** Maximum object nesting accepted from a tool input. */
 export const MAX_TOOL_INPUT_DEPTH = 32;
 
-const PROJECTS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects";
-const PROJECT_PATH = `${PROJECTS_PATH}/{projectName}`;
-const GROUP_PATH = `${PROJECT_PATH}/groups/{groupName}`;
-const ASSESSMENT_PATH = `${GROUP_PATH}/assessments/{assessmentName}`;
-const LOWER_PROJECTS_PATH =
-  "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects";
-const LOWER_PROJECT_PATH = `${LOWER_PROJECTS_PATH}/{projectName}`;
+const name = (max: number, text: string): z.ZodString =>
+  z.string().min(1).max(max).regex(/^[-\w.()]+$/).describe(text);
 
 const subscriptionIdSchema = z
   .string()
@@ -83,61 +59,14 @@ const subscriptionIdSchema = z
   .regex(/^[0-9a-zA-Z._-]+$/)
   .describe("Azure Subscription Id in which project was created");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .regex(/^[-\w.()]+$/)
-  .describe("Name of the Azure Resource Group that project is part of");
-
-const projectNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Name of the Azure Migrate project");
-
-const groupNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Unique name of a group within a project");
-
-const assessmentNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Unique name of an assessment within a project");
-
-const collectorNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Unique name of a collector within a project");
-
-const machineNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Unique name of a machine in the private datacenter");
-
-const assessedMachineNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Unique name of an assessed machine evaluated as part of an assessment");
-
-const assessmentOptionsNameSchema = z
-  .string()
-  .min(1)
-  .max(260)
-  .regex(/^[-\w.()]+$/)
-  .describe("Name of the assessment options; the only accepted name is default");
+const resourceGroupNameSchema = name(90, "Name of the Azure Resource Group that project is part of");
+const projectNameSchema = name(260, "Name of the Azure Migrate project");
+const groupNameSchema = name(260, "Unique name of a group within a project");
+const assessmentNameSchema = name(260, "Unique name of an assessment within a project");
+const collectorNameSchema = name(260, "Unique name of a collector within a project");
+const machineNameSchema = name(260, "Unique name of a machine in the private datacenter");
+const assessedMachineNameSchema = name(260, "Unique name of an assessed machine evaluated as part of an assessment");
+const assessmentOptionsNameSchema = name(260, "Name of the assessment options; the only accepted name is default");
 
 const apiVersionSchema = z
   .string()
@@ -155,103 +84,19 @@ const acceptLanguageSchema = z
   .optional()
   .describe("Standard request header used by the service to respond in the appropriate language");
 
-const subscriptionScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const resourceGroupScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const projectScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const groupScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    groupName: groupNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const assessmentScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    groupName: groupNameSchema,
-    assessmentName: assessmentNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const hyperVCollectorScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    hyperVCollectorName: collectorNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const vmWareCollectorScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    vmWareCollectorName: collectorNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const machineScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    machineName: machineNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
-
-const assessedMachineScope = assessmentScope
-  .extend({ assessedMachineName: assessedMachineNameSchema })
-  .strict();
-
-const assessmentOptionsScope = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    projectName: projectNameSchema,
-    assessmentOptionsName: assessmentOptionsNameSchema,
-    apiVersion: apiVersionSchema,
-    acceptLanguage: acceptLanguageSchema,
-  })
-  .strict();
+/** Path parameter -> Zod schema, so tool input schemas are generated per row. */
+const PATH_PARAMS: Readonly<Record<string, z.ZodTypeAny>> = {
+  subscriptionId: subscriptionIdSchema,
+  resourceGroupName: resourceGroupNameSchema,
+  projectName: projectNameSchema,
+  groupName: groupNameSchema,
+  assessmentName: assessmentNameSchema,
+  hyperVCollectorName: collectorNameSchema,
+  vmWareCollectorName: collectorNameSchema,
+  machineName: machineNameSchema,
+  assessedMachineName: assessedMachineNameSchema,
+  assessmentOptionsName: assessmentOptionsNameSchema,
+};
 
 const vmUptimeSchema = z
   .object({
@@ -288,17 +133,16 @@ const assessmentBodySchema = z
   })
   .strict();
 
-const groupPropertiesSchema = z
-  .object({
-    assessments: z.array(z.string().max(1_024)).max(512).optional(),
-    machineCount: z.number().optional(),
-  })
-  .strict();
-
 const groupBodySchema = z
   .object({
     eTag: z.string().max(1_024).optional(),
-    properties: groupPropertiesSchema.optional(),
+    properties: z
+      .object({
+        assessments: z.array(z.string().max(1_024)).max(512).optional(),
+        machineCount: z.number().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -363,6 +207,134 @@ const collectorBodySchema = z
   })
   .strict();
 
+/** One MCP tool row: snake_case tool name, description, body schema, body field. */
+type ToolRow = readonly [tool: string, description: string, body: z.ZodTypeAny | null, bodyField: string];
+
+const TOOL_ROWS: Readonly<Record<string, ToolRow>> = {
+  Operations_List: [
+    "operations_list",
+    "Get a list of REST APIs supported by the Microsoft.Migrate provider.",
+    null,
+    "",
+  ],
+  Projects_ListBySubscription: [
+    "projects_list_by_subscription",
+    "Get all the assessment projects in the subscription.",
+    null,
+    "",
+  ],
+  Assessments_ListByProject: ["assessments_list_by_project", "Get all assessments created in the project.", null, ""],
+  Groups_ListByProject: ["groups_list_by_project", "Get all groups created in the project.", null, ""],
+  Groups_Delete: ["groups_delete", "Delete the group from the project; machines remain in the project.", null, ""],
+  Groups_Get: ["groups_get", "Get information related to a specific group in the project.", null, ""],
+  Groups_Create: [
+    "groups_create",
+    "Create a new group, or update an existing group, with the specified settings.",
+    groupBodySchema,
+    "group",
+  ],
+  Assessments_ListByGroup: [
+    "assessments_list_by_group",
+    "Get all assessments created for the specified group.",
+    null,
+    "",
+  ],
+  Assessments_Delete: [
+    "assessments_delete",
+    "Delete an assessment from the project; machines remain in the assessment.",
+    null,
+    "",
+  ],
+  Assessments_Get: ["assessments_get", "Get an existing assessment with the specified name.", null, ""],
+  Assessments_Create: [
+    "assessments_create",
+    "Create a new assessment or update an existing assessment with the given settings.",
+    assessmentBodySchema,
+    "assessment",
+  ],
+  AssessedMachines_ListByAssessment: [
+    "assessed_machines_list_by_assessment",
+    "Get the list of machines assessed as part of the specified assessment.",
+    null,
+    "",
+  ],
+  AssessedMachines_Get: [
+    "assessed_machines_get",
+    "Get an assessed machine with its size and cost estimate from the specified assessment.",
+    null,
+    "",
+  ],
+  Assessments_GetReportDownloadUrl: [
+    "assessments_get_report_download_url",
+    "Get the URL for downloading the assessment in a report format.",
+    null,
+    "",
+  ],
+  Groups_UpdateMachines: [
+    "groups_update_machines",
+    "Update machines in a group by adding or removing machines.",
+    updateGroupBodySchema,
+    "updateGroupBody",
+  ],
+  HyperVCollectors_ListByProject: ["hyper_v_collectors_list_by_project", "Get a list of Hyper-V collectors.", null, ""],
+  HyperVCollectors_Delete: ["hyper_v_collectors_delete", "Delete a Hyper-V collector from the project.", null, ""],
+  HyperVCollectors_Get: ["hyper_v_collectors_get", "Get a Hyper-V collector.", null, ""],
+  HyperVCollectors_Create: [
+    "hyper_v_collectors_create",
+    "Create or update a Hyper-V collector.",
+    collectorBodySchema,
+    "collector",
+  ],
+  Machines_ListByProject: [
+    "machines_list_by_project",
+    "Get data of all the machines available in the project.",
+    null,
+    "",
+  ],
+  Machines_Get: ["machines_get", "Get the machine with the specified name.", null, ""],
+  VMwareCollectors_ListByProject: ["vmware_collectors_list_by_project", "Get a list of VMware collectors.", null, ""],
+  VMwareCollectors_Delete: ["vmware_collectors_delete", "Delete a VMware collector from the project.", null, ""],
+  VMwareCollectors_Get: ["vmware_collectors_get", "Get a VMware collector.", null, ""],
+  VMwareCollectors_Create: [
+    "vmware_collectors_create",
+    "Create or update a VMware collector.",
+    collectorBodySchema,
+    "collector",
+  ],
+  Projects_List: ["projects_list", "Get all the projects in the resource group.", null, ""],
+  Projects_Delete: [
+    "projects_delete",
+    "Delete the project; deleting a non-existent project is a no-operation.",
+    null,
+    "",
+  ],
+  Projects_Get: ["projects_get", "Get the project with the specified name.", null, ""],
+  Projects_Update: [
+    "projects_update",
+    "Update a project with the specified name, supporting partial updates.",
+    projectBodySchema,
+    "project",
+  ],
+  Projects_Create: [
+    "projects_create",
+    "Create a project with the specified name; updates it when it already exists.",
+    projectBodySchema,
+    "project",
+  ],
+  Project_AssessmentOptionsList: [
+    "project_assessment_options_list",
+    "Gets the list of all available options for the properties of an assessment on a project.",
+    null,
+    "",
+  ],
+  Project_AssessmentOptions: [
+    "project_assessment_options",
+    "Get all available options for the properties of an assessment on a project.",
+    null,
+    "",
+  ],
+};
+
 function requestOptions(input: { apiVersion?: string; acceptLanguage?: string }): RequestOptions {
   return { apiVersion: input.apiVersion, acceptLanguage: input.acceptLanguage };
 }
@@ -419,14 +391,10 @@ function sanitizeInput(input: unknown): unknown {
   return cleaned;
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
+async function run(schema: z.ZodTypeAny, input: unknown, execute: (parsed: Record<string, unknown>) => Promise<unknown>): Promise<McpToolResult> {
+  let parsed: Record<string, unknown>;
   try {
-    parsed = schema.parse(sanitizeInput(input));
+    parsed = schema.parse(sanitizeInput(input)) as Record<string, unknown>;
   } catch (error) {
     return errorResult(error);
   }
@@ -437,539 +405,53 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-interface ToolConfig<Schema extends z.ZodTypeAny, Out> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly inputSchema: Schema;
-  readonly execute: (parsed: z.infer<Schema>) => Promise<Out>;
+/** Collect every `{name}` placeholder of a path template, in order. */
+function pathParamNames(path: string): readonly string[] {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
 }
 
-function defineTool<Schema extends z.ZodTypeAny, Out>(config: ToolConfig<Schema, Out>): McpTool<Schema> {
-  return {
-    name: config.name,
-    description: config.description,
-    method: config.method,
-    path: config.path,
-    operationId: config.operationId,
-    inputSchema: config.inputSchema,
-    handler: (input) => run(config.inputSchema, input, config.execute),
-  };
+/** Build a strict Zod object schema from a row's path parameters and body. */
+function scopeSchema(path: string, body: z.ZodTypeAny | null, bodyField: string): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const param of pathParamNames(path)) {
+    shape[param] = PATH_PARAMS[param] ?? z.string().min(1).max(260);
+  }
+  shape.apiVersion = apiVersionSchema;
+  shape.acceptLanguage = acceptLanguageSchema;
+  if (body) {
+    shape[bodyField] = body;
+  }
+  return z.object(shape).strict();
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    defineTool({
-      name: "operations_list",
-      description: "Get a list of REST APIs supported by the Microsoft.Migrate provider.",
-      method: "GET",
-      path: "/providers/Microsoft.Migrate/operations",
-      operationId: "Operations_List",
-      inputSchema: z.object({ apiVersion: apiVersionSchema, acceptLanguage: acceptLanguageSchema }).strict(),
-      execute: (parsed): Promise<OperationResultList> => client.listOperations(requestOptions(parsed)),
-    }),
-    defineTool({
-      name: "projects_list_by_subscription",
-      description: "Get all the assessment projects in the subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Migrate/assessmentProjects",
-      operationId: "Projects_ListBySubscription",
-      inputSchema: subscriptionScope,
-      execute: (parsed): Promise<ProjectResultList> => client.listProjectsBySubscription(requestOptions(parsed)),
-    }),
-    defineTool({
-      name: "assessments_list_by_project",
-      description: "Get all assessments created in the project.",
-      method: "GET",
-      path: `${PROJECT_PATH}/assessments`,
-      operationId: "Assessments_ListByProject",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<AssessmentResultList> =>
-        client.listAssessmentsByProject(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "groups_list_by_project",
-      description: "Get all groups created in the project.",
-      method: "GET",
-      path: `${PROJECT_PATH}/groups`,
-      operationId: "Groups_ListByProject",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<GroupResultList> =>
-        client.listGroups(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "groups_delete",
-      description: "Delete the group from the project; machines remain in the project.",
-      method: "DELETE",
-      path: GROUP_PATH,
-      operationId: "Groups_Delete",
-      inputSchema: groupScope,
-      execute: async (parsed): Promise<null> => {
-        await client.deleteGroup(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-          },
-          requestOptions(parsed)
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "groups_get",
-      description: "Get information related to a specific group in the project.",
-      method: "GET",
-      path: GROUP_PATH,
-      operationId: "Groups_Get",
-      inputSchema: groupScope,
-      execute: (parsed): Promise<Group> =>
-        client.getGroup(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "groups_create",
-      description: "Create a new group, or update an existing group, with the specified settings.",
-      method: "PUT",
-      path: GROUP_PATH,
-      operationId: "Groups_Create",
-      inputSchema: groupScope.extend({ group: groupBodySchema }).strict(),
-      execute: (parsed): Promise<Group> =>
-        client.createGroup(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-          },
-          parsed.group,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessments_list_by_group",
-      description: "Get all assessments created for the specified group.",
-      method: "GET",
-      path: `${GROUP_PATH}/assessments`,
-      operationId: "Assessments_ListByGroup",
-      inputSchema: groupScope,
-      execute: (parsed): Promise<AssessmentResultList> =>
-        client.listAssessmentsByGroup(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessments_delete",
-      description: "Delete an assessment from the project; machines remain in the assessment.",
-      method: "DELETE",
-      path: ASSESSMENT_PATH,
-      operationId: "Assessments_Delete",
-      inputSchema: assessmentScope,
-      execute: async (parsed): Promise<null> => {
-        await client.deleteAssessment(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-          },
-          requestOptions(parsed)
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "assessments_get",
-      description: "Get an existing assessment with the specified name.",
-      method: "GET",
-      path: ASSESSMENT_PATH,
-      operationId: "Assessments_Get",
-      inputSchema: assessmentScope,
-      execute: (parsed): Promise<Assessment> =>
-        client.getAssessment(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessments_create",
-      description: "Create a new assessment or update an existing assessment with the given settings.",
-      method: "PUT",
-      path: ASSESSMENT_PATH,
-      operationId: "Assessments_Create",
-      inputSchema: assessmentScope.extend({ assessment: assessmentBodySchema }).strict(),
-      execute: (parsed): Promise<Assessment> =>
-        client.createAssessment(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-          },
-          parsed.assessment,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessed_machines_list_by_assessment",
-      description: "Get the list of machines assessed as part of the specified assessment.",
-      method: "GET",
-      path: `${ASSESSMENT_PATH}/assessedMachines`,
-      operationId: "AssessedMachines_ListByAssessment",
-      inputSchema: assessmentScope,
-      execute: (parsed): Promise<AssessedMachineResultList> =>
-        client.listAssessedMachines(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessed_machines_get",
-      description: "Get an assessed machine with its size and cost estimate from the specified assessment.",
-      method: "GET",
-      path: `${ASSESSMENT_PATH}/assessedMachines/{assessedMachineName}`,
-      operationId: "AssessedMachines_Get",
-      inputSchema: assessedMachineScope,
-      execute: (parsed): Promise<AssessedMachine> =>
-        client.getAssessedMachine(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-            assessedMachineName: parsed.assessedMachineName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "assessments_get_report_download_url",
-      description: "Get the URL for downloading the assessment in a report format.",
-      method: "POST",
-      path: `${ASSESSMENT_PATH}/downloadUrl`,
-      operationId: "Assessments_GetReportDownloadUrl",
-      inputSchema: assessmentScope,
-      execute: (parsed): Promise<DownloadUrl> =>
-        client.getAssessmentReportDownloadUrl(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-            assessmentName: parsed.assessmentName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "groups_update_machines",
-      description: "Update machines in a group by adding or removing machines.",
-      method: "POST",
-      path: `${GROUP_PATH}/updateMachines`,
-      operationId: "Groups_UpdateMachines",
-      inputSchema: groupScope.extend({ updateGroupBody: updateGroupBodySchema }).strict(),
-      execute: (parsed): Promise<Group> => {
-        const body: UpdateGroupBody = parsed.updateGroupBody;
-        return client.updateGroupMachines(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            groupName: parsed.groupName,
-          },
-          body,
-          requestOptions(parsed)
-        );
-      },
-    }),
-    defineTool({
-      name: "hyper_v_collectors_list_by_project",
-      description: "Get a list of Hyper-V collectors.",
-      method: "GET",
-      path: `${PROJECT_PATH}/hypervcollectors`,
-      operationId: "HyperVCollectors_ListByProject",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<HyperVCollectorList> =>
-        client.listHyperVCollectors(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "hyper_v_collectors_delete",
-      description: "Delete a Hyper-V collector from the project.",
-      method: "DELETE",
-      path: `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      operationId: "HyperVCollectors_Delete",
-      inputSchema: hyperVCollectorScope,
-      execute: async (parsed): Promise<null> => {
-        await client.deleteHyperVCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            hyperVCollectorName: parsed.hyperVCollectorName,
-          },
-          requestOptions(parsed)
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "hyper_v_collectors_get",
-      description: "Get a Hyper-V collector.",
-      method: "GET",
-      path: `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      operationId: "HyperVCollectors_Get",
-      inputSchema: hyperVCollectorScope,
-      execute: (parsed): Promise<HyperVCollector> =>
-        client.getHyperVCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            hyperVCollectorName: parsed.hyperVCollectorName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "hyper_v_collectors_create",
-      description: "Create or update a Hyper-V collector.",
-      method: "PUT",
-      path: `${PROJECT_PATH}/hypervcollectors/{hyperVCollectorName}`,
-      operationId: "HyperVCollectors_Create",
-      inputSchema: hyperVCollectorScope.extend({ collector: collectorBodySchema }).strict(),
-      execute: (parsed): Promise<HyperVCollector> =>
-        client.createHyperVCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            hyperVCollectorName: parsed.hyperVCollectorName,
-          },
-          parsed.collector,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "machines_list_by_project",
-      description: "Get data of all the machines available in the project.",
-      method: "GET",
-      path: `${PROJECT_PATH}/machines`,
-      operationId: "Machines_ListByProject",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<MachineResultList> =>
-        client.listMachines(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "machines_get",
-      description: "Get the machine with the specified name.",
-      method: "GET",
-      path: `${PROJECT_PATH}/machines/{machineName}`,
-      operationId: "Machines_Get",
-      inputSchema: machineScope,
-      execute: (parsed): Promise<Machine> =>
-        client.getMachine(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            machineName: parsed.machineName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "vmware_collectors_list_by_project",
-      description: "Get a list of VMware collectors.",
-      method: "GET",
-      path: `${PROJECT_PATH}/vmwarecollectors`,
-      operationId: "VMwareCollectors_ListByProject",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<VMwareCollectorList> =>
-        client.listVMwareCollectors(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "vmware_collectors_delete",
-      description: "Delete a VMware collector from the project.",
-      method: "DELETE",
-      path: `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      operationId: "VMwareCollectors_Delete",
-      inputSchema: vmWareCollectorScope,
-      execute: async (parsed): Promise<null> => {
-        await client.deleteVMwareCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            vmWareCollectorName: parsed.vmWareCollectorName,
-          },
-          requestOptions(parsed)
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "vmware_collectors_get",
-      description: "Get a VMware collector.",
-      method: "GET",
-      path: `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      operationId: "VMwareCollectors_Get",
-      inputSchema: vmWareCollectorScope,
-      execute: (parsed): Promise<VMwareCollector> =>
-        client.getVMwareCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            vmWareCollectorName: parsed.vmWareCollectorName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "vmware_collectors_create",
-      description: "Create or update a VMware collector.",
-      method: "PUT",
-      path: `${PROJECT_PATH}/vmwarecollectors/{vmWareCollectorName}`,
-      operationId: "VMwareCollectors_Create",
-      inputSchema: vmWareCollectorScope.extend({ collector: collectorBodySchema }).strict(),
-      execute: (parsed): Promise<VMwareCollector> =>
-        client.createVMwareCollector(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            vmWareCollectorName: parsed.vmWareCollectorName,
-          },
-          parsed.collector,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "projects_list",
-      description: "Get all the projects in the resource group.",
-      method: "GET",
-      path: LOWER_PROJECTS_PATH,
-      operationId: "Projects_List",
-      inputSchema: resourceGroupScope,
-      execute: (parsed): Promise<ProjectResultList> =>
-        client.listProjects({ resourceGroupName: parsed.resourceGroupName }, requestOptions(parsed)),
-    }),
-    defineTool({
-      name: "projects_delete",
-      description: "Delete the project; deleting a non-existent project is a no-operation.",
-      method: "DELETE",
-      path: LOWER_PROJECT_PATH,
-      operationId: "Projects_Delete",
-      inputSchema: projectScope,
-      execute: async (parsed): Promise<null> => {
-        await client.deleteProject(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        );
-        return null;
-      },
-    }),
-    defineTool({
-      name: "projects_get",
-      description: "Get the project with the specified name.",
-      method: "GET",
-      path: LOWER_PROJECT_PATH,
-      operationId: "Projects_Get",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<Project> =>
-        client.getProject(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "projects_update",
-      description: "Update a project with the specified name, supporting partial updates.",
-      method: "PATCH",
-      path: LOWER_PROJECT_PATH,
-      operationId: "Projects_Update",
-      inputSchema: projectScope.extend({ project: projectBodySchema }).strict(),
-      execute: (parsed): Promise<Project> =>
-        client.updateProject(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          parsed.project,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "projects_create",
-      description: "Create a project with the specified name; updates it when it already exists.",
-      method: "PUT",
-      path: LOWER_PROJECT_PATH,
-      operationId: "Projects_Create",
-      inputSchema: projectScope.extend({ project: projectBodySchema }).strict(),
-      execute: (parsed): Promise<Project> =>
-        client.createProject(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          parsed.project,
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "project_assessment_options_list",
-      description: "Gets the list of all available options for the properties of an assessment on a project.",
-      method: "GET",
-      path: `${LOWER_PROJECT_PATH}/assessmentOptions`,
-      operationId: "Project_AssessmentOptionsList",
-      inputSchema: projectScope,
-      execute: (parsed): Promise<AssessmentOptionsResultList> =>
-        client.listAssessmentOptions(
-          { resourceGroupName: parsed.resourceGroupName, projectName: parsed.projectName },
-          requestOptions(parsed)
-        ),
-    }),
-    defineTool({
-      name: "project_assessment_options",
-      description: "Get all available options for the properties of an assessment on a project.",
-      method: "GET",
-      path: `${LOWER_PROJECT_PATH}/assessmentOptions/{assessmentOptionsName}`,
-      operationId: "Project_AssessmentOptions",
-      inputSchema: assessmentOptionsScope,
-      execute: (parsed): Promise<AssessmentOptions> =>
-        client.getAssessmentOptions(
-          {
-            resourceGroupName: parsed.resourceGroupName,
-            projectName: parsed.projectName,
-            assessmentOptionsName: parsed.assessmentOptionsName,
-          },
-          requestOptions(parsed)
-        ),
-    }),
-  ];
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const [toolName, description, body, bodyField] = TOOL_ROWS[endpoint.operationId] ?? [
+      endpoint.operationId.toLowerCase(),
+      endpoint.operationId,
+      null,
+      "",
+    ];
+    const inputSchema = scopeSchema(endpoint.path, body, bodyField);
+    return {
+      name: toolName,
+      description,
+      method: endpoint.method,
+      path: endpoint.path,
+      operationId: endpoint.operationId,
+      inputSchema,
+      handler: (input: unknown): Promise<McpToolResult> =>
+        run(inputSchema, input, (parsed) => {
+          const params: Record<string, string> = {};
+          for (const param of pathParamNames(endpoint.path)) {
+            params[param] = String(parsed[param] ?? "");
+          }
+          const options = requestOptions(parsed as { apiVersion?: string; acceptLanguage?: string });
+          return client.call(endpoint.operationId, params, bodyField ? parsed[bodyField] : undefined, options);
+        }),
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
