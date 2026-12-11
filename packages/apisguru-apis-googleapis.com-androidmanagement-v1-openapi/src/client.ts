@@ -910,10 +910,16 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (config.signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       config.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (config.signal?.aborted) {
+        controller.abort();
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
