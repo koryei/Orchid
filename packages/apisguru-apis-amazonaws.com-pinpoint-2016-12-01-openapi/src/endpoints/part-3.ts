@@ -1,0 +1,42 @@
+import type { EndpointRow } from "./rows";
+
+/** Operations from the last part of the Pinpoint OpenAPI document. */
+export const PART_3: readonly EndpointRow[] = [
+  ["GET", "/v1/apps/{application-id}/channels", "GetChannels"],
+  ["GET", "/v1/apps/{application-id}/jobs/export/{job-id}", "GetExportJob"],
+  ["GET", "/v1/apps/{application-id}/jobs/import/{job-id}", "GetImportJob"],
+  ["GET", "/v1/apps/{application-id}/endpoints/{endpoint-id}/inappmessages", "GetInAppMessages"],
+  ["GET", "/v1/apps/{application-id}/journeys/{journey-id}/kpis/daterange/{kpi-name}", "GetJourneyDateRangeKpi"],
+  [
+    "GET",
+    "/v1/apps/{application-id}/journeys/{journey-id}/activities/{journey-activity-id}/execution-metrics",
+    "GetJourneyExecutionActivityMetrics",
+  ],
+  ["GET", "/v1/apps/{application-id}/journeys/{journey-id}/execution-metrics", "GetJourneyExecutionMetrics"],
+  [
+    "GET",
+    "/v1/apps/{application-id}/journeys/{journey-id}/runs/{run-id}/activities/{journey-activity-id}/execution-metrics",
+    "GetJourneyRunExecutionActivityMetrics",
+  ],
+  ["GET", "/v1/apps/{application-id}/journeys/{journey-id}/runs/{run-id}/execution-metrics", "GetJourneyRunExecutionMetrics"],
+  ["GET", "/v1/apps/{application-id}/journeys/{journey-id}/runs", "GetJourneyRuns"],
+  ["GET", "/v1/apps/{application-id}/segments/{segment-id}/jobs/export", "GetSegmentExportJobs"],
+  ["GET", "/v1/apps/{application-id}/segments/{segment-id}/jobs/import", "GetSegmentImportJobs"],
+  ["GET", "/v1/apps/{application-id}/segments/{segment-id}/versions/{version}", "GetSegmentVersion"],
+  ["GET", "/v1/apps/{application-id}/segments/{segment-id}/versions", "GetSegmentVersions"],
+  ["GET", "/v1/tags/{resource-arn}", "ListTagsForResource"],
+  ["POST", "/v1/tags/{resource-arn}", "TagResource"],
+  ["GET", "/v1/templates/{template-name}/{template-type}/versions", "ListTemplateVersions"],
+  ["GET", "/v1/templates", "ListTemplates"],
+  ["POST", "/v1/phone/number/validate", "PhoneNumberValidate"],
+  ["POST", "/v1/apps/{application-id}/events", "PutEvents"],
+  ["PUT", "/v1/apps/{application-id}/attributes/{attribute-type}", "RemoveAttributes"],
+  ["POST", "/v1/apps/{application-id}/messages", "SendMessages"],
+  ["POST", "/v1/apps/{application-id}/otp", "SendOTPMessage"],
+  ["POST", "/v1/apps/{application-id}/users-messages", "SendUsersMessages"],
+  ["DELETE", "/v1/tags/{resource-arn}#tagKeys", "UntagResource"],
+  ["PUT", "/v1/apps/{application-id}/endpoints", "UpdateEndpointsBatch"],
+  ["PUT", "/v1/apps/{application-id}/journeys/{journey-id}/state", "UpdateJourneyState"],
+  ["PUT", "/v1/templates/{template-name}/{template-type}/active-version", "UpdateTemplateActiveVersion"],
+  ["POST", "/v1/apps/{application-id}/verify-otp", "VerifyOTPMessage"],
+];
