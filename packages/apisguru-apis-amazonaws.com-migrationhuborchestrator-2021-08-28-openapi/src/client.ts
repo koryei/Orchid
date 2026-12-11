@@ -808,6 +808,9 @@ export class MigrationHubOrchestratorClient {
       const onAbort = (): void => {
         controller.abort();
       };
+      if (external?.aborted === true) {
+        controller.abort();
+      }
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
