@@ -7,9 +7,9 @@
  * prototype pollution, CRLF/header injection, oversized payloads, and
  * concurrent OAuth refresh races.
  *
- * Every operation is one row of a compact route table. The typed methods are
- * generated from that table in the constructor, so no endpoint is written out
- * twice and the minified bundle stays far below 5 KB gzipped.
+ * Every operation is one row of a compact route table, and the typed methods
+ * are generated from that table in the constructor, so no endpoint is written
+ * out twice and the minified bundle stays small.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -19,7 +19,7 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Compact route table: one row per OpenAPI operation (43 operations). */
+/** Compact route table: one row per OpenAPI operation. */
 const ROWS = [
   ["GET", "/v1/products", "listProducts"],
   ["GET", "/v1/{parent}/skus", "listSkus"],
@@ -139,8 +139,8 @@ export type OperationMethod = (params?: CommonParams, options?: RequestOptions) 
 
 /**
  * Typed operation methods generated from the route table at construction
- * time. The declarations below are type-only: they are erased from the bundle
- * and each one is backed by a single table-driven closure.
+ * time. These declarations are type-only: they are erased from the bundle and
+ * each one is backed by a single table-driven closure.
  */
 export interface CloudChannelClient {
   listProducts: OperationMethod;
@@ -189,25 +189,31 @@ export interface CloudChannelClient {
 }
 
 const BASE = "https://cloudchannel.googleapis.com";
-const RETRYABLE = new Set<number>([429, 502, 503, 504]);
-const METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
-const POLLUTED = new Set<string>(["__proto__", "constructor", "prototype"]);
-const COMMON: Readonly<Record<string, string>> = {
+const VERB = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const COMMON: Record<string, string> = {
   dollarXgafv: "$.xgafv",
   accessToken: "access_token",
   oauthToken: "oauth_token",
   uploadProtocol: "upload_protocol",
 };
-const RESERVED = new Set<string>(["pathParams", "body", ...Object.keys(COMMON)]);
 
 /** Maximum accepted JSON nesting depth for request bodies (stack-safe). */
 export const MAX_BODY_DEPTH = 32;
 /** Maximum accepted characters of a serialized request body. */
 export const MAX_BODY_BYTES = 1_048_576;
-/** Maximum accepted length of any single path parameter value. */
-export const MAX_PATH_PARAM_LENGTH = 1024;
-/** Maximum accepted length of any single query parameter value. */
-export const MAX_QUERY_VALUE_LENGTH = 8192;
+const MAX_PATH_PARAM_LENGTH = 1024;
+const MAX_QUERY_VALUE_LENGTH = 8192;
+
+/** Retryable upstream status codes (rate limiting and transient outages). */
+function retryable(status: number): boolean {
+  return status === 429 || (status > 501 && status < 505);
+}
+
+/** Prototype-pollution keys rejected in bodies, path parameters and queries. */
+function polluted(key: string): boolean {
+  return key === "__proto__" || key === "constructor" || key === "prototype";
+}
 
 /** Path placeholders of a template, for example `["parent"]` for `/v1/{parent}/skus`. */
 function placeholders(path: string): string[] {
@@ -230,28 +236,27 @@ function toArgs(path: string, params: Record<string, unknown>): CallArgs {
 
 /** Decode every layer of percent-encoding so `%2e%2e` cannot hide a traversal. */
 function fullyDecode(value: string): string {
-  let current = value;
   for (let round = 0; round < 5; round += 1) {
     let next: string;
     try {
-      next = decodeURIComponent(current);
+      next = decodeURIComponent(value);
     } catch {
-      return current;
+      return value;
     }
-    if (next === current) {
-      return current;
+    if (next === value) {
+      break;
     }
-    current = next;
+    value = next;
   }
-  return current;
+  return value;
 }
 
 /** Enforce a hard length cap and reject control characters. */
 function safeText(value: string, label: string, max: number): string {
   if (value.length > max) {
-    throw new Error(`${label} exceeds the maximum length of ${max} characters`);
+    throw new Error(`${label} exceeds ${max} characters`);
   }
-  if (/[\u0000-\u001f\u007f]/.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error(`${label} contains control characters`);
   }
   return value;
@@ -272,37 +277,16 @@ function pathParam(value: string | number | boolean, name: string): string {
     throw new Error(`Empty path parameter: ${name}`);
   }
   safeText(raw, `Path parameter ${name}`, MAX_PATH_PARAM_LENGTH);
-  const decoded = fullyDecode(raw);
-  if (
-    decoded.includes("..") ||
-    raw.includes("..") ||
-    decoded.includes("\\") ||
-    raw.includes("\\") ||
-    decoded.includes("?") ||
-    decoded.includes("#") ||
-    /[%\/]2e|%2f|%5c/i.test(raw)
-  ) {
+  if (/\.\.|\\|[?#]|%2e|%2f|%5c/i.test(raw) || /\.\.|\\|[\r\n]/.test(fullyDecode(raw))) {
     throw new Error(`Unsafe path parameter ${name}: ${raw}`);
   }
-  if (/[\r\n]/.test(decoded)) {
-    throw new Error(`Invalid CRLF sequence in path parameter ${name}`);
-  }
-  return raw
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+  return raw.split("/").map(encodeURIComponent).join("/");
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-/** True when the caller signal is already aborted (narrowing-free helper). */
-function callerAborted(options: RequestOptions): boolean {
-  const signal: AbortSignal | undefined = options.signal;
-  return signal !== undefined && signal.aborted;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -328,39 +312,32 @@ function isQueryValue(value: unknown): value is Exclude<QueryValue, null | undef
 }
 
 function queryText(value: Exclude<QueryValue, null | undefined>): string {
-  if (Array.isArray(value)) {
-    return value.map(String).join(",");
-  }
-  return String(value);
+  return Array.isArray(value) ? value.map(String).join(",") : String(value);
 }
 
-/** Single stack-safe walk: reject prototype pollution and cap nesting depth. */
-function inspect(body: unknown): void {
-  const stack: { node: unknown; depth: number }[] = [{ node: body, depth: 1 }];
-  while (stack.length > 0) {
-    const entry = stack.pop();
-    if (!entry) {
-      continue;
+/**
+ * Walk a request body once, rejecting prototype-pollution keys and capping
+ * nesting depth. The depth guard bounds recursion, so hostile input cannot
+ * exhaust the stack.
+ */
+function inspect(node: unknown, depth = 1): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error(`Request body exceeds the maximum nesting depth of ${MAX_BODY_DEPTH}`);
+  }
+  if (node === null || typeof node !== "object") {
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      inspect(child, depth + 1);
     }
-    if (entry.depth > MAX_BODY_DEPTH) {
-      throw new Error(`Request body exceeds the maximum nesting depth of ${MAX_BODY_DEPTH}`);
+    return;
+  }
+  for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+    if (polluted(key)) {
+      throw new Error(`Unsafe property "${key}" in request body (prototype pollution blocked)`);
     }
-    const node = entry.node;
-    if (node === null || typeof node !== "object") {
-      continue;
-    }
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        stack.push({ node: child, depth: entry.depth + 1 });
-      }
-      continue;
-    }
-    for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
-      if (POLLUTED.has(key)) {
-        throw new Error(`Unsafe property "${key}" in request body (prototype pollution blocked)`);
-      }
-      stack.push({ node: child, depth: entry.depth + 1 });
-    }
+    inspect(child, depth + 1);
   }
 }
 
@@ -379,48 +356,43 @@ const MAX_SUMMARY_NODES = 64;
 
 /**
  * Reduce a hostile payload to a short summary without echoing nested
- * structures. Walks at most {@link MAX_SUMMARY_NODES} nodes, so a deeply
+ * structures. Visits at most {@link MAX_SUMMARY_NODES} nodes, so a deeply
  * nested or cyclic body cannot stall error reporting.
  */
 function summarize(payload: unknown): string {
   if (typeof payload === "string") {
-    return payload.length > 200 ? payload.slice(0, 200) : payload;
+    return payload.slice(0, 200);
   }
   if (payload === null || typeof payload !== "object") {
     return String(payload);
   }
-  const stack: unknown[] = [payload];
-  let visited = 0;
-  let firstObject: Record<string, unknown> | null = null;
-  while (stack.length > 0 && visited < MAX_SUMMARY_NODES) {
-    const node = stack.shift();
-    visited += 1;
+  const queue: unknown[] = [payload];
+  let keys = "";
+  for (let visited = 0; queue.length > 0 && visited < MAX_SUMMARY_NODES; visited += 1) {
+    const node = queue.shift();
     if (node === null || typeof node !== "object") {
       continue;
     }
     if (Array.isArray(node)) {
-      for (const child of node.slice(0, 8)) {
-        stack.push(child);
-      }
+      queue.push(...node.slice(0, 8));
       continue;
     }
     const record = node as Record<string, unknown>;
-    firstObject ??= record;
+    keys ||= Object.keys(record).slice(0, 8).join(", ");
     for (const key of ["error", "message", "error_description"]) {
       const value = record[key];
       if (typeof value === "string" && value.length > 0) {
-        return value.length > 200 ? value.slice(0, 200) : value;
+        return value.slice(0, 200);
       }
     }
     for (const key of ["error", "message", "errors", "details"]) {
       const value = record[key];
       if (value !== null && typeof value === "object") {
-        stack.push(value);
+        queue.push(value);
       }
     }
   }
-  const keys = firstObject === null ? [] : Object.keys(firstObject).slice(0, 8);
-  return `object with keys [${keys.join(", ")}]`;
+  return `object with keys [${keys}]`;
 }
 
 /** Strip bearer material and configured secrets from an error message. */
@@ -512,12 +484,12 @@ export class CloudChannelClient {
       throw new Error("Credentials in the base URL are not allowed");
     }
     const template = safeText(pathTemplate, "Path template", MAX_QUERY_VALUE_LENGTH);
-    if (!template.startsWith("/") || template.includes("..") || template.includes("\\") || template.includes("://")) {
+    if (!template.startsWith("/") || /\.\.|\\|:\/\//.test(template)) {
       throw new Error(`Unsafe path template: ${template}`);
     }
-    const params = Object.create(null) as Record<string, string | number | boolean>;
+    const params: Record<string, string | number | boolean> = Object.create(null);
     for (const [key, value] of Object.entries(pathParams)) {
-      if (POLLUTED.has(key)) {
+      if (polluted(key)) {
         throw new Error(`Unsafe path parameter name: ${key}`);
       }
       params[key] = value;
@@ -529,16 +501,12 @@ export class CloudChannelClient {
       }
       return pathParam(value, name);
     });
-    const prefix = base.pathname.replace(/\/+$/, "");
-    const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (url.protocol !== base.protocol) {
-      throw new Error("URL protocol mismatch (SSRF blocked)");
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${resolved}`);
+    if (url.origin !== base.origin || url.protocol !== base.protocol) {
+      throw new Error("SSRF blocked: URL origin mismatch");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (POLLUTED.has(key)) {
+      if (polluted(key)) {
         throw new Error(`Unsafe query parameter name: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -556,15 +524,15 @@ export class CloudChannelClient {
     options: RequestOptions = {}
   ): Promise<T> {
     const verb = method.toUpperCase();
-    if (!METHODS.has(verb)) {
+    if (!VERB.test(verb)) {
       throw new Error(`Unsupported HTTP method: ${method}`);
     }
     const query: Record<string, QueryValue> = {};
     for (const [key, value] of Object.entries(args)) {
-      if (RESERVED.has(key) || !isQueryValue(value)) {
+      if (key === "pathParams" || key === "body" || !isQueryValue(value)) {
         continue;
       }
-      if (POLLUTED.has(key)) {
+      if (polluted(key)) {
         throw new Error(`Unsafe query parameter name: ${key}`);
       }
       query[COMMON[key] ?? key] = value;
@@ -576,14 +544,14 @@ export class CloudChannelClient {
     const payload = args.body === undefined ? undefined : serializeBody(args.body);
 
     for (let attempt = 0; ; attempt += 1) {
-      if (callerAborted(options)) {
+      if (options.signal?.aborted) {
         throw new Error(`Request aborted: ${verb} ${pathTemplate}`);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      const retryable = attempt < this.maxRetries;
+      const canRetry = attempt < this.maxRetries;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -606,12 +574,13 @@ export class CloudChannelClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (response.status === 401 && this.refreshFn !== null && retryable) {
+        if (response.status === 401 && this.refreshFn !== null && canRetry) {
           await this.refreshAccessToken();
           continue;
         }
-        if (RETRYABLE.has(response.status) && retryable) {
-          await sleep(this.retryDelay(response, attempt));
+        if (retryable(response.status) && canRetry) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         const secrets = [this.accessToken ?? "", this.apiKey ?? ""];
@@ -624,8 +593,7 @@ export class CloudChannelClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        const giveUp = !retryable || controller.signal.aborted || callerAborted(options);
-        if (giveUp) {
+        if (!canRetry || controller.signal.aborted || options.signal?.aborted) {
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));
@@ -634,14 +602,6 @@ export class CloudChannelClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 

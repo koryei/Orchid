@@ -1,6 +1,8 @@
 export {
   ApiError,
   CloudChannelClient,
+  MAX_BODY_BYTES,
+  MAX_BODY_DEPTH,
   SDK_ENDPOINTS,
   createClient,
   type CallArgs,
@@ -9,6 +11,7 @@ export {
   type EndpointSpec,
   type FetchLike,
   type JsonObject,
+  type OperationMethod,
   type QueryValue,
   type RequestOptions,
 } from "./client";
