@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-storage-2017-10-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every path parameter is encoded and validated, every header is sanitised,
+ * every payload is scanned for prototype-pollution keys, and error messages
+ * are redacted so credentials can never leak into logs.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,74 +15,34 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const SUBSCRIPTION_ROOT = "/subscriptions/{subscriptionId}";
+const ACCOUNTS_ROOT = `${SUBSCRIPTION_ROOT}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts`;
+const ACCOUNT_PATH = `${ACCOUNTS_ROOT}/{accountName}`;
+
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/providers/Microsoft.Storage/operations", operationId: "Operations_List" },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/checkNameAvailability",
+    path: `${SUBSCRIPTION_ROOT}/providers/Microsoft.Storage/checkNameAvailability`,
     operationId: "StorageAccounts_CheckNameAvailability",
   },
+  { method: "GET", path: `${SUBSCRIPTION_ROOT}/providers/Microsoft.Storage/skus`, operationId: "Skus_List" },
   {
     method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus",
-    operationId: "Skus_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts",
+    path: `${SUBSCRIPTION_ROOT}/providers/Microsoft.Storage/storageAccounts`,
     operationId: "StorageAccounts_List",
   },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/usages",
-    operationId: "Usage_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts",
-    operationId: "StorageAccounts_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_GetProperties",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
-    operationId: "StorageAccounts_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListAccountSas",
-    operationId: "StorageAccounts_ListAccountSAS",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/ListServiceSas",
-    operationId: "StorageAccounts_ListServiceSAS",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/listKeys",
-    operationId: "StorageAccounts_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/regenerateKey",
-    operationId: "StorageAccounts_RegenerateKey",
-  },
+  { method: "GET", path: `${SUBSCRIPTION_ROOT}/providers/Microsoft.Storage/usages`, operationId: "Usage_List" },
+  { method: "GET", path: ACCOUNTS_ROOT, operationId: "StorageAccounts_ListByResourceGroup" },
+  { method: "DELETE", path: ACCOUNT_PATH, operationId: "StorageAccounts_Delete" },
+  { method: "GET", path: ACCOUNT_PATH, operationId: "StorageAccounts_GetProperties" },
+  { method: "PATCH", path: ACCOUNT_PATH, operationId: "StorageAccounts_Update" },
+  { method: "PUT", path: ACCOUNT_PATH, operationId: "StorageAccounts_Create" },
+  { method: "POST", path: `${ACCOUNT_PATH}/ListAccountSas`, operationId: "StorageAccounts_ListAccountSAS" },
+  { method: "POST", path: `${ACCOUNT_PATH}/ListServiceSas`, operationId: "StorageAccounts_ListServiceSAS" },
+  { method: "POST", path: `${ACCOUNT_PATH}/listKeys`, operationId: "StorageAccounts_ListKeys" },
+  { method: "POST", path: `${ACCOUNT_PATH}/regenerateKey`, operationId: "StorageAccounts_RegenerateKey" },
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -131,12 +94,7 @@ export interface Sku {
   readonly capabilities?: readonly SkuCapability[];
   readonly kind?: "Storage" | "StorageV2" | "BlobStorage";
   readonly locations?: readonly string[];
-  readonly name?:
-    | "Standard_LRS"
-    | "Standard_GRS"
-    | "Standard_RAGRS"
-    | "Standard_ZRS"
-    | "Premium_LRS";
+  readonly name?: "Standard_LRS" | "Standard_GRS" | "Standard_RAGRS" | "Standard_ZRS" | "Premium_LRS";
   readonly resourceType?: string;
   readonly restrictions?: readonly Restriction[];
   readonly tier?: "Standard" | "Premium";
@@ -472,23 +430,89 @@ export class ApiError extends Error {
   }
 }
 
+/** Error raised when hostile input is refused before any request is sent. */
+export class SecurityError extends Error {
+  /** Stable, non-sensitive machine readable reason code. */
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "SecurityError";
+    this.code = code;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-10-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const ACCOUNTS_ROOT = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts";
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Header names that may never be overridden with a caller supplied value. */
+const SENSITIVE_HEADERS = new Set(["authorization", "cookie", "proxy-authorization", "set-cookie"]);
+
+/** Keys that would mutate an object prototype when merged. */
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Token-ish substrings that must never reach an error message. */
+const SECRET_PATTERN = /\b(?:bearer|basic|token|secret|password|key|sig|signature)\b[=: ]*\S*/gi;
+
+/** Redaction placeholder used by {@link redact}. */
+const REDACTED = "[REDACTED]";
+
+function sanitizeHeaderValue(value: string, label = "header"): string {
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new SecurityError("CRLF_INJECTION", `Invalid CRLF sequence in ${label} value`);
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
+function sanitizeHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new SecurityError("INVALID_HEADER_NAME", "Invalid HTTP header name");
+  }
+  return name;
+}
+
+/** Replace anything that looks like a credential with a placeholder. */
+export function redact(input: string): string {
+  return input
+    .replace(SECRET_PATTERN, REDACTED)
+    .replace(/([?&](?:sig|token|key|se)=)[^&\s]+/gi, `$1${REDACTED}`);
+}
+
+function assertSafeSegment(value: string, label: string): string {
   if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
+    throw new SecurityError("MISSING_PATH_PARAM", `Missing required path parameter: ${label}`);
+  }
+  const lowered = value.toLowerCase();
+  if (lowered.includes("..") || lowered.includes("%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+    throw new SecurityError("PATH_TRAVERSAL", `Illegal path traversal sequence in ${label}`);
+  }
+  if (/[/\\?#]/.test(value)) {
+    throw new SecurityError("ILLEGAL_PATH_CHAR", `Illegal character in ${label}`);
   }
   return encodeURIComponent(value);
+}
+
+/** Depth-limited scan that rejects prototype-polluting keys in any payload. */
+export function assertNoPrototypePollution(value: unknown, depth = 0): void {
+  if (depth > 32) {
+    throw new SecurityError("PAYLOAD_TOO_DEEP", "Payload nesting exceeds the maximum depth");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertNoPrototypePollution(item, depth + 1);
+    }
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (POLLUTION_KEYS.has(key)) {
+      throw new SecurityError("PROTOTYPE_POLLUTION", `Illegal object key rejected: ${key}`);
+    }
+    assertNoPrototypePollution((value as Record<string, unknown>)[key], depth + 1);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -505,10 +529,24 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
     return text;
   }
+}
+
+/** Resolve a base URL, refusing any embedded credentials. */
+function normalizeBaseUrl(baseUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new SecurityError("INVALID_BASE_URL", "Base URL is not a valid absolute URL");
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new SecurityError("CREDENTIALS_IN_URL", "Base URL must not embed credentials");
+  }
+  return parsed;
 }
 
 /**
@@ -521,15 +559,19 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly origin: string;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.origin = base.origin;
+    this.baseUrl = base.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -539,26 +581,65 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Rotate the bearer token used by subsequent requests. */
+  setAccessToken(token: string | undefined): void {
+    this.accessToken = token;
+  }
+
+  /**
+   * Concurrently-safe token refresh: parallel callers share one in-flight
+   * refresh, so a rotated token is fetched exactly once (no refresh race).
+   */
+  async refreshAccessToken(exchange: () => Promise<string>): Promise<string> {
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+    const pending = exchange().then(
+      (token) => {
+        this.accessToken = token;
+        this.refreshInFlight = null;
+        return token;
+      },
+      (error: unknown) => {
+        this.refreshInFlight = null;
+        throw error;
+      }
+    );
+    this.refreshInFlight = pending;
+    return pending;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (!path.startsWith("/")) {
+      throw new SecurityError("INVALID_PATH", "Endpoint path must start with '/'");
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (path.includes("//") || path.includes("\\") || /%2e|%2f|%5c/i.test(path) || path.includes("..")) {
+      throw new SecurityError("PATH_TRAVERSAL", "Endpoint path contains an illegal traversal sequence");
+    }
+    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const url = new URL(`${base}${path}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new SecurityError("UNSUPPORTED_PROTOCOL", `Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.origin !== this.origin) {
+      throw new SecurityError("ORIGIN_MISMATCH", "URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new SecurityError("CREDENTIALS_IN_URL", "URL must not embed credentials");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new SecurityError("PROTOTYPE_POLLUTION", `Illegal query key rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value), "query"));
       }
     }
     return url;
   }
 
-  /** `GET /providers/Microsoft.Storage/operations` — list available Storage RP operations. */
+  /** `GET /providers/Microsoft.Storage/operations` - list available Storage RP operations. */
   async operationsList(
     params: OperationsListParams = {},
     options: RequestOptions = {}
@@ -572,57 +653,57 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus` — list available SKUs. */
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus` - list available SKUs. */
   async skusList(params: SubscriptionParams, options: RequestOptions = {}): Promise<StorageSkuListResult> {
     return this.request<StorageSkuListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/skus`,
+      `/subscriptions/${assertSafeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/skus`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts` — list accounts. */
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts` - list accounts. */
   async storageAccountsList(
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<StorageAccountListResult> {
     return this.request<StorageAccountListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/storageAccounts`,
+      `/subscriptions/${assertSafeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/storageAccounts`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/usages` — subscription usage. */
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Storage/usages` - subscription usage. */
   async usageList(params: SubscriptionParams, options: RequestOptions = {}): Promise<UsageListResult> {
     return this.request<UsageListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/usages`,
+      `/subscriptions/${assertSafeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/usages`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
     );
   }
 
-  /** `POST .../checkNameAvailability` — check storage account name availability. */
+  /** `POST .../checkNameAvailability` - check storage account name availability. */
   async storageAccountsCheckNameAvailability(
     params: CheckNameAvailabilityParams,
     options: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
     return this.request<CheckNameAvailabilityResult>(
       "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/checkNameAvailability`,
+      `/subscriptions/${assertSafeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Storage/checkNameAvailability`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       params.body,
       options
     );
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/.../storageAccounts` — list by resource group. */
+  /** `GET .../resourceGroups/{resourceGroupName}/.../storageAccounts` - list by resource group. */
   async storageAccountsListByResourceGroup(
     params: ResourceGroupParams,
     options: RequestOptions = {}
@@ -636,7 +717,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../storageAccounts/{accountName}` — get storage account properties. */
+  /** `GET .../storageAccounts/{accountName}` - get storage account properties. */
   async storageAccountsGetProperties(
     params: StorageAccountParams,
     options: RequestOptions = {}
@@ -650,7 +731,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../storageAccounts/{accountName}` — create or update a storage account. */
+  /** `PUT .../storageAccounts/{accountName}` - create or update a storage account. */
   async storageAccountsCreate(
     params: CreateStorageAccountParams,
     options: RequestOptions = {}
@@ -664,7 +745,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../storageAccounts/{accountName}` — update SKU, encryption, tier or tags. */
+  /** `PATCH .../storageAccounts/{accountName}` - update SKU, encryption, tier or tags. */
   async storageAccountsUpdate(
     params: UpdateStorageAccountParams,
     options: RequestOptions = {}
@@ -678,11 +759,8 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../storageAccounts/{accountName}` — delete a storage account. */
-  async storageAccountsDelete(
-    params: StorageAccountParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
+  /** `DELETE .../storageAccounts/{accountName}` - delete a storage account. */
+  async storageAccountsDelete(params: StorageAccountParams, options: RequestOptions = {}): Promise<undefined> {
     return this.request<undefined>(
       "DELETE",
       this.accountPath(params),
@@ -692,7 +770,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../storageAccounts/{accountName}/listKeys` — list access keys. */
+  /** `POST .../storageAccounts/{accountName}/listKeys` - list access keys. */
   async storageAccountsListKeys(
     params: StorageAccountParams,
     options: RequestOptions = {}
@@ -706,7 +784,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../storageAccounts/{accountName}/regenerateKey` — regenerate one access key. */
+  /** `POST .../storageAccounts/{accountName}/regenerateKey` - regenerate one access key. */
   async storageAccountsRegenerateKey(
     params: RegenerateKeyParams,
     options: RequestOptions = {}
@@ -720,7 +798,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../storageAccounts/{accountName}/ListAccountSas` — list account SAS credentials. */
+  /** `POST .../storageAccounts/{accountName}/ListAccountSas` - list account SAS credentials. */
   async storageAccountsListAccountSas(
     params: ListAccountSasParams,
     options: RequestOptions = {}
@@ -734,7 +812,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../storageAccounts/{accountName}/ListServiceSas` — list service SAS credentials. */
+  /** `POST .../storageAccounts/{accountName}/ListServiceSas` - list service SAS credentials. */
   async storageAccountsListServiceSas(
     params: ListServiceSasParams,
     options: RequestOptions = {}
@@ -750,14 +828,34 @@ export class OrchidClient {
 
   private groupRoot(params: ResourceGroupParams): string {
     return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${assertSafeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${assertSafeSegment(params.resourceGroupName, "resourceGroupName")}` +
       "/providers/Microsoft.Storage/storageAccounts"
     );
   }
 
   private accountPath(params: StorageAccountParams): string {
-    return `${this.groupRoot(params)}/${encodeSegment(params.accountName, "accountName")}`;
+    return `${this.groupRoot(params)}/${assertSafeSegment(params.accountName, "accountName")}`;
+  }
+
+  private buildHeaders(hasBody: boolean): Headers {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(name), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken, "Authorization")}`);
+      for (const reserved of SENSITIVE_HEADERS) {
+        if (reserved !== "authorization") {
+          headers.delete(reserved);
+        }
+      }
+    }
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
   }
 
   private async request<T>(
@@ -768,6 +866,11 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertNoPrototypePollution(body);
+      payload = JSON.stringify(body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -776,18 +879,10 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const headers = this.buildHeaders(payload !== undefined);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -803,7 +898,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
@@ -811,7 +906,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(`Request failed: ${method} ${path} (${redact(String(error))})`);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -819,7 +914,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

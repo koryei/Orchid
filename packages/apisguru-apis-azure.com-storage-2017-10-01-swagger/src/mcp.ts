@@ -2,6 +2,9 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  SecurityError,
+  assertNoPrototypePollution,
+  redact,
   type CheckNameAvailabilityResult,
   type ClientOptions,
   type ListAccountSasResponse,
@@ -49,6 +52,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-storage-2017-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Largest serialized tool input accepted before schema validation. */
+const MAX_INPUT_BYTES = 64 * 1024;
+
 const OPERATIONS_PATH = "/providers/Microsoft.Storage/operations";
 const CHECK_NAME_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/checkNameAvailability";
 const SKUS_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus";
@@ -65,12 +71,16 @@ const REGENERATE_KEY_PATH = `${ACCOUNT_PATH}/regenerateKey`;
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/, "api-version must look like 2017-10-01")
   .optional()
   .describe("Client API version query parameter, e.g. 2017-10-01");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(128)
+  .regex(/^[-\w.]+$/, "Subscription ids allow letters, digits, '-', '_' and '.'")
   .describe("Gets subscription credentials which uniquely identify the Microsoft Azure subscription");
 
 const resourceGroupNameSchema = z
@@ -84,6 +94,7 @@ const accountNameSchema = z
   .string()
   .min(3)
   .max(24)
+  .regex(/^[a-z0-9]+$/, "Storage account names allow lower-case letters and digits only")
   .describe("The storage account name: 3-24 characters, numbers and lower-case letters only");
 
 const subscriptionSchema = z
@@ -116,40 +127,47 @@ const accountSchema = z
   })
   .strict();
 
-const tagsSchema = z.record(z.string()).describe("Key/value tags describing the resource");
+const tagsSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= 64, "At most 64 tags are allowed")
+  .describe("Key/value tags describing the resource");
 
 const skuSchema = z
   .object({
     name: z.enum(["Standard_LRS", "Standard_GRS", "Standard_RAGRS", "Standard_ZRS", "Premium_LRS"]),
     tier: z.enum(["Standard", "Premium"]).optional(),
     kind: z.enum(["Storage", "StorageV2", "BlobStorage"]).optional(),
-    locations: z.array(z.string()).optional(),
-    capabilities: z.array(z.object({ name: z.string().optional(), value: z.string().optional() })).optional(),
+    locations: z.array(z.string().max(128)).max(64).optional(),
+    capabilities: z
+      .array(z.object({ name: z.string().max(128).optional(), value: z.string().max(128).optional() }))
+      .max(64)
+      .optional(),
     restrictions: z
       .array(
         z.object({
           reasonCode: z.enum(["QuotaId", "NotAvailableForSubscription"]).optional(),
-          type: z.string().optional(),
-          values: z.array(z.string()).optional(),
+          type: z.string().max(128).optional(),
+          values: z.array(z.string().max(128)).max(64).optional(),
         })
       )
+      .max(64)
       .optional(),
-    resourceType: z.string().optional(),
+    resourceType: z.string().max(128).optional(),
   })
   .strict();
 
 const identitySchema = z
   .object({
     type: z.enum(["SystemAssigned"]),
-    principalId: z.string().optional(),
-    tenantId: z.string().optional(),
+    principalId: z.string().max(128).optional(),
+    tenantId: z.string().max(128).optional(),
   })
   .strict();
 
 const encryptionServiceSchema = z
   .object({
     enabled: z.boolean().optional(),
-    lastEnabledTime: z.string().optional(),
+    lastEnabledTime: z.string().max(64).optional(),
   })
   .strict();
 
@@ -158,9 +176,9 @@ const encryptionSchema = z
     keySource: z.enum(["Microsoft.Storage", "Microsoft.Keyvault"]),
     keyvaultproperties: z
       .object({
-        keyname: z.string().optional(),
-        keyvaulturi: z.string().optional(),
-        keyversion: z.string().optional(),
+        keyname: z.string().max(128).optional(),
+        keyvaulturi: z.string().max(256).optional(),
+        keyversion: z.string().max(128).optional(),
       })
       .strict()
       .optional(),
@@ -178,7 +196,7 @@ const encryptionSchema = z
 
 const customDomainSchema = z
   .object({
-    name: z.string().min(1),
+    name: z.string().min(1).max(253),
     useSubDomainName: z.boolean().optional(),
   })
   .strict();
@@ -186,17 +204,20 @@ const customDomainSchema = z
 const ipRuleSchema = z
   .object({
     action: z.enum(["Allow"]).optional(),
-    value: z.string().min(1).describe("IP or IP range in CIDR format (IPv4 only)"),
+    value: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[0-9a-fA-F.:]+(?:\/\d{1,3})?$/, "IP rules accept only an IPv4/IPv6 address or CIDR range")
+      .describe("IP or IP range in CIDR format"),
   })
   .strict();
 
 const virtualNetworkRuleSchema = z
   .object({
     action: z.enum(["Allow"]).optional(),
-    id: z.string().min(1).describe("Resource ID of a subnet"),
-    state: z
-      .enum(["provisioning", "deprovisioning", "succeeded", "failed", "networkSourceDeleted"])
-      .optional(),
+    id: z.string().min(1).max(512).describe("Resource ID of a subnet"),
+    state: z.enum(["provisioning", "deprovisioning", "succeeded", "failed", "networkSourceDeleted"]).optional(),
   })
   .strict();
 
@@ -204,8 +225,8 @@ const networkRuleSetSchema = z
   .object({
     bypass: z.enum(["None", "Logging", "Metrics", "AzureServices"]).optional(),
     defaultAction: z.enum(["Allow", "Deny"]),
-    ipRules: z.array(ipRuleSchema).optional(),
-    virtualNetworkRules: z.array(virtualNetworkRuleSchema).optional(),
+    ipRules: z.array(ipRuleSchema).max(128).optional(),
+    virtualNetworkRules: z.array(virtualNetworkRuleSchema).max(128).optional(),
   })
   .strict();
 
@@ -227,7 +248,7 @@ const checkNameAvailabilitySchema = z
     apiVersion: apiVersionSchema,
     body: z
       .object({
-        name: z.string().min(1).describe("The storage account name"),
+        name: accountNameSchema.describe("The storage account name"),
         type: z.enum(["Microsoft.Storage/storageAccounts"]),
       })
       .strict(),
@@ -244,7 +265,7 @@ const createAccountSchema = z
       .object({
         sku: skuSchema,
         kind: kindSchema,
-        location: z.string().min(1).describe("Azure region, e.g. eastus"),
+        location: z.string().min(1).max(128).describe("Azure region, e.g. eastus"),
         tags: tagsSchema.optional(),
         identity: identitySchema.optional(),
         properties: z.object(baseAccountPropertiesSchema).strict().optional(),
@@ -287,6 +308,7 @@ const regenerateKeySchema = z
 
 const permissionsSchema = z.enum(["r", "d", "w", "l", "a", "c", "u", "p"]);
 const protocolSchema = z.enum(["https,http", "https"]);
+const timestampSchema = z.string().max(64).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/);
 
 const accountSasSchema = z
   .object({
@@ -299,11 +321,11 @@ const accountSasSchema = z
         signedServices: z.enum(["b", "q", "t", "f"]),
         signedResourceTypes: z.enum(["s", "c", "o"]),
         signedPermission: permissionsSchema,
-        signedExpiry: z.string().min(1).describe("ISO-8601 expiry timestamp"),
-        signedStart: z.string().optional(),
-        signedIp: z.string().optional(),
+        signedExpiry: timestampSchema.describe("ISO-8601 expiry timestamp"),
+        signedStart: timestampSchema.optional(),
+        signedIp: z.string().max(64).optional(),
         signedProtocol: protocolSchema.optional(),
-        keyToSign: z.string().optional(),
+        keyToSign: z.string().max(128).optional(),
       })
       .strict(),
   })
@@ -317,24 +339,24 @@ const serviceSasSchema = z
     apiVersion: apiVersionSchema,
     body: z
       .object({
-        canonicalizedResource: z.string().min(1).describe("The canonical path to the signed resource"),
+        canonicalizedResource: z.string().min(1).max(1024).describe("The canonical path to the signed resource"),
         signedResource: z.enum(["b", "c", "f", "s"]),
         signedPermission: permissionsSchema.optional(),
-        signedExpiry: z.string().optional(),
-        signedStart: z.string().optional(),
+        signedExpiry: timestampSchema.optional(),
+        signedStart: timestampSchema.optional(),
         signedIdentifier: z.string().max(64).optional(),
-        signedIp: z.string().optional(),
+        signedIp: z.string().max(64).optional(),
         signedProtocol: protocolSchema.optional(),
-        keyToSign: z.string().optional(),
-        startPk: z.string().optional(),
-        startRk: z.string().optional(),
-        endPk: z.string().optional(),
-        endRk: z.string().optional(),
-        rscc: z.string().optional(),
-        rscd: z.string().optional(),
-        rsce: z.string().optional(),
-        rscl: z.string().optional(),
-        rsct: z.string().optional(),
+        keyToSign: z.string().max(128).optional(),
+        startPk: z.string().max(128).optional(),
+        startRk: z.string().max(128).optional(),
+        endPk: z.string().max(128).optional(),
+        endRk: z.string().max(128).optional(),
+        rscc: z.string().max(128).optional(),
+        rscd: z.string().max(128).optional(),
+        rsce: z.string().max(128).optional(),
+        rscl: z.string().max(128).optional(),
+        rsct: z.string().max(128).optional(),
       })
       .strict(),
   })
@@ -352,12 +374,16 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Build an error envelope; messages are always redacted and never echo secrets. */
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+    const detail = error.issues.slice(0, 8).map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  if (error instanceof SecurityError) {
+    return { content: [{ type: "text", text: `Refused (${error.code}): ${error.message}` }], isError: true };
+  }
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -365,19 +391,36 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Reject oversized, deeply nested or prototype-polluting input before parsing. */
+function screenInput(input: unknown): void {
+  assertNoPrototypePollution(input);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    throw new SecurityError("UNSERIALIZABLE_INPUT", "Tool input must be JSON-serializable");
+  }
+  if (serialized.length > MAX_INPUT_BYTES) {
+    throw new SecurityError("PAYLOAD_TOO_LARGE", "Tool input exceeds the maximum accepted size");
+  }
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    screenInput(input);
   } catch (error) {
     return errorResult(error);
   }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
+  }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -394,8 +437,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Operations_List",
       inputSchema: operationsListSchema,
       handler: (input) =>
-        run(operationsListSchema, input, async (parsed): Promise<OperationListResult> =>
-          client.operationsList({ apiVersion: parsed.apiVersion })
+        run(
+          operationsListSchema,
+          input,
+          async (parsed): Promise<OperationListResult> => client.operationsList({ apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -406,12 +451,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_CheckNameAvailability",
       inputSchema: checkNameAvailabilitySchema,
       handler: (input) =>
-        run(checkNameAvailabilitySchema, input, async (parsed): Promise<CheckNameAvailabilityResult> =>
-          client.storageAccountsCheckNameAvailability({
-            subscriptionId: parsed.subscriptionId,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          checkNameAvailabilitySchema,
+          input,
+          async (parsed): Promise<CheckNameAvailabilityResult> =>
+            client.storageAccountsCheckNameAvailability({
+              subscriptionId: parsed.subscriptionId,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
     {
@@ -422,8 +470,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Skus_List",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(subscriptionSchema, input, async (parsed): Promise<StorageSkuListResult> =>
-          client.skusList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
+        run(
+          subscriptionSchema,
+          input,
+          async (parsed): Promise<StorageSkuListResult> =>
+            client.skusList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -434,11 +485,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_List",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(subscriptionSchema, input, async (parsed): Promise<StorageAccountListResult> =>
-          client.storageAccountsList({
-            subscriptionId: parsed.subscriptionId,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          subscriptionSchema,
+          input,
+          async (parsed): Promise<StorageAccountListResult> =>
+            client.storageAccountsList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -449,8 +500,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "Usage_List",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(subscriptionSchema, input, async (parsed): Promise<UsageListResult> =>
-          client.usageList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
+        run(
+          subscriptionSchema,
+          input,
+          async (parsed): Promise<UsageListResult> =>
+            client.usageList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
         ),
     },
     {
@@ -461,12 +515,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_ListByResourceGroup",
       inputSchema: resourceGroupSchema,
       handler: (input) =>
-        run(resourceGroupSchema, input, async (parsed): Promise<StorageAccountListResult> =>
-          client.storageAccountsListByResourceGroup({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          resourceGroupSchema,
+          input,
+          async (parsed): Promise<StorageAccountListResult> =>
+            client.storageAccountsListByResourceGroup({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -477,13 +534,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_GetProperties",
       inputSchema: accountSchema,
       handler: (input) =>
-        run(accountSchema, input, async (parsed): Promise<StorageAccount> =>
-          client.storageAccountsGetProperties({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          accountSchema,
+          input,
+          async (parsed): Promise<StorageAccount> =>
+            client.storageAccountsGetProperties({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -494,14 +554,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_Create",
       inputSchema: createAccountSchema,
       handler: (input) =>
-        run(createAccountSchema, input, async (parsed): Promise<StorageAccount> =>
-          client.storageAccountsCreate({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          createAccountSchema,
+          input,
+          async (parsed): Promise<StorageAccount> =>
+            client.storageAccountsCreate({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
     {
@@ -512,14 +575,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_Update",
       inputSchema: updateAccountSchema,
       handler: (input) =>
-        run(updateAccountSchema, input, async (parsed): Promise<StorageAccount> =>
-          client.storageAccountsUpdate({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          updateAccountSchema,
+          input,
+          async (parsed): Promise<StorageAccount> =>
+            client.storageAccountsUpdate({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
     {
@@ -530,13 +596,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_Delete",
       inputSchema: accountSchema,
       handler: (input) =>
-        run(accountSchema, input, async (parsed): Promise<undefined> =>
-          client.storageAccountsDelete({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          accountSchema,
+          input,
+          async (parsed): Promise<undefined> =>
+            client.storageAccountsDelete({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -547,14 +616,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_ListAccountSAS",
       inputSchema: accountSasSchema,
       handler: (input) =>
-        run(accountSasSchema, input, async (parsed): Promise<ListAccountSasResponse> =>
-          client.storageAccountsListAccountSas({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          accountSasSchema,
+          input,
+          async (parsed): Promise<ListAccountSasResponse> =>
+            client.storageAccountsListAccountSas({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
     {
@@ -565,14 +637,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_ListServiceSAS",
       inputSchema: serviceSasSchema,
       handler: (input) =>
-        run(serviceSasSchema, input, async (parsed): Promise<ListServiceSasResponse> =>
-          client.storageAccountsListServiceSas({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          serviceSasSchema,
+          input,
+          async (parsed): Promise<ListServiceSasResponse> =>
+            client.storageAccountsListServiceSas({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
     {
@@ -583,13 +658,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_ListKeys",
       inputSchema: accountSchema,
       handler: (input) =>
-        run(accountSchema, input, async (parsed): Promise<StorageAccountListKeysResult> =>
-          client.storageAccountsListKeys({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          accountSchema,
+          input,
+          async (parsed): Promise<StorageAccountListKeysResult> =>
+            client.storageAccountsListKeys({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -600,14 +678,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_RegenerateKey",
       inputSchema: regenerateKeySchema,
       handler: (input) =>
-        run(regenerateKeySchema, input, async (parsed): Promise<StorageAccountListKeysResult> =>
-          client.storageAccountsRegenerateKey({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            accountName: parsed.accountName,
-            apiVersion: parsed.apiVersion,
-            body: parsed.body,
-          })
+        run(
+          regenerateKeySchema,
+          input,
+          async (parsed): Promise<StorageAccountListKeysResult> =>
+            client.storageAccountsRegenerateKey({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              accountName: parsed.accountName,
+              apiVersion: parsed.apiVersion,
+              body: parsed.body,
+            })
         ),
     },
   ];
@@ -629,7 +710,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
