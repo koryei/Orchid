@@ -2,8 +2,13 @@ export {
   ApiError,
   SDK_ENDPOINTS,
   SupersimClient,
+  assertSafeKey,
   createClient,
   pageItems,
+  redactSecrets,
+  redactValue,
+  type AuthCredentials,
+  type AuthProvider,
   type BillingPeriod,
   type ClientOptions,
   type CollectionKey,
@@ -50,10 +55,14 @@ export {
 } from "./client";
 
 export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  inspectPayload,
   type McpServer,
   type McpTextContent,
   type McpTool,

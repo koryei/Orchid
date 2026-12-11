@@ -278,6 +278,15 @@ export interface UsageRecord {
   readonly sim_sid?: Nullable<string>;
 }
 
+/** Resolved HTTP Basic credentials. */
+export interface AuthCredentials {
+  readonly accountSid: string;
+  readonly authToken: string;
+}
+
+/** Async credential source used for rotating tokens. */
+export type AuthProvider = () => Promise<AuthCredentials>;
+
 /** Constructor options for {@link SupersimClient}. */
 export interface ClientOptions {
   /** API root, defaults to `https://supersim.twilio.com`. */
@@ -286,6 +295,11 @@ export interface ClientOptions {
   accountSid?: string;
   /** Twilio Auth Token used for HTTP Basic authentication. */
   authToken?: string;
+  /**
+   * Async credential source. Concurrent callers share a single in-flight
+   * refresh so a rotating token is never fetched twice in parallel.
+   */
+  authProvider?: AuthProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -467,10 +481,83 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://supersim.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
+const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const TRAVERSAL = /(?:\.\.|[\\/]|%2e|%2f|%5c|%00)/i;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const REDACTED = "[REDACTED]";
+const MAX_REDACT_DEPTH = 12;
 
+/** Reject keys that could mutate object prototypes. */
+export function assertSafeKey(key: string): void {
+  if (POLLUTION_KEYS.has(key)) {
+    throw new Error(`Prototype pollution blocked: ${key}`);
+  }
+}
+
+/** Strip CR/LF and NUL characters so headers cannot be injected. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Replace any known secret with a fixed marker before it reaches a message. */
+export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 3) {
+      out = out.split(secret).join(REDACTED);
+    }
+  }
+  return out;
+}
+
+/** Recursively redact secrets from an arbitrary parsed response body. */
+export function redactValue(value: unknown, secrets: readonly (string | undefined)[]): unknown {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  const seen = new Set<unknown>();
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined || next.depth > MAX_REDACT_DEPTH) {
+      continue;
+    }
+    const current = next.value;
+    if (typeof current === "string") {
+      continue;
+    }
+    if (current === null || typeof current !== "object" || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    if (Array.isArray(current)) {
+      for (let i = 0; i < current.length; i += 1) {
+        const item: unknown = current[i];
+        if (typeof item === "string") {
+          current[i] = redactSecrets(item, secrets);
+        } else {
+          stack.push({ value: item, depth: next.depth + 1 });
+        }
+      }
+      continue;
+    }
+    const record = current as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      const item = record[key];
+      if (typeof item === "string") {
+        record[key] = redactSecrets(item, secrets);
+      } else {
+        stack.push({ value: item, depth: next.depth + 1 });
+      }
+    }
   }
   return value;
 }
@@ -500,8 +587,8 @@ function encodeSegment(name: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Empty path parameter: ${name}`);
   }
-  if (value.includes("/") || value.includes("\\") || value.includes("..")) {
-    throw new Error(`Invalid path parameter ${name}: ${value}`);
+  if (TRAVERSAL.test(value) || CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid path parameter ${name}`);
   }
   return encodeURIComponent(value);
 }
@@ -510,6 +597,7 @@ function encodeSegment(name: string, value: string): string {
 function toFormBody(fields: Record<string, FormValue>): URLSearchParams {
   const body = new URLSearchParams();
   for (const [key, value] of Object.entries(fields)) {
+    assertSafeKey(key);
     if (value === undefined || value === null) {
       continue;
     }
@@ -540,16 +628,21 @@ export class SupersimClient {
   readonly baseUrl: string;
   private readonly accountSid: string | undefined;
   private readonly authToken: string | undefined;
+  private readonly authProvider: AuthProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private credentials: AuthCredentials | null = null;
+  private refreshInFlight: Promise<AuthCredentials> | null = null;
+  private tokenGeneration = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accountSid = options.accountSid;
     this.authToken = options.authToken;
+    this.authProvider = options.authProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -579,19 +672,76 @@ export class SupersimClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const origin = new URL(base).origin;
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    if (url.pathname.includes("..")) {
+    if (url.pathname.includes("..") || url.pathname.includes("//")) {
       throw new Error("Path traversal blocked");
     }
     for (const [key, value] of Object.entries(query)) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  /** Resolve credentials, coalescing concurrent refreshes into one call. */
+  private async currentCredentials(): Promise<AuthCredentials | null> {
+    if (this.authProvider === undefined) {
+      if (this.accountSid === undefined || this.authToken === undefined) {
+        return null;
+      }
+      return { accountSid: this.accountSid, authToken: this.authToken };
+    }
+    if (this.credentials !== null) {
+      return this.credentials;
+    }
+    if (this.refreshInFlight === null) {
+      const generation = this.tokenGeneration;
+      const provider = this.authProvider;
+      this.refreshInFlight = Promise.resolve()
+        .then(() => provider())
+        .then((fresh) => {
+          if (generation === this.tokenGeneration) {
+            this.credentials = fresh;
+          }
+          return fresh;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  /** Force the next request to fetch fresh credentials. */
+  private invalidateCredentials(): void {
+    this.tokenGeneration += 1;
+    this.credentials = null;
+  }
+
+  /** Replace leaked credentials with a marker before an error escapes. */
+  private redactError(error: unknown): unknown {
+    const secrets = [this.authToken, this.accountSid, this.credentials?.authToken];
+    if (error instanceof ApiError) {
+      const message = redactSecrets(error.message, secrets);
+      const body =
+        typeof error.body === "string"
+          ? redactSecrets(error.body, secrets)
+          : redactValue(error.body, secrets);
+      return new ApiError(message, error.status, body);
+    }
+    if (error instanceof Error) {
+      error.message = redactSecrets(error.message, secrets);
+      return error;
+    }
+    return error;
   }
 
   /** `GET /v1/ESimProfiles` — list eSIM Profiles. */
@@ -892,7 +1042,6 @@ export class SupersimClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
-    let lastError: unknown = null;
 
     const attempt = async (index: number): Promise<T> => {
       const controller = new AbortController();
@@ -900,9 +1049,10 @@ export class SupersimClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const credentials = await this.currentCredentials();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         let body: string | undefined;
@@ -910,9 +1060,11 @@ export class SupersimClient {
           body = toFormBody(form).toString();
           headers.set("Content-Type", "application/x-www-form-urlencoded");
         }
-        if (this.accountSid !== undefined && this.authToken !== undefined) {
-          const credentials = `${sanitizeHeaderValue(this.accountSid)}:${sanitizeHeaderValue(this.authToken)}`;
-          headers.set("Authorization", `Basic ${base64(credentials)}`);
+        if (credentials !== null) {
+          const pair = `${sanitizeHeaderValue(credentials.accountSid)}:${sanitizeHeaderValue(
+            credentials.authToken
+          )}`;
+          headers.set("Authorization", `Basic ${base64(pair)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -927,6 +1079,9 @@ export class SupersimClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.authProvider !== undefined) {
+          this.invalidateCredentials();
+        }
         if (RETRYABLE_STATUS.has(response.status) && index < this.maxRetries) {
           await sleep(this.retryDelay(response, index));
           return attempt(index + 1);
@@ -934,14 +1089,13 @@ export class SupersimClient {
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
-          throw error;
+          throw this.redactError(error);
         }
-        lastError = error;
         if (index < this.maxRetries) {
           await sleep(this.baseDelayMs * (index + 1));
           return attempt(index + 1);
         }
-        throw error;
+        throw this.redactError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -951,9 +1105,6 @@ export class SupersimClient {
     return attempt(0).catch((error: unknown) => {
       if (error instanceof Error) {
         throw error;
-      }
-      if (lastError instanceof Error) {
-        throw lastError;
       }
       throw new Error(`Request failed: ${method} ${path}`);
     });

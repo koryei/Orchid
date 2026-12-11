@@ -58,16 +58,82 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-twilio.com-twilio_supersim_v1-1.55.0-openapi";
 const SERVER_VERSION = "1.55.0";
 
-const sid = z.string().min(1);
+/** Maximum object/array nesting accepted from an MCP client. */
+export const MAX_INPUT_DEPTH = 8;
+/** Maximum number of values accepted in a single MCP tool input. */
+export const MAX_INPUT_NODES = 5_000;
+/** Maximum length of a single string accepted from an MCP client. */
+export const MAX_INPUT_STRING = 8_192;
+
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const SID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Reject hostile MCP payloads before they reach a Zod schema: prototype
+ * pollution keys, oversized strings, excessive node counts and deep nesting
+ * (which would otherwise make validation recursive and expensive).
+ */
+export function inspectPayload(input: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined) {
+      continue;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Payload rejected: too many values");
+    }
+    if (next.depth > MAX_INPUT_DEPTH) {
+      throw new Error("Payload rejected: nesting too deep");
+    }
+    const value = next.value;
+    if (typeof value === "string") {
+      if (value.length > MAX_INPUT_STRING) {
+        throw new Error("Payload rejected: string too long");
+      }
+      if (CONTROL_CHARS.test(value)) {
+        throw new Error("Payload rejected: control characters");
+      }
+      continue;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        stack.push({ value: item, depth: next.depth + 1 });
+      }
+      continue;
+    }
+    if (value !== null && typeof value === "object") {
+      for (const key of Object.keys(value)) {
+        if (DANGEROUS_KEYS.has(key)) {
+          throw new Error(`Payload rejected: unsafe key ${key}`);
+        }
+        stack.push({ value: (value as Record<string, unknown>)[key], depth: next.depth + 1 });
+      }
+    }
+  }
+}
+
+/** Bounded string schema that rejects header-splitting control characters. */
+const safeString = (max = 256, min = 0): z.ZodType<string> =>
+  z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "control characters are not allowed" });
+
+const sid = z.string().min(1).max(64).regex(SID_PATTERN);
 const httpMethod = z.enum(["HEAD", "GET", "POST", "PATCH", "PUT", "DELETE"]);
 const pageShape = {
   PageSize: z.number().int().min(1).max(1000).optional(),
-  Page: z.number().int().min(0).optional(),
-  PageToken: z.string().optional(),
+  Page: z.number().int().min(0).max(1_000_000).optional(),
+  PageToken: safeString(512).optional(),
 };
 const callbackShape = {
   CallbackMethod: httpMethod.optional(),
-  CallbackUrl: z.string().min(1).optional(),
+  CallbackUrl: safeString(2048).optional(),
 };
 const direction = z.enum(["to_sim", "from_sim"]);
 
@@ -75,19 +141,23 @@ const sidSchema = z.object({ Sid: sid }).strict();
 
 const listEsimProfileSchema = z
   .object({
-    Eid: z.string().optional(),
-    SimSid: z.string().optional(),
+    Eid: safeString(128).optional(),
+    SimSid: safeString(64).optional(),
     Status: z.enum(["new", "reserving", "available", "downloaded", "installed", "failed"]).optional(),
     ...pageShape,
   })
   .strict();
 
 const createEsimProfileSchema = z
-  .object({ ...callbackShape, Eid: z.string().optional(), GenerateMatchingId: z.boolean().optional() })
+  .object({
+    ...callbackShape,
+    Eid: safeString(128).optional(),
+    GenerateMatchingId: z.boolean().optional(),
+  })
   .strict();
 
 const listFleetSchema = z
-  .object({ NetworkAccessProfile: z.string().optional(), ...pageShape })
+  .object({ NetworkAccessProfile: safeString(64).optional(), ...pageShape })
   .strict();
 
 const createFleetSchema = z
@@ -95,31 +165,31 @@ const createFleetSchema = z
     DataEnabled: z.boolean().optional(),
     DataLimit: z.number().int().min(1).max(2_000_000).optional(),
     IpCommandsMethod: httpMethod.optional(),
-    IpCommandsUrl: z.string().min(1).optional(),
-    NetworkAccessProfile: z.string().min(1),
+    IpCommandsUrl: safeString(2048).optional(),
+    NetworkAccessProfile: safeString(64, 1),
     SmsCommandsEnabled: z.boolean().optional(),
     SmsCommandsMethod: httpMethod.optional(),
-    SmsCommandsUrl: z.string().min(1).optional(),
-    UniqueName: z.string().optional(),
+    SmsCommandsUrl: safeString(2048).optional(),
+    UniqueName: safeString(256).optional(),
   })
   .strict();
 
 const updateFleetShape = {
   DataLimit: z.number().int().min(1).max(2_000_000).optional(),
   IpCommandsMethod: httpMethod.optional(),
-  IpCommandsUrl: z.string().min(1).optional(),
-  NetworkAccessProfile: z.string().optional(),
+  IpCommandsUrl: safeString(2048).optional(),
+  NetworkAccessProfile: safeString(64).optional(),
   SmsCommandsMethod: httpMethod.optional(),
-  SmsCommandsUrl: z.string().min(1).optional(),
-  UniqueName: z.string().optional(),
+  SmsCommandsUrl: safeString(2048).optional(),
+  UniqueName: safeString(256).optional(),
 };
 
 const updateFleetSchema = z.object({ Sid: sid, ...updateFleetShape }).strict();
 
 const listIpCommandSchema = z
   .object({
-    Sim: z.string().optional(),
-    SimIccid: z.string().optional(),
+    Sim: safeString(64).optional(),
+    SimIccid: safeString(64).optional(),
     Status: z.enum(["queued", "sent", "received", "failed"]).optional(),
     Direction: direction.optional(),
     ...pageShape,
@@ -129,21 +199,26 @@ const listIpCommandSchema = z
 const createIpCommandSchema = z
   .object({
     ...callbackShape,
-    DevicePort: z.number().int().min(0),
-    Payload: z.string().max(1300),
+    DevicePort: z.number().int().min(0).max(65_535),
+    Payload: safeString(1300),
     PayloadType: z.enum(["text", "binary"]).optional(),
-    Sim: z.string().min(1),
+    Sim: safeString(64, 1),
   })
   .strict();
 
 const createNetworkAccessProfileSchema = z
-  .object({ Networks: z.array(z.string().min(1)).optional(), UniqueName: z.string().optional() })
+  .object({
+    Networks: z.array(safeString(64, 1)).max(100).optional(),
+    UniqueName: safeString(256).optional(),
+  })
   .strict();
 
-const updateNetworkAccessProfileSchema = z.object({ Sid: sid, UniqueName: z.string().optional() }).strict();
+const updateNetworkAccessProfileSchema = z
+  .object({ Sid: sid, UniqueName: safeString(256).optional() })
+  .strict();
 
 const createNetworkAccessProfileNetworkSchema = z
-  .object({ NetworkAccessProfileSid: sid, Network: z.string().min(1) })
+  .object({ NetworkAccessProfileSid: sid, Network: safeString(64, 1) })
   .strict();
 
 const napNetworkSchema = z.object({ NetworkAccessProfileSid: sid, Sid: sid }).strict();
@@ -152,16 +227,16 @@ const napPageSchema = z.object({ NetworkAccessProfileSid: sid, ...pageShape }).s
 
 const listNetworkSchema = z
   .object({
-    IsoCountry: z.string().optional(),
-    Mcc: z.string().optional(),
-    Mnc: z.string().optional(),
+    IsoCountry: z.string().length(2).optional(),
+    Mcc: safeString(8).optional(),
+    Mnc: safeString(8).optional(),
     ...pageShape,
   })
   .strict();
 
 const listSettingsUpdateSchema = z
   .object({
-    Sim: z.string().optional(),
+    Sim: safeString(64).optional(),
     Status: z.enum(["scheduled", "in-progress", "successful", "failed"]).optional(),
     ...pageShape,
   })
@@ -170,24 +245,24 @@ const listSettingsUpdateSchema = z
 const listSimSchema = z
   .object({
     Status: z.enum(["new", "ready", "active", "inactive", "scheduled"]).optional(),
-    Fleet: z.string().optional(),
-    Iccid: z.string().optional(),
+    Fleet: safeString(64).optional(),
+    Iccid: safeString(64).optional(),
     ...pageShape,
   })
   .strict();
 
 const createSimSchema = z
-  .object({ Iccid: z.string().min(1), RegistrationCode: z.string().min(1) })
+  .object({ Iccid: safeString(64, 1), RegistrationCode: safeString(128, 1) })
   .strict();
 
 const updateSimSchema = z
   .object({
     Sid: sid,
-    AccountSid: z.string().optional(),
+    AccountSid: safeString(64).optional(),
     ...callbackShape,
-    Fleet: z.string().optional(),
+    Fleet: safeString(64).optional(),
     Status: z.enum(["ready", "active", "inactive"]).optional(),
-    UniqueName: z.string().optional(),
+    UniqueName: safeString(256).optional(),
   })
   .strict();
 
@@ -195,7 +270,7 @@ const simPageSchema = z.object({ SimSid: sid, ...pageShape }).strict();
 
 const listSmsCommandSchema = z
   .object({
-    Sim: z.string().optional(),
+    Sim: safeString(64).optional(),
     Status: z.enum(["queued", "sent", "delivered", "received", "failed"]).optional(),
     Direction: direction.optional(),
     ...pageShape,
@@ -203,22 +278,24 @@ const listSmsCommandSchema = z
   .strict();
 
 const createSmsCommandSchema = z
-  .object({ ...callbackShape, Payload: z.string().min(1), Sim: z.string().min(1) })
+  .object({ ...callbackShape, Payload: safeString(1600, 1), Sim: safeString(64, 1) })
   .strict();
 
 const listUsageRecordSchema = z
   .object({
-    Sim: z.string().optional(),
-    Fleet: z.string().optional(),
-    Network: z.string().optional(),
-    IsoCountry: z.string().optional(),
+    Sim: safeString(64).optional(),
+    Fleet: safeString(64).optional(),
+    Network: safeString(64).optional(),
+    IsoCountry: z.string().length(2).optional(),
     Group: z.enum(["sim", "fleet", "network", "isoCountry"]).optional(),
     Granularity: z.enum(["hour", "day", "all"]).optional(),
-    StartTime: z.string().optional(),
-    EndTime: z.string().optional(),
+    StartTime: safeString(64).optional(),
+    EndTime: safeString(64).optional(),
     ...pageShape,
   })
   .strict();
+
+const napListSchema = z.object({ ...pageShape }).strict();
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -239,6 +316,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    inspectPayload(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -377,10 +459,10 @@ export function createMcpTools(client: SupersimClient): readonly McpTool[] {
       method: "GET",
       path: "/v1/NetworkAccessProfiles",
       operationId: "ListNetworkAccessProfile",
-      inputSchema: z.object({ ...pageShape }).strict(),
+      inputSchema: napListSchema,
       handler: (input) =>
         run(
-          z.object({ ...pageShape }).strict(),
+          napListSchema,
           input,
           (parsed): Promise<Page<"network_access_profiles", NetworkAccessProfile>> =>
             client.listNetworkAccessProfile(parsed)
@@ -388,7 +470,8 @@ export function createMcpTools(client: SupersimClient): readonly McpTool[] {
     },
     {
       name: "create_network_access_profile",
-      description: "Create a Network Access Profile optionally preloaded with Networks (POST /v1/NetworkAccessProfiles).",
+      description:
+        "Create a Network Access Profile optionally preloaded with Networks (POST /v1/NetworkAccessProfiles).",
       method: "POST",
       path: "/v1/NetworkAccessProfiles",
       operationId: "CreateNetworkAccessProfile",
@@ -534,7 +617,8 @@ export function createMcpTools(client: SupersimClient): readonly McpTool[] {
     },
     {
       name: "create_sim",
-      description: "Register a Super SIM to your Account with its ICCID and registration code (POST /v1/Sims).",
+      description:
+        "Register a Super SIM to your Account with its ICCID and registration code (POST /v1/Sims).",
       method: "POST",
       path: "/v1/Sims",
       operationId: "CreateSim",
