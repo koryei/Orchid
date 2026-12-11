@@ -33,6 +33,13 @@ import type {
   TaxSettingsUpdateRequest,
   VariantOptionsResponse,
 } from "./types";
+import {
+  assertNoPrototypePollution,
+  parseBaseUrl,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+} from "./security";
 
 export type * from "./types";
 
@@ -179,27 +186,12 @@ function asRecord(value: unknown): Record<string, string | undefined> {
 function headerNames(params: unknown): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(asRecord(params))) {
-    out[key.replace(/[A-Z]/g, (c) => `-${c}`).replace(/^./, (c) => c.toUpperCase())] = value;
+    const name = sanitizeHeaderName(
+      key.replace(/[A-Z]/g, (c) => `-${c}`).replace(/^./, (c) => c.toUpperCase())
+    );
+    out[name] = value;
   }
   return out;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -403,10 +395,7 @@ export class ProductLibraryClient implements ProductLibraryOperations {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, PathValue> = {}, query?: QueryParams): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = parseBaseUrl(this.baseUrl);
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -437,6 +426,9 @@ export class ProductLibraryClient implements ProductLibraryOperations {
 
   private async send(method: string, path: string, init: SendInit): Promise<unknown> {
     const url = this.buildUrl(path, init.pathParams, init.query);
+    if (init.body !== undefined) {
+      assertNoPrototypePollution(init.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -447,14 +439,14 @@ export class ProductLibraryClient implements ProductLibraryOperations {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.accessToken}`));
         }
         for (const [key, value] of Object.entries(init.headers ?? {})) {
           if (value !== undefined) {
-            headers.set(key, sanitizeHeaderValue(value));
+            headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
           }
         }
         headers.set("Accept", "application/json");
