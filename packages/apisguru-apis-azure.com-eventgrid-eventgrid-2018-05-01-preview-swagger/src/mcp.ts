@@ -4,18 +4,12 @@ import {
   OrchidClient,
   type ClientOptions,
   type EventSubscription,
-  type EventSubscriptionFullUrl,
   type EventSubscriptionUpdateParameters,
-  type EventType,
-  type ListResult,
-  type Operation,
-  type RequestOptions,
   type Topic,
   type TopicRegenerateKeyRequest,
-  type TopicSharedAccessKeys,
-  type TopicTypeInfo,
   type TopicUpdateParameters,
 } from "./client";
+import { assertSafePayload, isUnsafeKey, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,21 +46,52 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2018-05-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const id = (label: string): z.ZodString => z.string().min(1).describe(label);
+/** Bounded, traversal-free path segment (no slashes, no control characters). */
+const SEGMENT = /^[A-Za-z0-9._~-]+$/;
+/** Bounded scope, slashes allowed for Azure resource ids. */
+const SCOPE = /^[A-Za-z0-9._~/-]+$/;
+const MAX_SEGMENT = 256;
+const MAX_SCOPE = 1024;
+const MAX_TEXT = 64;
+
+const LABELS: Readonly<Record<string, string>> = {
+  subscriptionId: "Azure subscription identifier",
+  resourceGroupName: "Resource group name",
+  topicName: "Topic name",
+  topicTypeName: "Topic type name, e.g. Microsoft.Storage.StorageAccounts",
+  location: "Azure region, e.g. westus2",
+  scope: "Resource scope, e.g. subscriptions/{id}/resourceGroups/{name}",
+  eventSubscriptionName: "Event subscription name",
+  providerNamespace: "Provider namespace, e.g. Microsoft.EventGrid",
+  resourceTypeName: "Resource type name, e.g. topics",
+  resourceName: "Resource name",
+};
+
+function label(name: string): string {
+  return LABELS[name] ?? `${name} path parameter`;
+}
+
+function pathParam(name: string): z.ZodTypeAny {
+  if (name === "scope") {
+    return z
+      .string()
+      .min(1)
+      .max(MAX_SCOPE)
+      .regex(SCOPE, "scope may only contain letters, digits, dot, underscore, tilde, dash and slash")
+      .describe(label(name));
+  }
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT)
+    .regex(SEGMENT, `${name} may only contain letters, digits, dot, underscore, tilde and dash`)
+    .describe(label(name));
+}
 
 const emptySchema = z.object({}).strict();
 
-const subscriptionId = id("Azure subscription identifier");
-const resourceGroupName = id("Resource group name");
-const topicName = id("Topic name");
-const topicTypeName = id("Topic type name, e.g. Microsoft.Storage.StorageAccounts");
-const location = id("Azure region, e.g. westus2");
-const scope = id("Resource scope, e.g. subscriptions/{id}/resourceGroups/{name}");
-const eventSubscriptionName = id("Event subscription name");
-
-const providerNamespace = id("Provider namespace, e.g. Microsoft.EventGrid");
-const resourceTypeName = id("Resource type name, e.g. topics");
-const resourceName = id("Resource name");
+const MAX_LABELS = 50;
+const MAX_EVENT_TYPES = 200;
 
 const destinationSchema = z
   .object({
@@ -84,17 +109,17 @@ const deadLetterSchema = z
 
 const filterSchema = z
   .object({
-    includedEventTypes: z.array(z.string()).optional(),
+    includedEventTypes: z.array(z.string().max(MAX_SEGMENT)).max(MAX_EVENT_TYPES).optional(),
     isSubjectCaseSensitive: z.boolean().optional(),
-    subjectBeginsWith: z.string().optional(),
-    subjectEndsWith: z.string().optional(),
+    subjectBeginsWith: z.string().max(MAX_SEGMENT).optional(),
+    subjectEndsWith: z.string().max(MAX_SEGMENT).optional(),
   })
   .strict();
 
 const retryPolicySchema = z
   .object({
-    maxDeliveryAttempts: z.number().int().optional(),
-    eventTimeToLiveInMinutes: z.number().int().optional(),
+    maxDeliveryAttempts: z.number().int().min(0).max(100).optional(),
+    eventTimeToLiveInMinutes: z.number().int().min(0).max(100_000).optional(),
   })
   .strict();
 
@@ -104,17 +129,17 @@ const eventSubscriptionPropertiesSchema = z
     destination: destinationSchema.optional(),
     eventDeliverySchema: z.enum(["EventGridSchema", "InputEventSchema", "CloudEventV01Schema"]).optional(),
     filter: filterSchema.optional(),
-    labels: z.array(z.string()).optional(),
+    labels: z.array(z.string().max(MAX_TEXT)).max(MAX_LABELS).optional(),
     retryPolicy: retryPolicySchema.optional(),
-    topic: z.string().optional(),
+    topic: z.string().max(MAX_SCOPE).optional(),
   })
   .strict();
 
 const eventSubscriptionSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: z.string().max(MAX_SCOPE).optional(),
+    name: z.string().max(MAX_SEGMENT).optional(),
+    type: z.string().max(MAX_SEGMENT).optional(),
     properties: eventSubscriptionPropertiesSchema.optional(),
   })
   .strict();
@@ -125,7 +150,7 @@ const eventSubscriptionUpdateSchema = z
     destination: destinationSchema.optional(),
     eventDeliverySchema: z.enum(["EventGridSchema", "InputEventSchema", "CloudEventV01Schema"]).optional(),
     filter: filterSchema.optional(),
-    labels: z.array(z.string()).optional(),
+    labels: z.array(z.string().max(MAX_TEXT)).max(MAX_LABELS).optional(),
     retryPolicy: retryPolicySchema.optional(),
   })
   .strict();
@@ -139,11 +164,11 @@ const inputSchemaMappingSchema = z
 
 const topicSchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1).describe("Azure region of the topic"),
-    tags: z.record(z.string()).optional(),
+    id: z.string().max(MAX_SCOPE).optional(),
+    name: z.string().max(MAX_SEGMENT).optional(),
+    type: z.string().max(MAX_SEGMENT).optional(),
+    location: z.string().min(1).max(MAX_SEGMENT).describe("Azure region of the topic"),
+    tags: z.record(z.string().max(MAX_TEXT)).optional(),
     properties: z
       .object({
         inputSchema: z.enum(["EventGridSchema", "CustomEventSchema", "CloudEventV01Schema"]).optional(),
@@ -156,13 +181,13 @@ const topicSchema = z
 
 const topicUpdateSchema = z
   .object({
-    tags: z.record(z.string()).optional().describe("Tags of the resource"),
+    tags: z.record(z.string().max(MAX_TEXT)).optional().describe("Tags of the resource"),
   })
   .strict();
 
 const regenerateKeySchema = z
   .object({
-    keyName: z.string().min(1).describe("Key name to regenerate: key1 or key2"),
+    keyName: z.string().min(1).max(MAX_TEXT).describe("Key name to regenerate: key1 or key2"),
   })
   .strict();
 
@@ -170,15 +195,18 @@ function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "{}" }] };
   }
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = typeof data === "string" ? redactSecrets(data) : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const clean = redactSecrets(raw)
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .slice(0, 300);
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${clean}` : clean }],
     isError: true,
   };
 }
@@ -190,6 +218,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafePayload(input ?? {});
     parsed = schema.parse(input ?? {});
   } catch (error) {
     return errorResult(error);
@@ -217,384 +246,286 @@ function defineTool<Schema extends z.ZodTypeAny, Out>(
   };
 }
 
+/** One row of the endpoint-driven MCP catalogue. */
+interface ToolRow {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly body?: z.ZodTypeAny;
+  readonly call: (client: OrchidClient, input: Record<string, unknown>) => Promise<unknown>;
+}
+
+function str(input: Record<string, unknown>, name: string): string {
+  const value = input[name];
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Missing path parameter: ${name}`);
+  }
+  return value;
+}
+
+function bodyOf<T>(input: Record<string, unknown>): T {
+  return input.body as T;
+}
+
+const SUB = (i: Record<string, unknown>): string => str(i, "subscriptionId");
+const RG = (i: Record<string, unknown>): string => str(i, "resourceGroupName");
+const TOPIC = (i: Record<string, unknown>): string => str(i, "topicName");
+
+const ROWS: readonly ToolRow[] = [
+  { method: "GET", path: "/providers/Microsoft.EventGrid/operations", operationId: "Operations_List", call: (c) => c.operationsList() },
+  { method: "GET", path: "/providers/Microsoft.EventGrid/topicTypes", operationId: "TopicTypes_List", call: (c) => c.topicTypesList() },
+  {
+    method: "GET",
+    path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}",
+    operationId: "TopicTypes_Get",
+    call: (c, i) => c.topicTypesGet(str(i, "topicTypeName")),
+  },
+  {
+    method: "GET",
+    path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventTypes",
+    operationId: "TopicTypes_ListEventTypes",
+    call: (c, i) => c.topicTypesListEventTypes(str(i, "topicTypeName")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/eventSubscriptions",
+    operationId: "EventSubscriptions_ListGlobalBySubscription",
+    call: (c, i) => c.eventSubscriptionsListGlobalBySubscription(SUB(i)),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListRegionalBySubscription",
+    call: (c, i) => c.eventSubscriptionsListRegionalBySubscription(SUB(i), str(i, "location")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListRegionalBySubscriptionForTopicType",
+    call: (c, i) =>
+      c.eventSubscriptionsListRegionalBySubscriptionForTopicType(SUB(i), str(i, "location"), str(i, "topicTypeName")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListGlobalBySubscriptionForTopicType",
+    call: (c, i) => c.eventSubscriptionsListGlobalBySubscriptionForTopicType(SUB(i), str(i, "topicTypeName")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topics",
+    operationId: "Topics_ListBySubscription",
+    call: (c, i) => c.topicsListBySubscription(SUB(i)),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/eventSubscriptions",
+    operationId: "EventSubscriptions_ListGlobalByResourceGroup",
+    call: (c, i) => c.eventSubscriptionsListGlobalByResourceGroup(SUB(i), RG(i)),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListRegionalByResourceGroup",
+    call: (c, i) => c.eventSubscriptionsListRegionalByResourceGroup(SUB(i), RG(i), str(i, "location")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListRegionalByResourceGroupForTopicType",
+    call: (c, i) =>
+      c.eventSubscriptionsListRegionalByResourceGroupForTopicType(
+        SUB(i),
+        RG(i),
+        str(i, "location"),
+        str(i, "topicTypeName")
+      ),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions",
+    operationId: "EventSubscriptions_ListGlobalByResourceGroupForTopicType",
+    call: (c, i) => c.eventSubscriptionsListGlobalByResourceGroupForTopicType(SUB(i), RG(i), str(i, "topicTypeName")),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics",
+    operationId: "Topics_ListByResourceGroup",
+    call: (c, i) => c.topicsListByResourceGroup(SUB(i), RG(i)),
+  },
+  {
+    method: "DELETE",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
+    operationId: "Topics_Delete",
+    call: async (c, i) => {
+      await c.topicsDelete(SUB(i), RG(i), TOPIC(i));
+      return "deleted";
+    },
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
+    operationId: "Topics_Get",
+    call: (c, i) => c.topicsGet(SUB(i), RG(i), TOPIC(i)),
+  },
+  {
+    method: "PATCH",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
+    operationId: "Topics_Update",
+    body: topicUpdateSchema,
+    call: (c, i) => c.topicsUpdate(SUB(i), RG(i), TOPIC(i), bodyOf<TopicUpdateParameters>(i)),
+  },
+  {
+    method: "PUT",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
+    operationId: "Topics_CreateOrUpdate",
+    body: topicSchema,
+    call: (c, i) => c.topicsCreateOrUpdate(SUB(i), RG(i), TOPIC(i), bodyOf<Topic>(i)),
+  },
+  {
+    method: "POST",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}/listKeys",
+    operationId: "Topics_ListSharedAccessKeys",
+    call: (c, i) => c.topicsListSharedAccessKeys(SUB(i), RG(i), TOPIC(i)),
+  },
+  {
+    method: "POST",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}/regenerateKey",
+    operationId: "Topics_RegenerateKey",
+    body: regenerateKeySchema,
+    call: (c, i) => c.topicsRegenerateKey(SUB(i), RG(i), TOPIC(i), bodyOf<TopicRegenerateKeyRequest>(i)),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventSubscriptions",
+    operationId: "EventSubscriptions_ListByResource",
+    call: (c, i) =>
+      c.eventSubscriptionsListByResource(
+        SUB(i),
+        RG(i),
+        str(i, "providerNamespace"),
+        str(i, "resourceTypeName"),
+        str(i, "resourceName")
+      ),
+  },
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventTypes",
+    operationId: "Topics_ListEventTypes",
+    call: (c, i) =>
+      c.topicsListEventTypes(
+        SUB(i),
+        RG(i),
+        str(i, "providerNamespace"),
+        str(i, "resourceTypeName"),
+        str(i, "resourceName")
+      ),
+  },
+  {
+    method: "DELETE",
+    path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
+    operationId: "EventSubscriptions_Delete",
+    call: async (c, i) => {
+      await c.eventSubscriptionsDelete(str(i, "scope"), str(i, "eventSubscriptionName"));
+      return "deleted";
+    },
+  },
+  {
+    method: "GET",
+    path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
+    operationId: "EventSubscriptions_Get",
+    call: (c, i) => c.eventSubscriptionsGet(str(i, "scope"), str(i, "eventSubscriptionName")),
+  },
+  {
+    method: "PATCH",
+    path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
+    operationId: "EventSubscriptions_Update",
+    body: eventSubscriptionUpdateSchema,
+    call: (c, i) =>
+      c.eventSubscriptionsUpdate(
+        str(i, "scope"),
+        str(i, "eventSubscriptionName"),
+        bodyOf<EventSubscriptionUpdateParameters>(i)
+      ),
+  },
+  {
+    method: "PUT",
+    path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
+    operationId: "EventSubscriptions_CreateOrUpdate",
+    body: eventSubscriptionSchema,
+    call: (c, i) =>
+      c.eventSubscriptionsCreateOrUpdate(
+        str(i, "scope"),
+        str(i, "eventSubscriptionName"),
+        bodyOf<EventSubscription>(i)
+      ),
+  },
+  {
+    method: "POST",
+    path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}/getFullUrl",
+    operationId: "EventSubscriptions_GetFullUrl",
+    call: (c, i) => c.eventSubscriptionsGetFullUrl(str(i, "scope"), str(i, "eventSubscriptionName")),
+  },
+];
+
+/** `TopicTypes_Get` becomes `topic_types_get`, matching the published tool names. */
+function toolName(operationId: string): string {
+  return operationId
+    .split("_")
+    .map((part) =>
+      part
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+        .toLowerCase()
+    )
+    .join("_");
+}
+
+function pathParams(path: string): string[] {
+  const names: string[] = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1];
+    if (name && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+function buildSchema(row: ToolRow): z.ZodTypeAny {
+  const names = pathParams(row.path);
+  if (names.length === 0 && !row.body) {
+    return emptySchema;
+  }
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of names) {
+    if (isUnsafeKey(name)) {
+      throw new Error(`Invalid path parameter name: ${name}`);
+    }
+    shape[name] = pathParam(name);
+  }
+  if (row.body) {
+    shape.body = row.body;
+  }
+  return z.object(shape).strict();
+}
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    defineTool(
+  return ROWS.map((row) => {
+    const schema = buildSchema(row);
+    return defineTool(
       {
-        name: "operations_list",
-        description: "List the available operations supported by the Microsoft.EventGrid resource provider.",
-        method: "GET",
-        path: "/providers/Microsoft.EventGrid/operations",
-        operationId: "Operations_List",
+        name: toolName(row.operationId),
+        description: `${row.operationId} (${row.method} ${row.path}) on the Azure Event Grid management API.`,
+        method: row.method,
+        path: row.path,
+        operationId: row.operationId,
       },
-      emptySchema,
-      (): Promise<ListResult<Operation>> => client.operationsList()
-    ),
-    defineTool(
-      {
-        name: "topic_types_list",
-        description: "List all registered Event Grid topic types.",
-        method: "GET",
-        path: "/providers/Microsoft.EventGrid/topicTypes",
-        operationId: "TopicTypes_List",
-      },
-      emptySchema,
-      (): Promise<ListResult<TopicTypeInfo>> => client.topicTypesList()
-    ),
-    defineTool(
-      {
-        name: "topic_types_get",
-        description: "Get information about a single Event Grid topic type.",
-        method: "GET",
-        path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}",
-        operationId: "TopicTypes_Get",
-      },
-      z.object({ topicTypeName }).strict(),
-      (parsed): Promise<TopicTypeInfo> => client.topicTypesGet(parsed.topicTypeName)
-    ),
-    defineTool(
-      {
-        name: "topic_types_list_event_types",
-        description: "List the event types published by a topic type.",
-        method: "GET",
-        path: "/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventTypes",
-        operationId: "TopicTypes_ListEventTypes",
-      },
-      z.object({ topicTypeName }).strict(),
-      (parsed): Promise<ListResult<EventType>> => client.topicTypesListEventTypes(parsed.topicTypeName)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_global_by_subscription",
-        description: "List all aggregated global event subscriptions under an Azure subscription.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/eventSubscriptions",
-        operationId: "EventSubscriptions_ListGlobalBySubscription",
-      },
-      z.object({ subscriptionId }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListGlobalBySubscription(parsed.subscriptionId)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_regional_by_subscription",
-        description: "List all event subscriptions from a location under an Azure subscription.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListRegionalBySubscription",
-      },
-      z.object({ subscriptionId, location }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListRegionalBySubscription(parsed.subscriptionId, parsed.location)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_regional_by_subscription_for_topic_type",
-        description: "List regional event subscriptions under a subscription for a topic type.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListRegionalBySubscriptionForTopicType",
-      },
-      z.object({ subscriptionId, location, topicTypeName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListRegionalBySubscriptionForTopicType(
-          parsed.subscriptionId,
-          parsed.location,
-          parsed.topicTypeName
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_global_by_subscription_for_topic_type",
-        description: "List global event subscriptions under a subscription for a topic type.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListGlobalBySubscriptionForTopicType",
-      },
-      z.object({ subscriptionId, topicTypeName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListGlobalBySubscriptionForTopicType(parsed.subscriptionId, parsed.topicTypeName)
-    ),
-    defineTool(
-      {
-        name: "topics_list_by_subscription",
-        description: "List all Event Grid topics under an Azure subscription.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventGrid/topics",
-        operationId: "Topics_ListBySubscription",
-      },
-      z.object({ subscriptionId }).strict(),
-      (parsed): Promise<ListResult<Topic>> => client.topicsListBySubscription(parsed.subscriptionId)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_global_by_resource_group",
-        description: "List global event subscriptions under a subscription and resource group.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/eventSubscriptions",
-        operationId: "EventSubscriptions_ListGlobalByResourceGroup",
-      },
-      z.object({ subscriptionId, resourceGroupName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListGlobalByResourceGroup(parsed.subscriptionId, parsed.resourceGroupName)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_regional_by_resource_group",
-        description: "List regional event subscriptions under a subscription and resource group.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/locations/{location}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListRegionalByResourceGroup",
-      },
-      z.object({ subscriptionId, resourceGroupName, location }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListRegionalByResourceGroup(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.location
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_regional_by_resource_group_for_topic_type",
-        description: "List regional event subscriptions for a topic type under a resource group.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/locations/{location}/topicTypes/{topicTypeName}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListRegionalByResourceGroupForTopicType",
-      },
-      z.object({ subscriptionId, resourceGroupName, location, topicTypeName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListRegionalByResourceGroupForTopicType(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.location,
-          parsed.topicTypeName
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_global_by_resource_group_for_topic_type",
-        description: "List global event subscriptions for a topic type under a resource group.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topicTypes/{topicTypeName}/eventSubscriptions",
-        operationId: "EventSubscriptions_ListGlobalByResourceGroupForTopicType",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicTypeName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListGlobalByResourceGroupForTopicType(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.topicTypeName
-        )
-    ),
-    defineTool(
-      {
-        name: "topics_list_by_resource_group",
-        description: "List all Event Grid topics under a resource group.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics",
-        operationId: "Topics_ListByResourceGroup",
-      },
-      z.object({ subscriptionId, resourceGroupName }).strict(),
-      (parsed): Promise<ListResult<Topic>> =>
-        client.topicsListByResourceGroup(parsed.subscriptionId, parsed.resourceGroupName)
-    ),
-    defineTool(
-      {
-        name: "topics_delete",
-        description: "Delete an existing Event Grid topic.",
-        method: "DELETE",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
-        operationId: "Topics_Delete",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName }).strict(),
-      async (parsed): Promise<string> => {
-        await client.topicsDelete(parsed.subscriptionId, parsed.resourceGroupName, parsed.topicName);
-        return "deleted";
-      }
-    ),
-    defineTool(
-      {
-        name: "topics_get",
-        description: "Get the properties of an Event Grid topic.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
-        operationId: "Topics_Get",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName }).strict(),
-      (parsed): Promise<Topic> => client.topicsGet(parsed.subscriptionId, parsed.resourceGroupName, parsed.topicName)
-    ),
-    defineTool(
-      {
-        name: "topics_update",
-        description: "Asynchronously update an Event Grid topic with the specified parameters.",
-        method: "PATCH",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
-        operationId: "Topics_Update",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName, body: topicUpdateSchema }).strict(),
-      (parsed): Promise<Topic> =>
-        client.topicsUpdate(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.topicName,
-          parsed.body as TopicUpdateParameters
-        )
-    ),
-    defineTool(
-      {
-        name: "topics_create_or_update",
-        description: "Asynchronously create a new Event Grid topic or update an existing one.",
-        method: "PUT",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}",
-        operationId: "Topics_CreateOrUpdate",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName, body: topicSchema }).strict(),
-      (parsed): Promise<Topic> =>
-        client.topicsCreateOrUpdate(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.topicName,
-          parsed.body as Topic
-        )
-    ),
-    defineTool(
-      {
-        name: "topics_list_shared_access_keys",
-        description: "List the two shared access keys used to publish to a topic.",
-        method: "POST",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}/listKeys",
-        operationId: "Topics_ListSharedAccessKeys",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName }).strict(),
-      (parsed): Promise<TopicSharedAccessKeys> =>
-        client.topicsListSharedAccessKeys(parsed.subscriptionId, parsed.resourceGroupName, parsed.topicName)
-    ),
-    defineTool(
-      {
-        name: "topics_regenerate_key",
-        description: "Regenerate a shared access key for an Event Grid topic.",
-        method: "POST",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}/regenerateKey",
-        operationId: "Topics_RegenerateKey",
-      },
-      z.object({ subscriptionId, resourceGroupName, topicName, body: regenerateKeySchema }).strict(),
-      (parsed): Promise<TopicSharedAccessKeys> =>
-        client.topicsRegenerateKey(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.topicName,
-          parsed.body as TopicRegenerateKeyRequest
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_list_by_resource",
-        description: "List all event subscriptions created for a specific resource.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventSubscriptions",
-        operationId: "EventSubscriptions_ListByResource",
-      },
-      z.object({ subscriptionId, resourceGroupName, providerNamespace, resourceTypeName, resourceName }).strict(),
-      (parsed): Promise<ListResult<EventSubscription>> =>
-        client.eventSubscriptionsListByResource(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.providerNamespace,
-          parsed.resourceTypeName,
-          parsed.resourceName
-        )
-    ),
-    defineTool(
-      {
-        name: "topics_list_event_types",
-        description: "List the event types for a topic.",
-        method: "GET",
-        path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}/{resourceTypeName}/{resourceName}/providers/Microsoft.EventGrid/eventTypes",
-        operationId: "Topics_ListEventTypes",
-      },
-      z.object({ subscriptionId, resourceGroupName, providerNamespace, resourceTypeName, resourceName }).strict(),
-      (parsed): Promise<ListResult<EventType>> =>
-        client.topicsListEventTypes(
-          parsed.subscriptionId,
-          parsed.resourceGroupName,
-          parsed.providerNamespace,
-          parsed.resourceTypeName,
-          parsed.resourceName
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_delete",
-        description: "Delete an existing event subscription for a scope.",
-        method: "DELETE",
-        path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
-        operationId: "EventSubscriptions_Delete",
-      },
-      z.object({ scope, eventSubscriptionName }).strict(),
-      async (parsed): Promise<string> => {
-        await client.eventSubscriptionsDelete(parsed.scope, parsed.eventSubscriptionName);
-        return "deleted";
-      }
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_get",
-        description: "Get the properties of an event subscription.",
-        method: "GET",
-        path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
-        operationId: "EventSubscriptions_Get",
-      },
-      z.object({ scope, eventSubscriptionName }).strict(),
-      (parsed): Promise<EventSubscription> =>
-        client.eventSubscriptionsGet(parsed.scope, parsed.eventSubscriptionName)
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_update",
-        description: "Asynchronously update an existing event subscription.",
-        method: "PATCH",
-        path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
-        operationId: "EventSubscriptions_Update",
-      },
-      z.object({ scope, eventSubscriptionName, body: eventSubscriptionUpdateSchema }).strict(),
-      (parsed): Promise<EventSubscription> =>
-        client.eventSubscriptionsUpdate(
-          parsed.scope,
-          parsed.eventSubscriptionName,
-          parsed.body as EventSubscriptionUpdateParameters
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_create_or_update",
-        description: "Asynchronously create or update an event subscription for a scope.",
-        method: "PUT",
-        path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}",
-        operationId: "EventSubscriptions_CreateOrUpdate",
-      },
-      z.object({ scope, eventSubscriptionName, body: eventSubscriptionSchema }).strict(),
-      (parsed): Promise<EventSubscription> =>
-        client.eventSubscriptionsCreateOrUpdate(
-          parsed.scope,
-          parsed.eventSubscriptionName,
-          parsed.body as EventSubscription
-        )
-    ),
-    defineTool(
-      {
-        name: "event_subscriptions_get_full_url",
-        description: "Get the full endpoint URL of an event subscription.",
-        method: "POST",
-        path: "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}/getFullUrl",
-        operationId: "EventSubscriptions_GetFullUrl",
-      },
-      z.object({ scope, eventSubscriptionName }).strict(),
-      (parsed): Promise<EventSubscriptionFullUrl> =>
-        client.eventSubscriptionsGetFullUrl(parsed.scope, parsed.eventSubscriptionName)
-    ),
-  ];
+      schema,
+      (parsed): Promise<unknown> => row.call(client, parsed as Record<string, unknown>)
+    );
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -613,7 +544,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name).slice(0, 64)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -626,4 +557,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
-export type { ClientOptions, RequestOptions };
+export type { ClientOptions };

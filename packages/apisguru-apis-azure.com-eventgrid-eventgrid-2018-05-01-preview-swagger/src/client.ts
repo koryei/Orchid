@@ -3,6 +3,16 @@
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`, `AbortController`.
  */
 
+import {
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePath,
+  assertSafePathValue,
+  assertSafePayload,
+  isUnsafeKey,
+  redactSecrets,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -84,6 +94,10 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Async credential source; refreshes are single-flight across concurrent calls. */
+  getToken?: (signal?: AbortSignal) => Promise<string>;
+  /** Scheme prefixed to the token (default `Bearer`). */
+  tokenScheme?: string;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -257,21 +271,17 @@ const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 /** Substitute `{name}` placeholders in order, encoding each value (slash-safe `scope`). */
 function fill(template: string, values: readonly string[]): string {
   let index = 0;
-  return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+  const path = template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
     const value = values[index++];
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing or empty path parameter: ${name}`);
     }
+    assertSafePathValue(name, value);
     const encoded = encodeURIComponent(value);
     return name === "scope" ? encoded.replace(/%2F/gi, "/") : encoded;
   });
-}
-
-function safeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+  assertSafePath(path);
+  return path;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -288,9 +298,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redactSecrets(text.slice(0, 512)));
     }
-    return text;
+    return redactSecrets(text);
   }
 }
 
@@ -309,6 +319,9 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly getToken?: (signal?: AbortSignal) => Promise<string>;
+  private readonly tokenScheme: string;
+  private tokenPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -318,12 +331,20 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.getToken = options.getToken;
+    this.tokenScheme = options.tokenScheme ?? "Bearer";
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    assertSafePath(path.startsWith("/") ? path : `/${path}`);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    let url: URL;
+    try {
+      url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    } catch {
+      throw new Error("Invalid request URL");
+    }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -331,6 +352,9 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isUnsafeKey(key)) {
+        throw new Error(`Invalid query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -579,6 +603,31 @@ export class OrchidClient {
     return this.request("POST", `${E}/getFullUrl`, undefined, o, scope, eventSubscriptionName);
   }
 
+  /** Single-flight credential refresh shared by every concurrent request. */
+  private credential(): Promise<string> {
+    if (!this.getToken) {
+      return Promise.resolve("");
+    }
+    if (this.tokenPromise === null) {
+      const pending = this.getToken().then(
+        (token) => {
+          this.tokenPromise = null;
+          if (typeof token !== "string" || token.length === 0) {
+            throw new Error("Credential refresh returned an empty token");
+          }
+          assertSafeHeaderValue(token);
+          return token;
+        },
+        (error: unknown) => {
+          this.tokenPromise = null;
+          throw error;
+        }
+      );
+      this.tokenPromise = pending;
+    }
+    return this.tokenPromise;
+  }
+
   private async request<T>(
     method: string,
     template: string,
@@ -587,6 +636,9 @@ export class OrchidClient {
     ...values: string[]
   ): Promise<T> {
     const path = fill(template, values);
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -596,7 +648,13 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, safeHeader(value));
+          assertSafeHeaderName(key);
+          assertSafeHeaderValue(value);
+          headers.set(key, value);
+        }
+        const token = await this.credential();
+        if (token.length > 0) {
+          headers.set("authorization", `${this.tokenScheme} ${token}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -622,7 +680,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error ? new Error(redactSecrets(error.message)) : new Error("Request failed");
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
