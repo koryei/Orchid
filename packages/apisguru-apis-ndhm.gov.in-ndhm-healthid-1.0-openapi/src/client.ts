@@ -12,98 +12,96 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document, in spec order. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1/account/aadhaar/generateOTP", operationId: "generatereKycAadharOTPUsingPOST" },
-  { method: "POST", path: "/v1/account/aadhaar/verifyOTP", operationId: "verifyAadharOTPOnlyUsingPOST_1" },
-  { method: "GET", path: "/v1/account/benefits", operationId: "getBenefitsUsingGET" },
-  { method: "POST", path: "/v1/account/change/passwd/byAadhaar", operationId: "changePasswordViaAadharUsingPOST" },
-  { method: "POST", path: "/v1/account/change/passwd/byMobile", operationId: "changePasswordViaMobileUsingPOST" },
-  { method: "GET", path: "/v1/account/change/passwd/generateAadhaarOTP", operationId: "generateAadharOTPUsingGET" },
-  { method: "GET", path: "/v1/account/change/passwd/generateMobileOTP", operationId: "generateMobileOTPUsingGET" },
-  { method: "POST", path: "/v1/account/change/password", operationId: "changePasswordViaUsingPOST" },
-  { method: "GET", path: "/v1/account/getCard", operationId: "generateCardUsingGET" },
-  { method: "GET", path: "/v1/account/getPngCard", operationId: "generatePngCardUsingGET" },
-  { method: "GET", path: "/v1/account/getSvgCard", operationId: "generateSvgCardUsingGET" },
-  { method: "DELETE", path: "/v1/account/profile", operationId: "deleteAccountUsingDELETE" },
-  { method: "GET", path: "/v1/account/profile", operationId: "getAccountInformationUsingGET" },
-  { method: "POST", path: "/v1/account/profile", operationId: "updateAccountInformationUsingPOST" },
-  { method: "GET", path: "/v1/account/qrCode", operationId: "getQrCodeUsingGET" },
-  { method: "POST", path: "/v1/account/token", operationId: "validateTokenUsingPOST" },
-  { method: "POST", path: "/v1/auth/authPassword", operationId: "authenticateWithPasswordUsingPOST" },
-  { method: "POST", path: "/v1/auth/authWithMobile", operationId: "authenticateUserUsingPOST" },
-  { method: "POST", path: "/v1/auth/authWithMobileToken", operationId: "authWithMobileTokenUsingPOST" },
-  { method: "GET", path: "/v1/auth/cert", operationId: "certUsingGET" },
-  { method: "POST", path: "/v1/auth/confirmWithAadhaarBio", operationId: "confirmWithAadhaarBioUsingPOST" },
-  { method: "POST", path: "/v1/auth/confirmWithAadhaarOtp", operationId: "confirmWithAadhaarOtpUsingPOST" },
-  { method: "POST", path: "/v1/auth/confirmWithDemographics", operationId: "confirmWithDemographicsUsingPOST" },
-  { method: "POST", path: "/v1/auth/confirmWithMobileOTP", operationId: "confirmWithMobileUsingPOST" },
-  { method: "POST", path: "/v1/auth/confirmWithPassword", operationId: "authAccountPasswordRequestUsingPOST" },
-  { method: "POST", path: "/v1/auth/init", operationId: "initiateAuthUsingPOST" },
-  { method: "POST", path: "/v1/auth/resendAuthOTP", operationId: "resendAuthMobileOTPUsingPOST" },
-  { method: "POST", path: "/v1/forgot/healthId/aadhaar", operationId: "retrievalHealthIdByAadharUsingPOST" },
-  { method: "POST", path: "/v1/forgot/healthId/aadhaar/generateOtp", operationId: "generateAadharOTPUsingPOST_1" },
-  { method: "POST", path: "/v1/forgot/healthId/mobile", operationId: "retrievalHealthIdByMobileUsingPOST" },
-  { method: "POST", path: "/v1/forgot/healthId/mobile/generateOtp", operationId: "generateMobileOTPUsingPOST" },
-  { method: "GET", path: "/v1/ha/lgd/districts", operationId: "getDistrictsInStateUsingGET" },
-  { method: "GET", path: "/v1/ha/lgd/states", operationId: "getStatesUsingGET" },
-  { method: "DELETE", path: "/v1/ha/tags", operationId: "deleteTagUsingDELETE" },
-  { method: "GET", path: "/v1/ha/tags", operationId: "getTagsUsingGET" },
-  { method: "POST", path: "/v1/ha/tags", operationId: "addTagUsingPOST" },
-  { method: "POST", path: "/v1/health/facility/authenticate", operationId: "authenticateHealthFacilityUsingPOST" },
-  { method: "POST", path: "/v1/health/facility/change/password", operationId: "changePasswordUsingPOST" },
-  {
-    method: "POST",
-    path: "/v1/health/facility/createHealthIdWithPreVerified",
-    operationId: "createAadhaarAccountUsingPOST_1",
-  },
-  { method: "POST", path: "/v1/health/facility/generate/password", operationId: "generatePasswordUsingPOST" },
-  { method: "POST", path: "/v1/health/facility/generateOtp", operationId: "generateFacilityOTPUsingPOST" },
-  { method: "GET", path: "/v1/health/facility/getSvgCard", operationId: "generateSvgCardUsingGET_1" },
-  { method: "POST", path: "/v1/health/facility/reset/password", operationId: "resetPasswordUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/aadhaar/generateOtp", operationId: "generateAadharOTPUsingPOST_2" },
-  { method: "POST", path: "/v1/hid/benefit/aadhaar/verifyAadharOtp", operationId: "verifyAadharOtpUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/aadhaar/verifyBio", operationId: "verifyBioUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/createHealthId/demo/auth", operationId: "createHealthIdByDemoAuthUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/delink", operationId: "delinkHidBenefitUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/link", operationId: "linkHidBenefitUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/mobile/createHealthId", operationId: "createHealthIdByMobileUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/mobile/generateOtp", operationId: "generateMobileOtpUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/notify/benefit", operationId: "notifyBenefitUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/search/aadhaar", operationId: "findByAadharUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/search/healthIdNumber", operationId: "findByHealthIdUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/update/mobile", operationId: "updateMobileInformationUsingPOST" },
-  { method: "POST", path: "/v1/hid/benefit/update/profile", operationId: "updateAccountInformationUsingPOST_1" },
-  { method: "POST", path: "/v1/hid/benefit/update/status", operationId: "updateStatusUsingPOST" },
-  {
-    method: "POST",
-    path: "/v1/registration/aadhaar/createHealthIdWithAadhaarOtp",
-    operationId: "verifyAadharOTPUsingPOST",
-  },
-  {
-    method: "POST",
-    path: "/v1/registration/aadhaar/createHealthIdWithPreVerified",
-    operationId: "createAadhaarAccountUsingPOST",
-  },
-  {
-    method: "POST",
-    path: "/v1/registration/aadhaar/generateMobileOTP",
-    operationId: "generateMobileOTPForTxnUsingPOST",
-  },
-  { method: "POST", path: "/v1/registration/aadhaar/generateOtp", operationId: "generateAadharOTPUsingPOST" },
-  { method: "POST", path: "/v1/registration/aadhaar/resendAadhaarOtp", operationId: "resendAadharOTPUsingPOST" },
-  { method: "POST", path: "/v1/registration/aadhaar/search/aadhar", operationId: "getHealthIdNumbersByAadharUsingPOST" },
-  { method: "POST", path: "/v1/registration/aadhaar/verifyBio", operationId: "verifyAadharBioUsingPOST" },
-  { method: "POST", path: "/v1/registration/aadhaar/verifyMobileOTP", operationId: "verifyMobileOTPForTxnUsingPOST" },
-  { method: "POST", path: "/v1/registration/aadhaar/verifyOTP", operationId: "verifyAadharOTPOnlyUsingPOST" },
-  { method: "POST", path: "/v1/registration/mobile/createHealthId", operationId: "verifyUserViaMobileUsingPOST" },
-  { method: "POST", path: "/v1/registration/mobile/generateOtp", operationId: "generateMobileOTPUsingPOST_1" },
-  { method: "POST", path: "/v1/registration/mobile/resendOtp", operationId: "resentOtpUsingPOST" },
-  { method: "POST", path: "/v1/registration/mobile/verifyOtp", operationId: "verifyMobileOTPUsingPOST" },
-  { method: "POST", path: "/v1/search/existsByHealthId", operationId: "searchUserByUseridUsingPOST" },
-  { method: "POST", path: "/v1/search/searchByHealthId", operationId: "searchUserByAccountUsingPOST" },
-  { method: "POST", path: "/v1/search/searchByMobile", operationId: "searchUserByMobileUsingPOST" },
+/** How an endpoint method maps its arguments: options only, JSON body, or query value. */
+type ArgKind = 0 | 1 | 2;
+
+const OPTIONS_ONLY: ArgKind = 0;
+const JSON_BODY: ArgKind = 1;
+const QUERY_VALUE: ArgKind = 2;
+
+/** Route table: SDK method name, verb, path, operation id, argument kind. */
+const ROUTES: readonly (readonly [string, string, string, string, ArgKind])[] = [
+  ["accountAadhaarGenerateOtp", "POST", "/v1/account/aadhaar/generateOTP", "generatereKycAadharOTPUsingPOST", JSON_BODY],
+  ["accountAadhaarVerifyOtp", "POST", "/v1/account/aadhaar/verifyOTP", "verifyAadharOTPOnlyUsingPOST_1", JSON_BODY],
+  ["getBenefits", "GET", "/v1/account/benefits", "getBenefitsUsingGET", OPTIONS_ONLY],
+  ["changePasswordByAadhaar", "POST", "/v1/account/change/passwd/byAadhaar", "changePasswordViaAadharUsingPOST", JSON_BODY],
+  ["changePasswordByMobile", "POST", "/v1/account/change/passwd/byMobile", "changePasswordViaMobileUsingPOST", JSON_BODY],
+  ["changePasswordGenerateAadhaarOtp", "GET", "/v1/account/change/passwd/generateAadhaarOTP", "generateAadharOTPUsingGET", OPTIONS_ONLY],
+  ["changePasswordGenerateMobileOtp", "GET", "/v1/account/change/passwd/generateMobileOTP", "generateMobileOTPUsingGET", OPTIONS_ONLY],
+  ["changePassword", "POST", "/v1/account/change/password", "changePasswordViaUsingPOST", JSON_BODY],
+  ["getCard", "GET", "/v1/account/getCard", "generateCardUsingGET", OPTIONS_ONLY],
+  ["getPngCard", "GET", "/v1/account/getPngCard", "generatePngCardUsingGET", OPTIONS_ONLY],
+  ["getSvgCard", "GET", "/v1/account/getSvgCard", "generateSvgCardUsingGET", OPTIONS_ONLY],
+  ["deleteAccount", "DELETE", "/v1/account/profile", "deleteAccountUsingDELETE", OPTIONS_ONLY],
+  ["getAccount", "GET", "/v1/account/profile", "getAccountInformationUsingGET", OPTIONS_ONLY],
+  ["updateAccount", "POST", "/v1/account/profile", "updateAccountInformationUsingPOST", JSON_BODY],
+  ["getQrCode", "GET", "/v1/account/qrCode", "getQrCodeUsingGET", OPTIONS_ONLY],
+  ["validateToken", "POST", "/v1/account/token", "validateTokenUsingPOST", JSON_BODY],
+  ["authPassword", "POST", "/v1/auth/authPassword", "authenticateWithPasswordUsingPOST", JSON_BODY],
+  ["authWithMobile", "POST", "/v1/auth/authWithMobile", "authenticateUserUsingPOST", JSON_BODY],
+  ["authWithMobileToken", "POST", "/v1/auth/authWithMobileToken", "authWithMobileTokenUsingPOST", JSON_BODY],
+  ["getCert", "GET", "/v1/auth/cert", "certUsingGET", OPTIONS_ONLY],
+  ["confirmWithAadhaarBio", "POST", "/v1/auth/confirmWithAadhaarBio", "confirmWithAadhaarBioUsingPOST", JSON_BODY],
+  ["confirmWithAadhaarOtp", "POST", "/v1/auth/confirmWithAadhaarOtp", "confirmWithAadhaarOtpUsingPOST", JSON_BODY],
+  ["confirmWithDemographics", "POST", "/v1/auth/confirmWithDemographics", "confirmWithDemographicsUsingPOST", JSON_BODY],
+  ["confirmWithMobileOtp", "POST", "/v1/auth/confirmWithMobileOTP", "confirmWithMobileUsingPOST", JSON_BODY],
+  ["confirmWithPassword", "POST", "/v1/auth/confirmWithPassword", "authAccountPasswordRequestUsingPOST", JSON_BODY],
+  ["initiateAuth", "POST", "/v1/auth/init", "initiateAuthUsingPOST", JSON_BODY],
+  ["resendAuthOtp", "POST", "/v1/auth/resendAuthOTP", "resendAuthMobileOTPUsingPOST", JSON_BODY],
+  ["forgotHealthIdByAadhaar", "POST", "/v1/forgot/healthId/aadhaar", "retrievalHealthIdByAadharUsingPOST", JSON_BODY],
+  ["forgotHealthIdAadhaarGenerateOtp", "POST", "/v1/forgot/healthId/aadhaar/generateOtp", "generateAadharOTPUsingPOST_1", JSON_BODY],
+  ["forgotHealthIdByMobile", "POST", "/v1/forgot/healthId/mobile", "retrievalHealthIdByMobileUsingPOST", JSON_BODY],
+  ["forgotHealthIdMobileGenerateOtp", "POST", "/v1/forgot/healthId/mobile/generateOtp", "generateMobileOTPUsingPOST", JSON_BODY],
+  ["getDistricts", "GET", "/v1/ha/lgd/districts", "getDistrictsInStateUsingGET", QUERY_VALUE],
+  ["getStates", "GET", "/v1/ha/lgd/states", "getStatesUsingGET", OPTIONS_ONLY],
+  ["deleteTag", "DELETE", "/v1/ha/tags", "deleteTagUsingDELETE", JSON_BODY],
+  ["getTags", "GET", "/v1/ha/tags", "getTagsUsingGET", OPTIONS_ONLY],
+  ["addTag", "POST", "/v1/ha/tags", "addTagUsingPOST", JSON_BODY],
+  ["authenticateHealthFacility", "POST", "/v1/health/facility/authenticate", "authenticateHealthFacilityUsingPOST", JSON_BODY],
+  ["changeHealthFacilityPassword", "POST", "/v1/health/facility/change/password", "changePasswordUsingPOST", JSON_BODY],
+  ["createHealthIdWithPreVerified", "POST", "/v1/health/facility/createHealthIdWithPreVerified", "createAadhaarAccountUsingPOST_1", JSON_BODY],
+  ["generateHealthFacilityPassword", "POST", "/v1/health/facility/generate/password", "generatePasswordUsingPOST", JSON_BODY],
+  ["generateHealthFacilityOtp", "POST", "/v1/health/facility/generateOtp", "generateFacilityOTPUsingPOST", JSON_BODY],
+  ["getHealthFacilitySvgCard", "GET", "/v1/health/facility/getSvgCard", "generateSvgCardUsingGET_1", OPTIONS_ONLY],
+  ["resetHealthFacilityPassword", "POST", "/v1/health/facility/reset/password", "resetPasswordUsingPOST", JSON_BODY],
+  ["benefitAadhaarGenerateOtp", "POST", "/v1/hid/benefit/aadhaar/generateOtp", "generateAadharOTPUsingPOST_2", JSON_BODY],
+  ["benefitAadhaarVerifyOtp", "POST", "/v1/hid/benefit/aadhaar/verifyAadharOtp", "verifyAadharOtpUsingPOST", JSON_BODY],
+  ["benefitAadhaarVerifyBio", "POST", "/v1/hid/benefit/aadhaar/verifyBio", "verifyBioUsingPOST", JSON_BODY],
+  ["benefitCreateHealthIdDemoAuth", "POST", "/v1/hid/benefit/createHealthId/demo/auth", "createHealthIdByDemoAuthUsingPOST", JSON_BODY],
+  ["benefitDelink", "POST", "/v1/hid/benefit/delink", "delinkHidBenefitUsingPOST", JSON_BODY],
+  ["benefitLink", "POST", "/v1/hid/benefit/link", "linkHidBenefitUsingPOST", JSON_BODY],
+  ["benefitMobileCreateHealthId", "POST", "/v1/hid/benefit/mobile/createHealthId", "createHealthIdByMobileUsingPOST", JSON_BODY],
+  ["benefitMobileGenerateOtp", "POST", "/v1/hid/benefit/mobile/generateOtp", "generateMobileOtpUsingPOST", JSON_BODY],
+  ["benefitNotify", "POST", "/v1/hid/benefit/notify/benefit", "notifyBenefitUsingPOST", JSON_BODY],
+  ["benefitSearchAadhaar", "POST", "/v1/hid/benefit/search/aadhaar", "findByAadharUsingPOST", JSON_BODY],
+  ["benefitSearchHealthIdNumber", "POST", "/v1/hid/benefit/search/healthIdNumber", "findByHealthIdUsingPOST", JSON_BODY],
+  ["benefitUpdateMobile", "POST", "/v1/hid/benefit/update/mobile", "updateMobileInformationUsingPOST", JSON_BODY],
+  ["benefitUpdateProfile", "POST", "/v1/hid/benefit/update/profile", "updateAccountInformationUsingPOST_1", JSON_BODY],
+  ["benefitUpdateStatus", "POST", "/v1/hid/benefit/update/status", "updateStatusUsingPOST", JSON_BODY],
+  ["registrationCreateHealthIdWithAadhaarOtp", "POST", "/v1/registration/aadhaar/createHealthIdWithAadhaarOtp", "verifyAadharOTPUsingPOST", JSON_BODY],
+  ["registrationCreateHealthIdWithPreVerified", "POST", "/v1/registration/aadhaar/createHealthIdWithPreVerified", "createAadhaarAccountUsingPOST", JSON_BODY],
+  ["registrationGenerateMobileOtp", "POST", "/v1/registration/aadhaar/generateMobileOTP", "generateMobileOTPForTxnUsingPOST", JSON_BODY],
+  ["registrationGenerateOtp", "POST", "/v1/registration/aadhaar/generateOtp", "generateAadharOTPUsingPOST", JSON_BODY],
+  ["registrationResendAadhaarOtp", "POST", "/v1/registration/aadhaar/resendAadhaarOtp", "resendAadharOTPUsingPOST", JSON_BODY],
+  ["registrationSearchAadhaar", "POST", "/v1/registration/aadhaar/search/aadhar", "getHealthIdNumbersByAadharUsingPOST", JSON_BODY],
+  ["registrationVerifyBio", "POST", "/v1/registration/aadhaar/verifyBio", "verifyAadharBioUsingPOST", JSON_BODY],
+  ["registrationVerifyMobileOtp", "POST", "/v1/registration/aadhaar/verifyMobileOTP", "verifyMobileOTPForTxnUsingPOST", JSON_BODY],
+  ["registrationVerifyOtp", "POST", "/v1/registration/aadhaar/verifyOTP", "verifyAadharOTPOnlyUsingPOST", JSON_BODY],
+  ["mobileCreateHealthId", "POST", "/v1/registration/mobile/createHealthId", "verifyUserViaMobileUsingPOST", JSON_BODY],
+  ["mobileGenerateOtp", "POST", "/v1/registration/mobile/generateOtp", "generateMobileOTPUsingPOST_1", JSON_BODY],
+  ["mobileResendOtp", "POST", "/v1/registration/mobile/resendOtp", "resentOtpUsingPOST", JSON_BODY],
+  ["mobileVerifyOtp", "POST", "/v1/registration/mobile/verifyOtp", "verifyMobileOTPUsingPOST", JSON_BODY],
+  ["existsByHealthId", "POST", "/v1/search/existsByHealthId", "searchUserByUseridUsingPOST", JSON_BODY],
+  ["searchByHealthId", "POST", "/v1/search/searchByHealthId", "searchUserByAccountUsingPOST", JSON_BODY],
+  ["searchByMobile", "POST", "/v1/search/searchByMobile", "searchUserByMobileUsingPOST", JSON_BODY],
 ];
+
+/** 100% of the operations defined in the OpenAPI document, in spec order. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -544,6 +542,9 @@ function parseBody(text: string): unknown {
 /**
  * Typed client for the Health ID Service.
  *
+ * Every OpenAPI operation is exposed as a typed method; the methods are
+ * installed from {@link ROUTES} so the transport plumbing exists only once.
+ *
  * @example
  * const client = new HealthIdClient();
  * const states = await client.getStates();
@@ -584,7 +585,8 @@ export class HealthIdClient {
     return url;
   }
 
-  private async request<T>(
+  /** Shared HTTP dispatcher: headers, timeout, retry/backoff and error mapping. */
+  async request<T>(
     method: string,
     path: string,
     options: CallOptions = {},
@@ -663,409 +665,97 @@ export class HealthIdClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
-
-  // --- Profile ---
-
-  /** `POST /v1/account/aadhaar/generateOTP` */
-  accountAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/account/aadhaar/generateOTP", o, undefined, b);
-  }
-
-  /** `POST /v1/account/aadhaar/verifyOTP` */
-  accountAadhaarVerifyOtp(b: VerifyAadhaarOtp, o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("POST", "/v1/account/aadhaar/verifyOTP", o, undefined, b);
-  }
-
-  /** `GET /v1/account/benefits` */
-  getBenefits(o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("GET", "/v1/account/benefits", o);
-  }
-
-  /** `POST /v1/account/change/passwd/byAadhaar` */
-  changePasswordByAadhaar(b: HidOtpRequestPaylaod, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/account/change/passwd/byAadhaar", o, undefined, b);
-  }
-
-  /** `POST /v1/account/change/passwd/byMobile` */
-  changePasswordByMobile(b: HidOtpRequestPaylaod, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/account/change/passwd/byMobile", o, undefined, b);
-  }
-
-  /** `GET /v1/account/change/passwd/generateAadhaarOTP` */
-  changePasswordGenerateAadhaarOtp(o: CallOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/v1/account/change/passwd/generateAadhaarOTP", o);
-  }
-
-  /** `GET /v1/account/change/passwd/generateMobileOTP` */
-  changePasswordGenerateMobileOtp(o: CallOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/v1/account/change/passwd/generateMobileOTP", o);
-  }
-
-  /** `POST /v1/account/change/password` */
-  changePassword(b: HidChangePasswordRequestPayload, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/account/change/password", o, undefined, b);
-  }
-
-  /** `GET /v1/account/getCard` */
-  getCard(o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("GET", "/v1/account/getCard", o);
-  }
-
-  /** `GET /v1/account/getPngCard` */
-  getPngCard(o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("GET", "/v1/account/getPngCard", o);
-  }
-
-  /** `GET /v1/account/getSvgCard` */
-  getSvgCard(o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("GET", "/v1/account/getSvgCard", o);
-  }
-
-  /** `DELETE /v1/account/profile` */
-  deleteAccount(o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("DELETE", "/v1/account/profile", o);
-  }
-
-  /** `GET /v1/account/profile` */
-  getAccount(o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("GET", "/v1/account/profile", o);
-  }
-
-  /** `POST /v1/account/profile` */
-  updateAccount(b: UpdateAccountRequest, o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("POST", "/v1/account/profile", o, undefined, b);
-  }
-
-  /** `GET /v1/account/qrCode` */
-  getQrCode(o: CallOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/v1/account/qrCode", o);
-  }
-
-  /** `POST /v1/account/token` */
-  validateToken(b: ValidateTokenRequest, o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("POST", "/v1/account/token", o, undefined, b);
-  }
-
-  // --- Authentication ---
-
-  /** `POST /v1/auth/authPassword` */
-  authPassword(b: JwtRequest, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/authPassword", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/authWithMobile` */
-  authWithMobile(b: AuthMobileOTPRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/auth/authWithMobile", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/authWithMobileToken` */
-  authWithMobileToken(b: AuthWithMobileTxnAndUserData, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/authWithMobileToken", o, undefined, b);
-  }
-
-  /** `GET /v1/auth/cert` */
-  getCert(o: CallOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/v1/auth/cert", o);
-  }
-
-  /** `POST /v1/auth/confirmWithAadhaarBio` */
-  confirmWithAadhaarBio(b: AuthAccountAadhaarBioRequest, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/confirmWithAadhaarBio", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/confirmWithAadhaarOtp` */
-  confirmWithAadhaarOtp(b: AuthAccountAadhaarOTPRequest, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/confirmWithAadhaarOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/confirmWithDemographics` */
-  confirmWithDemographics(b: AuthAccountWithDemographicsRequest, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/auth/confirmWithDemographics", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/confirmWithMobileOTP` */
-  confirmWithMobileOtp(b: AuthAccountMobileOTPRequest, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/confirmWithMobileOTP", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/confirmWithPassword` */
-  confirmWithPassword(b: AuthWithPasswordRequest, o: CallOptions = {}): Promise<JwtResponse> {
-    return this.request<JwtResponse>("POST", "/v1/auth/confirmWithPassword", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/init` */
-  initiateAuth(b: AuthInitRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/auth/init", o, undefined, b);
-  }
-
-  /** `POST /v1/auth/resendAuthOTP` */
-  resendAuthOtp(b: ResendOTPRequest, o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("POST", "/v1/auth/resendAuthOTP", o, undefined, b);
-  }
-
-  // --- Forgot health id/number ---
-
-  /** `POST /v1/forgot/healthId/aadhaar` */
-  forgotHealthIdByAadhaar(b: AuthAccountAadhaarOTPRequest, o: CallOptions = {}): Promise<RetrieveHealthIdPayloadResponse> {
-    return this.request<RetrieveHealthIdPayloadResponse>("POST", "/v1/forgot/healthId/aadhaar", o, undefined, b);
-  }
-
-  /** `POST /v1/forgot/healthId/aadhaar/generateOtp` */
-  forgotHealthIdAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/forgot/healthId/aadhaar/generateOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/forgot/healthId/mobile` */
-  forgotHealthIdByMobile(b: RetriveHealthIdMobilePayLoad, o: CallOptions = {}): Promise<RetrieveHealthIdPayloadResponse> {
-    return this.request<RetrieveHealthIdPayloadResponse>("POST", "/v1/forgot/healthId/mobile", o, undefined, b);
-  }
-
-  /** `POST /v1/forgot/healthId/mobile/generateOtp` */
-  forgotHealthIdMobileGenerateOtp(b: GenerateMobileOTPRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/forgot/healthId/mobile/generateOtp", o, undefined, b);
-  }
-
-  // --- Utility ---
-
-  /** `GET /v1/ha/lgd/districts` */
-  getDistricts(stateCode: string, o: CallOptions = {}): Promise<DistrictDTO[]> {
-    return this.request<DistrictDTO[]>("GET", "/v1/ha/lgd/districts", o, { stateCode });
-  }
-
-  /** `GET /v1/ha/lgd/states` */
-  getStates(o: CallOptions = {}): Promise<StatesDTO[]> {
-    return this.request<StatesDTO[]>("GET", "/v1/ha/lgd/states", o);
-  }
-
-  // --- Tags ---
-
-  /** `DELETE /v1/ha/tags` */
-  deleteTag(b: TagRequest, o: CallOptions = {}): Promise<TagRequest[]> {
-    return this.request<TagRequest[]>("DELETE", "/v1/ha/tags", o, undefined, b);
-  }
-
-  /** `GET /v1/ha/tags` */
-  getTags(o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/v1/ha/tags", o);
-  }
-
-  /** `POST /v1/ha/tags` */
-  addTag(b: TagRequest, o: CallOptions = {}): Promise<TagRequest[]> {
-    return this.request<TagRequest[]>("POST", "/v1/ha/tags", o, undefined, b);
-  }
-
-  // --- Health Facility ---
-
-  /** `POST /v1/health/facility/authenticate` */
-  authenticateHealthFacility(b: HealthFacilityAuthenticationRequest, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/health/facility/authenticate", o, undefined, b);
-  }
-
-  /** `POST /v1/health/facility/change/password` */
-  changeHealthFacilityPassword(b: HealthFacilityChangedPasswordRequest, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/health/facility/change/password", o, undefined, b);
-  }
-
-  /** `POST /v1/health/facility/createHealthIdWithPreVerified` */
-  createHealthIdWithPreVerified(b: CreateAccountWithPreVerifiedAadhaar, o: CallOptions = {}): Promise<CreateAccountJwtResponse> {
-    return this.request<CreateAccountJwtResponse>(
-      "POST",
-      "/v1/health/facility/createHealthIdWithPreVerified",
-      o,
-      undefined,
-      b
-    );
-  }
-
-  /** `POST /v1/health/facility/generate/password` */
-  generateHealthFacilityPassword(b: HealthFacilityPasswordRequest, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/health/facility/generate/password", o, undefined, b);
-  }
-
-  /** `POST /v1/health/facility/generateOtp` */
-  generateHealthFacilityOtp(b: AadharOtpGenerateRequestPayLoad, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/health/facility/generateOtp", o, undefined, b);
-  }
-
-  /** `GET /v1/health/facility/getSvgCard` */
-  getHealthFacilitySvgCard(o: CallOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/v1/health/facility/getSvgCard", o);
-  }
-
-  /** `POST /v1/health/facility/reset/password` */
-  resetHealthFacilityPassword(b: HealthFacilityPasswordRequest, o: CallOptions = {}): Promise<string> {
-    return this.request<string>("POST", "/v1/health/facility/reset/password", o, undefined, b);
-  }
-
-  // --- Integrated Programs ---
-
-  /** `POST /v1/hid/benefit/aadhaar/generateOtp` */
-  benefitAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/hid/benefit/aadhaar/generateOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/aadhaar/verifyAadharOtp` */
-  benefitAadhaarVerifyOtp(b: JsonObject, o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1/hid/benefit/aadhaar/verifyAadharOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/aadhaar/verifyBio` */
-  benefitAadhaarVerifyBio(b: JsonObject, o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1/hid/benefit/aadhaar/verifyBio", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/createHealthId/demo/auth` */
-  benefitCreateHealthIdDemoAuth(b: JsonObject, o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1/hid/benefit/createHealthId/demo/auth", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/delink` */
-  benefitDelink(b: JsonObject, o: CallOptions = {}): Promise<HidBenefitLinkedResponsePayload> {
-    return this.request<HidBenefitLinkedResponsePayload>("POST", "/v1/hid/benefit/delink", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/link` */
-  benefitLink(b: JsonObject, o: CallOptions = {}): Promise<HidBenefitLinkedResponsePayload> {
-    return this.request<HidBenefitLinkedResponsePayload>("POST", "/v1/hid/benefit/link", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/mobile/createHealthId` */
-  benefitMobileCreateHealthId(b: JsonObject, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/hid/benefit/mobile/createHealthId", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/mobile/generateOtp` */
-  benefitMobileGenerateOtp(b: GenerateMobileOTPRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/hid/benefit/mobile/generateOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/notify/benefit` */
-  benefitNotify(b: JsonObject, o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1/hid/benefit/notify/benefit", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/search/aadhaar` */
-  benefitSearchAadhaar(b: AadharNumberRequestPayload, o: CallOptions = {}): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("POST", "/v1/hid/benefit/search/aadhaar", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/search/healthIdNumber` */
-  benefitSearchHealthIdNumber(b: JsonObject, o: CallOptions = {}): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("POST", "/v1/hid/benefit/search/healthIdNumber", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/update/mobile` */
-  benefitUpdateMobile(b: JsonObject, o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("POST", "/v1/hid/benefit/update/mobile", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/update/profile` */
-  benefitUpdateProfile(b: JsonObject, o: CallOptions = {}): Promise<UserDTO> {
-    return this.request<UserDTO>("POST", "/v1/hid/benefit/update/profile", o, undefined, b);
-  }
-
-  /** `POST /v1/hid/benefit/update/status` */
-  benefitUpdateStatus(b: JsonObject, o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("POST", "/v1/hid/benefit/update/status", o, undefined, b);
-  }
-
-  // --- Registration with Aadhaar ---
-
-  /** `POST /v1/registration/aadhaar/createHealthIdWithAadhaarOtp` */
-  registrationCreateHealthIdWithAadhaarOtp(b: CreateAccountWithAadhaarOtp, o: CallOptions = {}): Promise<CreateAccountJwtResponse> {
-    return this.request<CreateAccountJwtResponse>(
-      "POST",
-      "/v1/registration/aadhaar/createHealthIdWithAadhaarOtp",
-      o,
-      undefined,
-      b
-    );
-  }
-
-  /** `POST /v1/registration/aadhaar/createHealthIdWithPreVerified` */
-  registrationCreateHealthIdWithPreVerified(b: CreateAccountWithPreVerifiedAadhaar, o: CallOptions = {}): Promise<CreateAccountJwtResponse> {
-    return this.request<CreateAccountJwtResponse>(
-      "POST",
-      "/v1/registration/aadhaar/createHealthIdWithPreVerified",
-      o,
-      undefined,
-      b
-    );
-  }
-
-  /** `POST /v1/registration/aadhaar/generateMobileOTP` */
-  registrationGenerateMobileOtp(b: GenerateMobileOTPForTxnRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/aadhaar/generateMobileOTP", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/generateOtp` */
-  registrationGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/aadhaar/generateOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/resendAadhaarOtp` */
-  registrationResendAadhaarOtp(b: ResendOTPRequest, o: CallOptions = {}): Promise<CreateAccountJwtResponse> {
-    return this.request<CreateAccountJwtResponse>("POST", "/v1/registration/aadhaar/resendAadhaarOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/search/aadhar` */
-  registrationSearchAadhaar(b: AadharNumberRequestPayload, o: CallOptions = {}): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("POST", "/v1/registration/aadhaar/search/aadhar", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/verifyBio` */
-  registrationVerifyBio(b: JsonObject, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/aadhaar/verifyBio", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/verifyMobileOTP` */
-  registrationVerifyMobileOtp(b: VerifyMobileRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/aadhaar/verifyMobileOTP", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/aadhaar/verifyOTP` */
-  registrationVerifyOtp(b: VerifyAadhaarOtp, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/aadhaar/verifyOTP", o, undefined, b);
-  }
-
-  // --- Registration with mobile number ---
-
-  /** `POST /v1/registration/mobile/createHealthId` */
-  mobileCreateHealthId(b: CreateAccountByVerifiedMobileRequest, o: CallOptions = {}): Promise<CreateAccountJwtResponse> {
-    return this.request<CreateAccountJwtResponse>("POST", "/v1/registration/mobile/createHealthId", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/mobile/generateOtp` */
-  mobileGenerateOtp(b: GenerateMobileOTPRequest, o: CallOptions = {}): Promise<TxnResponse> {
-    return this.request<TxnResponse>("POST", "/v1/registration/mobile/generateOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/mobile/resendOtp` */
-  mobileResendOtp(b: ResendOTPRequest, o: CallOptions = {}): Promise<boolean> {
-    return this.request<boolean>("POST", "/v1/registration/mobile/resendOtp", o, undefined, b);
-  }
-
-  /** `POST /v1/registration/mobile/verifyOtp` */
-  mobileVerifyOtp(b: VerifyMobileRequest, o: CallOptions = {}): Promise<MobileVerificationToken> {
-    return this.request<MobileVerificationToken>("POST", "/v1/registration/mobile/verifyOtp", o, undefined, b);
-  }
-
-  // --- Search ---
-
-  /** `POST /v1/search/existsByHealthId` */
-  existsByHealthId(b: SearchByHealthIdRequest, o: CallOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1/search/existsByHealthId", o, undefined, b);
-  }
-
-  /** `POST /v1/search/searchByHealthId` */
-  searchByHealthId(b: SearchByHealthIdRequest, o: CallOptions = {}): Promise<SearchResponseSingle> {
-    return this.request<SearchResponseSingle>("POST", "/v1/search/searchByHealthId", o, undefined, b);
-  }
-
-  /** `POST /v1/search/searchByMobile` */
-  searchByMobile(b: SearchByMobileRequest, o: CallOptions = {}): Promise<SearchResponseSingle> {
-    return this.request<SearchResponseSingle>("POST", "/v1/search/searchByMobile", o, undefined, b);
-  }
+}
+
+/** Typed surface of the generated endpoint methods (declarations are erased). */
+export interface HealthIdClient {
+  accountAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o?: CallOptions): Promise<TxnResponse>;
+  accountAadhaarVerifyOtp(b: VerifyAadhaarOtp, o?: CallOptions): Promise<boolean>;
+  getBenefits(o?: CallOptions): Promise<UserDTO>;
+  changePasswordByAadhaar(b: HidOtpRequestPaylaod, o?: CallOptions): Promise<string>;
+  changePasswordByMobile(b: HidOtpRequestPaylaod, o?: CallOptions): Promise<string>;
+  changePasswordGenerateAadhaarOtp(o?: CallOptions): Promise<string>;
+  changePasswordGenerateMobileOtp(o?: CallOptions): Promise<string>;
+  changePassword(b: HidChangePasswordRequestPayload, o?: CallOptions): Promise<string>;
+  getCard(o?: CallOptions): Promise<UserDTO>;
+  getPngCard(o?: CallOptions): Promise<UserDTO>;
+  getSvgCard(o?: CallOptions): Promise<UserDTO>;
+  deleteAccount(o?: CallOptions): Promise<boolean>;
+  getAccount(o?: CallOptions): Promise<UserDTO>;
+  updateAccount(b: UpdateAccountRequest, o?: CallOptions): Promise<UserDTO>;
+  getQrCode(o?: CallOptions): Promise<string>;
+  validateToken(b: ValidateTokenRequest, o?: CallOptions): Promise<boolean>;
+  authPassword(b: JwtRequest, o?: CallOptions): Promise<JwtResponse>;
+  authWithMobile(b: AuthMobileOTPRequest, o?: CallOptions): Promise<TxnResponse>;
+  authWithMobileToken(b: AuthWithMobileTxnAndUserData, o?: CallOptions): Promise<JwtResponse>;
+  getCert(o?: CallOptions): Promise<string>;
+  confirmWithAadhaarBio(b: AuthAccountAadhaarBioRequest, o?: CallOptions): Promise<JwtResponse>;
+  confirmWithAadhaarOtp(b: AuthAccountAadhaarOTPRequest, o?: CallOptions): Promise<JwtResponse>;
+  confirmWithDemographics(b: AuthAccountWithDemographicsRequest, o?: CallOptions): Promise<string>;
+  confirmWithMobileOtp(b: AuthAccountMobileOTPRequest, o?: CallOptions): Promise<JwtResponse>;
+  confirmWithPassword(b: AuthWithPasswordRequest, o?: CallOptions): Promise<JwtResponse>;
+  initiateAuth(b: AuthInitRequest, o?: CallOptions): Promise<TxnResponse>;
+  resendAuthOtp(b: ResendOTPRequest, o?: CallOptions): Promise<boolean>;
+  forgotHealthIdByAadhaar(b: AuthAccountAadhaarOTPRequest, o?: CallOptions): Promise<RetrieveHealthIdPayloadResponse>;
+  forgotHealthIdAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o?: CallOptions): Promise<TxnResponse>;
+  forgotHealthIdByMobile(b: RetriveHealthIdMobilePayLoad, o?: CallOptions): Promise<RetrieveHealthIdPayloadResponse>;
+  forgotHealthIdMobileGenerateOtp(b: GenerateMobileOTPRequest, o?: CallOptions): Promise<TxnResponse>;
+  getDistricts(stateCode: string, o?: CallOptions): Promise<DistrictDTO[]>;
+  getStates(o?: CallOptions): Promise<StatesDTO[]>;
+  deleteTag(b: TagRequest, o?: CallOptions): Promise<TagRequest[]>;
+  getTags(o?: CallOptions): Promise<JsonObject>;
+  addTag(b: TagRequest, o?: CallOptions): Promise<TagRequest[]>;
+  authenticateHealthFacility(b: HealthFacilityAuthenticationRequest, o?: CallOptions): Promise<string>;
+  changeHealthFacilityPassword(b: HealthFacilityChangedPasswordRequest, o?: CallOptions): Promise<string>;
+  createHealthIdWithPreVerified(b: CreateAccountWithPreVerifiedAadhaar, o?: CallOptions): Promise<CreateAccountJwtResponse>;
+  generateHealthFacilityPassword(b: HealthFacilityPasswordRequest, o?: CallOptions): Promise<string>;
+  generateHealthFacilityOtp(b: AadharOtpGenerateRequestPayLoad, o?: CallOptions): Promise<TxnResponse>;
+  getHealthFacilitySvgCard(o?: CallOptions): Promise<string>;
+  resetHealthFacilityPassword(b: HealthFacilityPasswordRequest, o?: CallOptions): Promise<string>;
+  benefitAadhaarGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o?: CallOptions): Promise<TxnResponse>;
+  benefitAadhaarVerifyOtp(b: JsonObject, o?: CallOptions): Promise<JsonObject>;
+  benefitAadhaarVerifyBio(b: JsonObject, o?: CallOptions): Promise<JsonObject>;
+  benefitCreateHealthIdDemoAuth(b: JsonObject, o?: CallOptions): Promise<JsonObject>;
+  benefitDelink(b: JsonObject, o?: CallOptions): Promise<HidBenefitLinkedResponsePayload>;
+  benefitLink(b: JsonObject, o?: CallOptions): Promise<HidBenefitLinkedResponsePayload>;
+  benefitMobileCreateHealthId(b: JsonObject, o?: CallOptions): Promise<TxnResponse>;
+  benefitMobileGenerateOtp(b: GenerateMobileOTPRequest, o?: CallOptions): Promise<TxnResponse>;
+  benefitNotify(b: JsonObject, o?: CallOptions): Promise<JsonObject>;
+  benefitSearchAadhaar(b: AadharNumberRequestPayload, o?: CallOptions): Promise<JsonObject[]>;
+  benefitSearchHealthIdNumber(b: JsonObject, o?: CallOptions): Promise<JsonObject[]>;
+  benefitUpdateMobile(b: JsonObject, o?: CallOptions): Promise<UserDTO>;
+  benefitUpdateProfile(b: JsonObject, o?: CallOptions): Promise<UserDTO>;
+  benefitUpdateStatus(b: JsonObject, o?: CallOptions): Promise<boolean>;
+  registrationCreateHealthIdWithAadhaarOtp(b: CreateAccountWithAadhaarOtp, o?: CallOptions): Promise<CreateAccountJwtResponse>;
+  registrationCreateHealthIdWithPreVerified(b: CreateAccountWithPreVerifiedAadhaar, o?: CallOptions): Promise<CreateAccountJwtResponse>;
+  registrationGenerateMobileOtp(b: GenerateMobileOTPForTxnRequest, o?: CallOptions): Promise<TxnResponse>;
+  registrationGenerateOtp(b: AadharOtpGenerateRequestPayLoad, o?: CallOptions): Promise<TxnResponse>;
+  registrationResendAadhaarOtp(b: ResendOTPRequest, o?: CallOptions): Promise<CreateAccountJwtResponse>;
+  registrationSearchAadhaar(b: AadharNumberRequestPayload, o?: CallOptions): Promise<JsonObject[]>;
+  registrationVerifyBio(b: JsonObject, o?: CallOptions): Promise<TxnResponse>;
+  registrationVerifyMobileOtp(b: VerifyMobileRequest, o?: CallOptions): Promise<TxnResponse>;
+  registrationVerifyOtp(b: VerifyAadhaarOtp, o?: CallOptions): Promise<TxnResponse>;
+  mobileCreateHealthId(b: CreateAccountByVerifiedMobileRequest, o?: CallOptions): Promise<CreateAccountJwtResponse>;
+  mobileGenerateOtp(b: GenerateMobileOTPRequest, o?: CallOptions): Promise<TxnResponse>;
+  mobileResendOtp(b: ResendOTPRequest, o?: CallOptions): Promise<boolean>;
+  mobileVerifyOtp(b: VerifyMobileRequest, o?: CallOptions): Promise<MobileVerificationToken>;
+  existsByHealthId(b: SearchByHealthIdRequest, o?: CallOptions): Promise<JsonObject>;
+  searchByHealthId(b: SearchByHealthIdRequest, o?: CallOptions): Promise<SearchResponseSingle>;
+  searchByMobile(b: SearchByMobileRequest, o?: CallOptions): Promise<SearchResponseSingle>;
+}
+
+const PROTOTYPE = HealthIdClient.prototype as unknown as Record<string, unknown>;
+
+for (const [name, method, path, , kind] of ROUTES) {
+  PROTOTYPE[name] = function (this: HealthIdClient, a?: unknown, o?: CallOptions): Promise<unknown> {
+    if (kind === JSON_BODY) {
+      return this.request(method, path, o ?? {}, undefined, a);
+    }
+    if (kind === QUERY_VALUE) {
+      return this.request(method, path, o ?? {}, { stateCode: a as string });
+    }
+    return this.request(method, path, (a as CallOptions | undefined) ?? {});
+  };
 }
 
 /** Convenience factory mirroring `new HealthIdClient(options)`. */
