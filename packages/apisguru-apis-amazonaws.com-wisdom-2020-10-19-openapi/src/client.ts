@@ -5,6 +5,16 @@
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  UnsafeInputError,
+  redactSecrets,
+  safeHeaderName,
+  safeHeaderValue,
+  safeJsonPayload,
+  safeOrigin,
+  safePathParam,
+} from "./harden";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -394,30 +404,21 @@ interface SendOptions {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function defaultBaseUrl(region: string): string {
+  if (!/^[a-z]{2}(?:-[a-z]+)*-\d$/.test(region)) {
+    throw new UnsafeInputError(`Invalid region: ${region}`);
+  }
   return `https://wisdom.${region}.amazonaws.com`;
 }
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+  return safeHeaderValue(value);
 }
 
-function encodePathParam(value: PathParam): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
+function encodePathParam(value: PathParam, label = "param"): string {
+  return safePathParam(value, label);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -451,6 +452,18 @@ function errorCode(body: unknown): string {
     }
   }
   return "";
+}
+
+/** Normalise a query value and refuse hostile characters. */
+function sanitizeQueryValue(value: string | number | boolean): string {
+  const text = String(value);
+  if (/[\r\n\u0000]/.test(text)) {
+    throw new UnsafeInputError("Invalid control character in query value");
+  }
+  if (text.length > 4096) {
+    throw new UnsafeInputError("Query value too long");
+  }
+  return text;
 }
 
 /** Parse a `Retry-After` header expressed as seconds or an HTTP date. */
@@ -511,16 +524,13 @@ export class WisdomClient {
     pathParams: Readonly<Record<string, PathParam>> = {},
     query: Readonly<Record<string, QueryValue>> = {}
   ): URL {
-    const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
-    }
+    const origin = safeOrigin(this.baseUrl);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw new UnsafeInputError(`Missing required path parameter: ${key}`);
       }
-      return encodePathParam(value);
+      return encodePathParam(value, key);
     });
     const hashIndex = resolved.indexOf("#");
     const pathPart = hashIndex >= 0 ? resolved.slice(0, hashIndex) : resolved;
@@ -532,18 +542,25 @@ export class WisdomClient {
       url.hash = hashPart;
     }
     if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        continue;
+      }
       if (value === undefined || value === null || value === "") {
         continue;
       }
       if (Array.isArray(value)) {
-        for (const item of value) {
-          url.searchParams.append(key, String(item));
+        for (const item of value as readonly string[]) {
+          url.searchParams.append(key, sanitizeQueryValue(item));
         }
-      } else {
-        url.searchParams.set(key, String(value));
+      } else if (
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean"
+      ) {
+        url.searchParams.set(key, sanitizeQueryValue(value));
       }
     }
     return url;
@@ -1070,6 +1087,9 @@ export class WisdomClient {
 
   private async send<T>(method: string, path: string, init: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
+    if (init.body !== undefined) {
+      safeJsonPayload(init.body);
+    }
     const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
     let authorization: string | undefined;
     let authAttempted = false;
@@ -1090,8 +1110,10 @@ export class WisdomClient {
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...(init.headers ?? {}) })) {
-          headers.set(key, sanitizeHeaderValue(value));
+        const merged = { ...this.headers, ...(init.headers ?? {}) };
+        for (const key of Object.keys(merged)) {
+          safeHeaderName(key);
+          headers.set(key, sanitizeHeaderValue(merged[key] ?? ""));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -1102,7 +1124,9 @@ export class WisdomClient {
             try {
               authorization = await this.refreshAuthHeader();
             } catch (error) {
-              const reason = error instanceof Error ? error.message : String(error);
+              const reason = redactSecrets(
+                error instanceof Error ? error.message : String(error)
+              );
               throw new ApiError(
                 `Authorization refresh failed: ${reason}`,
                 401,
@@ -1146,13 +1170,14 @@ export class WisdomClient {
           code
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof UnsafeInputError) {
           throw error;
         }
         if (init.signal?.aborted && !timedOut) {
           throw new AbortError();
         }
-        lastError = timedOut ? new TimeoutError(this.timeoutMs) : error;
+        const reason = error instanceof Error ? redactSecrets(error.message) : "request failed";
+        lastError = timedOut ? new TimeoutError(this.timeoutMs) : new Error(reason);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
