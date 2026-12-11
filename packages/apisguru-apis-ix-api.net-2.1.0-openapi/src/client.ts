@@ -3,7 +3,21 @@
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  * Covers 100% of the operations defined in the OpenAPI document.
+ *
+ * All hostile input (path parameters, query values, JSON bodies, headers and
+ * the base URL) passes through the guards exported by `./security`.
  */
+import {
+  RefreshMutex,
+  expandPath,
+  resolveUrl,
+  safeMessage,
+  sanitizeBaseUrl,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePayload,
+  scrubSecrets,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -182,7 +196,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(scrubSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -191,24 +205,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.ix-api.net/api/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -245,11 +241,12 @@ export class IxApiClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshMutex = new RefreshMutex();
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = sanitizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.headers = Object.freeze({ ...(options.headers ?? {}) });
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -263,35 +260,15 @@ export class IxApiClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, PathValue> = {}, query?: QueryParams): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return sanitizePathParam(value);
-    });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value === undefined || value === null || value === "") continue;
-      url.searchParams.set(key, Array.isArray(value) ? value.join(",") : String(value));
-    }
-    return url;
+    const expanded = expandPath(path, pathParams);
+    return resolveUrl(this.baseUrl, expanded, query);
   }
 
   /** Dispatch any operation by its OpenAPI `operationId`. */
   async requestOperation<T = Json>(operationId: string, params: OperationParams = {}): Promise<T> {
     const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
     if (!endpoint) {
-      throw new Error(`Unknown operationId: ${operationId}`);
+      throw new Error("Unknown operationId");
     }
     return this.request<T>(
       endpoint.method,
@@ -301,6 +278,27 @@ export class IxApiClient {
       params.query,
       { signal: params.signal }
     );
+  }
+
+  /**
+   * Refresh the bearer token exactly once for concurrent callers.
+   *
+   * The single-flight guard prevents a refresh stampede: N parallel callers
+   * share one `/auth/refresh` request and one token rotation.
+   */
+  async refreshAccessToken(refreshToken: string, signal?: AbortSignal): Promise<AuthToken> {
+    return this.refreshMutex.run(async () => {
+      const token = await this.request<AuthToken>(
+        "POST",
+        "/auth/refresh",
+        {},
+        { refresh_token: refreshToken },
+        undefined,
+        { signal }
+      );
+      this.setAccessToken(token.access_token);
+      return token;
+    });
   }
 
   private async request<T>(
@@ -313,6 +311,7 @@ export class IxApiClient {
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
     const hasBody = body !== undefined;
+    const payload = hasBody ? sanitizePayload(body) : undefined;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -323,7 +322,7 @@ export class IxApiClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken) {
@@ -339,7 +338,7 @@ export class IxApiClient {
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: hasBody ? JSON.stringify(body) : undefined,
+          body: hasBody ? JSON.stringify(payload) : undefined,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -357,12 +356,15 @@ export class IxApiClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isTerminalError(error)) {
+          throw error;
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(safeMessage(error, `Request failed: ${method} ${path}`));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -370,7 +372,7 @@ export class IxApiClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(safeMessage(lastError, `Request failed: ${method} ${path}`));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -710,6 +712,22 @@ export class IxApiClient {
   rolesRead(id: PathValue, query?: QueryParams, signal?: AbortSignal): Promise<Json> {
     return this.requestOperation("roles_read", { path: { id }, query, signal });
   }
+}
+
+/** Guard errors must never be retried: they are deterministic input rejections. */
+function isTerminalError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error.name === "AbortError" || error.name === "TimeoutError") {
+    return false;
+  }
+  return (
+    error.name === "TypeError" ||
+    /Unsafe path parameter|Empty path parameter|Path parameter too long|Missing required path parameter|Invalid endpoint path|Unsupported protocol|URL origin mismatch|Invalid CRLF sequence|Invalid header name|Reserved header|Invalid base URL|Credentials are not allowed|Prototype pollution|Payload |Unsupported payload type|Invalid control character|Unknown operationId/i.test(
+      error.message
+    )
+  );
 }
 
 /** Convenience factory mirroring `new IxApiClient(options)`. */
