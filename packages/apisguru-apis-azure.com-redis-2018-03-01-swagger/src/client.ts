@@ -1,8 +1,10 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Redis Cache management API
- * (`apisguru-apis-azure.com-redis-2018-03-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Redis Cache management API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and
+ * `AbortController`. Every operation is described exactly once, in the compact
+ * `ROUTES` table below, from which both the public endpoint manifest and the
+ * typed client methods are derived.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,136 +13,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Cache/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cache/CheckNameAvailability",
-    operationId: "Redis_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cache/Redis",
-    operationId: "Redis_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis",
-    operationId: "Redis_ListByResourceGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{cacheName}/firewallRules",
-    operationId: "FirewallRules_ListByRedisResource",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{cacheName}/firewallRules/{ruleName}",
-    operationId: "FirewallRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{cacheName}/firewallRules/{ruleName}",
-    operationId: "FirewallRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{cacheName}/firewallRules/{ruleName}",
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{cacheName}/patchSchedules",
-    operationId: "PatchSchedules_ListByRedisResource",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}",
-    operationId: "Redis_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}",
-    operationId: "Redis_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}",
-    operationId: "Redis_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}",
-    operationId: "Redis_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/export",
-    operationId: "Redis_ExportData",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/forceReboot",
-    operationId: "Redis_ForceReboot",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/import",
-    operationId: "Redis_ImportData",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/linkedServers",
-    operationId: "LinkedServer_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/linkedServers/{linkedServerName}",
-    operationId: "LinkedServer_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/linkedServers/{linkedServerName}",
-    operationId: "LinkedServer_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/linkedServers/{linkedServerName}",
-    operationId: "LinkedServer_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/listKeys",
-    operationId: "Redis_ListKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/listUpgradeNotifications",
-    operationId: "Redis_ListUpgradeNotifications",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/patchSchedules/{default}",
-    operationId: "PatchSchedules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/patchSchedules/{default}",
-    operationId: "PatchSchedules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/patchSchedules/{default}",
-    operationId: "PatchSchedules_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache/Redis/{name}/regenerateKey",
-    operationId: "Redis_RegenerateKey",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -440,36 +312,72 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-03-01";
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Cache";
-const RESOURCE_GROUP_PATH = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache";
-const CACHE_PATH = `${RESOURCE_GROUP_PATH}/Redis/{name}`;
-const DEFAULT_SCHEDULE_NAME = "default";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const BU = "https://management.azure.com";
+const AV = "2018-03-01";
+const S = "/subscriptions/{subscriptionId}/providers/Microsoft.Cache";
+const G = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cache";
+const R = `${G}/Redis`;
+const C = `${R}/{name}`;
+const OPS = "/providers/Microsoft.Cache/operations";
+const FW = `${R}/{cacheName}/firewallRules`;
+const FWR = `${FW}/{ruleName}`;
+const PS = `${C}/patchSchedules/{default}`;
+const LS = `${C}/linkedServers/{linkedServerName}`;
+const UN = `${C}/listUpgradeNotifications`;
+const DEF = "default";
 
-function sanitizeHeaderValue(value: string): string {
+/** Compact route table: `"METHOD path operationId"` per OpenAPI operation. */
+const ROUTES: readonly string[] = [
+  `GET ${OPS} Operations_List`,
+  `POST ${S}/CheckNameAvailability Redis_CheckNameAvailability`,
+  `GET ${S}/Redis Redis_List`,
+  `GET ${G}/Redis Redis_ListByResourceGroup`,
+  `GET ${FW} FirewallRules_ListByRedisResource`,
+  `DELETE ${FWR} FirewallRules_Delete`,
+  `GET ${FWR} FirewallRules_Get`,
+  `PUT ${FWR} FirewallRules_CreateOrUpdate`,
+  `GET ${R}/{cacheName}/patchSchedules PatchSchedules_ListByRedisResource`,
+  `DELETE ${C} Redis_Delete`,
+  `GET ${C} Redis_Get`,
+  `PATCH ${C} Redis_Update`,
+  `PUT ${C} Redis_Create`,
+  `POST ${C}/export Redis_ExportData`,
+  `POST ${C}/forceReboot Redis_ForceReboot`,
+  `POST ${C}/import Redis_ImportData`,
+  `GET ${C}/linkedServers LinkedServer_List`,
+  `DELETE ${LS} LinkedServer_Delete`,
+  `GET ${LS} LinkedServer_Get`,
+  `PUT ${LS} LinkedServer_Create`,
+  `POST ${C}/listKeys Redis_ListKeys`,
+  `GET ${UN} Redis_ListUpgradeNotifications`,
+  `DELETE ${PS} PatchSchedules_Delete`,
+  `GET ${PS} PatchSchedules_Get`,
+  `PUT ${PS} PatchSchedules_CreateOrUpdate`,
+  `POST ${C}/regenerateKey Redis_RegenerateKey`,
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => {
+  const [method, path, operationId] = route.split(" ") as [string, string, string];
+  return { method, path, operationId };
+});
+
+const RETRYABLE = [429, 502, 503, 504];
+
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-function sleep(ms: number): Promise<void> {
+function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
+function decode(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -493,46 +401,46 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly v: string;
+  private readonly t: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly to: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BU;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.v = options.apiVersion ?? AV;
+    this.t = options.accessToken;
+    this.h = options.headers ?? {};
+    this.to = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(template: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
+    const params = pathParams as Record<string, PathValue>;
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+    const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = key === "subscriptionId" && params[key] === undefined ? this.subscriptionId : params[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      const raw = String(value);
+      if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+        throw new Error(`Unsafe path parameter: ${raw}`);
+      }
+      return encodeURIComponent(raw);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const root = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
+    const url = new URL(`${root}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -545,350 +453,202 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.Cache/operations` — list provider operations. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.Cache/operations", {}, undefined, options);
+  listOperations(o?: RequestOptions): Promise<OperationListResult> {
+    return this.req("GET", OPS, {}, o);
   }
 
   /** `POST .../CheckNameAvailability` — check Redis cache name availability. */
-  async checkNameAvailability(
-    body: CheckNameAvailabilityParameters,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>("POST", `${SUBSCRIPTION_PATH}/CheckNameAvailability`, {}, body, options);
+  checkNameAvailability(body: CheckNameAvailabilityParameters, o?: RequestOptions): Promise<undefined> {
+    return this.req("POST", `${S}/CheckNameAvailability`, {}, o, body);
   }
 
   /** `GET .../Microsoft.Cache/Redis` — list every cache in the subscription. */
-  async listRedis(options: RequestOptions = {}): Promise<RedisListResult> {
-    return this.request<RedisListResult>("GET", `${SUBSCRIPTION_PATH}/Redis`, {}, undefined, options);
+  listRedis(o?: RequestOptions): Promise<RedisListResult> {
+    return this.req("GET", `${S}/Redis`, {}, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../Redis` — list caches in a group. */
-  async listRedisByResourceGroup(resourceGroupName: string, options: RequestOptions = {}): Promise<RedisListResult> {
-    return this.request<RedisListResult>("GET", `${RESOURCE_GROUP_PATH}/Redis`, { resourceGroupName }, undefined, options);
+  listRedisByResourceGroup(resourceGroupName: string, o?: RequestOptions): Promise<RedisListResult> {
+    return this.req("GET", `${G}/Redis`, { resourceGroupName }, o);
   }
 
   /** `GET .../Redis/{cacheName}/firewallRules` — list firewall rules of a cache. */
-  async listFirewallRules(
+  listFirewallRules(
     cacheName: string,
     resourceGroupName: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RedisFirewallRuleListResult> {
-    return this.request<RedisFirewallRuleListResult>(
-      "GET",
-      `${RESOURCE_GROUP_PATH}/Redis/{cacheName}/firewallRules`,
-      { resourceGroupName, cacheName },
-      undefined,
-      options
-    );
+    return this.req("GET", FW, { resourceGroupName, cacheName }, o);
   }
 
   /** `GET .../firewallRules/{ruleName}` — get a single firewall rule. */
-  async getFirewallRule(params: FirewallRuleParams, options: RequestOptions = {}): Promise<RedisFirewallRule> {
-    return this.request<RedisFirewallRule>(
-      "GET",
-      `${RESOURCE_GROUP_PATH}/Redis/{cacheName}/firewallRules/{ruleName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  getFirewallRule(p: FirewallRuleParams, o?: RequestOptions): Promise<RedisFirewallRule> {
+    return this.req("GET", FWR, p, o);
   }
 
   /** `PUT .../firewallRules/{ruleName}` — create or update a firewall rule. */
-  async createOrUpdateFirewallRule(
-    params: FirewallRuleParams,
+  createOrUpdateFirewallRule(
+    p: FirewallRuleParams,
     body: RedisFirewallRuleCreateParameters,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RedisFirewallRule> {
-    return this.request<RedisFirewallRule>(
-      "PUT",
-      `${RESOURCE_GROUP_PATH}/Redis/{cacheName}/firewallRules/{ruleName}`,
-      { ...params },
-      body,
-      options
-    );
+    return this.req("PUT", FWR, p, o, body);
   }
 
   /** `DELETE .../firewallRules/{ruleName}` — delete a firewall rule. */
-  async deleteFirewallRule(params: FirewallRuleParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${RESOURCE_GROUP_PATH}/Redis/{cacheName}/firewallRules/{ruleName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  async deleteFirewallRule(p: FirewallRuleParams, o?: RequestOptions): Promise<void> {
+    await this.req("DELETE", FWR, p, o);
   }
 
   /** `GET .../Redis/{cacheName}/patchSchedules` — list patch schedules of a cache. */
-  async listPatchSchedulesByRedisResource(
+  listPatchSchedulesByRedisResource(
     cacheName: string,
     resourceGroupName: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RedisPatchScheduleListResult> {
-    return this.request<RedisPatchScheduleListResult>(
-      "GET",
-      `${RESOURCE_GROUP_PATH}/Redis/{cacheName}/patchSchedules`,
-      { resourceGroupName, cacheName },
-      undefined,
-      options
-    );
+    return this.req("GET", `${R}/{cacheName}/patchSchedules`, { resourceGroupName, cacheName }, o);
   }
 
   /** `GET .../Redis/{name}` — get one Redis cache. */
-  async getRedis(params: CacheParams, options: RequestOptions = {}): Promise<RedisResource> {
-    return this.request<RedisResource>("GET", CACHE_PATH, { ...params }, undefined, options);
+  getRedis(p: CacheParams, o?: RequestOptions): Promise<RedisResource> {
+    return this.req("GET", C, p, o);
   }
 
   /** `PUT .../Redis/{name}` — create or replace a Redis cache (long running). */
-  async createRedis(
-    params: CacheParams,
-    body: RedisCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<RedisResource> {
-    return this.request<RedisResource>("PUT", CACHE_PATH, { ...params }, body, options);
+  createRedis(p: CacheParams, body: RedisCreateParameters, o?: RequestOptions): Promise<RedisResource> {
+    return this.req("PUT", C, p, o, body);
   }
 
   /** `PATCH .../Redis/{name}` — update an existing Redis cache. */
-  async updateRedis(
-    params: CacheParams,
-    body: RedisUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<RedisResource> {
-    return this.request<RedisResource>("PATCH", CACHE_PATH, { ...params }, body, options);
+  updateRedis(p: CacheParams, body: RedisUpdateParameters, o?: RequestOptions): Promise<RedisResource> {
+    return this.req("PATCH", C, p, o, body);
   }
 
   /** `DELETE .../Redis/{name}` — delete a Redis cache (long running). */
-  async deleteRedis(params: CacheParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", CACHE_PATH, { ...params }, undefined, options);
+  async deleteRedis(p: CacheParams, o?: RequestOptions): Promise<void> {
+    await this.req("DELETE", C, p, o);
   }
 
   /** `POST .../Redis/{name}/export` — export cache data to blobs (long running). */
-  async exportData(params: CacheParams, body: ExportRDBParameters, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${CACHE_PATH}/export`, { ...params }, body, options);
+  async exportData(p: CacheParams, body: ExportRDBParameters, o?: RequestOptions): Promise<void> {
+    await this.req("POST", `${C}/export`, p, o, body);
   }
 
   /** `POST .../Redis/{name}/import` — import data into a cache (long running). */
-  async importData(params: CacheParams, body: ImportRDBParameters, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${CACHE_PATH}/import`, { ...params }, body, options);
+  async importData(p: CacheParams, body: ImportRDBParameters, o?: RequestOptions): Promise<void> {
+    await this.req("POST", `${C}/import`, p, o, body);
   }
 
   /** `POST .../Redis/{name}/forceReboot` — reboot Redis node(s). */
-  async forceReboot(
-    params: CacheParams,
-    body: RedisRebootParameters,
-    options: RequestOptions = {}
-  ): Promise<RedisForceRebootResponse> {
-    return this.request<RedisForceRebootResponse>("POST", `${CACHE_PATH}/forceReboot`, { ...params }, body, options);
+  forceReboot(p: CacheParams, body: RedisRebootParameters, o?: RequestOptions): Promise<RedisForceRebootResponse> {
+    return this.req("POST", `${C}/forceReboot`, p, o, body);
   }
 
   /** `GET .../Redis/{name}/linkedServers` — list linked servers of a cache. */
-  async listLinkedServers(
-    params: CacheParams,
-    options: RequestOptions = {}
-  ): Promise<RedisLinkedServerWithPropertiesList> {
-    return this.request<RedisLinkedServerWithPropertiesList>(
-      "GET",
-      `${CACHE_PATH}/linkedServers`,
-      { ...params },
-      undefined,
-      options
-    );
+  listLinkedServers(p: CacheParams, o?: RequestOptions): Promise<RedisLinkedServerWithPropertiesList> {
+    return this.req("GET", `${C}/linkedServers`, p, o);
   }
 
   /** `GET .../linkedServers/{linkedServerName}` — get one linked server. */
-  async getLinkedServer(
-    params: LinkedServerParams,
-    options: RequestOptions = {}
-  ): Promise<RedisLinkedServerWithProperties> {
-    return this.request<RedisLinkedServerWithProperties>(
-      "GET",
-      `${CACHE_PATH}/linkedServers/{linkedServerName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  getLinkedServer(p: LinkedServerParams, o?: RequestOptions): Promise<RedisLinkedServerWithProperties> {
+    return this.req("GET", LS, p, o);
   }
 
   /** `PUT .../linkedServers/{linkedServerName}` — add a linked server (long running). */
-  async createLinkedServer(
-    params: LinkedServerParams,
+  createLinkedServer(
+    p: LinkedServerParams,
     body: RedisLinkedServerCreateParameters,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RedisLinkedServerWithProperties> {
-    return this.request<RedisLinkedServerWithProperties>(
-      "PUT",
-      `${CACHE_PATH}/linkedServers/{linkedServerName}`,
-      { ...params },
-      body,
-      options
-    );
+    return this.req("PUT", LS, p, o, body);
   }
 
   /** `DELETE .../linkedServers/{linkedServerName}` — delete a linked server. */
-  async deleteLinkedServer(params: LinkedServerParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${CACHE_PATH}/linkedServers/{linkedServerName}`,
-      { ...params },
-      undefined,
-      options
-    );
+  async deleteLinkedServer(p: LinkedServerParams, o?: RequestOptions): Promise<void> {
+    await this.req("DELETE", LS, p, o);
   }
 
   /** `POST .../Redis/{name}/listKeys` — retrieve the cache access keys. */
-  async listKeys(params: CacheParams, options: RequestOptions = {}): Promise<RedisAccessKeys> {
-    return this.request<RedisAccessKeys>("POST", `${CACHE_PATH}/listKeys`, { ...params }, undefined, options);
+  listKeys(p: CacheParams, o?: RequestOptions): Promise<RedisAccessKeys> {
+    return this.req("POST", `${C}/listKeys`, p, o);
   }
 
   /** `GET .../Redis/{name}/listUpgradeNotifications` — upgrade notifications. */
-  async listUpgradeNotifications(
-    params: CacheParams,
-    history: number,
-    options: RequestOptions = {}
-  ): Promise<NotificationListResponse> {
-    const template = `${CACHE_PATH}/listUpgradeNotifications`;
-    const url = this.buildUrl(template, { ...params }, {
-      history,
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
-    return this.send<NotificationListResponse>("GET", url, undefined, options, template);
+  listUpgradeNotifications(p: CacheParams, history: number, o?: RequestOptions): Promise<NotificationListResponse> {
+    const url = this.buildUrl(UN, p, { history, "api-version": o?.apiVersion ?? this.v });
+    return this.send("GET", url, undefined, o, UN);
   }
 
   /** `GET .../Redis/{name}/patchSchedules/{default}` — get the patch schedule. */
-  async getPatchSchedule(params: CacheParams, options: RequestOptions = {}): Promise<RedisPatchSchedule> {
-    return this.request<RedisPatchSchedule>(
-      "GET",
-      `${CACHE_PATH}/patchSchedules/{default}`,
-      { ...params, default: DEFAULT_SCHEDULE_NAME },
-      undefined,
-      options
-    );
+  getPatchSchedule(p: CacheParams, o?: RequestOptions): Promise<RedisPatchSchedule> {
+    return this.req("GET", PS, { ...p, [DEF]: DEF }, o);
   }
 
   /** `PUT .../patchSchedules/{default}` — create or replace the patch schedule. */
-  async createOrUpdatePatchSchedule(
-    params: CacheParams,
+  createOrUpdatePatchSchedule(
+    p: CacheParams,
     body: RedisPatchSchedule,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RedisPatchSchedule> {
-    return this.request<RedisPatchSchedule>(
-      "PUT",
-      `${CACHE_PATH}/patchSchedules/{default}`,
-      { ...params, default: DEFAULT_SCHEDULE_NAME },
-      body,
-      options
-    );
+    return this.req("PUT", PS, { ...p, [DEF]: DEF }, o, body);
   }
 
   /** `DELETE .../patchSchedules/{default}` — delete the patch schedule. */
-  async deletePatchSchedule(params: CacheParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      `${CACHE_PATH}/patchSchedules/{default}`,
-      { ...params, default: DEFAULT_SCHEDULE_NAME },
-      undefined,
-      options
-    );
+  async deletePatchSchedule(p: CacheParams, o?: RequestOptions): Promise<void> {
+    await this.req("DELETE", PS, { ...p, [DEF]: DEF }, o);
   }
 
   /** `POST .../Redis/{name}/regenerateKey` — regenerate a cache access key. */
-  async regenerateKey(
-    params: CacheParams,
-    body: RedisRegenerateKeyParameters,
-    options: RequestOptions = {}
-  ): Promise<RedisAccessKeys> {
-    return this.request<RedisAccessKeys>("POST", `${CACHE_PATH}/regenerateKey`, { ...params }, body, options);
+  regenerateKey(p: CacheParams, body: RedisRegenerateKeyParameters, o?: RequestOptions): Promise<RedisAccessKeys> {
+    return this.req("POST", `${C}/regenerateKey`, p, o, body);
   }
 
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+  private req<T>(method: string, template: string, params: object, o: RequestOptions = {}, body?: unknown): Promise<T> {
+    const url = this.buildUrl(template, params, { "api-version": o.apiVersion ?? this.v });
+    return this.send<T>(method, url, body, o, template);
   }
 
-  private async request<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
-    return this.send<T>(method, url, body, options, pathTemplate);
-  }
-
-  private async send<T>(
-    method: string,
-    url: URL,
-    body: unknown,
-    options: RequestOptions,
-    label: string
-  ): Promise<T> {
+  private async send<T>(method: string, url: URL, body: unknown, o: RequestOptions = {}, label: string): Promise<T> {
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.to);
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.h)) {
+          headers.set(key, header(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = typeof this.t === "function" ? await this.t() : this.t;
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", header(`Bearer ${token}`));
         }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
+        const data = decode(await response.text(), response.ok, response.status);
         if (response.ok) {
-          return parsed as T;
+          return data as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const after = Number(response.headers.get("Retry-After") ?? "0");
+        if (RETRYABLE.includes(response.status) && attempt < this.r) {
+          await wait(after > 0 ? Math.min(after * 1000, 2_000) : this.d * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${label}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${label}`, response.status, data);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.r) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await wait(this.d * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${label}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
