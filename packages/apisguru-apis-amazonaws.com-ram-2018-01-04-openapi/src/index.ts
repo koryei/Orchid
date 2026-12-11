@@ -115,3 +115,22 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  BASE_BACKOFF_MS,
+  MAX_BACKOFF_MS,
+  SingleFlightTokenRefresher,
+  abortableSleep,
+  computeBackoff,
+  parseRetryAfter,
+} from "./resilience";
+
+export type { BackoffOptions } from "./resilience";
+
+export { DEFAULT_RETRYABLE_STATUSES, withRetry } from "./retry-fetch";
+
+export type { RetryOptions } from "./retry-fetch";
+
+export { retryDelayMs } from "./backoff-probe";
+
+export type { RetryDelayOptions } from "./backoff-probe";

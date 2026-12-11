@@ -2,7 +2,8 @@
  * Origin-locked URL construction for the RAM SDK.
  *
  * Every request URL is derived from a configured base origin so a malicious
- * path can never redirect a request to a foreign host (SSRF guard).
+ * path can never redirect a request to a foreign host (SSRF guard) and can
+ * never climb out of the service root with dot segments.
  */
 
 /**
@@ -16,10 +17,10 @@ export function stripFragment(path: string): string {
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or dot-segment paths that would leave the service root.
  *
- * @throws Error when the resolved URL is not on the base origin.
+ * @throws Error when the resolved URL is not a plain path on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
@@ -27,8 +28,14 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (relative.split("/").includes("..")) {
+    throw new Error("Refusing to send a request with a path traversal segment");
+  }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (url.pathname.startsWith("//")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
