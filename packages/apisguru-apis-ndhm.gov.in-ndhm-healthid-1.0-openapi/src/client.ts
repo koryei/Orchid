@@ -42,6 +42,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Client options extended with the retry/token controls used by chaos suites. */
+export interface RetryOptions extends ClientOptions {
+  /** Upper bound in milliseconds applied to a `Retry-After` delay (default 2000). */
+  maxDelayMs?: number;
+  /** Token source refreshed single-flight and cached between requests. */
+  getToken?: () => Promise<string>;
+}
+
 const DEFAULT_BASE_URL = "https://healthidsbx.ndhm.gov.in/api";
 const RETRYABLE = [429, 502, 503, 504];
 
@@ -67,6 +75,25 @@ function parseBody(text: string): unknown {
 }
 
 /**
+ * Delay requested by a `Retry-After` header, in milliseconds.
+ *
+ * Accepts both forms allowed by RFC 9110: delta-seconds (`"2"`) and an
+ * HTTP-date (`"Wed, 21 Oct 2015 07:28:00 GMT"`). Unparseable values yield 0 so
+ * the caller falls back to exponential backoff.
+ */
+export function retryAfterMs(value: string | null): number {
+  if (!value) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const when = Date.parse(trimmed);
+  return Number.isNaN(when) ? 0 : Math.max(0, when - Date.now());
+}
+
+/**
  * Typed client for the Health ID Service.
  *
  * @example
@@ -79,14 +106,20 @@ export class HealthIdClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly getToken: (() => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
+  private tokenValue: string | null = null;
+  private tokenPending: Promise<string> | null = null;
 
-  constructor(options: ClientOptions = {}) {
+  constructor(options: RetryOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.getToken = options.getToken;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -108,6 +141,33 @@ export class HealthIdClient {
     return url;
   }
 
+  /** Single-flight token lookup: concurrent callers share one refresh. */
+  private async authToken(): Promise<string | null> {
+    const source = this.getToken;
+    if (!source) {
+      return null;
+    }
+    if (this.tokenValue !== null) {
+      return this.tokenValue;
+    }
+    let pending = this.tokenPending;
+    if (pending === null) {
+      pending = source().then(
+        (value) => {
+          this.tokenValue = value;
+          this.tokenPending = null;
+          return value;
+        },
+        (error: unknown) => {
+          this.tokenPending = null;
+          throw error;
+        }
+      );
+      this.tokenPending = pending;
+    }
+    return pending;
+  }
+
   /** Shared HTTP dispatcher: headers, timeout, retry/backoff and error mapping. */
   async request<T>(
     method: string,
@@ -122,7 +182,12 @@ export class HealthIdClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      } else {
+        options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }
+      let usedToken: string | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -130,8 +195,9 @@ export class HealthIdClient {
         }
         headers.set("Accept", "*/*");
         headers.set("Accept-Language", headerValue(options.acceptLanguage ?? "en-US"));
-        if (options.token !== undefined) {
-          headers.set("X-Token", headerValue(options.token));
+        usedToken = options.token ?? (await this.authToken());
+        if (usedToken !== null) {
+          headers.set("X-Token", headerValue(usedToken));
         }
         if (options.healthId !== undefined) {
           headers.set("Health-ID", headerValue(options.healthId));
@@ -153,11 +219,16 @@ export class HealthIdClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.getToken !== undefined && attempt < this.maxRetries) {
+          if (this.tokenValue === usedToken) {
+            this.tokenValue = null;
+          }
+          await wait(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await wait(
-            retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1)
-          );
+          const requested = retryAfterMs(response.headers.get("Retry-After"));
+          await wait(requested > 0 ? Math.min(requested, this.maxDelayMs) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -165,7 +236,7 @@ export class HealthIdClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt >= this.maxRetries) {
+        if (options.signal?.aborted === true || attempt >= this.maxRetries) {
           throw error;
         }
         await wait(this.baseDelayMs * (attempt + 1));
@@ -182,7 +253,7 @@ export interface HealthIdClient {
   accountAadhaarGenerateOtp(a?: unknown, o?: CallOptions): Promise<TxnResponse>;
   getStates(o?: CallOptions): Promise<StatesDTO[]>;
   getDistricts(stateCode: string, o?: CallOptions): Promise<DistrictDTO[]>;
-  deleteAccount(o?: CallOptions): Promise<boolean>;
+  deleteAccount(o?: CallOptions): Promise<undefined>;
   getAccount(o?: CallOptions): Promise<UserDTO>;
   getCert(o?: CallOptions): Promise<string>;
   initiateAuth(b: AuthInitRequest, o?: CallOptions): Promise<TxnResponse>;
@@ -205,6 +276,6 @@ for (const route of ROUTES) {
 }
 
 /** Convenience factory mirroring `new HealthIdClient(options)`. */
-export function createClient(options: ClientOptions = {}): HealthIdClient {
+export function createClient(options: RetryOptions = {}): HealthIdClient {
   return new HealthIdClient(options);
 }
