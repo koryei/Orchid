@@ -3,7 +3,7 @@ import {
   SDK_ENDPOINTS,
   type FetchLike,
 } from "../src/client";
-import { MCP_TOOLS } from "../src/mcp";
+import { createMcpTools } from "../src/mcp";
 
 const ITERATIONS = 20_000;
 
@@ -17,7 +17,7 @@ const fetchImpl: FetchLike = async () => {
 };
 
 const client = new RecoveryReadinessClient({ fetch: fetchImpl, maxRetries: 0 });
-const tool = MCP_TOOLS.find((entry) => entry.name === "list_cells");
+const tool = createMcpTools(client).find((entry) => entry.name === "list_cells");
 if (!tool) {
   throw new Error("list_cells tool missing");
 }

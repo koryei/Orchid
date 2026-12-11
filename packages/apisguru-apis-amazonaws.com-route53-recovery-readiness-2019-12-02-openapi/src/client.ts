@@ -458,12 +458,22 @@ interface SendOptions extends CallOptions {
   readonly body?: unknown;
 }
 
+interface BaseInfo {
+  readonly origin: string;
+  readonly prefix: string;
+}
+
+interface CompiledTemplate {
+  readonly parts: readonly string[];
+  readonly params: readonly string[];
+}
+
 const CELLS = "/cells";
 const CHECKS = "/readinesschecks";
 const GROUPS = "/recoverygroups";
 const SETS = "/resourcesets";
 const TAGS = "/tags/{resource-arn}";
-const RETRYABLE = [429, 500, 502, 503, 504];
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 const DEFAULT_HOST_SUFFIX = ".amazonaws.com";
 const DEFAULT_HOST_SUFFIX_CN = ".amazonaws.com.cn";
@@ -481,6 +491,52 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SENSITIVE_KEY_PATTERN =
   /(token|secret|password|passwd|credential|authorization|signature|api[-_]?key|cookie)/i;
 const REDACTED = "[REDACTED]";
+const TEMPLATES = new Map<string, CompiledTemplate>();
+const KEYS = new Map<string, string>();
+
+function encodedKey(key: string): string {
+  const cached = KEYS.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const encoded = encodeURIComponent(key);
+  KEYS.set(key, encoded);
+  return encoded;
+}
+
+function compileTemplate(template: string): CompiledTemplate {
+  const hash = template.indexOf("#");
+  const raw = hash >= 0 ? template.slice(0, hash) : template;
+  const parts: string[] = [];
+  const params: string[] = [];
+  let last = 0;
+  let index = 0;
+  while (index < raw.length) {
+    if (raw.charCodeAt(index) === 123) {
+      const close = raw.indexOf("}", index + 1);
+      if (close > index) {
+        parts.push(raw.slice(last, index));
+        params.push(raw.slice(index + 1, close));
+        last = close + 1;
+        index = close + 1;
+        continue;
+      }
+    }
+    index += 1;
+  }
+  parts.push(raw.slice(last));
+  return { parts, params };
+}
+
+function templateFor(template: string): CompiledTemplate {
+  const cached = TEMPLATES.get(template);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const compiled = compileTemplate(template);
+  TEMPLATES.set(template, compiled);
+  return compiled;
+}
 
 function isDefaultHost(host: string): boolean {
   const name = host.toLowerCase();
@@ -497,11 +553,16 @@ function isDefaultHost(host: string): boolean {
 }
 
 function hostAllowed(host: string, extra: readonly string[]): boolean {
-  const name = host.toLowerCase();
-  if (isDefaultHost(name)) {
+  if (isDefaultHost(host)) {
     return true;
   }
-  return extra.some((entry) => entry.toLowerCase() === name);
+  const name = host.toLowerCase();
+  for (const entry of extra) {
+    if (entry.toLowerCase() === name) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function regionCheck(region: string): string {
@@ -514,6 +575,15 @@ function regionCheck(region: string): string {
 function keySafe(key: string): void {
   if (FORBIDDEN_KEYS.has(key)) {
     throw new SecurityError(`Prototype pollution attempt blocked: ${key}`);
+  }
+}
+
+function checkHeader(name: string, value: string): void {
+  if (CRLF_PATTERN.test(name) || CRLF_PATTERN.test(value)) {
+    throw new SecurityError("Invalid CRLF sequence in header value");
+  }
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new SecurityError(`Invalid header name: ${name}`);
   }
 }
 
@@ -557,12 +627,15 @@ function deepKeys(value: unknown, depth = 0): void {
   if (value === null || typeof value !== "object") {
     return;
   }
-  const entries: readonly (readonly [string, unknown])[] = Array.isArray(value)
-    ? value.map((item, index) => [String(index), item] as const)
-    : Object.entries(value);
-  for (const [key, item] of entries) {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      deepKeys(value[index], depth + 1);
+    }
+    return;
+  }
+  for (const key in value as Record<string, unknown>) {
     keySafe(key);
-    deepKeys(item, depth + 1);
+    deepKeys((value as Record<string, unknown>)[key], depth + 1);
   }
 }
 
@@ -589,7 +662,7 @@ function segment(key: string, value: PathParam): string {
   if (CRLF_PATTERN.test(raw)) {
     throw new SecurityError("Invalid CRLF sequence in path parameter");
   }
-  if (raw.includes("\\") || ENCODED_TRAVERSAL_PATTERN.test(raw)) {
+  if (raw.indexOf("\\") >= 0 || ENCODED_TRAVERSAL_PATTERN.test(raw)) {
     throw new SecurityError(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -659,11 +732,34 @@ function payload(text: string, ok: boolean): unknown {
   }
 }
 
-/** Per-call options: paging query (validated), path parameters, headers and signal. */
-function opts(p: PagedParams, path?: Readonly<Record<string, PathParam>>): SendOptions {
+function checkPage(p: PagedParams): void {
   if (p.maxResults !== undefined && (!Number.isInteger(p.maxResults) || p.maxResults < 1 || p.maxResults > 1e3)) {
     throw new RangeError("maxResults must be an integer between 1 and 1000");
   }
+}
+
+function appendQuery(target: string, key: string, value: QueryValue): string {
+  if (value === undefined || value === null || value === "") {
+    return target;
+  }
+  keySafe(key);
+  const separator = target.indexOf("?") >= 0 ? "&" : "?";
+  const name = encodedKey(key);
+  if (Array.isArray(value)) {
+    let next = target;
+    for (const item of value) {
+      next += `${next.indexOf("?") >= 0 ? "&" : "?"}${name}=${encodeURIComponent(
+        queryValue(key, String(item))
+      )}`;
+    }
+    return next;
+  }
+  return `${target}${separator}${name}=${encodeURIComponent(queryValue(key, String(value)))}`;
+}
+
+/** Per-call options: paging query (validated), path parameters, headers and signal. */
+function opts(p: PagedParams, path?: Readonly<Record<string, PathParam>>): SendOptions {
+  checkPage(p);
   return {
     path,
     query: {
@@ -693,6 +789,9 @@ export class RecoveryReadinessClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly allowedHosts: readonly string[];
+  private baseInfoCache: BaseInfo | undefined;
+  private headerCache: Record<string, string> | undefined;
+  private headerCacheWithBody: Record<string, string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.region = regionCheck(options.region ?? "us-east-1");
@@ -705,14 +804,13 @@ export class RecoveryReadinessClient {
     this.allowedHosts = options.allowedHosts ?? [];
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(
-    pathTemplate: string,
-    path: Readonly<Record<string, PathParam>> = {},
-    query: Readonly<Record<string, QueryValue>> = {}
-  ): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const origin = new URL(base);
+  private baseInfo(): BaseInfo {
+    const cached = this.baseInfoCache;
+    if (cached !== undefined) {
+      return cached;
+    }
+    const trimmed = this.baseUrl.replace(/\/+$/, "");
+    const origin = new URL(trimmed);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new SecurityError(`Unsupported protocol: ${origin.protocol}`);
     }
@@ -722,31 +820,98 @@ export class RecoveryReadinessClient {
     if (!hostAllowed(origin.hostname, this.allowedHosts)) {
       throw new SecurityError(`Untrusted host blocked (SSRF): ${origin.hostname}`);
     }
-    const rel = (pathTemplate.split("#")[0] ?? "").replace(/\{([^}]+)\}/g, (_m, key: string) => {
+    const info: BaseInfo = { origin: origin.origin, prefix: origin.pathname.replace(/\/+$/, "") };
+    this.baseInfoCache = info;
+    return info;
+  }
+
+  private baseHeaders(): Record<string, string> {
+    const cached = this.headerCache;
+    if (cached !== undefined) {
+      return cached;
+    }
+    const out: Record<string, string> = {};
+    for (const key in this.headers) {
+      const value = this.headers[key];
+      if (value === undefined) {
+        continue;
+      }
+      checkHeader(key, value);
+      out[key] = value;
+    }
+    out.Accept = "application/json";
+    this.headerCache = out;
+    return out;
+  }
+
+  private headersFor(
+    extra: Readonly<Record<string, string>> | undefined,
+    hasBody: boolean
+  ): Record<string, string> {
+    if (extra === undefined) {
+      if (!hasBody) {
+        return this.baseHeaders();
+      }
+      let cached = this.headerCacheWithBody;
+      if (cached === undefined) {
+        cached = { ...this.baseHeaders(), "Content-Type": "application/json" };
+        this.headerCacheWithBody = cached;
+      }
+      return cached;
+    }
+    const merged: Record<string, string> = { ...this.baseHeaders() };
+    for (const key in extra) {
+      const value = extra[key];
+      if (value === undefined) {
+        continue;
+      }
+      checkHeader(key, value);
+      merged[key] = value;
+    }
+    if (hasBody) {
+      merged["Content-Type"] = "application/json";
+    }
+    return merged;
+  }
+
+  private target(
+    pathTemplate: string,
+    path: Readonly<Record<string, PathParam>>,
+    query: Readonly<Record<string, QueryValue>>
+  ): string {
+    const base = this.baseInfo();
+    const template = templateFor(pathTemplate);
+    const parts = template.parts;
+    const params = template.params;
+    let rel = parts[0] ?? "";
+    for (let index = 0; index < params.length; index += 1) {
+      const key = params[index] ?? "";
       const value = path[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return segment(key, value);
-    });
-    const url = new URL(`${base}${rel.startsWith("/") ? rel : `/${rel}`}`);
-    if (url.origin !== origin.origin || url.hostname !== origin.hostname) {
+      rel += segment(key, value) + (parts[index + 1] ?? "");
+    }
+    if (!rel.startsWith("/")) {
+      rel = `/${rel}`;
+    }
+    if (rel.charCodeAt(1) === 47) {
       throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query)) {
-      if (value === undefined || value === null || value === "") {
-        continue;
-      }
-      keySafe(key);
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          url.searchParams.append(key, queryValue(key, String(item)));
-        }
-      } else {
-        url.searchParams.set(key, queryValue(key, String(value)));
-      }
+    let target = `${base.origin}${base.prefix}${rel}`;
+    for (const key in query) {
+      target = appendQuery(target, key, query[key]);
     }
-    return url;
+    return target;
+  }
+
+  /** Build a same-origin URL for a known endpoint path. */
+  buildUrl(
+    pathTemplate: string,
+    path: Readonly<Record<string, PathParam>> = {},
+    query: Readonly<Record<string, QueryValue>> = {}
+  ): URL {
+    return new URL(this.target(pathTemplate, path, query));
   }
 
   /** `POST /cells` - creates a cell in an account. */
@@ -951,7 +1116,10 @@ export class RecoveryReadinessClient {
     return this.send<GetArchitectureRecommendationsResponse>(
       "GET",
       `${GROUPS}/{recoveryGroupName}/architectureRecommendations`,
-      { ...opts(p, { recoveryGroupName: p.recoveryGroupName }), query: { maxResults: p.maxResults, nextToken: p.nextToken } }
+      {
+        ...opts(p, { recoveryGroupName: p.recoveryGroupName }),
+        query: { maxResults: p.maxResults, nextToken: p.nextToken },
+      }
     );
   }
 
@@ -1004,9 +1172,17 @@ export class RecoveryReadinessClient {
 
   /** `GET /rules` - lists all readiness rules, or those for a resource type. */
   async listRules(p: ListRulesParams = {}): Promise<ListRulesResponse> {
+    checkPage(p);
     return this.send<ListRulesResponse>("GET", "/rules", {
-      ...opts(p),
-      query: { ...opts(p).query, resourceType: p.resourceType },
+      query: {
+        maxResults: p.maxResults,
+        nextToken: p.nextToken,
+        MaxResults: p.MaxResults,
+        NextToken: p.NextToken,
+        resourceType: p.resourceType,
+      },
+      headers: p.headers,
+      signal: p.signal,
     });
   }
 
@@ -1036,8 +1212,9 @@ export class RecoveryReadinessClient {
   }
 
   private async send<T>(method: string, path: string, o: SendOptions = {}): Promise<T> {
-    const url = this.buildUrl(path, o.path, o.query);
+    const target = this.target(path, o.path ?? EMPTY_PATH, o.query ?? EMPTY_QUERY);
     const body = bodyOf(o.body);
+    const headers = this.headersFor(o.headers, body !== undefined);
     if (o.signal?.aborted) {
       throw new AbortError("Request aborted before dispatch", false);
     }
@@ -1045,28 +1222,15 @@ export class RecoveryReadinessClient {
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       let timedOut = false;
-      const timer = setTimeout(() => {
+      const timer = setTimeout(onTimeout, this.timeoutMs);
+      function onTimeout(): void {
         timedOut = true;
         controller.abort();
-      }, this.timeoutMs);
+      }
       const forward = (): void => controller.abort();
       o.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...o.headers })) {
-          if (CRLF_PATTERN.test(key) || CRLF_PATTERN.test(value)) {
-            throw new SecurityError("Invalid CRLF sequence in header value");
-          }
-          if (!HEADER_NAME_PATTERN.test(key)) {
-            throw new SecurityError(`Invalid header name: ${key}`);
-          }
-          headers.set(key, value);
-        }
-        headers.set("Accept", "application/json");
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        const response = await this.fetchFn(url, {
+        const response = await this.fetchFn(target, {
           method,
           headers,
           body,
@@ -1076,7 +1240,7 @@ export class RecoveryReadinessClient {
         if (response.ok) {
           return data as T;
         }
-        if (attempt < this.maxRetries && RETRYABLE.includes(response.status)) {
+        if (attempt < this.maxRetries && RETRYABLE.has(response.status)) {
           const after = Number(response.headers.get("Retry-After") ?? "0");
           await sleep(
             Number.isFinite(after) && after > 0
@@ -1103,10 +1267,8 @@ export class RecoveryReadinessClient {
         if (o.signal?.aborted) {
           throw new AbortError("Request aborted by caller", false);
         }
-        if (timedOut) {
-          if (attempt >= this.maxRetries) {
-            throw new AbortError(`Request timed out after ${this.timeoutMs}ms`, true);
-          }
+        if (timedOut && attempt >= this.maxRetries) {
+          throw new AbortError(`Request timed out after ${this.timeoutMs}ms`, true);
         }
         await sleep(this.baseDelayMs * (attempt + 1), o.signal);
       } finally {
@@ -1116,6 +1278,9 @@ export class RecoveryReadinessClient {
     }
   }
 }
+
+const EMPTY_PATH: Readonly<Record<string, PathParam>> = Object.freeze({});
+const EMPTY_QUERY: Readonly<Record<string, QueryValue>> = Object.freeze({});
 
 /** Convenience factory mirroring `new RecoveryReadinessClient(options)`. */
 export function createClient(options: ClientOptions = {}): RecoveryReadinessClient {
