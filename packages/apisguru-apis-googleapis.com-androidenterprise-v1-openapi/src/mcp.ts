@@ -130,10 +130,8 @@ function errorResult(error: unknown): McpToolResult {
   const raw = error instanceof Error ? error.message : "Unknown error";
   const message = safeText(raw);
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const label = status >= 400 ? `${status}: ` : "";
+  return { content: [{ type: "text", text: `${label}${message}` }], isError: true };
 }
 
 function toolName(operationId: string): string {
@@ -151,7 +149,6 @@ function pathParamNames(path: string): readonly string[] {
   }
   return names;
 }
-
 function buildTool(endpoint: EndpointSpec, client: OrchidClient): McpTool {
   const paramNames = pathParamNames(endpoint.path);
   const shape: z.ZodRawShape = {};
@@ -176,18 +173,17 @@ function buildTool(endpoint: EndpointSpec, client: OrchidClient): McpTool {
     operationId: endpoint.operationId,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = schema.parse(input) as Record<string, unknown>;
-      } catch (error) {
-        return errorResult(error);
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        return errorResult(parsed.error);
       }
+      const values = parsed.data as Record<string, unknown>;
       const pathParams: PathParams = {};
       for (const name of paramNames) {
-        pathParams[name] = String(parsed[name]);
+        pathParams[name] = String(values[name]);
       }
-      const query = parsed.query as QueryParams | undefined;
-      const body = parsed.body as RequestBody;
+      const query = values.query as QueryParams | undefined;
+      const body = values.body as RequestBody;
       try {
         const data: JsonObject = await client.call<JsonObject>(endpoint.method, endpoint.path, {
           pathParams,
@@ -210,6 +206,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -217,7 +214,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     listTools: () =>
       tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${safeText(name)}` }], isError: true };
       }
