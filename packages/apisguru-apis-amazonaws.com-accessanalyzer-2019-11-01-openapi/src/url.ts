@@ -4,6 +4,7 @@
  * Every request URL is derived from a configured base origin so a malicious
  * path or path parameter can never redirect a request to a foreign host.
  */
+import { isPollutionKey } from "./guard";
 
 /** Query value types accepted by {@link appendQuery}. */
 export type QueryValue =
@@ -23,6 +24,35 @@ export interface TemplateParts {
   readonly path: string;
   /** Query parameter names encoded in the fragment, e.g. `#analyzerArn&resourceArn`. */
   readonly fragmentKeys: string[];
+}
+
+const MAX_ENCODING_LAYERS = 3;
+const ENCODED_SEPARATOR = /%(?:2f|5c|00)/i;
+const TRAVERSAL_SEGMENT = /(^|[/\\])\.\.?([/\\]|$)/;
+const UNSAFE_PATH_CHARS = /[\r\n\t\\\u0000]/;
+
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Fully decodes `value` (bounded) so double- and triple-encoded traversal
+ * payloads such as `%252e%252e` are still recognised.
+ */
+function decodeLayers(value: string): string {
+  let current = value;
+  for (let layer = 0; layer < MAX_ENCODING_LAYERS; layer += 1) {
+    const next = decodeOnce(current);
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
 }
 
 /**
@@ -46,16 +76,26 @@ export function splitTemplate(template: string): TemplateParts {
 }
 
 /**
- * Percent-encodes one path parameter, rejecting traversal and control-character
- * payloads. Slashes are encoded rather than rejected so ARNs stay usable.
+ * Percent-encodes one path parameter, rejecting traversal (raw, `%2e%2e` or
+ * multiply encoded), encoded separators and control-character payloads.
+ * Slashes are encoded rather than rejected so ARNs stay usable.
+ *
+ * @throws Error when the value is empty or unsafe. The message never repeats
+ *   the rejected value, so credentials embedded in it cannot leak.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  const decoded = decodeLayers(raw);
+  if (
+    UNSAFE_PATH_CHARS.test(raw) ||
+    UNSAFE_PATH_CHARS.test(decoded) ||
+    ENCODED_SEPARATOR.test(raw) ||
+    TRAVERSAL_SEGMENT.test(decoded)
+  ) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
@@ -69,8 +109,9 @@ export function fillPath(
   path: string,
   params: Record<string, string | number | boolean | undefined>
 ): string {
+  const values = new Map(Object.entries(params));
   return path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = params[key];
+    const value = values.get(key);
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
@@ -86,6 +127,12 @@ export function fillPath(
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (base.protocol !== "http:" && base.protocol !== "https:") {
+    throw new Error("Base URL must use http or https");
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -101,10 +148,15 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
  * values are appended once per element.
+ *
+ * @throws Error when a parameter name would pollute an object prototype.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    if (isPollutionKey(key)) {
+      throw new Error("Forbidden query parameter name");
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }

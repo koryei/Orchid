@@ -8,6 +8,8 @@
  * optional JSON body described by
  * `specs/valid/apisguru-apis-amazonaws.com-accessanalyzer-2019-11-01-openapi.json`.
  */
+import { TokenProvider } from "./auth";
+import { assertBodySize, assertPlainJson, assertSafeHeader, dropPollutionKeys } from "./guard";
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -37,6 +39,8 @@ export interface AccessAnalyzerClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Bearer token source; concurrent requests share one single-flight refresh. */
+  authorization?: TokenProvider;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -332,7 +336,6 @@ interface CallOptions {
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
-
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "PUT", path: "/archive-rule", operationId: "ApplyArchiveRule" },
@@ -395,11 +398,14 @@ function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as unknown;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     return text;
   }
+  dropPollutionKeys(parsed);
+  return parsed;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -419,9 +425,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the AWS IAM Access Analyzer API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * Transport concerns (origin locking, header and body sanitising, timeouts,
+ * abort signals, retry with backoff, single-flight token refresh) live in one
+ * place so each endpoint method stays a thin, typed wrapper.
  */
 export class AccessAnalyzerClient {
   private readonly baseUrl: string;
@@ -430,6 +436,7 @@ export class AccessAnalyzerClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly authorization: TokenProvider | undefined;
 
   constructor(config: AccessAnalyzerClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -437,11 +444,15 @@ export class AccessAnalyzerClient {
       /\/+$/,
       ""
     );
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(name, value);
+    }
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.authorization = config.authorization;
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -464,7 +475,16 @@ export class AccessAnalyzerClient {
       }
     }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
+    if (options.body !== undefined) {
+      assertPlainJson(options.body);
+    }
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    if (payload !== undefined) {
+      assertBodySize(payload);
+    }
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      assertSafeHeader(name, value);
+    }
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -475,6 +495,11 @@ export class AccessAnalyzerClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
+        if (this.authorization !== undefined) {
+          const token = await this.authorization.getToken();
+          assertSafeHeader("Authorization", token);
+          headers.set("Authorization", `Bearer ${token}`);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
@@ -539,7 +564,11 @@ export class AccessAnalyzerClient {
 
   /** Retrieves the policy that was generated using StartPolicyGeneration. */
   getGeneratedPolicy(
-    input: { jobId: JobId; includeResourcePlaceholders?: boolean; includeServiceLevelTemplate?: boolean },
+    input: {
+      jobId: JobId;
+      includeResourcePlaceholders?: boolean;
+      includeServiceLevelTemplate?: boolean;
+    },
     options?: RequestOptions
   ): Promise<{ jobDetails: JobDetails; generatedPolicyResult: GeneratedPolicyResult }> {
     const { jobId, ...query } = input;
@@ -552,7 +581,11 @@ export class AccessAnalyzerClient {
 
   /** Creates an access preview that previews findings before deploying permissions. */
   createAccessPreview(
-    input: { analyzerArn: AnalyzerArn; configurations: Record<string, Configuration>; clientToken?: string },
+    input: {
+      analyzerArn: AnalyzerArn;
+      configurations: Record<string, Configuration>;
+      clientToken?: string;
+    },
     options?: RequestOptions
   ): Promise<{ id: AccessPreviewId }> {
     return this.request<{ id: AccessPreviewId }>("PUT", "CreateAccessPreview", "/access-preview", {
@@ -722,12 +755,12 @@ export class AccessAnalyzerClient {
     options?: RequestOptions
   ): Promise<{ findings: AccessPreviewFinding[]; nextToken?: Token }> {
     const { accessPreviewId, maxResults, nextToken, ...body } = input;
-    return this.request(
-      "POST",
-      "ListAccessPreviewFindings",
-      "/access-preview/{accessPreviewId}",
-      { pathParams: { accessPreviewId }, query: { maxResults, nextToken }, body, ...options }
-    );
+    return this.request("POST", "ListAccessPreviewFindings", "/access-preview/{accessPreviewId}", {
+      pathParams: { accessPreviewId },
+      query: { maxResults, nextToken },
+      body,
+      ...options,
+    });
   }
 
   /** Retrieves a list of access previews for the specified analyzer. */
@@ -743,7 +776,12 @@ export class AccessAnalyzerClient {
 
   /** Retrieves a list of resources of the specified type that have been analyzed. */
   listAnalyzedResources(
-    input: { analyzerArn: AnalyzerArn; resourceType?: ResourceType; nextToken?: Token; maxResults?: number },
+    input: {
+      analyzerArn: AnalyzerArn;
+      resourceType?: ResourceType;
+      nextToken?: Token;
+      maxResults?: number;
+    },
     options?: RequestOptions
   ): Promise<{ analyzedResources: AnalyzedResourceSummary[]; nextToken?: Token }> {
     const { maxResults, nextToken, ...body } = input;

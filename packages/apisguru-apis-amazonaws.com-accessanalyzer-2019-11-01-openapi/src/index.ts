@@ -7,6 +7,19 @@ export {
   createClient,
 } from "./client";
 
+export { TokenProvider } from "./auth";
+
+export type { RefreshFn } from "./auth";
+
+export {
+  assertBodySize,
+  assertPlainJson,
+  assertSafeHeader,
+  dropPollutionKeys,
+  isPollutionKey,
+  structuralProblem,
+} from "./guard";
+
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";

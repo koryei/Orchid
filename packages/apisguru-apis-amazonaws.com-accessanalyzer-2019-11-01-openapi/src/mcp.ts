@@ -4,8 +4,14 @@
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
  * client.
+ *
+ * Schemas are bounded (string lengths, array sizes, record keys) and inputs
+ * with prototype-mutating keys are rejected before schema parsing, so hostile
+ * payloads cannot cause unbounded validation work. Validation failures never
+ * echo the submitted value.
  */
 import { z } from "zod";
+import { structuralProblem } from "./guard";
 import {
   AccessAnalyzerClient,
   type AnalyzerArn,
@@ -16,13 +22,23 @@ import {
   type TagsMap,
 } from "./client";
 
+/** Maximum nesting depth accepted for an MCP tool input. */
+const MAX_INPUT_DEPTH = 12;
+/** Maximum number of values accepted for an MCP tool input. */
+const MAX_INPUT_NODES = 5000;
+
+const keySchema = (label: string): z.ZodString =>
+  z.string().min(1).max(128).describe(`Map key (${label}).`);
+
 const analyzerArnSchema = z
   .string()
+  .max(2048)
   .regex(/^[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:analyzer\/.{1,255}$/)
   .describe("ARN of the analyzer, e.g. arn:aws:access-analyzer:us-east-1:123456789012:analyzer/a1.");
 
 const resourceArnSchema = z
   .string()
+  .max(2048)
   .regex(/^arn:[^:]*:[^:]*:[^:]*:[^:]*:.*$/)
   .describe("ARN of the resource, e.g. arn:aws:s3:::my-bucket.");
 
@@ -35,42 +51,58 @@ const nameSchema = z
 
 const tokenSchema = z
   .string()
+  .max(4096)
   .describe("Opaque pagination token returned by a previous truncated response.");
 
 const maxResultsSchema = z
   .number()
   .int()
   .min(1)
+  .max(1000)
   .describe("Maximum number of results to return in the response.");
 
 const clientTokenSchema = z
   .string()
+  .max(256)
   .describe("Idempotency token; retries with the same token return the original result.");
 
 const accessPreviewIdSchema = z
   .string()
+  .max(64)
   .regex(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/)
   .describe("Unique ID of the access preview (UUID v4 form).");
 
-const jobIdSchema = z.string().min(1).describe("Job ID returned by StartPolicyGeneration.");
+const jobIdSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .describe("Job ID returned by StartPolicyGeneration.");
 
-const findingIdSchema = z.string().min(1).describe("ID of the finding.");
+const findingIdSchema = z.string().min(1).max(256).describe("ID of the finding.");
 
 const tagsSchema = z
-  .record(z.string(), z.string())
+  .record(keySchema("tag"), z.string().max(256))
   .describe("Map of tag key to tag value.");
 
 const criterionSchema = z
   .object({
-    eq: z.array(z.string()).optional().describe("Values that must match exactly."),
-    neq: z.array(z.string()).optional().describe("Values that must not match."),
-    contains: z.array(z.string()).optional().describe("Substrings that must be present."),
+    eq: z
+      .array(z.string().max(1024))
+      .max(100)
+      .optional()
+      .describe("Values that must match exactly."),
+    neq: z.array(z.string().max(1024)).max(100).optional().describe("Values that must not match."),
+    contains: z
+      .array(z.string().max(1024))
+      .max(100)
+      .optional()
+      .describe("Substrings that must be present."),
     exists: z.boolean().optional().describe("Whether the filter key must exist."),
   })
   .describe("Comparison operators for one filter key.");
 
 const filterSchema = z
-  .record(z.string(), criterionSchema)
+  .record(keySchema("filter"), criterionSchema)
   .describe("Map of filter key (e.g. isPublic, resourceType) to comparison operators.");
 
 const analyzerTypeSchema = z
@@ -103,34 +135,48 @@ const configurationSchema: z.ZodType<Configuration> = z
   .object({
     ebsSnapshot: z
       .object({
-        userIds: z.array(z.string()).optional(),
-        groups: z.array(z.string()).optional(),
-        kmsKeyId: z.string().optional(),
+        userIds: z.array(z.string().max(256)).max(100).optional(),
+        groups: z.array(z.string().max(256)).max(100).optional(),
+        kmsKeyId: z.string().max(2048).optional(),
       })
       .optional(),
-    ecrRepository: z.object({ repositoryPolicy: z.string().optional() }).optional(),
-    iamRole: z.object({ trustPolicy: z.string().optional() }).optional(),
-    efsFileSystem: z.object({ fileSystemPolicy: z.string().optional() }).optional(),
+    ecrRepository: z.object({ repositoryPolicy: z.string().max(1_000_000).optional() }).optional(),
+    iamRole: z.object({ trustPolicy: z.string().max(1_000_000).optional() }).optional(),
+    efsFileSystem: z.object({ fileSystemPolicy: z.string().max(1_000_000).optional() }).optional(),
     kmsKey: z
       .object({
-        keyPolicies: z.record(z.string(), z.string()).optional(),
-        grants: z.array(z.record(z.string(), z.unknown())).optional(),
+        keyPolicies: z.record(keySchema("key policy"), z.string().max(1_000_000)).optional(),
+        grants: z.array(z.record(keySchema("grant"), z.unknown())).max(100).optional(),
       })
       .optional(),
     rdsDbClusterSnapshot: z
-      .object({ attributes: z.record(z.string(), z.unknown()).optional(), kmsKeyId: z.string().optional() })
+      .object({
+        attributes: z.record(keySchema("attribute"), z.unknown()).optional(),
+        kmsKeyId: z.string().max(2048).optional(),
+      })
       .optional(),
     rdsDbSnapshot: z
-      .object({ attributes: z.record(z.string(), z.unknown()).optional(), kmsKeyId: z.string().optional() })
+      .object({
+        attributes: z.record(keySchema("attribute"), z.unknown()).optional(),
+        kmsKeyId: z.string().max(2048).optional(),
+      })
       .optional(),
     secretsManagerSecret: z
-      .object({ kmsKeyId: z.string().optional(), secretPolicy: z.string().optional() })
+      .object({
+        kmsKeyId: z.string().max(2048).optional(),
+        secretPolicy: z.string().max(1_000_000).optional(),
+      })
       .optional(),
-    s3Bucket: z.record(z.string(), z.unknown()).optional(),
-    snsTopic: z.object({ topicPolicy: z.string().optional() }).optional(),
-    sqsQueue: z.object({ queuePolicy: z.string().optional() }).optional(),
+    s3Bucket: z.record(keySchema("bucket"), z.unknown()).optional(),
+    snsTopic: z.object({ topicPolicy: z.string().max(1_000_000).optional() }).optional(),
+    sqsQueue: z.object({ queuePolicy: z.string().max(1_000_000).optional() }).optional(),
   })
   .describe("Access control configuration for exactly one resource type.");
+
+const principalArnSchema = z
+  .string()
+  .max(2048)
+  .regex(/^arn:[^:]*:iam::[^:]*:(role|user)\/.{1,576}$/);
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -169,8 +215,15 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: AccessAnalyzerClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
+      const problem = structuralProblem(input, MAX_INPUT_DEPTH, MAX_INPUT_NODES);
+      if (problem !== null) {
+        return Promise.reject(new Error(problem));
+      }
+      const parsed = spec.inputSchema.safeParse(input);
+      if (!parsed.success) {
+        return Promise.reject(new Error(`Invalid input for MCP tool: ${spec.name}`));
+      }
+      return spec.handler(parsed.data, client ?? getSharedClient());
     },
   };
 }
@@ -223,8 +276,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       analyzerArn: analyzerArnSchema,
       configurations: z
-        .record(z.string(), configurationSchema)
-        .describe("Map of resource ARN to proposed access control configuration; exactly one entry."),
+        .record(keySchema("configuration"), configurationSchema)
+        .describe("Map of resource ARN to proposed access control configuration."),
       clientToken: clientTokenSchema.optional(),
     }),
     handler: (input, client) => client.createAccessPreview(input),
@@ -239,6 +292,7 @@ export const MCP_TOOLS: McpTool[] = [
       type: analyzerTypeSchema,
       archiveRules: z
         .array(z.object({ ruleName: nameSchema, filter: filterSchema }))
+        .max(100)
         .optional()
         .describe("Archive rules to add to the new analyzer."),
       tags: tagsSchema.optional(),
@@ -414,7 +468,7 @@ export const MCP_TOOLS: McpTool[] = [
       filter: filterSchema.optional(),
       sort: z
         .object({
-          attributeName: z.string().optional(),
+          attributeName: z.string().max(128).optional(),
           orderBy: z.enum(["ASC", "DESC"]).optional(),
         })
         .optional(),
@@ -431,7 +485,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       analyzerArn: analyzerArnSchema,
       status: z.enum(["ACTIVE", "ARCHIVED"]).describe("Target status for the findings."),
-      ids: z.array(findingIdSchema).optional(),
+      ids: z.array(findingIdSchema).max(100).optional(),
       resourceArn: resourceArnSchema.optional(),
       clientToken: clientTokenSchema.optional(),
     }),
@@ -443,11 +497,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "GET",
     path: "/policy/generation",
     inputSchema: z.object({
-      principalArn: z
-        .string()
-        .regex(/^arn:[^:]*:iam::[^:]*:(role|user)\/.{1,576}$/)
-        .optional()
-        .describe("IAM entity ARN used to filter the results."),
+      principalArn: principalArnSchema.optional().describe("IAM entity ARN used to filter results."),
       maxResults: maxResultsSchema.optional(),
       nextToken: tokenSchema.optional(),
     }),
@@ -460,13 +510,12 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/policy/generation",
     inputSchema: z.object({
       policyGenerationDetails: z.object({
-        principalArn: z
-          .string()
-          .regex(/^arn:[^:]*:iam::[^:]*:(role|user)\/.{1,576}$/)
-          .describe("ARN of the IAM entity for which the policy is generated."),
+        principalArn: principalArnSchema.describe(
+          "ARN of the IAM entity for which the policy is generated."
+        ),
       }),
       cloudTrailDetails: z
-        .record(z.string(), z.unknown())
+        .record(keySchema("cloud trail detail"), z.unknown())
         .optional()
         .describe("CloudTrail access details: trails, accessRole, startTime and optional endTime."),
       clientToken: clientTokenSchema.optional(),
@@ -512,7 +561,11 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/tags/{resourceArn}#tagKeys",
     inputSchema: z.object({
       resourceArn: resourceArnSchema,
-      tagKeys: z.array(z.string()).min(1).describe("Tag keys to remove from the resource."),
+      tagKeys: z
+        .array(z.string().max(128))
+        .min(1)
+        .max(50)
+        .describe("Tag keys to remove from the resource."),
     }),
     handler: (input, client) => client.untagResource(input),
   }),
@@ -522,7 +575,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/policy/validation",
     inputSchema: z.object({
-      policyDocument: z.string().min(1).describe("JSON policy document to validate."),
+      policyDocument: z.string().min(1).max(1_000_000).describe("JSON policy document to validate."),
       policyType: policyTypeSchema,
       locale: z
         .enum(["DE", "EN", "ES", "FR", "IT", "JA", "KO", "PT_BR", "ZH_CN", "ZH_TW"])
