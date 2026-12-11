@@ -39,30 +39,44 @@ export class TokenRefresher {
     return this.completed;
   }
 
+  /** True while a refresh request is running. */
+  get pending(): boolean {
+    return this.inFlight !== null;
+  }
+
   /** Refresh the token, joining an in-flight refresh when one exists. */
   refresh(): Promise<string> {
     const existing = this.inFlight;
     if (existing) {
       return existing;
     }
-    const task = Promise.resolve().then(() => this.execute());
+    const startedFrom = this.token;
+    const task = Promise.resolve()
+      .then(() => this.execute(startedFrom))
+      .finally(() => {
+        if (this.inFlight === task) {
+          this.inFlight = null;
+        }
+      });
     this.inFlight = task;
     return task;
   }
 
-  private async execute(): Promise<string> {
+  private async execute(startedFrom: string): Promise<string> {
     try {
-      const next = await this.refreshFn(this.token);
+      const next = await this.refreshFn(startedFrom);
       if (typeof next !== "string" || next.length === 0) {
         throw new Error(REFRESH_FAILED);
+      }
+      // A token rotated by a concurrent refresh always wins over this result.
+      if (this.token !== startedFrom) {
+        return this.token;
       }
       this.token = next;
       this.completed += 1;
       return next;
     } catch {
       throw new Error(REFRESH_FAILED);
-    } finally {
-      this.inFlight = null;
     }
   }
 }

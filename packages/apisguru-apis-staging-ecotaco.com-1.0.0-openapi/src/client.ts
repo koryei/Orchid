@@ -503,6 +503,7 @@ const MAX_PAYLOAD_DEPTH = 32;
 const MAX_PAYLOAD_NODES = 20_000;
 const MAX_STRING_LENGTH = 65_536;
 const MAX_PAYLOAD_CHARS = 1_000_000;
+const MAX_RETRY_DELAY_MS = 2_000;
 const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 
 /** True when a key could be used for prototype pollution. */
@@ -585,6 +586,15 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name: unknown }).name === "AbortError"
+  );
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -701,6 +711,9 @@ export class OrchidClient {
   /** Execute one OpenAPI operation by method and path template. */
   async call<T = JsonObject>(method: string, pathTemplate: string, options: CallOptions = {}): Promise<T> {
     const url = this.buildUrl(pathTemplate, options.pathValues, options.query);
+    if (options.signal?.aborted) {
+      throw new Error(`Request aborted before it started: ${method} ${pathTemplate}`);
+    }
 
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
@@ -722,21 +735,31 @@ export class OrchidClient {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`Request timed out after ${this.timeoutMs}ms`));
+        }, this.timeoutMs);
+      });
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await Promise.race([
+          this.fetchFn(url, {
+            method,
+            headers,
+            body: payload,
+            signal: controller.signal,
+          }),
+          timeout,
+        ]);
         const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const retryable = RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries;
+        if (retryable) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -750,7 +773,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
+        const aborted = options.signal?.aborted === true || isAbortError(error);
+        const timedOut = /timed out/.test(error instanceof Error ? error.message : "");
+        if (attempt < this.maxRetries && !aborted && !timedOut) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
@@ -768,11 +793,21 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    const seconds = header === null ? Number.NaN : Number(header);
+    let delayMs = 0;
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      delayMs = seconds * 1000;
+    } else if (header !== null) {
+      const at = Date.parse(header);
+      if (!Number.isNaN(at)) {
+        delayMs = Math.max(0, at - Date.now());
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
+    if (delayMs <= 0) {
+      return this.baseDelayMs * (attempt + 1);
+    }
+    return Math.min(delayMs, MAX_RETRY_DELAY_MS);
   }
 
   /** `GET /` — API root hypermedia document. */
