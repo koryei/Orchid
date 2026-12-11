@@ -6,6 +6,13 @@
  * table in `./rows`, and one shared transport turns a row plus a bag of
  * arguments into a request, so the client stays tiny while covering 100% of
  * the OpenAPI operations.
+ *
+ * The transport is hard against hostile input: path parameters are
+ * traversal-checked after repeated percent-decoding, request paths are
+ * origin-locked, header names and values are validated before they reach
+ * `Headers`, prototype-polluting keys are refused anywhere in an argument
+ * bag, and access tokens are single-flight refreshed and never echoed in an
+ * error message.
  */
 import { ROWS, rowName, rowParts, type OperationNames } from "./rows";
 
@@ -34,6 +41,8 @@ export interface FinSpaceDataClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Supplies a bearer token; concurrent calls share one in-flight refresh. */
+  getToken?: () => Promise<string>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -53,6 +62,14 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://finspace-api.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE = [429, 500, 502, 503, 504];
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+
+const MAX_SCAN_DEPTH = 8;
 
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => rowParts(row));
@@ -78,13 +95,38 @@ function delay(attempt: number, retryAfter: string | null): number {
   return 50 * (attempt + 1);
 }
 
+function dangerous(raw: string): boolean {
+  if (CONTROL_CHARS.test(raw) || raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+    return true;
+  }
+  return /^\.+$/.test(raw);
+}
+
+/**
+ * True when a path parameter would still be hostile after the server
+ * percent-decodes it once, twice or three times (`%2e%2e%2f`, `..%252f`).
+ */
+function unsafeParam(raw: string): boolean {
+  let current = raw;
+  for (let round = 0; round < 3; round += 1) {
+    if (dangerous(current)) return true;
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return false;
+    }
+    if (next === current) return false;
+    current = next;
+  }
+  return dangerous(current);
+}
+
 /** Percent-encodes a path parameter, rejecting traversal and control characters. */
 function encodeParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) throw new Error("Empty path parameter");
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
+  if (unsafeParam(raw)) throw new Error("Unsafe path parameter");
   return encodeURIComponent(raw);
 }
 
@@ -116,6 +158,31 @@ function appendQuery(path: string, query: Record<string, unknown>): string {
   return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
 
+/** Validates a header pair without ever echoing a value or a raw name. */
+function assertHeader(name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) throw new Error("Unsafe header name");
+  if (CONTROL_CHARS.test(value)) throw new Error(`Unsafe header value for ${name}`);
+}
+
+/** Refuses `__proto__`, `constructor` and `prototype` anywhere in a payload. */
+export function assertSafePayload(value: unknown, depth = 0): void {
+  if (depth > MAX_SCAN_DEPTH || value === null || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) assertSafePayload(item, depth + 1);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (UNSAFE_KEYS.includes(key)) throw new Error(`Unsafe parameter name: ${key}`);
+    assertSafePayload(record[key], depth + 1);
+  }
+}
+
+/** Null-prototype bag so no key can ever reach the prototype chain. */
+function bag(): Record<string, unknown> {
+  return Object.create(null) as Record<string, unknown>;
+}
+
 /** Argument bag accepted by every generated SDK method. */
 export type CallArgs = JsonObject;
 
@@ -126,8 +193,9 @@ export type OperationMethod = (args?: CallArgs, options?: RequestOptions) => Pro
 export type ClientMethods = { [K in OperationNames]: OperationMethod };
 
 /**
- * Transport shared by every operation: origin locking, timeouts, abort
- * signals and retry with backoff live here, once.
+ * Transport shared by every operation: origin locking, header validation,
+ * timeouts, abort signals, single-flight token refresh and retry with
+ * backoff live here, once.
  */
 class Transport {
   private readonly baseUrl: string;
@@ -136,6 +204,8 @@ class Transport {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly getToken: (() => Promise<string>) | undefined;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(config: FinSpaceDataClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -148,6 +218,7 @@ class Transport {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.getToken = config.getToken;
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -157,6 +228,9 @@ class Transport {
     if (relative.startsWith("//") || relative.includes("\\")) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
+    if (CONTROL_CHARS.test(relative)) {
+      throw new Error("Refusing to send a request with control characters");
+    }
     const url = new URL(`${base.origin}${relative}`);
     if (url.origin !== base.origin || url.protocol !== base.protocol) {
       throw new Error("Refusing to send a request to a foreign origin");
@@ -164,25 +238,44 @@ class Transport {
     return url.toString();
   }
 
+  /**
+   * Returns the bearer token, sharing one in-flight refresh between all
+   * concurrent callers so a rotating token is never fetched twice.
+   */
+  async token(): Promise<string> {
+    if (this.getToken === undefined) return "";
+    if (this.pendingToken === null) {
+      this.pendingToken = this.getToken().finally(() => {
+        this.pendingToken = null;
+      });
+    }
+    return this.pendingToken;
+  }
+
   /** Sends one request for a table row, retrying transient failures. */
-  async call<T>(operationId: string, args: JsonObject = {}, options: RequestOptions = {}): Promise<T> {
+  async call<T>(
+    operationId: string,
+    args: JsonObject = {},
+    options: RequestOptions = {}
+  ): Promise<T> {
     const row = ROWS.find((entry) => entry.endsWith(` ${operationId}`));
     if (row === undefined) throw new Error(`Unknown operation: ${operationId}`);
+    assertSafePayload(args);
     const { method, path } = rowParts(row);
     const hashAt = path.indexOf("#");
     const template = hashAt < 0 ? path : path.slice(0, hashAt);
-    const pathParams: Record<string, unknown> = {};
+    const pathParams = bag();
     for (const match of template.matchAll(/\{([^}]+)\}/g)) {
       const key = match[1] ?? "";
       const value = args[key];
       if (value === undefined) throw new Error(`Missing required path parameter: ${key}`);
       pathParams[key] = value;
     }
-    const rest: JsonObject = {};
+    const rest = bag();
     for (const [key, value] of Object.entries(args)) {
       if (!(key in pathParams)) rest[key] = value;
     }
-    const query: Record<string, unknown> = {};
+    const query = bag();
     if (hashAt >= 0) {
       for (const key of path.slice(hashAt + 1).split("&")) {
         if (rest[key] === undefined) throw new Error(`Missing required query parameter: ${key}`);
@@ -191,7 +284,7 @@ class Transport {
       }
     }
     const carriesBody = method === "POST" || method === "PUT";
-    const body: JsonObject = {};
+    const body = bag();
     for (const [key, value] of Object.entries(rest)) {
       if (value === undefined) continue;
       if (carriesBody) body[key] = value;
@@ -200,6 +293,7 @@ class Transport {
     const url = this.buildUrl(fillPath(template, pathParams), query);
     const payload = carriesBody && Object.keys(body).length > 0 ? JSON.stringify(body) : undefined;
     const external = options.signal ?? this.signal;
+    const extraHeaders = options.headers ?? {};
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -207,9 +301,21 @@ class Transport {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.defaultHeaders)) {
+          assertHeader(key, String(value));
+          headers.set(key, String(value));
+        }
+        for (const [key, value] of Object.entries(extraHeaders)) {
+          assertHeader(key, String(value));
+          headers.set(key, String(value));
+        }
+        const token = await this.token();
+        if (token.length > 0) {
+          assertHeader("Authorization", token);
+          headers.set("Authorization", `Bearer ${token}`);
+        }
         if (payload !== undefined) headers.set("Content-Type", "application/json");
-        for (const [key, value] of Object.entries(options.headers ?? {})) headers.set(key, value);
         const response = await this.fetchImpl(url, {
           method,
           headers,
