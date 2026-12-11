@@ -1,4 +1,5 @@
 import type { FetchLike } from "./client";
+import { MAX_SEGMENT_LENGTH, assertSafeHeader, redactSecret } from "./security";
 
 /** Context handed to a token provider for every token request. */
 export interface TokenRequest {
@@ -75,8 +76,15 @@ export class SingleFlightTokenSource {
     this.calls += 1;
     const pending = this.provider({ forceRefresh })
       .then((token) => {
+        if (typeof token !== "string" || token.length === 0) {
+          throw new Error("Token provider returned an empty credential");
+        }
         this.token = token;
         return token;
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Token provider failed";
+        throw new Error(redactSecret(message, this.token));
       })
       .finally(() => {
         this.inFlight = null;
@@ -99,6 +107,7 @@ function withCredential(
   headerName: string,
   value: string
 ): RequestInit {
+  assertSafeHeader(headerName, value);
   const headers = new Headers(init?.headers);
   headers.set(headerName, value);
   return { ...init, headers };
@@ -109,7 +118,8 @@ function withCredential(
  * OAuth refresh on `401 Unauthorized`.
  *
  * The wrapped fetch retries the request exactly once after a successful
- * refresh; a second 401 is returned to the caller untouched.
+ * refresh; a second 401 is returned to the caller untouched, so a revoked
+ * credential can never cause an infinite refresh loop.
  */
 export function createAuthFetch(
   base: FetchLike,
@@ -117,6 +127,9 @@ export function createAuthFetch(
   options: AuthFetchOptions = {}
 ): FetchLike {
   const headerName = options.headerName ?? "Authorization";
+  if (headerName.length > MAX_SEGMENT_LENGTH) {
+    throw new Error("Invalid auth header name");
+  }
   const scheme = options.scheme ?? "Bearer";
   const credential = (token: string): string => (scheme.length > 0 ? `${scheme} ${token}` : token);
 

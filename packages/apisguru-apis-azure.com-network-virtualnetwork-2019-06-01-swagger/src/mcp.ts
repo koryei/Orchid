@@ -17,6 +17,7 @@ import {
   type VirtualNetworkPeering,
   type VirtualNetworkScope,
 } from "./client";
+import { MAX_DEPTH, MAX_SEGMENT_LENGTH, guardPayload, redact, sanitizeJson } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -53,15 +54,27 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetwork-2019-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The subscription credentials which uniquely identify the Microsoft Azure subscription");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group");
-const virtualNetworkName = z.string().min(1).describe("The name of the virtual network");
-const subnetName = z.string().min(1).describe("The name of the subnet");
-const virtualNetworkPeeringName = z.string().min(1).describe("The name of the virtual network peering");
-const apiVersion = z.string().min(1).optional().describe("Client API version, defaults to 2019-06-01");
-const expand = z.string().min(1).optional().describe("Expands referenced resources");
-const ipAddress = z.string().min(1).describe("The private IP address to be verified");
-const subResource = z.object({ id: z.string().optional() }).describe("Reference to another subresource");
+/**
+ * Bounded identifier schema: length-capped with no nested quantifiers, so a
+ * hostile multi-megabyte string cannot trigger backtracking (ReDoS).
+ */
+const identifier = (label: string): z.ZodTypeAny =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_LENGTH)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+    .describe(label);
+
+const subscriptionId = identifier("The subscription credentials which uniquely identify the Microsoft Azure subscription");
+const resourceGroupName = identifier("The name of the resource group");
+const virtualNetworkName = identifier("The name of the virtual network");
+const subnetName = identifier("The name of the subnet");
+const virtualNetworkPeeringName = identifier("The name of the virtual network peering");
+const apiVersion = identifier("Client API version, defaults to 2019-06-01").optional();
+const expand = identifier("Expands referenced resources").optional();
+const ipAddress = identifier("The private IP address to be verified");
+const subResource = z.object({ id: z.string().max(1024).optional() }).describe("Reference to another subresource");
 
 const PATH_PARAMS: Record<string, z.ZodTypeAny> = {
   subscriptionId,
@@ -71,20 +84,22 @@ const PATH_PARAMS: Record<string, z.ZodTypeAny> = {
   virtualNetworkPeeringName,
 };
 
+const tagRecord = z.record(z.string().max(MAX_SEGMENT_LENGTH));
+
 const vnetBody = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    etag: z.string().optional(),
+    id: z.string().max(1024).optional(),
+    location: z.string().max(MAX_SEGMENT_LENGTH).optional(),
+    tags: tagRecord.optional(),
+    etag: z.string().max(MAX_SEGMENT_LENGTH).optional(),
     properties: z
       .object({
-        addressSpace: z.object({ addressPrefixes: z.array(z.string()).optional() }).optional(),
-        dhcpOptions: z.object({ dnsServers: z.array(z.string()).optional() }).optional(),
+        addressSpace: z.object({ addressPrefixes: z.array(z.string().max(64)).max(256).optional() }).optional(),
+        dhcpOptions: z.object({ dnsServers: z.array(z.string().max(64)).max(16).optional() }).optional(),
         enableDdosProtection: z.boolean().optional(),
         enableVmProtection: z.boolean().optional(),
-        subnets: z.array(z.object({ id: z.string().optional(), name: z.string().optional() })).optional(),
-        virtualNetworkPeerings: z.array(z.object({ id: z.string().optional(), name: z.string().optional() })).optional(),
+        subnets: z.array(z.object({ id: z.string().max(1024).optional(), name: z.string().max(MAX_SEGMENT_LENGTH).optional() })).max(512).optional(),
+        virtualNetworkPeerings: z.array(z.object({ id: z.string().max(1024).optional(), name: z.string().max(MAX_SEGMENT_LENGTH).optional() })).max(512).optional(),
         ddosProtectionPlan: subResource.optional(),
       })
       .optional(),
@@ -93,17 +108,20 @@ const vnetBody = z
 
 const subnetBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: z.string().max(1024).optional(),
+    name: z.string().max(MAX_SEGMENT_LENGTH).optional(),
+    etag: z.string().max(MAX_SEGMENT_LENGTH).optional(),
     properties: z
       .object({
-        addressPrefix: z.string().optional(),
-        addressPrefixes: z.array(z.string()).optional(),
-        privateEndpointNetworkPolicies: z.string().optional(),
-        privateLinkServiceNetworkPolicies: z.string().optional(),
+        addressPrefix: z.string().max(64).optional(),
+        addressPrefixes: z.array(z.string().max(64)).max(256).optional(),
+        privateEndpointNetworkPolicies: z.string().max(64).optional(),
+        privateLinkServiceNetworkPolicies: z.string().max(64).optional(),
         natGateway: subResource.optional(),
-        serviceEndpoints: z.array(z.object({ service: z.string().optional(), locations: z.array(z.string()).optional() })).optional(),
+        serviceEndpoints: z
+          .array(z.object({ service: z.string().max(128).optional(), locations: z.array(z.string().max(64)).max(16).optional() }))
+          .max(64)
+          .optional(),
       })
       .optional(),
   })
@@ -111,9 +129,9 @@ const subnetBody = z
 
 const peeringBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: z.string().max(1024).optional(),
+    name: z.string().max(MAX_SEGMENT_LENGTH).optional(),
+    etag: z.string().max(MAX_SEGMENT_LENGTH).optional(),
     properties: z
       .object({
         allowForwardedTraffic: z.boolean().optional(),
@@ -121,30 +139,31 @@ const peeringBody = z
         allowVirtualNetworkAccess: z.boolean().optional(),
         useRemoteGateways: z.boolean().optional(),
         remoteVirtualNetwork: subResource.optional(),
-        remoteAddressSpace: z.object({ addressPrefixes: z.array(z.string()).optional() }).optional(),
+        remoteAddressSpace: z.object({ addressPrefixes: z.array(z.string().max(64)).max(256).optional() }).optional(),
       })
       .optional(),
   })
   .describe("Virtual network peering payload");
 
-const tagsBody = z.object({ tags: z.record(z.string()).optional() }).describe("Tags object for patch operations");
+const tagsBody = z.object({ tags: tagRecord.optional() }).describe("Tags object for patch operations");
 
 const prepareBody = z
   .object({
-    serviceName: z.string().optional(),
+    serviceName: z.string().max(MAX_SEGMENT_LENGTH).optional(),
     networkIntentPolicyConfigurations: z
       .array(
         z.object({
-          networkIntentPolicyName: z.string().optional(),
-          sourceNetworkIntentPolicy: z.object({ id: z.string().optional() }).optional(),
+          networkIntentPolicyName: z.string().max(MAX_SEGMENT_LENGTH).optional(),
+          sourceNetworkIntentPolicy: z.object({ id: z.string().max(1024).optional() }).optional(),
         })
       )
+      .max(64)
       .optional(),
   })
   .describe("Parameters supplied to prepare subnet by applying network intent policies");
 
 const unprepareBody = z
-  .object({ serviceName: z.string().optional() })
+  .object({ serviceName: z.string().max(MAX_SEGMENT_LENGTH).optional() })
   .describe("Parameters supplied to unprepare subnet to remove network intent policies");
 
 /** Optional body schema per endpoint index (aligned with `SDK_ENDPOINTS`). */
@@ -195,7 +214,8 @@ function text(data: unknown): McpToolResult {
 }
 
 function failure(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -239,7 +259,7 @@ function shape(path: string, index: number): Record<string, z.ZodTypeAny> {
   const fields: Record<string, z.ZodTypeAny> = {};
   for (const match of path.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
     const key = match[1] ?? "";
-    fields[key] = PATH_PARAMS[key] ?? z.string().min(1);
+    fields[key] = PATH_PARAMS[key] ?? identifier("Path parameter");
   }
   Object.assign(fields, EXTRAS[index] ?? {});
   const body = BODIES[index];
@@ -272,11 +292,21 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: endpoint.operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          guardPayload(input, MAX_DEPTH + 2);
+        } catch (error) {
+          return failure(error);
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
           return failure(parsed.error);
         }
-        const data = parsed.data as Record<string, unknown>;
+        let data: Record<string, unknown>;
+        try {
+          data = sanitizeJson(parsed.data) as Record<string, unknown>;
+        } catch (error) {
+          return failure(error);
+        }
         const params: Params = {};
         const query: Query = {};
         for (const [key, value] of Object.entries(data)) {

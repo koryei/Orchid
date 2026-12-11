@@ -1,3 +1,13 @@
+import {
+  assertPayloadDepth,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePathValue,
+  assertSafeUrlPath,
+  serializeBody,
+} from "./security";
+import { DEFAULT_API_VERSION, DEFAULT_BASE_URL, RETRYABLE_STATUSES, ROWS } from "./client-head";
+
 /**
  * Zero-dependency TypeScript SDK for the Azure Network management API
  * (`apisguru-apis-azure.com-network-virtualnetwork-2019-06-01-swagger`).
@@ -327,54 +337,12 @@ export class ApiError extends Error {
   }
 }
 
-const SUB = "/subscriptions/{subscriptionId}";
-const ALL = `${SUB}/providers/Microsoft.Network/virtualNetworks`;
-const COL = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks`;
-const VNET = `${COL}/{virtualNetworkName}`;
-const SUBNET = `${VNET}/subnets/{subnetName}`;
-const PEERING = `${VNET}/virtualNetworkPeerings/{virtualNetworkPeeringName}`;
-
-/** `[method, path, operationId]` for 100% of the OpenAPI operations. */
-const ROWS: readonly (readonly [string, string, string])[] = [
-  ["GET", ALL, "VirtualNetworks_ListAll"],
-  ["GET", COL, "VirtualNetworks_List"],
-  ["DELETE", VNET, "VirtualNetworks_Delete"],
-  ["GET", VNET, "VirtualNetworks_Get"],
-  ["PATCH", VNET, "VirtualNetworks_UpdateTags"],
-  ["PUT", VNET, "VirtualNetworks_CreateOrUpdate"],
-  ["GET", `${VNET}/CheckIPAddressAvailability`, "VirtualNetworks_CheckIPAddressAvailability"],
-  ["GET", `${VNET}/subnets`, "Subnets_List"],
-  ["DELETE", SUBNET, "Subnets_Delete"],
-  ["GET", SUBNET, "Subnets_Get"],
-  ["PUT", SUBNET, "Subnets_CreateOrUpdate"],
-  ["POST", `${SUBNET}/PrepareNetworkPolicies`, "Subnets_PrepareNetworkPolicies"],
-  ["GET", `${SUBNET}/ResourceNavigationLinks`, "ResourceNavigationLinks_List"],
-  ["GET", `${SUBNET}/ServiceAssociationLinks`, "ServiceAssociationLinks_List"],
-  ["POST", `${SUBNET}/UnprepareNetworkPolicies`, "Subnets_UnprepareNetworkPolicies"],
-  ["GET", `${VNET}/usages`, "VirtualNetworks_ListUsage"],
-  ["GET", `${VNET}/virtualNetworkPeerings`, "VirtualNetworkPeerings_List"],
-  ["DELETE", PEERING, "VirtualNetworkPeerings_Delete"],
-  ["GET", PEERING, "VirtualNetworkPeerings_Get"],
-  ["PUT", PEERING, "VirtualNetworkPeerings_CreateOrUpdate"],
-];
-
 /** 100% of the (METHOD, path) operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
   method,
   path,
   operationId,
 }));
-
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-06-01";
-const RETRYABLE = [429, 502, 503, 504];
-
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -400,16 +368,20 @@ function parseBody(text: string, ok: boolean): unknown {
  * Expand `{name}` path placeholders with encoded parameter values.
  *
  * Every value is `encodeURIComponent`-encoded, so path traversal sequences such
- * as `../` can never escape the templated segment.
+ * as `../` can never escape the templated segment; values that already carry
+ * percent-encoded dots or slashes are refused outright.
  */
 export function expandPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
+  const expanded = template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
+    assertSafePathValue(value);
     return encodeURIComponent(value);
   });
+  assertSafeUrlPath(expanded);
+  return expanded;
 }
 
 /**
@@ -442,14 +414,14 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
+    const base = assertSafeBaseUrl(this.baseUrl.replace(/\/$/, ""));
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    assertSafeUrlPath(relative);
+    const url = new URL(`${base}${relative}`);
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafeUrlPath(url.pathname);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -549,12 +521,13 @@ export class OrchidClient {
     return out;
   }
 
-  private call<T>(index: number, params: object, q: object, body: unknown, o: RequestOptions): Promise<T> {
+  private async call<T>(index: number, params: object, q: object, body: unknown, o: RequestOptions): Promise<T> {
     const row = ROWS[index];
     if (!row) {
       throw new Error(`Unknown operation index: ${index}`);
     }
-    return this.request<T>(row[0], expandPath(row[1], params as Record<string, string>), this.query(q), body, o);
+    const path = expandPath(row[1], params as Record<string, string>);
+    return this.request<T>(row[0], path, this.query(q), body, o);
   }
 
   private async request<T>(
@@ -565,6 +538,9 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertPayloadDepth(body);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -574,18 +550,18 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitize(value));
+          headers.set(key, assertSafeHeader(key, value));
         }
         headers.set("Accept", "application/json");
         if (this.token) {
-          headers.set("Authorization", `Bearer ${sanitize(this.token)}`);
+          headers.set("Authorization", `Bearer ${assertSafeHeader("Authorization", this.token)}`);
         }
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
-          init.body = JSON.stringify(body);
+          init.body = serializeBody(body);
         }
 
         const response = await this.fetchFn(url, init);
@@ -593,7 +569,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.indexOf(response.status) >= 0 && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUSES.indexOf(response.status) >= 0 && attempt < this.maxRetries) {
           await sleep(this.delay(response, attempt));
           continue;
         }
