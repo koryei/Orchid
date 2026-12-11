@@ -1,8 +1,6 @@
 import { z } from "zod";
 import {
-  ApiError,
   OrchidClient,
-  type ClientOptions,
   type IPAddressAvailabilityResult,
   type ResourceNavigationLinksListResult,
   type ServiceAssociationLinksListResult,
@@ -15,18 +13,19 @@ import {
   type VirtualNetworkPeering,
   type VirtualNetworkPeeringListResult,
 } from "./client";
+import {
+  run,
+  schemas,
+  type McpTextContent,
+  type McpToolResult,
+} from "./mcp-schemas";
 
-/** Text content block returned by an MCP tool handler. */
-export interface McpTextContent {
-  readonly type: "text";
-  readonly text: string;
-}
-
-/** Result envelope returned by an MCP tool handler. */
-export interface McpToolResult {
-  readonly content: readonly McpTextContent[];
-  readonly isError?: boolean;
-}
+export {
+  MAX_TOOL_PAYLOAD_CHARS,
+  errorResult,
+  type McpTextContent,
+  type McpToolResult,
+} from "./mcp-schemas";
 
 /** A semantic MCP tool bound to one OpenAPI operation. */
 export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -58,263 +57,25 @@ const SUBNET_PATH = `${SUBNETS_PATH}/{subnetName}`;
 const PEERINGS_PATH = `${VNET_PATH}/virtualNetworkPeerings`;
 const PEERING_PATH = `${PEERINGS_PATH}/{virtualNetworkPeeringName}`;
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Client API version query parameter, e.g. 2019-08-01");
-
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription");
-
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
-
-const virtualNetworkNameSchema = z.string().min(1).describe("The name of the virtual network");
-
-const subnetNameSchema = z.string().min(1).describe("The name of the subnet");
-
-const peeringNameSchema = z.string().min(1).describe("The name of the virtual network peering");
-
-const expandSchema = z.string().min(1).optional().describe("Expands referenced resources");
-
-const tagsSchema = z
-  .record(z.string())
-  .optional()
-  .describe("Resource tags as a string map");
-
-const ipAddressSchema = z
-  .string()
-  .min(1)
-  .describe("The private IP address to be verified");
-
-const subnetBodySchema = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
-    properties: z
-      .object({
-        addressPrefix: z.string().optional(),
-        addressPrefixes: z.array(z.string()).optional(),
-        privateEndpointNetworkPolicies: z.string().optional(),
-        privateLinkServiceNetworkPolicies: z.string().optional(),
-        serviceEndpoints: z
-          .array(
-            z.object({
-              locations: z.array(z.string()).optional(),
-              service: z.string().optional(),
-            })
-          )
-          .optional(),
-        delegations: z
-          .array(
-            z.object({
-              id: z.string().optional(),
-              name: z.string().optional(),
-              properties: z
-                .object({
-                  actions: z.array(z.string()).optional(),
-                  serviceName: z.string().optional(),
-                })
-                .optional(),
-            })
-          )
-          .optional(),
-      })
-      .optional(),
-  })
-  .describe("Subnet resource to create or update");
-
-const vnetBodySchema = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    etag: z.string().optional(),
-    tags: tagsSchema,
-    properties: z
-      .object({
-        addressSpace: z.object({ addressPrefixes: z.array(z.string()).optional() }).optional(),
-        dhcpOptions: z.object({ dnsServers: z.array(z.string()).optional() }).optional(),
-        enableDdosProtection: z.boolean().optional(),
-        enableVmProtection: z.boolean().optional(),
-        bgpCommunities: z
-          .object({ virtualNetworkCommunity: z.string() })
-          .optional(),
-        subnets: z.array(z.record(z.unknown())).optional(),
-        virtualNetworkPeerings: z.array(z.record(z.unknown())).optional(),
-      })
-      .optional(),
-  })
-  .describe("Virtual network resource to create or update");
-
-const peeringBodySchema = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
-    properties: z
-      .object({
-        allowForwardedTraffic: z.boolean().optional(),
-        allowGatewayTransit: z.boolean().optional(),
-        allowVirtualNetworkAccess: z.boolean().optional(),
-        peeringState: z.enum(["Initiated", "Connected", "Disconnected"]).optional(),
-        remoteAddressSpace: z.object({ addressPrefixes: z.array(z.string()).optional() }).optional(),
-        remoteVirtualNetwork: z.object({ id: z.string().optional() }).optional(),
-        useRemoteGateways: z.boolean().optional(),
-      })
-      .optional(),
-  })
-  .describe("Virtual network peering resource to create or update");
-
-const subscriptionScopeSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
-
-const resourceGroupScopeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const vnetScopeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkName: virtualNetworkNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const subnetScopeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkName: virtualNetworkNameSchema,
-    subnetName: subnetNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const peeringScopeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkName: virtualNetworkNameSchema,
-    virtualNetworkPeeringName: peeringNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const vnetGetSchema = vnetScopeSchema.extend({ expand: expandSchema }).strict();
-
-const subnetGetSchema = subnetScopeSchema.extend({ expand: expandSchema }).strict();
-
-const vnetCheckIpSchema = vnetScopeSchema.extend({ ipAddress: ipAddressSchema }).strict();
-
-const vnetBodyArgsSchema = vnetScopeSchema
-  .extend({ body: vnetBodySchema })
-  .strict();
-
-const vnetTagsSchema = vnetScopeSchema
-  .extend({ body: z.object({ tags: tagsSchema }).describe("Tags object for patch operations") })
-  .strict();
-
-const subnetBodyArgsSchema = subnetScopeSchema.extend({ body: subnetBodySchema }).strict();
-
-const preparePoliciesSchema = subnetScopeSchema
-  .extend({
-    body: z
-      .object({
-        serviceName: z.string().optional(),
-        networkIntentPolicyConfigurations: z
-          .array(
-            z.object({
-              networkIntentPolicyName: z.string().optional(),
-              sourceNetworkIntentPolicy: z.object({ id: z.string().optional() }).optional(),
-            })
-          )
-          .optional(),
-      })
-      .describe("Parameters supplied to prepare subnet by applying network intent policies"),
-  })
-  .strict();
-
-const unpreparePoliciesSchema = subnetScopeSchema
-  .extend({
-    body: z
-      .object({ serviceName: z.string().optional() })
-      .describe("Parameters supplied to unprepare subnet to remove network intent policies"),
-  })
-  .strict();
-
-const peeringBodyArgsSchema = peeringScopeSchema.extend({ body: peeringBodySchema }).strict();
-
-function textResult(data: unknown): McpToolResult {
-  let text: string;
-  if (data === undefined) {
-    text = "null";
-  } else if (typeof data === "string") {
-    text = data;
-  } else {
-    text = JSON.stringify(data);
-  }
-  return { content: [{ type: "text", text }] };
-}
-
-function errorResult(error: unknown): McpToolResult {
-  if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
-  }
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
-}
-
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
-  }
-  try {
-    return textResult(await execute(parsed));
-  } catch (error) {
-    return errorResult(error);
-  }
-}
-
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   return [
     {
       name: "virtual_networks_list_all",
-      description:
-        "Gets all virtual networks in a subscription from GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks.",
+      description: `Gets all virtual networks in a subscription from GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks.`,
       method: "GET",
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualNetworks",
       operationId: "VirtualNetworks_ListAll",
-      inputSchema: subscriptionScopeSchema,
+      inputSchema: schemas.subscriptionScope,
       handler: (input) =>
-        run(subscriptionScopeSchema, input, async (parsed): Promise<VirtualNetworkListResult> =>
-          client.virtualNetworksListAll({
-            subscriptionId: parsed.subscriptionId,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          schemas.subscriptionScope,
+          input,
+          async (parsed): Promise<VirtualNetworkListResult> =>
+            client.virtualNetworksListAll({
+              subscriptionId: parsed.subscriptionId,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -323,14 +84,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: VNETS_PATH,
       operationId: "VirtualNetworks_List",
-      inputSchema: resourceGroupScopeSchema,
+      inputSchema: schemas.resourceGroupScope,
       handler: (input) =>
-        run(resourceGroupScopeSchema, input, async (parsed): Promise<VirtualNetworkListResult> =>
-          client.virtualNetworksList({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          schemas.resourceGroupScope,
+          input,
+          async (parsed): Promise<VirtualNetworkListResult> =>
+            client.virtualNetworksList({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -339,9 +103,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: VNET_PATH,
       operationId: "VirtualNetworks_Get",
-      inputSchema: vnetGetSchema,
+      inputSchema: schemas.vnetGet,
       handler: (input) =>
-        run(vnetGetSchema, input, async (parsed): Promise<VirtualNetwork> =>
+        run(schemas.vnetGet, input, async (parsed): Promise<VirtualNetwork> =>
           client.virtualNetworksGet({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -357,9 +121,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: VNET_PATH,
       operationId: "VirtualNetworks_CreateOrUpdate",
-      inputSchema: vnetBodyArgsSchema,
+      inputSchema: schemas.vnetBodyArgs,
       handler: (input) =>
-        run(vnetBodyArgsSchema, input, async (parsed): Promise<VirtualNetwork> =>
+        run(schemas.vnetBodyArgs, input, async (parsed): Promise<VirtualNetwork> =>
           client.virtualNetworksCreateOrUpdate(
             {
               subscriptionId: parsed.subscriptionId,
@@ -377,9 +141,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: VNET_PATH,
       operationId: "VirtualNetworks_UpdateTags",
-      inputSchema: vnetTagsSchema,
+      inputSchema: schemas.vnetTags,
       handler: (input) =>
-        run(vnetTagsSchema, input, async (parsed): Promise<VirtualNetwork> =>
+        run(schemas.vnetTags, input, async (parsed): Promise<VirtualNetwork> =>
           client.virtualNetworksUpdateTags(
             {
               subscriptionId: parsed.subscriptionId,
@@ -397,9 +161,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: VNET_PATH,
       operationId: "VirtualNetworks_Delete",
-      inputSchema: vnetScopeSchema,
+      inputSchema: schemas.vnetScope,
       handler: (input) =>
-        run(vnetScopeSchema, input, async (parsed): Promise<undefined> =>
+        run(schemas.vnetScope, input, async (parsed): Promise<undefined> =>
           client.virtualNetworksDelete({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -414,9 +178,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${VNET_PATH}/CheckIPAddressAvailability`,
       operationId: "VirtualNetworks_CheckIPAddressAvailability",
-      inputSchema: vnetCheckIpSchema,
+      inputSchema: schemas.vnetCheckIp,
       handler: (input) =>
-        run(vnetCheckIpSchema, input, async (parsed): Promise<IPAddressAvailabilityResult> =>
+        run(schemas.vnetCheckIp, input, async (parsed): Promise<IPAddressAvailabilityResult> =>
           client.virtualNetworksCheckIPAddressAvailability({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -432,9 +196,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${VNET_PATH}/usages`,
       operationId: "VirtualNetworks_ListUsage",
-      inputSchema: vnetScopeSchema,
+      inputSchema: schemas.vnetScope,
       handler: (input) =>
-        run(vnetScopeSchema, input, async (parsed): Promise<VirtualNetworkListUsageResult> =>
+        run(schemas.vnetScope, input, async (parsed): Promise<VirtualNetworkListUsageResult> =>
           client.virtualNetworksListUsage({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -449,9 +213,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: SUBNETS_PATH,
       operationId: "Subnets_List",
-      inputSchema: vnetScopeSchema,
+      inputSchema: schemas.vnetScope,
       handler: (input) =>
-        run(vnetScopeSchema, input, async (parsed): Promise<SubnetListResult> =>
+        run(schemas.vnetScope, input, async (parsed): Promise<SubnetListResult> =>
           client.subnetsList({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -466,9 +230,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: SUBNET_PATH,
       operationId: "Subnets_Get",
-      inputSchema: subnetGetSchema,
+      inputSchema: schemas.subnetGet,
       handler: (input) =>
-        run(subnetGetSchema, input, async (parsed): Promise<Subnet> =>
+        run(schemas.subnetGet, input, async (parsed): Promise<Subnet> =>
           client.subnetsGet({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -485,9 +249,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: SUBNET_PATH,
       operationId: "Subnets_CreateOrUpdate",
-      inputSchema: subnetBodyArgsSchema,
+      inputSchema: schemas.subnetBodyArgs,
       handler: (input) =>
-        run(subnetBodyArgsSchema, input, async (parsed): Promise<Subnet> =>
+        run(schemas.subnetBodyArgs, input, async (parsed): Promise<Subnet> =>
           client.subnetsCreateOrUpdate(
             {
               subscriptionId: parsed.subscriptionId,
@@ -506,9 +270,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: SUBNET_PATH,
       operationId: "Subnets_Delete",
-      inputSchema: subnetScopeSchema,
+      inputSchema: schemas.subnetScope,
       handler: (input) =>
-        run(subnetScopeSchema, input, async (parsed): Promise<undefined> =>
+        run(schemas.subnetScope, input, async (parsed): Promise<undefined> =>
           client.subnetsDelete({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -524,9 +288,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${SUBNET_PATH}/PrepareNetworkPolicies`,
       operationId: "Subnets_PrepareNetworkPolicies",
-      inputSchema: preparePoliciesSchema,
+      inputSchema: schemas.preparePolicies,
       handler: (input) =>
-        run(preparePoliciesSchema, input, async (parsed): Promise<undefined> =>
+        run(schemas.preparePolicies, input, async (parsed): Promise<undefined> =>
           client.subnetsPrepareNetworkPolicies(
             {
               subscriptionId: parsed.subscriptionId,
@@ -545,9 +309,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${SUBNET_PATH}/UnprepareNetworkPolicies`,
       operationId: "Subnets_UnprepareNetworkPolicies",
-      inputSchema: unpreparePoliciesSchema,
+      inputSchema: schemas.unpreparePolicies,
       handler: (input) =>
-        run(unpreparePoliciesSchema, input, async (parsed): Promise<undefined> =>
+        run(schemas.unpreparePolicies, input, async (parsed): Promise<undefined> =>
           client.subnetsUnprepareNetworkPolicies(
             {
               subscriptionId: parsed.subscriptionId,
@@ -566,16 +330,19 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${SUBNET_PATH}/ResourceNavigationLinks`,
       operationId: "ResourceNavigationLinks_List",
-      inputSchema: subnetScopeSchema,
+      inputSchema: schemas.subnetScope,
       handler: (input) =>
-        run(subnetScopeSchema, input, async (parsed): Promise<ResourceNavigationLinksListResult> =>
-          client.resourceNavigationLinksList({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            virtualNetworkName: parsed.virtualNetworkName,
-            subnetName: parsed.subnetName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          schemas.subnetScope,
+          input,
+          async (parsed): Promise<ResourceNavigationLinksListResult> =>
+            client.resourceNavigationLinksList({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              virtualNetworkName: parsed.virtualNetworkName,
+              subnetName: parsed.subnetName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -584,16 +351,19 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${SUBNET_PATH}/ServiceAssociationLinks`,
       operationId: "ServiceAssociationLinks_List",
-      inputSchema: subnetScopeSchema,
+      inputSchema: schemas.subnetScope,
       handler: (input) =>
-        run(subnetScopeSchema, input, async (parsed): Promise<ServiceAssociationLinksListResult> =>
-          client.serviceAssociationLinksList({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            virtualNetworkName: parsed.virtualNetworkName,
-            subnetName: parsed.subnetName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          schemas.subnetScope,
+          input,
+          async (parsed): Promise<ServiceAssociationLinksListResult> =>
+            client.serviceAssociationLinksList({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              virtualNetworkName: parsed.virtualNetworkName,
+              subnetName: parsed.subnetName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -602,15 +372,18 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: PEERINGS_PATH,
       operationId: "VirtualNetworkPeerings_List",
-      inputSchema: vnetScopeSchema,
+      inputSchema: schemas.vnetScope,
       handler: (input) =>
-        run(vnetScopeSchema, input, async (parsed): Promise<VirtualNetworkPeeringListResult> =>
-          client.virtualNetworkPeeringsList({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            virtualNetworkName: parsed.virtualNetworkName,
-            apiVersion: parsed.apiVersion,
-          })
+        run(
+          schemas.vnetScope,
+          input,
+          async (parsed): Promise<VirtualNetworkPeeringListResult> =>
+            client.virtualNetworkPeeringsList({
+              subscriptionId: parsed.subscriptionId,
+              resourceGroupName: parsed.resourceGroupName,
+              virtualNetworkName: parsed.virtualNetworkName,
+              apiVersion: parsed.apiVersion,
+            })
         ),
     },
     {
@@ -619,9 +392,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: PEERING_PATH,
       operationId: "VirtualNetworkPeerings_Get",
-      inputSchema: peeringScopeSchema,
+      inputSchema: schemas.peeringScope,
       handler: (input) =>
-        run(peeringScopeSchema, input, async (parsed): Promise<VirtualNetworkPeering> =>
+        run(schemas.peeringScope, input, async (parsed): Promise<VirtualNetworkPeering> =>
           client.virtualNetworkPeeringsGet({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -637,19 +410,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: PEERING_PATH,
       operationId: "VirtualNetworkPeerings_CreateOrUpdate",
-      inputSchema: peeringBodyArgsSchema,
+      inputSchema: schemas.peeringBodyArgs,
       handler: (input) =>
-        run(peeringBodyArgsSchema, input, async (parsed): Promise<VirtualNetworkPeering> =>
-          client.virtualNetworkPeeringsCreateOrUpdate(
-            {
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              virtualNetworkName: parsed.virtualNetworkName,
-              virtualNetworkPeeringName: parsed.virtualNetworkPeeringName,
-              apiVersion: parsed.apiVersion,
-            },
-            parsed.body as VirtualNetworkPeering
-          )
+        run(
+          schemas.peeringBodyArgs,
+          input,
+          async (parsed): Promise<VirtualNetworkPeering> =>
+            client.virtualNetworkPeeringsCreateOrUpdate(
+              {
+                subscriptionId: parsed.subscriptionId,
+                resourceGroupName: parsed.resourceGroupName,
+                virtualNetworkName: parsed.virtualNetworkName,
+                virtualNetworkPeeringName: parsed.virtualNetworkPeeringName,
+                apiVersion: parsed.apiVersion,
+              },
+              parsed.body as VirtualNetworkPeering
+            )
         ),
     },
     {
@@ -658,9 +434,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "DELETE",
       path: PEERING_PATH,
       operationId: "VirtualNetworkPeerings_Delete",
-      inputSchema: peeringScopeSchema,
+      inputSchema: schemas.peeringScope,
       handler: (input) =>
-        run(peeringScopeSchema, input, async (parsed): Promise<undefined> =>
+        run(schemas.peeringScope, input, async (parsed): Promise<undefined> =>
           client.virtualNetworkPeeringsDelete({
             subscriptionId: parsed.subscriptionId,
             resourceGroupName: parsed.resourceGroupName,
@@ -689,11 +465,16 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactToolName(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
   };
+}
+
+/** Tool names are opaque identifiers; never echo control characters back. */
+function redactToolName(name: string): string {
+  return name.replace(/[^\w.-]/g, "_").slice(0, 64);
 }
 
 /** Tool catalogue of the default server instance (100% of OpenAPI operations). */
@@ -702,4 +483,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
-export type { ClientOptions };
+export type { McpTextContent as McpText };

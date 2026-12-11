@@ -49,8 +49,25 @@ export {
 } from "./client";
 
 export {
+  MAX_NESTING_DEPTH,
+  MAX_PATH_SEGMENT_LENGTH,
+  MAX_VALUE_LENGTH,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeKey,
+  assertSafePath,
+  assertSafePathSegment,
+  assertSafeQueryEntry,
+  measureDepth,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
+  MAX_TOOL_PAYLOAD_CHARS,
   createMcpServer,
   createMcpTools,
   type McpServer,
@@ -58,3 +75,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { errorResult, run as runTool, schemas as MCP_SCHEMAS } from "./mcp-schemas";
