@@ -1,21 +1,16 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type CallbackConfig,
-  type ClientOptions,
-  type EventInfo,
-  type EventListResult,
-  type OperationListResult,
-  type Registry,
-  type RegistryListCredentialsResult,
-  type RegistryListResult,
-  type RegistryNameStatus,
-  type RegistryUsageListResult,
-  type Replication,
-  type ReplicationListResult,
-  type Webhook,
-  type WebhookListResult,
+import { ApiError, OrchidClient, SDK_ENDPOINTS } from "./client";
+import type {
+  ClientOptions,
+  ImportImageParameters,
+  RegenerateCredentialParameters,
+  Registry,
+  RegistryNameCheckRequest,
+  RegistryUpdateParameters,
+  Replication,
+  ReplicationUpdateParameters,
+  WebhookCreateParameters,
+  WebhookUpdateParameters,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -53,262 +48,454 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-containerregistry-2019-05-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const REGISTRIES =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries";
-const REGISTRY = `${REGISTRIES}/{registryName}`;
-const REPLICATION = `${REGISTRY}/replications/{replicationName}`;
-const WEBHOOK = `${REGISTRY}/webhooks/{webhookName}`;
+/** Hard limits that keep hostile payloads from exhausting the process. */
+const MAX_TEXT = 2_048;
+const MAX_ITEMS = 64;
+const MAX_INPUT_LENGTH = 65_536;
+const MAX_DEPTH = 24;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const boundedText = (description: string, max: number = MAX_TEXT): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]*$/, "must not contain control characters")
+    .describe(description);
+
+const nameText = (description: string): z.ZodString =>
+  z
+    .string()
+    .min(5)
+    .max(50)
+    .regex(/^[a-zA-Z0-9]*$/, "must contain only alphanumeric characters")
+    .describe(description);
+
+/** Record schema that refuses prototype keys and unbounded entry counts. */
+const safeRecord = (value: z.ZodTypeAny, max: number = MAX_ITEMS): z.ZodTypeAny =>
+  z
+    .record(value)
+    .refine((record: Record<string, unknown>) => Object.keys(record).length <= max, "too many entries")
+    .refine(
+      (record: Record<string, unknown>) => Object.keys(record).every((key) => !FORBIDDEN_KEYS.has(key)),
+      "forbidden key"
+    );
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "must look like 2019-05-01")
   .optional()
   .describe("Client API version query parameter, e.g. 2019-05-01");
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The Microsoft Azure subscription ID");
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group to which the container registry belongs");
-const registryNameSchema = z
-  .string()
-  .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9]*$/, "must contain only alphanumeric characters")
-  .describe("The name of the container registry");
-const replicationNameSchema = z
-  .string()
-  .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9]*$/, "must contain only alphanumeric characters")
-  .describe("The name of the replication");
-const webhookNameSchema = z
-  .string()
-  .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9]*$/, "must contain only alphanumeric characters")
-  .describe("The name of the webhook");
 
 const skuSchema = z
   .object({
-    name: z.enum(["Classic", "Basic", "Standard", "Premium"]).describe("The SKU name"),
-    tier: z.enum(["Classic", "Basic", "Standard", "Premium"]).optional().describe("The SKU tier"),
+    name: z.enum(["Classic", "Basic", "Standard", "Premium"]),
+    tier: z.enum(["Classic", "Basic", "Standard", "Premium"]).optional(),
   })
-  .describe("The SKU of a container registry");
+  .strict();
 
-const ipRuleSchema = z.object({
-  action: z.enum(["Allow"]).optional(),
-  value: z.string().min(1).describe("IP or IP range in CIDR format"),
-});
+const ipRuleSchema = z
+  .object({ action: z.enum(["Allow"]).optional(), value: boundedText("IP or IP range in CIDR format", 64) })
+  .strict();
 
-const virtualNetworkRuleSchema = z.object({
-  action: z.enum(["Allow"]).optional(),
-  id: z.string().min(1).describe("Resource ID of a subnet"),
-});
+const virtualNetworkRuleSchema = z
+  .object({ action: z.enum(["Allow"]).optional(), id: boundedText("Resource ID of a subnet", 512) })
+  .strict();
 
-const networkRuleSetSchema = z.object({
-  defaultAction: z.enum(["Allow", "Deny"]),
-  ipRules: z.array(ipRuleSchema).optional(),
-  virtualNetworkRules: z.array(virtualNetworkRuleSchema).optional(),
-});
+const networkRuleSetSchema = z
+  .object({
+    defaultAction: z.enum(["Allow", "Deny"]),
+    ipRules: z.array(ipRuleSchema).max(MAX_ITEMS).optional(),
+    virtualNetworkRules: z.array(virtualNetworkRuleSchema).max(MAX_ITEMS).optional(),
+  })
+  .strict();
 
 const policyStatusSchema = z.enum(["enabled", "disabled"]);
 
-const policiesSchema = z.object({
-  quarantinePolicy: z.object({ status: policyStatusSchema.optional() }).optional(),
-  retentionPolicy: z
-    .object({
-      days: z.number().int().optional(),
-      lastUpdatedTime: z.string().optional(),
-      status: policyStatusSchema.optional(),
-    })
-    .optional(),
-  trustPolicy: z.object({ status: policyStatusSchema.optional(), type: z.enum(["Notary"]).optional() }).optional(),
-});
-
-const statusSchema = z.object({
-  displayStatus: z.string().optional(),
-  message: z.string().optional(),
-  timestamp: z.string().optional(),
-});
-
-const registryPropertiesSchema = z.object({
-  adminUserEnabled: z.boolean().optional(),
-  creationDate: z.string().optional(),
-  loginServer: z.string().optional(),
-  networkRuleSet: networkRuleSetSchema.optional(),
-  policies: policiesSchema.optional(),
-  provisioningState: z
-    .enum(["Creating", "Updating", "Deleting", "Succeeded", "Failed", "Canceled"])
-    .optional(),
-  status: statusSchema.optional(),
-  storageAccount: z.object({ id: z.string().min(1) }).optional(),
-});
-
-const registrySchema = z.object({
-  id: z.string().optional(),
-  location: z.string().min(1).describe("The location of the resource"),
-  name: z.string().optional(),
-  type: z.string().optional(),
-  tags: z.record(z.string()).optional(),
-  sku: skuSchema,
-  properties: registryPropertiesSchema.optional(),
-});
-
-const registryUpdateParametersSchema = z.object({
-  properties: z
-    .object({
-      adminUserEnabled: z.boolean().optional(),
-      networkRuleSet: networkRuleSetSchema.optional(),
-      policies: policiesSchema.optional(),
-    })
-    .optional(),
-  sku: skuSchema.optional(),
-  tags: z.record(z.string()).optional(),
-});
-
-const registryNameCheckRequestSchema = z.object({
-  name: registryNameSchema,
-  type: z.literal("Microsoft.ContainerRegistry/registries"),
-});
-
-const regenerateCredentialParametersSchema = z.object({
-  name: z.enum(["password", "password2"]).describe("The password to regenerate"),
-});
-
-const importImageParametersSchema = z.object({
-  mode: z.enum(["NoForce", "Force"]).optional(),
-  source: z.object({
-    credentials: z
-      .object({ password: z.string().min(1), username: z.string().optional() })
+const policiesSchema = z
+  .object({
+    quarantinePolicy: z.object({ status: policyStatusSchema.optional() }).strict().optional(),
+    retentionPolicy: z
+      .object({
+        days: z.number().int().min(0).max(36_500).optional(),
+        lastUpdatedTime: boundedText("Last update timestamp", 64).optional(),
+        status: policyStatusSchema.optional(),
+      })
+      .strict()
       .optional(),
-    registryUri: z.string().optional(),
-    resourceId: z.string().optional(),
-    sourceImage: z.string().min(1),
-  }),
-  targetTags: z.array(z.string()).optional(),
-  untaggedTargetRepositories: z.array(z.string()).optional(),
-});
+    trustPolicy: z
+      .object({ status: policyStatusSchema.optional(), type: z.enum(["Notary"]).optional() })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
-const replicationSchema = z.object({
-  id: z.string().optional(),
-  location: z.string().min(1),
-  name: z.string().optional(),
-  type: z.string().optional(),
-  tags: z.record(z.string()).optional(),
-  properties: z
-    .object({
-      provisioningState: z
-        .enum(["Creating", "Updating", "Deleting", "Succeeded", "Failed", "Canceled"])
-        .optional(),
-      status: statusSchema.optional(),
-    })
-    .optional(),
-});
+const statusSchema = z
+  .object({
+    displayStatus: boundedText("Short status", 256).optional(),
+    message: boundedText("Detailed status message", MAX_TEXT).optional(),
+    timestamp: boundedText("Timestamp", 64).optional(),
+  })
+  .strict();
 
-const replicationUpdateParametersSchema = z.object({
-  tags: z.record(z.string()).optional(),
-});
+const provisioningStateSchema = z.enum(["Creating", "Updating", "Deleting", "Succeeded", "Failed", "Canceled"]);
+
+const registryPropertiesSchema = z
+  .object({
+    adminUserEnabled: z.boolean().optional(),
+    creationDate: boundedText("Creation date", 64).optional(),
+    loginServer: boundedText("Login server", 256).optional(),
+    networkRuleSet: networkRuleSetSchema.optional(),
+    policies: policiesSchema.optional(),
+    provisioningState: provisioningStateSchema.optional(),
+    status: statusSchema.optional(),
+    storageAccount: z.object({ id: boundedText("Storage account resource id", 512) }).strict().optional(),
+  })
+  .strict();
+
+const registrySchema = z
+  .object({
+    id: boundedText("Resource id", 512).optional(),
+    location: boundedText("The location of the resource", 128),
+    name: boundedText("Resource name", 128).optional(),
+    type: boundedText("Resource type", 128).optional(),
+    tags: safeRecord(z.string().max(256)).optional(),
+    sku: skuSchema,
+    properties: registryPropertiesSchema.optional(),
+  })
+  .strict();
+
+const registryUpdateParametersSchema = z
+  .object({
+    properties: z
+      .object({
+        adminUserEnabled: z.boolean().optional(),
+        networkRuleSet: networkRuleSetSchema.optional(),
+        policies: policiesSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    sku: skuSchema.optional(),
+    tags: safeRecord(z.string().max(256)).optional(),
+  })
+  .strict();
+
+const registryNameCheckRequestSchema = z
+  .object({ name: nameText("The registry name"), type: z.literal("Microsoft.ContainerRegistry/registries") })
+  .strict();
+
+const regenerateCredentialParametersSchema = z.object({ name: z.enum(["password", "password2"]) }).strict();
+
+const importImageParametersSchema = z
+  .object({
+    mode: z.enum(["NoForce", "Force"]).optional(),
+    source: z
+      .object({
+        credentials: z
+          .object({
+            password: boundedText("Source password", 512),
+            username: boundedText("Source username", 256).optional(),
+          })
+          .strict()
+          .optional(),
+        registryUri: boundedText("Source registry URI", 512).optional(),
+        resourceId: boundedText("Source resource id", 512).optional(),
+        sourceImage: boundedText("Source image", 512),
+      })
+      .strict(),
+    targetTags: z.array(boundedText("Target tag", 256)).max(MAX_ITEMS).optional(),
+    untaggedTargetRepositories: z.array(boundedText("Repository name", 256)).max(MAX_ITEMS).optional(),
+  })
+  .strict();
+
+const replicationSchema = z
+  .object({
+    id: boundedText("Resource id", 512).optional(),
+    location: boundedText("The location of the resource", 128),
+    name: boundedText("Resource name", 128).optional(),
+    type: boundedText("Resource type", 128).optional(),
+    tags: safeRecord(z.string().max(256)).optional(),
+    properties: z
+      .object({ provisioningState: provisioningStateSchema.optional(), status: statusSchema.optional() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+const replicationUpdateParametersSchema = z.object({ tags: safeRecord(z.string().max(256)).optional() }).strict();
 
 const webhookActionSchema = z.enum(["push", "delete", "quarantine", "chart_push", "chart_delete"]);
 
-const webhookCreateParametersSchema = z.object({
-  location: z.string().min(1),
-  properties: z
-    .object({
-      actions: z.array(webhookActionSchema),
-      customHeaders: z.record(z.string()).optional(),
-      scope: z.string().optional(),
-      serviceUri: z.string().min(1),
-      status: policyStatusSchema.optional(),
-    })
-    .optional(),
-  tags: z.record(z.string()).optional(),
+const webhookCreateParametersSchema = z
+  .object({
+    location: boundedText("The location of the resource", 128),
+    properties: z
+      .object({
+        actions: z.array(webhookActionSchema).min(1).max(MAX_ITEMS),
+        customHeaders: safeRecord(z.string().max(1024)).optional(),
+        scope: boundedText("The scope of the webhook", 512).optional(),
+        serviceUri: boundedText("The service URI for the webhook", 2_048),
+        status: policyStatusSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    tags: safeRecord(z.string().max(256)).optional(),
+  })
+  .strict();
+
+const webhookUpdateParametersSchema = z
+  .object({
+    properties: z
+      .object({
+        actions: z.array(webhookActionSchema).max(MAX_ITEMS).optional(),
+        customHeaders: safeRecord(z.string().max(1024)).optional(),
+        scope: boundedText("The scope of the webhook", 512).optional(),
+        serviceUri: boundedText("The service URI for the webhook", 2_048).optional(),
+        status: policyStatusSchema.optional(),
+      })
+      .strict()
+      .optional(),
+    tags: safeRecord(z.string().max(256)).optional(),
+  })
+  .strict();
+
+const PARAM_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  subscriptionId: boundedText("The Microsoft Azure subscription ID", 256),
+  resourceGroupName: boundedText("The name of the resource group", 256),
+  registryName: nameText("The name of the container registry"),
+  replicationName: nameText("The name of the replication"),
+  webhookName: nameText("The name of the webhook"),
+};
+
+const BODY_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  Registries_CheckNameAvailability: registryNameCheckRequestSchema,
+  Registries_Update: registryUpdateParametersSchema,
+  Registries_Create: registrySchema,
+  Registries_ImportImage: importImageParametersSchema,
+  Registries_RegenerateCredential: regenerateCredentialParametersSchema,
+  Replications_Update: replicationUpdateParametersSchema,
+  Replications_Create: replicationSchema,
+  Webhooks_Update: webhookUpdateParametersSchema,
+  Webhooks_Create: webhookCreateParametersSchema,
+};
+
+type Parsed = Record<string, unknown>;
+
+const str = (parsed: Parsed, key: string): string => parsed[key] as string;
+
+const optionalStr = (parsed: Parsed, key: string): string | undefined => {
+  const value = parsed[key];
+  return typeof value === "string" ? value : undefined;
+};
+
+const apiVersion = (parsed: Parsed): string | undefined => optionalStr(parsed, "apiVersion");
+
+const pathParams = (
+  parsed: Parsed
+): { subscriptionId: string; resourceGroupName: string; apiVersion: string | undefined } => ({
+  subscriptionId: str(parsed, "subscriptionId"),
+  resourceGroupName: str(parsed, "resourceGroupName"),
+  apiVersion: apiVersion(parsed),
 });
 
-const webhookUpdateParametersSchema = z.object({
-  properties: z
-    .object({
-      actions: z.array(webhookActionSchema).optional(),
-      customHeaders: z.record(z.string()).optional(),
-      scope: z.string().optional(),
-      serviceUri: z.string().optional(),
-      status: policyStatusSchema.optional(),
-    })
-    .optional(),
-  tags: z.record(z.string()).optional(),
-});
+/** One dispatcher per OpenAPI operation, wired to the typed SDK client. */
+const DISPATCH: Readonly<Record<string, (client: OrchidClient, parsed: Parsed) => Promise<unknown>>> = {
+  Operations_List: (client, parsed) => client.operationsList({ apiVersion: apiVersion(parsed) }),
+  Registries_CheckNameAvailability: (client, parsed) =>
+    client.registriesCheckNameAvailability({
+      subscriptionId: str(parsed, "subscriptionId"),
+      apiVersion: apiVersion(parsed),
+      body: parsed["body"] as RegistryNameCheckRequest,
+    }),
+  Registries_List: (client, parsed) =>
+    client.registriesList({ subscriptionId: str(parsed, "subscriptionId"), apiVersion: apiVersion(parsed) }),
+  Registries_ListByResourceGroup: (client, parsed) => client.registriesListByResourceGroup(pathParams(parsed)),
+  Registries_Delete: (client, parsed) =>
+    client.registriesDelete({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Registries_Get: (client, parsed) =>
+    client.registriesGet({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Registries_Update: (client, parsed) =>
+    client.registriesUpdate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      body: parsed["body"] as RegistryUpdateParameters,
+    }),
+  Registries_Create: (client, parsed) =>
+    client.registriesCreate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      body: parsed["body"] as Registry,
+    }),
+  Registries_ImportImage: (client, parsed) =>
+    client.registriesImportImage({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      body: parsed["body"] as ImportImageParameters,
+    }),
+  Registries_ListCredentials: (client, parsed) =>
+    client.registriesListCredentials({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Registries_ListUsages: (client, parsed) =>
+    client.registriesListUsages({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Registries_RegenerateCredential: (client, parsed) =>
+    client.registriesRegenerateCredential({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      body: parsed["body"] as RegenerateCredentialParameters,
+    }),
+  Replications_List: (client, parsed) =>
+    client.replicationsList({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Replications_Delete: (client, parsed) =>
+    client.replicationsDelete({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      replicationName: str(parsed, "replicationName"),
+    }),
+  Replications_Get: (client, parsed) =>
+    client.replicationsGet({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      replicationName: str(parsed, "replicationName"),
+    }),
+  Replications_Update: (client, parsed) =>
+    client.replicationsUpdate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      replicationName: str(parsed, "replicationName"),
+      body: parsed["body"] as ReplicationUpdateParameters,
+    }),
+  Replications_Create: (client, parsed) =>
+    client.replicationsCreate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      replicationName: str(parsed, "replicationName"),
+      body: parsed["body"] as Replication,
+    }),
+  Webhooks_List: (client, parsed) =>
+    client.webhooksList({ ...pathParams(parsed), registryName: str(parsed, "registryName") }),
+  Webhooks_Delete: (client, parsed) =>
+    client.webhooksDelete({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+    }),
+  Webhooks_Get: (client, parsed) =>
+    client.webhooksGet({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+    }),
+  Webhooks_Update: (client, parsed) =>
+    client.webhooksUpdate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+      body: parsed["body"] as WebhookUpdateParameters,
+    }),
+  Webhooks_Create: (client, parsed) =>
+    client.webhooksCreate({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+      body: parsed["body"] as WebhookCreateParameters,
+    }),
+  Webhooks_GetCallbackConfig: (client, parsed) =>
+    client.webhooksGetCallbackConfig({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+    }),
+  Webhooks_ListEvents: (client, parsed) =>
+    client.webhooksListEvents({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+    }),
+  Webhooks_Ping: (client, parsed) =>
+    client.webhooksPing({
+      ...pathParams(parsed),
+      registryName: str(parsed, "registryName"),
+      webhookName: str(parsed, "webhookName"),
+    }),
+};
 
-const apiVersionOnlySchema = z.object({ apiVersion: apiVersionSchema }).strict();
-const subscriptionSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
-const resourceGroupSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-const registrySchemaInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    registryName: registryNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-const replicationSchemaInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    registryName: registryNameSchema,
-    replicationName: replicationNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-const webhookSchemaInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    registryName: registryNameSchema,
-    webhookName: webhookNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const toolName = (operationId: string): string =>
+  operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/_+/g, "_")
+    .toLowerCase();
 
 function textResult(data: unknown): McpToolResult {
-  let text: string;
+  let body: string;
   if (data === undefined) {
-    text = "null";
+    body = "null";
   } else if (typeof data === "string") {
-    text = data;
+    body = data;
   } else {
-    text = JSON.stringify(data);
+    body = JSON.stringify(data);
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: body }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+    const detail = error.issues.slice(0, 5).map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
+
+/** Maximum nesting depth of a value, capped so cyclic or hostile input cannot recurse forever. */
+const depthOf = (value: unknown, depth: number): number => {
+  if (depth > MAX_DEPTH) {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const entry of value as readonly unknown[]) {
+      max = Math.max(max, depthOf(entry, depth + 1));
+    }
+    return max;
+  }
+  if (value !== null && typeof value === "object") {
+    let max = depth;
+    for (const entry of Object.values(value as Record<string, unknown>)) {
+      max = Math.max(max, depthOf(entry, depth + 1));
+    }
+    return max;
+  }
+  return depth;
+};
+
+/** Reject oversized or pathologically nested input before any schema walks it. */
+const guardInput = (input: unknown): string | null => {
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    return "Input is not serializable";
+  }
+  if (serialized !== undefined && serialized.length > MAX_INPUT_LENGTH) {
+    return "Input exceeds the maximum accepted size";
+  }
+  if (depthOf(input, 0) > MAX_DEPTH) {
+    return "Input exceeds the maximum accepted nesting depth";
+  }
+  return null;
+};
 
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const problem = guardInput(input);
+  if (problem !== null) {
+    return { content: [{ type: "text", text: `Invalid input: ${problem}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -324,588 +511,33 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  const registryPathParams = (parsed: z.infer<typeof registrySchemaInput>) => ({
-    subscriptionId: parsed.subscriptionId,
-    resourceGroupName: parsed.resourceGroupName,
-    registryName: parsed.registryName,
-    apiVersion: parsed.apiVersion,
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const shapes: z.ZodRawShape = { apiVersion: apiVersionSchema };
+    for (const match of endpoint.path.matchAll(/\{(\w+)\}/g)) {
+      const param = match[1] ?? "param";
+      shapes[param] = PARAM_SCHEMAS[param] ?? boundedText(param, 256);
+    }
+    const bodySchema = BODY_SCHEMAS[endpoint.operationId];
+    if (bodySchema !== undefined) {
+      shapes["body"] = bodySchema;
+    }
+    const inputSchema = z.object(shapes).strict();
+    const dispatch = DISPATCH[endpoint.operationId];
+    return {
+      name: toolName(endpoint.operationId),
+      description: `Calls ${endpoint.method} ${endpoint.path} (${endpoint.operationId}) on the Azure Container Registry API.`,
+      method: endpoint.method,
+      path: endpoint.path,
+      operationId: endpoint.operationId,
+      inputSchema,
+      handler: (input: unknown): Promise<McpToolResult> => {
+        if (dispatch === undefined) {
+          return Promise.resolve({ content: [{ type: "text", text: "Unsupported operation" }], isError: true });
+        }
+        return run(inputSchema, input, (parsed) => dispatch(client, parsed as Parsed));
+      },
+    };
   });
-  const replicationPathParams = (parsed: z.infer<typeof replicationSchemaInput>) => ({
-    ...registryPathParams(parsed),
-    replicationName: parsed.replicationName,
-  });
-  const webhookPathParams = (parsed: z.infer<typeof webhookSchemaInput>) => ({
-    ...registryPathParams(parsed),
-    webhookName: parsed.webhookName,
-  });
-
-  return [
-    {
-      name: "operations_list",
-      description:
-        "Lists all of the available Azure Container Registry REST API operations from GET /providers/Microsoft.ContainerRegistry/operations.",
-      method: "GET",
-      path: "/providers/Microsoft.ContainerRegistry/operations",
-      operationId: "Operations_List",
-      inputSchema: apiVersionOnlySchema,
-      handler: (input) =>
-        run(
-          apiVersionOnlySchema,
-          input,
-          async (parsed): Promise<OperationListResult> => client.operationsList({ apiVersion: parsed.apiVersion })
-        ),
-    },
-    {
-      name: "registries_check_name_availability",
-      description:
-        "Checks whether a container registry name is available for use from POST /subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/checkNameAvailability.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/checkNameAvailability",
-      operationId: "Registries_CheckNameAvailability",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          body: registryNameCheckRequestSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              body: registryNameCheckRequestSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<RegistryNameStatus> =>
-            client.registriesCheckNameAvailability({
-              subscriptionId: parsed.subscriptionId,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "registries_list",
-      description:
-        "Lists all the container registries under the specified subscription from GET /subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/registries.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/registries",
-      operationId: "Registries_List",
-      inputSchema: subscriptionSchema,
-      handler: (input) =>
-        run(
-          subscriptionSchema,
-          input,
-          async (parsed): Promise<RegistryListResult> =>
-            client.registriesList({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
-        ),
-    },
-    {
-      name: "registries_list_by_resource_group",
-      description: `Lists all the container registries under the specified resource group from GET ${REGISTRIES}.`,
-      method: "GET",
-      path: REGISTRIES,
-      operationId: "Registries_ListByResourceGroup",
-      inputSchema: resourceGroupSchema,
-      handler: (input) =>
-        run(
-          resourceGroupSchema,
-          input,
-          async (parsed): Promise<RegistryListResult> =>
-            client.registriesListByResourceGroup({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "registries_delete",
-      description: `Deletes a container registry from DELETE ${REGISTRY}.`,
-      method: "DELETE",
-      path: REGISTRY,
-      operationId: "Registries_Delete",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(registrySchemaInput, input, async (parsed): Promise<void> => client.registriesDelete(registryPathParams(parsed))),
-    },
-    {
-      name: "registries_get",
-      description: `Gets the properties of the specified container registry from GET ${REGISTRY}.`,
-      method: "GET",
-      path: REGISTRY,
-      operationId: "Registries_Get",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(
-          registrySchemaInput,
-          input,
-          async (parsed): Promise<Registry> => client.registriesGet(registryPathParams(parsed))
-        ),
-    },
-    {
-      name: "registries_update",
-      description: `Updates a container registry with the specified parameters from PATCH ${REGISTRY}.`,
-      method: "PATCH",
-      path: REGISTRY,
-      operationId: "Registries_Update",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          body: registryUpdateParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              body: registryUpdateParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Registry> =>
-            client.registriesUpdate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "registries_create",
-      description: `Creates a container registry with the specified parameters from PUT ${REGISTRY}.`,
-      method: "PUT",
-      path: REGISTRY,
-      operationId: "Registries_Create",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          body: registrySchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              body: registrySchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Registry> =>
-            client.registriesCreate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "registries_import_image",
-      description: `Copies an image to this container registry from the specified container registry from POST ${REGISTRY}/importImage.`,
-      method: "POST",
-      path: `${REGISTRY}/importImage`,
-      operationId: "Registries_ImportImage",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          body: importImageParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              body: importImageParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<void> =>
-            client.registriesImportImage({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "registries_list_credentials",
-      description: `Lists the login credentials for the specified container registry from POST ${REGISTRY}/listCredentials.`,
-      method: "POST",
-      path: `${REGISTRY}/listCredentials`,
-      operationId: "Registries_ListCredentials",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(
-          registrySchemaInput,
-          input,
-          async (parsed): Promise<RegistryListCredentialsResult> =>
-            client.registriesListCredentials(registryPathParams(parsed))
-        ),
-    },
-    {
-      name: "registries_list_usages",
-      description: `Gets the quota usages for the specified container registry from GET ${REGISTRY}/listUsages.`,
-      method: "GET",
-      path: `${REGISTRY}/listUsages`,
-      operationId: "Registries_ListUsages",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(
-          registrySchemaInput,
-          input,
-          async (parsed): Promise<RegistryUsageListResult> => client.registriesListUsages(registryPathParams(parsed))
-        ),
-    },
-    {
-      name: "registries_regenerate_credential",
-      description: `Regenerates one of the login credentials for the specified container registry from POST ${REGISTRY}/regenerateCredential.`,
-      method: "POST",
-      path: `${REGISTRY}/regenerateCredential`,
-      operationId: "Registries_RegenerateCredential",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          body: regenerateCredentialParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              body: regenerateCredentialParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<RegistryListCredentialsResult> =>
-            client.registriesRegenerateCredential({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "replications_list",
-      description: `Lists all the replications for the specified container registry from GET ${REGISTRY}/replications.`,
-      method: "GET",
-      path: `${REGISTRY}/replications`,
-      operationId: "Replications_List",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(
-          registrySchemaInput,
-          input,
-          async (parsed): Promise<ReplicationListResult> => client.replicationsList(registryPathParams(parsed))
-        ),
-    },
-    {
-      name: "replications_delete",
-      description: `Deletes a replication from a container registry from DELETE ${REPLICATION}.`,
-      method: "DELETE",
-      path: REPLICATION,
-      operationId: "Replications_Delete",
-      inputSchema: replicationSchemaInput,
-      handler: (input) =>
-        run(
-          replicationSchemaInput,
-          input,
-          async (parsed): Promise<void> => client.replicationsDelete(replicationPathParams(parsed))
-        ),
-    },
-    {
-      name: "replications_get",
-      description: `Gets the properties of the specified replication from GET ${REPLICATION}.`,
-      method: "GET",
-      path: REPLICATION,
-      operationId: "Replications_Get",
-      inputSchema: replicationSchemaInput,
-      handler: (input) =>
-        run(
-          replicationSchemaInput,
-          input,
-          async (parsed): Promise<Replication> => client.replicationsGet(replicationPathParams(parsed))
-        ),
-    },
-    {
-      name: "replications_update",
-      description: `Updates a replication for a container registry with the specified parameters from PATCH ${REPLICATION}.`,
-      method: "PATCH",
-      path: REPLICATION,
-      operationId: "Replications_Update",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          replicationName: replicationNameSchema,
-          body: replicationUpdateParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              replicationName: replicationNameSchema,
-              body: replicationUpdateParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Replication> =>
-            client.replicationsUpdate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              replicationName: parsed.replicationName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "replications_create",
-      description: `Creates a replication for a container registry with the specified parameters from PUT ${REPLICATION}.`,
-      method: "PUT",
-      path: REPLICATION,
-      operationId: "Replications_Create",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          replicationName: replicationNameSchema,
-          body: replicationSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              replicationName: replicationNameSchema,
-              body: replicationSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Replication> =>
-            client.replicationsCreate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              replicationName: parsed.replicationName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "webhooks_list",
-      description: `Lists all the webhooks for the specified container registry from GET ${REGISTRY}/webhooks.`,
-      method: "GET",
-      path: `${REGISTRY}/webhooks`,
-      operationId: "Webhooks_List",
-      inputSchema: registrySchemaInput,
-      handler: (input) =>
-        run(
-          registrySchemaInput,
-          input,
-          async (parsed): Promise<WebhookListResult> => client.webhooksList(registryPathParams(parsed))
-        ),
-    },
-    {
-      name: "webhooks_delete",
-      description: `Deletes a webhook from a container registry from DELETE ${WEBHOOK}.`,
-      method: "DELETE",
-      path: WEBHOOK,
-      operationId: "Webhooks_Delete",
-      inputSchema: webhookSchemaInput,
-      handler: (input) =>
-        run(webhookSchemaInput, input, async (parsed): Promise<void> => client.webhooksDelete(webhookPathParams(parsed))),
-    },
-    {
-      name: "webhooks_get",
-      description: `Gets the properties of the specified webhook from GET ${WEBHOOK}.`,
-      method: "GET",
-      path: WEBHOOK,
-      operationId: "Webhooks_Get",
-      inputSchema: webhookSchemaInput,
-      handler: (input) =>
-        run(
-          webhookSchemaInput,
-          input,
-          async (parsed): Promise<Webhook> => client.webhooksGet(webhookPathParams(parsed))
-        ),
-    },
-    {
-      name: "webhooks_update",
-      description: `Updates a webhook with the specified parameters from PATCH ${WEBHOOK}.`,
-      method: "PATCH",
-      path: WEBHOOK,
-      operationId: "Webhooks_Update",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          webhookName: webhookNameSchema,
-          body: webhookUpdateParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              webhookName: webhookNameSchema,
-              body: webhookUpdateParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Webhook> =>
-            client.webhooksUpdate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              webhookName: parsed.webhookName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "webhooks_create",
-      description: `Creates a webhook for a container registry with the specified parameters from PUT ${WEBHOOK}.`,
-      method: "PUT",
-      path: WEBHOOK,
-      operationId: "Webhooks_Create",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          registryName: registryNameSchema,
-          webhookName: webhookNameSchema,
-          body: webhookCreateParametersSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              registryName: registryNameSchema,
-              webhookName: webhookNameSchema,
-              body: webhookCreateParametersSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<Webhook> =>
-            client.webhooksCreate({
-              subscriptionId: parsed.subscriptionId,
-              resourceGroupName: parsed.resourceGroupName,
-              registryName: parsed.registryName,
-              webhookName: parsed.webhookName,
-              body: parsed.body,
-              apiVersion: parsed.apiVersion,
-            })
-        ),
-    },
-    {
-      name: "webhooks_get_callback_config",
-      description: `Gets the configuration of service URI and custom headers for the webhook from POST ${WEBHOOK}/getCallbackConfig.`,
-      method: "POST",
-      path: `${WEBHOOK}/getCallbackConfig`,
-      operationId: "Webhooks_GetCallbackConfig",
-      inputSchema: webhookSchemaInput,
-      handler: (input) =>
-        run(
-          webhookSchemaInput,
-          input,
-          async (parsed): Promise<CallbackConfig> => client.webhooksGetCallbackConfig(webhookPathParams(parsed))
-        ),
-    },
-    {
-      name: "webhooks_list_events",
-      description: `Lists recent events for the specified webhook from POST ${WEBHOOK}/listEvents.`,
-      method: "POST",
-      path: `${WEBHOOK}/listEvents`,
-      operationId: "Webhooks_ListEvents",
-      inputSchema: webhookSchemaInput,
-      handler: (input) =>
-        run(
-          webhookSchemaInput,
-          input,
-          async (parsed): Promise<EventListResult> => client.webhooksListEvents(webhookPathParams(parsed))
-        ),
-    },
-    {
-      name: "webhooks_ping",
-      description: `Triggers a ping event to be sent to the webhook from POST ${WEBHOOK}/ping.`,
-      method: "POST",
-      path: `${WEBHOOK}/ping`,
-      operationId: "Webhooks_Ping",
-      inputSchema: webhookSchemaInput,
-      handler: (input) =>
-        run(
-          webhookSchemaInput,
-          input,
-          async (parsed): Promise<EventInfo> => client.webhooksPing(webhookPathParams(parsed))
-        ),
-    },
-  ];
 }
 
 /** Build a semantic MCP server over an SDK client. */
