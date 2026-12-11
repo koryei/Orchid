@@ -1,0 +1,1 @@
+Bundle size is asserted in test/bundle.test.ts (strictly below 5120 gzipped bytes).
