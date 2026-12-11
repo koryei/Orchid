@@ -12,172 +12,74 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/projects/{project}/locations/{location}/apis", operationId: "Registry_ListApis" },
-  { method: "POST", path: "/v1/projects/{project}/locations/{location}/apis", operationId: "Registry_CreateApi" },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}",
-    operationId: "Registry_DeleteApi",
-  },
-  { method: "GET", path: "/v1/projects/{project}/locations/{location}/apis/{api}", operationId: "Registry_GetApi" },
-  {
-    method: "PATCH",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}",
-    operationId: "Registry_UpdateApi",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments",
-    operationId: "Registry_ListApiDeployments",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments",
-    operationId: "Registry_CreateApiDeployment",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-    operationId: "Registry_DeleteApiDeployment",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-    operationId: "Registry_GetApiDeployment",
-  },
-  {
-    method: "PATCH",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-    operationId: "Registry_UpdateApiDeployment",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:deleteRevision",
-    operationId: "Registry_DeleteApiDeploymentRevision",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:listRevisions",
-    operationId: "Registry_ListApiDeploymentRevisions",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:rollback",
-    operationId: "Registry_RollbackApiDeployment",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:tagRevision",
-    operationId: "Registry_TagApiDeploymentRevision",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions",
-    operationId: "Registry_ListApiVersions",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions",
-    operationId: "Registry_CreateApiVersion",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-    operationId: "Registry_DeleteApiVersion",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-    operationId: "Registry_GetApiVersion",
-  },
-  {
-    method: "PATCH",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-    operationId: "Registry_UpdateApiVersion",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs",
-    operationId: "Registry_ListApiSpecs",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs",
-    operationId: "Registry_CreateApiSpec",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-    operationId: "Registry_DeleteApiSpec",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-    operationId: "Registry_GetApiSpec",
-  },
-  {
-    method: "PATCH",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-    operationId: "Registry_UpdateApiSpec",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:deleteRevision",
-    operationId: "Registry_DeleteApiSpecRevision",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:getContents",
-    operationId: "Registry_GetApiSpecContents",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:listRevisions",
-    operationId: "Registry_ListApiSpecRevisions",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:rollback",
-    operationId: "Registry_RollbackApiSpec",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:tagRevision",
-    operationId: "Registry_TagApiSpecRevision",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/artifacts",
-    operationId: "Registry_ListArtifacts",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/locations/{location}/artifacts",
-    operationId: "Registry_CreateArtifact",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-    operationId: "Registry_DeleteArtifact",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-    operationId: "Registry_GetArtifact",
-  },
-  {
-    method: "PUT",
-    path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-    operationId: "Registry_ReplaceArtifact",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}:getContents",
-    operationId: "Registry_GetArtifactContents",
-  },
+const ROOT = "/v1/projects/{project}/locations/{location}";
+const APIS = `${ROOT}/apis`;
+const API = `${APIS}/{api}`;
+const DEPLOYMENTS = `${API}/deployments`;
+const DEPLOYMENT = `${DEPLOYMENTS}/{deployment}`;
+const VERSIONS = `${API}/versions`;
+const VERSION = `${VERSIONS}/{version}`;
+const SPECS = `${VERSION}/specs`;
+const SPEC = `${SPECS}/{spec}`;
+const ARTIFACTS = `${ROOT}/artifacts`;
+const ARTIFACT = `${ARTIFACTS}/{artifact}`;
+
+const NONE: readonly string[] = [];
+const FORCE: readonly string[] = ["force"];
+const PAGE: readonly string[] = ["pageSize", "pageToken", "filter"];
+const PAGES: readonly string[] = ["pageSize", "pageToken"];
+const UPDATE: readonly string[] = ["updateMask", "allowMissing"];
+
+/**
+ * Compact route table shared by {@link SDK_ENDPOINTS} and the client methods.
+ *
+ * Tuple shape: `[operationId suffix, HTTP method, path template, query keys,
+ * index of the query-params argument, index of the body argument]`.
+ */
+const ROUTES: readonly (readonly [string, string, string, readonly string[], number, number])[] = [
+  ["ListApis", "GET", APIS, PAGE, 1, -1],
+  ["CreateApi", "POST", APIS, ["apiId"], 2, 1],
+  ["DeleteApi", "DELETE", API, FORCE, 1, -1],
+  ["GetApi", "GET", API, NONE, -1, -1],
+  ["UpdateApi", "PATCH", API, UPDATE, 2, 1],
+  ["ListApiDeployments", "GET", DEPLOYMENTS, PAGE, 1, -1],
+  ["CreateApiDeployment", "POST", DEPLOYMENTS, ["apiDeploymentId"], 2, 1],
+  ["DeleteApiDeployment", "DELETE", DEPLOYMENT, FORCE, 1, -1],
+  ["GetApiDeployment", "GET", DEPLOYMENT, NONE, -1, -1],
+  ["UpdateApiDeployment", "PATCH", DEPLOYMENT, UPDATE, 2, 1],
+  ["DeleteApiDeploymentRevision", "DELETE", `${DEPLOYMENT}:deleteRevision`, NONE, -1, -1],
+  ["ListApiDeploymentRevisions", "GET", `${DEPLOYMENT}:listRevisions`, PAGES, 1, -1],
+  ["RollbackApiDeployment", "POST", `${DEPLOYMENT}:rollback`, NONE, -1, 1],
+  ["TagApiDeploymentRevision", "POST", `${DEPLOYMENT}:tagRevision`, NONE, -1, 1],
+  ["ListApiVersions", "GET", VERSIONS, PAGE, 1, -1],
+  ["CreateApiVersion", "POST", VERSIONS, ["apiVersionId"], 2, 1],
+  ["DeleteApiVersion", "DELETE", VERSION, FORCE, 1, -1],
+  ["GetApiVersion", "GET", VERSION, NONE, -1, -1],
+  ["UpdateApiVersion", "PATCH", VERSION, UPDATE, 2, 1],
+  ["ListApiSpecs", "GET", SPECS, PAGE, 1, -1],
+  ["CreateApiSpec", "POST", SPECS, ["apiSpecId"], 2, 1],
+  ["DeleteApiSpec", "DELETE", SPEC, FORCE, 1, -1],
+  ["GetApiSpec", "GET", SPEC, NONE, -1, -1],
+  ["UpdateApiSpec", "PATCH", SPEC, UPDATE, 2, 1],
+  ["DeleteApiSpecRevision", "DELETE", `${SPEC}:deleteRevision`, NONE, -1, -1],
+  ["GetApiSpecContents", "GET", `${SPEC}:getContents`, NONE, -1, -1],
+  ["ListApiSpecRevisions", "GET", `${SPEC}:listRevisions`, PAGES, 1, -1],
+  ["RollbackApiSpec", "POST", `${SPEC}:rollback`, NONE, -1, 1],
+  ["TagApiSpecRevision", "POST", `${SPEC}:tagRevision`, NONE, -1, 1],
+  ["ListArtifacts", "GET", ARTIFACTS, PAGE, 1, -1],
+  ["CreateArtifact", "POST", ARTIFACTS, ["artifactId"], 2, 1],
+  ["DeleteArtifact", "DELETE", ARTIFACT, NONE, -1, -1],
+  ["GetArtifact", "GET", ARTIFACT, NONE, -1, -1],
+  ["ReplaceArtifact", "PUT", ARTIFACT, NONE, -1, 1],
+  ["GetArtifactContents", "GET", `${ARTIFACT}:getContents`, NONE, -1, -1],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([operation, method, path]) => ({
+  method,
+  path,
+  operationId: `Registry_${operation}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -409,7 +311,6 @@ interface RequestConfig {
   path: string;
   pathParams?: Record<string, string | number>;
   query?: Record<string, QueryValue>;
-  headers?: Record<string, string>;
   body?: unknown;
   options?: RequestOptions;
 }
@@ -427,8 +328,123 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Typed surface of {@link OrchidClient}: one method per OpenAPI operation.
+ * The methods are installed from the route table at class definition time.
+ */
+export interface OrchidClient {
+  listApis(ref: LocationRef, params?: ListParams, options?: RequestOptions): Promise<ListApisResponse>;
+  createApi(
+    ref: LocationRef,
+    body: Api,
+    params?: { apiId?: string },
+    options?: RequestOptions
+  ): Promise<Api>;
+  deleteApi(ref: ApiRef, params?: { force?: boolean }, options?: RequestOptions): Promise<unknown>;
+  getApi(ref: ApiRef, options?: RequestOptions): Promise<Api>;
+  updateApi(
+    ref: ApiRef,
+    body: Api,
+    params?: { updateMask?: string; allowMissing?: boolean },
+    options?: RequestOptions
+  ): Promise<Api>;
+  listApiDeployments(
+    ref: ApiRef,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<ListApiDeploymentsResponse>;
+  createApiDeployment(
+    ref: ApiRef,
+    body: ApiDeployment,
+    params?: { apiDeploymentId?: string },
+    options?: RequestOptions
+  ): Promise<ApiDeployment>;
+  deleteApiDeployment(
+    ref: ApiDeploymentRef,
+    params?: { force?: boolean },
+    options?: RequestOptions
+  ): Promise<unknown>;
+  getApiDeployment(ref: ApiDeploymentRef, options?: RequestOptions): Promise<ApiDeployment>;
+  updateApiDeployment(
+    ref: ApiDeploymentRef,
+    body: ApiDeployment,
+    params?: { updateMask?: string; allowMissing?: boolean },
+    options?: RequestOptions
+  ): Promise<ApiDeployment>;
+  deleteApiDeploymentRevision(ref: ApiDeploymentRef, options?: RequestOptions): Promise<ApiDeployment>;
+  listApiDeploymentRevisions(
+    ref: ApiDeploymentRef,
+    params?: { pageSize?: number; pageToken?: string },
+    options?: RequestOptions
+  ): Promise<ListApiDeploymentRevisionsResponse>;
+  rollbackApiDeployment(
+    ref: ApiDeploymentRef,
+    body: RollbackApiDeploymentRequest,
+    options?: RequestOptions
+  ): Promise<ApiDeployment>;
+  tagApiDeploymentRevision(
+    ref: ApiDeploymentRef,
+    body: TagApiDeploymentRevisionRequest,
+    options?: RequestOptions
+  ): Promise<ApiDeployment>;
+  listApiVersions(ref: ApiRef, params?: ListParams, options?: RequestOptions): Promise<ListApiVersionsResponse>;
+  createApiVersion(
+    ref: ApiRef,
+    body: ApiVersion,
+    params?: { apiVersionId?: string },
+    options?: RequestOptions
+  ): Promise<ApiVersion>;
+  deleteApiVersion(
+    ref: ApiVersionRef,
+    params?: { force?: boolean },
+    options?: RequestOptions
+  ): Promise<unknown>;
+  getApiVersion(ref: ApiVersionRef, options?: RequestOptions): Promise<ApiVersion>;
+  updateApiVersion(
+    ref: ApiVersionRef,
+    body: ApiVersion,
+    params?: { updateMask?: string; allowMissing?: boolean },
+    options?: RequestOptions
+  ): Promise<ApiVersion>;
+  listApiSpecs(ref: ApiVersionRef, params?: ListParams, options?: RequestOptions): Promise<ListApiSpecsResponse>;
+  createApiSpec(
+    ref: ApiVersionRef,
+    body: ApiSpec,
+    params?: { apiSpecId?: string },
+    options?: RequestOptions
+  ): Promise<ApiSpec>;
+  deleteApiSpec(ref: ApiSpecRef, params?: { force?: boolean }, options?: RequestOptions): Promise<unknown>;
+  getApiSpec(ref: ApiSpecRef, options?: RequestOptions): Promise<ApiSpec>;
+  updateApiSpec(
+    ref: ApiSpecRef,
+    body: ApiSpec,
+    params?: { updateMask?: string; allowMissing?: boolean },
+    options?: RequestOptions
+  ): Promise<ApiSpec>;
+  deleteApiSpecRevision(ref: ApiSpecRef, options?: RequestOptions): Promise<ApiSpec>;
+  getApiSpecContents(ref: ApiSpecRef, options?: RequestOptions): Promise<unknown>;
+  listApiSpecRevisions(
+    ref: ApiSpecRef,
+    params?: { pageSize?: number; pageToken?: string },
+    options?: RequestOptions
+  ): Promise<ListApiSpecRevisionsResponse>;
+  rollbackApiSpec(ref: ApiSpecRef, body: RollbackApiSpecRequest, options?: RequestOptions): Promise<ApiSpec>;
+  tagApiSpecRevision(ref: ApiSpecRef, body: TagApiSpecRevisionRequest, options?: RequestOptions): Promise<ApiSpec>;
+  listArtifacts(ref: LocationRef, params?: ListParams, options?: RequestOptions): Promise<ListArtifactsResponse>;
+  createArtifact(
+    ref: LocationRef,
+    body: Artifact,
+    params?: { artifactId?: string },
+    options?: RequestOptions
+  ): Promise<Artifact>;
+  deleteArtifact(ref: ArtifactRef, options?: RequestOptions): Promise<unknown>;
+  getArtifact(ref: ArtifactRef, options?: RequestOptions): Promise<Artifact>;
+  replaceArtifact(ref: ArtifactRef, body: Artifact, options?: RequestOptions): Promise<Artifact>;
+  getArtifactContents(ref: ArtifactRef, options?: RequestOptions): Promise<unknown>;
+}
+
 const DEFAULT_BASE_URL = "https://apigeeregistry.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
 function assertSafeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -449,10 +465,7 @@ function fillPath(template: string, params: Record<string, string | number> | un
   }
   return template.replace(/\{([^}]+)\}/g, (match, key: string) => {
     const value = params[key];
-    if (value === undefined) {
-      return match;
-    }
-    return encodeURIComponent(String(value));
+    return value === undefined ? match : encodeURIComponent(String(value));
   });
 }
 
@@ -467,10 +480,6 @@ function parseText(text: string): unknown {
   }
 }
 
-function serializeBody(body: unknown): string {
-  return typeof body === "string" ? body : JSON.stringify(body);
-}
-
 /**
  * Typed client for the Apigee Registry API v1.
  *
@@ -479,6 +488,30 @@ function serializeBody(body: unknown): string {
  * const page = await client.listApis({ project: "demo", location: "global" });
  */
 export class OrchidClient {
+  static {
+    for (const [operation, method, path, query, paramIdx, bodyIdx] of ROUTES) {
+      Object.defineProperty(OrchidClient.prototype, operation.charAt(0).toLowerCase() + operation.slice(1), {
+        value(this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+          const params = (paramIdx < 0 ? undefined : args[paramIdx]) as Record<string, QueryValue> | undefined;
+          const search: Record<string, QueryValue> = {};
+          if (params) {
+            for (const key of query) {
+              search[key] = params[key];
+            }
+          }
+          return this.send({
+            method,
+            path,
+            pathParams: args[0] as Record<string, string>,
+            query: search,
+            body: bodyIdx < 0 ? undefined : args[bodyIdx],
+            options: args[Math.max(1, Math.max(paramIdx, bodyIdx) + 1)] as RequestOptions | undefined,
+          });
+        },
+      });
+    }
+  }
+
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -510,8 +543,7 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
     }
     const resolved = fillPath(path, pathParams);
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== baseUrl.origin || !url.pathname.startsWith(baseUrl.pathname)) {
       throw new Error("URL origin or base path mismatch (SSRF blocked)");
     }
@@ -530,520 +562,26 @@ export class OrchidClient {
     return url;
   }
 
-  // ------------------------------------------------------------------ APIs
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis` */
-  async listApis(ref: LocationRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApisResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, filter: params.filter },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis` */
-  async createApi(
-    ref: LocationRef,
-    body: Api,
-    params: { apiId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Api> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis",
-      pathParams: { ...ref },
-      query: { apiId: params.apiId },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}` */
-  async deleteApi(ref: ApiRef, params: { force?: boolean } = {}, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}",
-      pathParams: { ...ref },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}` */
-  async getApi(ref: ApiRef, options: RequestOptions = {}): Promise<Api> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `PATCH /v1/projects/{project}/locations/{location}/apis/{api}` */
-  async updateApi(
-    ref: ApiRef,
-    body: Api,
-    params: { updateMask?: string; allowMissing?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<Api> {
-    return this.send({
-      method: "PATCH",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}",
-      pathParams: { ...ref },
-      query: { updateMask: params.updateMask, allowMissing: params.allowMissing },
-      body,
-      options,
-    });
-  }
-
-  // ------------------------------------------------------------ deployments
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/deployments` */
-  async listApiDeployments(
-    ref: ApiRef,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListApiDeploymentsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, filter: params.filter },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/deployments` */
-  async createApiDeployment(
-    ref: ApiRef,
-    body: ApiDeployment,
-    params: { apiDeploymentId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiDeployment> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments",
-      pathParams: { ...ref },
-      query: { apiDeploymentId: params.apiDeploymentId },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}` */
-  async deleteApiDeployment(
-    ref: ApiDeploymentRef,
-    params: { force?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-      pathParams: { ...ref },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}` */
-  async getApiDeployment(ref: ApiDeploymentRef, options: RequestOptions = {}): Promise<ApiDeployment> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `PATCH /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}` */
-  async updateApiDeployment(
-    ref: ApiDeploymentRef,
-    body: ApiDeployment,
-    params: { updateMask?: string; allowMissing?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiDeployment> {
-    return this.send({
-      method: "PATCH",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}",
-      pathParams: { ...ref },
-      query: { updateMask: params.updateMask, allowMissing: params.allowMissing },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:deleteRevision` */
-  async deleteApiDeploymentRevision(ref: ApiDeploymentRef, options: RequestOptions = {}): Promise<ApiDeployment> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:deleteRevision",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:listRevisions` */
-  async listApiDeploymentRevisions(
-    ref: ApiDeploymentRef,
-    params: { pageSize?: number; pageToken?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ListApiDeploymentRevisionsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:listRevisions",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:rollback` */
-  async rollbackApiDeployment(
-    ref: ApiDeploymentRef,
-    body: RollbackApiDeploymentRequest,
-    options: RequestOptions = {}
-  ): Promise<ApiDeployment> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:rollback",
-      pathParams: { ...ref },
-      body,
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:tagRevision` */
-  async tagApiDeploymentRevision(
-    ref: ApiDeploymentRef,
-    body: TagApiDeploymentRevisionRequest,
-    options: RequestOptions = {}
-  ): Promise<ApiDeployment> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/deployments/{deployment}:tagRevision",
-      pathParams: { ...ref },
-      body,
-      options,
-    });
-  }
-
-  // --------------------------------------------------------------- versions
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions` */
-  async listApiVersions(
-    ref: ApiRef,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListApiVersionsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, filter: params.filter },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/versions` */
-  async createApiVersion(
-    ref: ApiRef,
-    body: ApiVersion,
-    params: { apiVersionId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiVersion> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions",
-      pathParams: { ...ref },
-      query: { apiVersionId: params.apiVersionId },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}` */
-  async deleteApiVersion(
-    ref: ApiVersionRef,
-    params: { force?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-      pathParams: { ...ref },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}` */
-  async getApiVersion(ref: ApiVersionRef, options: RequestOptions = {}): Promise<ApiVersion> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `PATCH /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}` */
-  async updateApiVersion(
-    ref: ApiVersionRef,
-    body: ApiVersion,
-    params: { updateMask?: string; allowMissing?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiVersion> {
-    return this.send({
-      method: "PATCH",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}",
-      pathParams: { ...ref },
-      query: { updateMask: params.updateMask, allowMissing: params.allowMissing },
-      body,
-      options,
-    });
-  }
-
-  // ------------------------------------------------------------------ specs
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs` */
-  async listApiSpecs(
-    ref: ApiVersionRef,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListApiSpecsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, filter: params.filter },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs` */
-  async createApiSpec(
-    ref: ApiVersionRef,
-    body: ApiSpec,
-    params: { apiSpecId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiSpec> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs",
-      pathParams: { ...ref },
-      query: { apiSpecId: params.apiSpecId },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}` */
-  async deleteApiSpec(
-    ref: ApiSpecRef,
-    params: { force?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-      pathParams: { ...ref },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}` */
-  async getApiSpec(ref: ApiSpecRef, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `PATCH /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}` */
-  async updateApiSpec(
-    ref: ApiSpecRef,
-    body: ApiSpec,
-    params: { updateMask?: string; allowMissing?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<ApiSpec> {
-    return this.send({
-      method: "PATCH",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}",
-      pathParams: { ...ref },
-      query: { updateMask: params.updateMask, allowMissing: params.allowMissing },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:deleteRevision` */
-  async deleteApiSpecRevision(ref: ApiSpecRef, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:deleteRevision",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:getContents` */
-  async getApiSpecContents(ref: ApiSpecRef, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:getContents",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:listRevisions` */
-  async listApiSpecRevisions(
-    ref: ApiSpecRef,
-    params: { pageSize?: number; pageToken?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ListApiSpecRevisionsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:listRevisions",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:rollback` */
-  async rollbackApiSpec(
-    ref: ApiSpecRef,
-    body: RollbackApiSpecRequest,
-    options: RequestOptions = {}
-  ): Promise<ApiSpec> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:rollback",
-      pathParams: { ...ref },
-      body,
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:tagRevision` */
-  async tagApiSpecRevision(
-    ref: ApiSpecRef,
-    body: TagApiSpecRevisionRequest,
-    options: RequestOptions = {}
-  ): Promise<ApiSpec> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/apis/{api}/versions/{version}/specs/{spec}:tagRevision",
-      pathParams: { ...ref },
-      body,
-      options,
-    });
-  }
-
-  // -------------------------------------------------------------- artifacts
-
-  /** `GET /v1/projects/{project}/locations/{location}/artifacts` */
-  async listArtifacts(
-    ref: LocationRef,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListArtifactsResponse> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/artifacts",
-      pathParams: { ...ref },
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, filter: params.filter },
-      options,
-    });
-  }
-
-  /** `POST /v1/projects/{project}/locations/{location}/artifacts` */
-  async createArtifact(
-    ref: LocationRef,
-    body: Artifact,
-    params: { artifactId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Artifact> {
-    return this.send({
-      method: "POST",
-      path: "/v1/projects/{project}/locations/{location}/artifacts",
-      pathParams: { ...ref },
-      query: { artifactId: params.artifactId },
-      body,
-      options,
-    });
-  }
-
-  /** `DELETE /v1/projects/{project}/locations/{location}/artifacts/{artifact}` */
-  async deleteArtifact(ref: ArtifactRef, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({
-      method: "DELETE",
-      path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/artifacts/{artifact}` */
-  async getArtifact(ref: ArtifactRef, options: RequestOptions = {}): Promise<Artifact> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
-  /** `PUT /v1/projects/{project}/locations/{location}/artifacts/{artifact}` */
-  async replaceArtifact(ref: ArtifactRef, body: Artifact, options: RequestOptions = {}): Promise<Artifact> {
-    return this.send({
-      method: "PUT",
-      path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}",
-      pathParams: { ...ref },
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1/projects/{project}/locations/{location}/artifacts/{artifact}:getContents` */
-  async getArtifactContents(ref: ArtifactRef, options: RequestOptions = {}): Promise<unknown> {
-    return this.send({
-      method: "GET",
-      path: "/v1/projects/{project}/locations/{location}/artifacts/{artifact}:getContents",
-      pathParams: { ...ref },
-      options,
-    });
-  }
-
   private async send<T>(cfg: RequestConfig): Promise<T> {
     const url = this.buildUrl(cfg.path, cfg.pathParams, cfg.query);
+    const retries = this.maxRetries;
+    const signal = cfg.options?.signal;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, assertSafeHeaderValue(value));
         }
-        for (const [key, value] of Object.entries(cfg.headers ?? {})) {
-          if (value !== "") {
-            headers.set(key, assertSafeHeaderValue(value));
-          }
-        }
         headers.set("Accept", "application/json");
 
         let payload: string | undefined;
         if (cfg.body !== undefined) {
-          payload = serializeBody(cfg.body);
+          payload = typeof cfg.body === "string" ? cfg.body : JSON.stringify(cfg.body);
           headers.set("Content-Type", "application/json");
         }
 
@@ -1058,27 +596,21 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= retries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        cfg.options?.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    throw new Error(`Request failed: ${cfg.method} ${cfg.path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
