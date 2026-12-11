@@ -480,6 +480,7 @@ const TRAVERSAL = /(?:\.\.|[\\/]|%2e|%2f|%5c|%00)/i;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const REDACTED = "[REDACTED]";
 const MAX_REDACT_DEPTH = 12;
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Reject keys that could mutate object prototypes. */
 export function assertSafeKey(key: string): void {
@@ -609,6 +610,95 @@ function toFormBody(fields: Record<string, FormValue>): URLSearchParams {
 const base64 = (input: string): string =>
   btoa(String.fromCharCode(...new TextEncoder().encode(input)));
 
+/** Milliseconds requested by a `Retry-After` header, or 0 when absent/invalid. */
+export function retryAfterMs(response: Response): number {
+  const header = response.headers.get("Retry-After");
+  if (header === null) {
+    return 0;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(header.trim())) {
+    return Math.min(Number(header) * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
+}
+
+/**
+ * Credential cache with single-flight refresh.
+ *
+ * Concurrent callers share one in-flight provider call; a failure clears the
+ * in-flight slot so the next caller retries, and {@link invalidate} bumps the
+ * generation so a refresh that started before a 401 cannot repopulate the
+ * cache with the stale token.
+ */
+export class TokenStore {
+  private readonly provider: AuthProvider;
+  private credentials: AuthCredentials | null = null;
+  private refreshInFlight: Promise<AuthCredentials> | null = null;
+  private tokenGeneration = 0;
+  private readonly onRefresh: () => void;
+
+  constructor(provider: AuthProvider, onRefresh: () => void = () => undefined) {
+    this.provider = provider;
+    this.onRefresh = onRefresh;
+  }
+
+  /** Provider calls started so far (useful for diagnostics). */
+  get cached(): AuthCredentials | null {
+    return this.credentials;
+  }
+
+  /** Resolve credentials, coalescing concurrent refreshes into one call. */
+  async get(): Promise<AuthCredentials> {
+    if (this.credentials !== null) {
+      return this.credentials;
+    }
+    if (this.refreshInFlight === null) {
+      const generation = this.tokenGeneration;
+      this.onRefresh();
+      this.refreshInFlight = Promise.resolve()
+        .then(() => this.provider())
+        .then((fresh) => {
+          if (generation === this.tokenGeneration) {
+            this.credentials = fresh;
+          }
+          return fresh;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  /** Force the next request to fetch fresh credentials. */
+  invalidate(): void {
+    this.tokenGeneration += 1;
+    this.credentials = null;
+  }
+}
+
+/** One executable operation row. */
+interface Operation {
+  readonly method: string;
+  readonly path: string;
+  readonly pathParams: readonly string[];
+  readonly sendForm: boolean;
+}
+
+const OPERATIONS = new Map<string, Operation>();
+for (const [operationId, [method, path]] of Object.entries(ROUTES)) {
+  OPERATIONS.set(operationId, {
+    method,
+    path,
+    pathParams: [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? ""),
+    sendForm: method !== "GET" && method !== "DELETE",
+  });
+}
+
 /**
  * Typed client for the Twilio Super SIM API.
  *
@@ -623,36 +713,30 @@ export class SupersimClient {
   readonly baseUrl: string;
   private readonly accountSid: string | undefined;
   private readonly authToken: string | undefined;
-  private readonly authProvider: AuthProvider | undefined;
+  private readonly tokens: TokenStore | null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
-  private credentials: AuthCredentials | null = null;
-  private refreshInFlight: Promise<AuthCredentials> | null = null;
-  private tokenGeneration = 0;
 
   static {
-    for (const [name, [method, path]] of Object.entries(ROUTES)) {
-      const keys = [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? "");
-      Object.defineProperty(SupersimClient.prototype, name, {
+    for (const operationId of OPERATIONS.keys()) {
+      Object.defineProperty(SupersimClient.prototype, operationId, {
         value: function (this: SupersimClient, ...args: unknown[]): Promise<unknown> {
-          const pathParams: Record<string, string> = {};
-          for (let i = 0; i < keys.length; i += 1) {
-            pathParams[keys[i] ?? ""] = String(args[i]);
+          const operation = OPERATIONS.get(operationId);
+          if (operation === undefined) {
+            throw new Error(`Unknown operation: ${operationId}`);
           }
-          const params = (args[keys.length] ?? {}) as Record<string, QueryValue>;
-          const options = (args[keys.length + 1] ?? {}) as RequestOptions;
-          const form = method === "GET" || method === "DELETE" ? undefined : params;
-          return this.send(
-            method,
-            path,
-            pathParams,
-            form === undefined ? params : {},
-            form,
-            options
-          );
+          const pathParams: Record<string, string> = {};
+          for (let i = 0; i < operation.pathParams.length; i += 1) {
+            pathParams[operation.pathParams[i] ?? ""] = String(args[i]);
+          }
+          const params = (args[operation.pathParams.length] ?? {}) as Record<string, QueryValue>;
+          const options = (args[operation.pathParams.length + 1] ?? {}) as RequestOptions;
+          return operation.sendForm
+            ? this.send(operation, pathParams, {}, params, options)
+            : this.send(operation, pathParams, params, undefined, options);
         },
       });
     }
@@ -662,7 +746,8 @@ export class SupersimClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accountSid = options.accountSid;
     this.authToken = options.authToken;
-    this.authProvider = options.authProvider;
+    this.tokens =
+      options.authProvider === undefined ? null : new TokenStore(options.authProvider);
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -710,44 +795,20 @@ export class SupersimClient {
     return url;
   }
 
-  /** Resolve credentials, coalescing concurrent refreshes into one call. */
+  /** Resolve credentials for one request (static Basic auth or provider). */
   private async currentCredentials(): Promise<AuthCredentials | null> {
-    if (this.authProvider === undefined) {
-      if (this.accountSid === undefined || this.authToken === undefined) {
-        return null;
-      }
-      return { accountSid: this.accountSid, authToken: this.authToken };
+    if (this.tokens !== null) {
+      return this.tokens.get();
     }
-    if (this.credentials !== null) {
-      return this.credentials;
+    if (this.accountSid === undefined || this.authToken === undefined) {
+      return null;
     }
-    if (this.refreshInFlight === null) {
-      const generation = this.tokenGeneration;
-      const provider = this.authProvider;
-      this.refreshInFlight = Promise.resolve()
-        .then(() => provider())
-        .then((fresh) => {
-          if (generation === this.tokenGeneration) {
-            this.credentials = fresh;
-          }
-          return fresh;
-        })
-        .finally(() => {
-          this.refreshInFlight = null;
-        });
-    }
-    return this.refreshInFlight;
-  }
-
-  /** Force the next request to fetch fresh credentials. */
-  private invalidateCredentials(): void {
-    this.tokenGeneration += 1;
-    this.credentials = null;
+    return { accountSid: this.accountSid, authToken: this.authToken };
   }
 
   /** Replace leaked credentials with a marker before an error escapes. */
   private redactError(error: unknown): unknown {
-    const secrets = [this.authToken, this.accountSid, this.credentials?.authToken];
+    const secrets = [this.authToken, this.accountSid, this.tokens?.cached?.authToken];
     if (error instanceof ApiError) {
       const message = redactSecrets(error.message, secrets);
       const body =
@@ -762,61 +823,75 @@ export class SupersimClient {
     return error;
   }
 
+  /** Build request headers, including Basic auth when credentials exist. */
+  private async requestHeaders(form: Record<string, FormValue> | undefined): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(safeHeaderName(key), safeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (form !== undefined) {
+      headers.set("Content-Type", "application/x-www-form-urlencoded");
+    }
+    const credentials = await this.currentCredentials();
+    if (credentials !== null) {
+      const pair = `${safeHeaderValue(credentials.accountSid)}:${safeHeaderValue(
+        credentials.authToken
+      )}`;
+      headers.set("Authorization", `Basic ${base64(pair)}`);
+    }
+    return headers;
+  }
+
   /** Execute one operation with timeout, retries and redaction. */
-  private async send<T>(
-    method: string,
-    path: string,
+  private async send(
+    operation: Operation,
     pathParams: Record<string, string>,
     query: Record<string, QueryValue>,
     form: Record<string, FormValue> | undefined,
     options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, pathParams, query);
+  ): Promise<unknown> {
+    const url = this.buildUrl(operation.path, pathParams, query);
+    const body = form === undefined ? undefined : toFormBody(form).toString();
     for (let index = 0; ; index += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       let wait: number | null = null;
       try {
-        const credentials = await this.currentCredentials();
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(safeHeaderName(key), safeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        let body: string | undefined;
-        if (form !== undefined) {
-          body = toFormBody(form).toString();
-          headers.set("Content-Type", "application/x-www-form-urlencoded");
-        }
-        if (credentials !== null) {
-          const pair = `${safeHeaderValue(credentials.accountSid)}:${safeHeaderValue(
-            credentials.authToken
-          )}`;
-          headers.set("Authorization", `Basic ${base64(pair)}`);
-        }
+        const headers = await this.requestHeaders(form);
         const response = await this.fetchFn(url, {
-          method,
+          method: operation.method,
           headers,
           body,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return parsed;
         }
-        if (response.status === 401 && this.authProvider !== undefined) {
-          this.invalidateCredentials();
+        if (response.status === 401) {
+          this.tokens?.invalidate();
         }
         if (RETRYABLE_STATUS.has(response.status) && index < this.maxRetries) {
-          wait = this.retryDelay(response, index);
+          wait = retryAfterMs(response) || this.baseDelayMs * (index + 1);
         } else {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+          throw new ApiError(
+            `HTTP ${response.status} for ${operation.method} ${operation.path}`,
+            response.status,
+            parsed
+          );
         }
       } catch (error) {
         if (error instanceof ApiError || index >= this.maxRetries) {
-          throw this.redactError(error);
+          const reason = timedOut ? `request timed out after ${this.timeoutMs}ms` : "";
+          const failure = reason.length > 0 && error instanceof Error ? new Error(reason) : error;
+          throw this.redactError(failure);
         }
         wait = this.baseDelayMs * (index + 1);
       } finally {
@@ -827,14 +902,6 @@ export class SupersimClient {
         await delay(wait);
       }
     }
-  }
-
-  private retryDelay(response: Response, attemptIndex: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attemptIndex + 1);
   }
 }
 
@@ -964,7 +1031,7 @@ export function createClient(options: ClientOptions = {}): SupersimClient {
 
 // The dispatch table is keyed by OpenAPI operation id; expose every operation
 // under the camelCase method name declared by the interface above.
-for (const operationId of Object.keys(ROUTES)) {
+for (const operationId of OPERATIONS.keys()) {
   const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
   const descriptor = Object.getOwnPropertyDescriptor(SupersimClient.prototype, operationId);
   if (descriptor !== undefined) {
