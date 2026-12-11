@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { BrandLoversClient, type FetchLike, type NewTicket, type PageParams, type Product } from "../src/client";
+import {
+  BrandLoversClient,
+  type FetchLike,
+  type NewTicket,
+  type PageParams,
+  type Product,
+} from "../src/client";
 import { createTokenLoader, sanitizeJson } from "../src/security";
 
 interface Recorded {
@@ -84,7 +90,7 @@ describe("redteam: prototype pollution", () => {
     const polluted = JSON.parse(
       '{"__proto__":{"isAdmin":true},"constructor":{"prototype":{"isAdmin":true}},"skuSellerId":"SKU-1"}'
     ) as unknown as Product;
-    await client.createProduct(polluted);
+    await client.op("createProduct").call(polluted);
     const sent = JSON.parse(calls[0]?.body ?? "{}") as Record<string, unknown>;
     expect(Object.prototype.hasOwnProperty.call(sent, "__proto__")).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(sent, "constructor")).toBe(false);
@@ -101,7 +107,7 @@ describe("redteam: prototype pollution", () => {
     const { fetch, calls } = mockFetch();
     const client = new BrandLoversClient({ fetch });
     const query = JSON.parse('{"__proto__":"x"}') as unknown as PageParams;
-    await expect(client.listOrders(query)).rejects.toThrow("Unsafe query parameter name");
+    await expect(client.op("listOrders").call(query)).rejects.toThrow("Unsafe query parameter name");
     expect(calls).toHaveLength(0);
   });
 });
@@ -111,7 +117,7 @@ describe("redteam: CRLF and header injection", () => {
     const secret = "s3cr3t-token-value";
     const { fetch, calls } = mockFetch();
     const client = new BrandLoversClient({ fetch, maxRetries: 0, authorization: `${secret}\r\nX-Injected: 1` });
-    const error = await client.getOrder("ORD-1").catch((err: unknown) => err);
+    const error = await client.op("getOrder").call({ orderId: "ORD-1" }).catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     expect((error as Error).message).toContain("Invalid CRLF sequence");
     expect((error as Error).message).not.toContain(secret);
@@ -121,9 +127,9 @@ describe("redteam: CRLF and header injection", () => {
   test("refuses CRLF and invalid names in custom headers", async () => {
     const { fetch } = mockFetch();
     const crlf = new BrandLoversClient({ fetch, maxRetries: 0, headers: { "X-Trace": "a\r\nX-Evil: 1" } });
-    await expect(crlf.listOrders()).rejects.toThrow("Invalid CRLF sequence");
+    await expect(crlf.op("listOrders").call()).rejects.toThrow("Invalid CRLF sequence");
     const badName = new BrandLoversClient({ fetch, maxRetries: 0, headers: { "X Trace: 1": "value" } });
-    await expect(badName.listOrders()).rejects.toThrow("Invalid header name");
+    await expect(badName.op("listOrders").call()).rejects.toThrow("Invalid header name");
   });
 });
 
@@ -132,7 +138,7 @@ describe("redteam: payload denial of service", () => {
     const { fetch, calls } = mockFetch();
     const client = new BrandLoversClient({ fetch });
     const huge = { ...productPayload, description: "a".repeat(9000) } as unknown as Product;
-    await expect(client.createProduct(huge)).rejects.toThrow("too long");
+    await expect(client.op("createProduct").call(huge)).rejects.toThrow("too long");
     expect(calls).toHaveLength(0);
   });
 
@@ -143,7 +149,9 @@ describe("redteam: payload denial of service", () => {
     for (let depth = 0; depth < 40; depth += 1) {
       nested = { customer: nested };
     }
-    await expect(client.createTicket(nested as unknown as NewTicket)).rejects.toThrow("nesting is too deep");
+    await expect(client.op("createTicket").call(nested as unknown as NewTicket)).rejects.toThrow(
+      "nesting is too deep"
+    );
   });
 });
 

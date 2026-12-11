@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ApiError,
-  BrandLoversClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type FetchLike,
-} from "../src/client";
+import { ApiError, BrandLoversClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 
 interface Recorded {
@@ -73,22 +67,7 @@ const sampleOrder = {
     countryId: "BR",
     zipCode: "01001000",
   },
-  items: [
-    {
-      id: "ITEM-1",
-      skuSellerId: "SKU-1",
-      name: "Shoe",
-      freight: {
-        defaultAmount: 345,
-        chargedAmount: 345,
-        transitTime: 86400,
-        crossDockingTime: 0,
-        additionalInfo: "Sedex",
-      },
-      salePrice: 12000,
-      sent: false,
-    },
-  ],
+  items: [],
   shippingAddress: {
     address: "Rua A",
     number: "10",
@@ -126,13 +105,32 @@ describe("SDK endpoint manifest", () => {
     expect(keys).toContain("GET /tickets");
     expect(SDK_ENDPOINTS.every((e) => e.operationId.length > 0)).toBe(true);
   });
+
+  test("every operation is reachable through the route table", () => {
+    const client = new BrandLoversClient();
+    for (const endpoint of SDK_ENDPOINTS) {
+      const operation = client.op(endpoint.operationId);
+      expect(operation.method).toBe(endpoint.method);
+      expect(operation.path).toBe(endpoint.path);
+      expect(operation.pathParams.join(",")).toBe(
+        endpoint.path
+          .split("{")
+          .slice(1)
+          .map((chunk) => chunk.slice(0, chunk.indexOf("}")))
+          .join(",")
+      );
+    }
+    expect(client.op("listOrders").pathParams).toEqual([]);
+    expect(client.op("getOrder").pathParams).toEqual(["orderId"]);
+    expect(() => client.op("nope" as "listOrders")).toThrow("Unknown operation");
+  });
 });
 
 describe("BrandLoversClient", () => {
   test("getOrder interpolates the path parameter and sends the authorization header", async () => {
     const { fetch, calls } = mockFetch(() => json(sampleOrder));
     const client = new BrandLoversClient({ fetch, authorization: "token-1" });
-    const order = await client.getOrder("ORD-1");
+    const order = await client.op("getOrder").call({ orderId: "ORD-1" });
     expect(order.orderId).toBe("ORD-1");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("https://api.brandlovers.com/marketplace/v1/order/ORD-1");
@@ -144,7 +142,7 @@ describe("BrandLoversClient", () => {
   test("listOrders forwards offset and limit as query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ orders: [sampleOrder], metadata: [] }));
     const client = createClient({ fetch });
-    const page = await client.listOrders({ offset: 10, limit: 25 });
+    const page = await client.op("listOrders").call({ offset: 10, limit: 25 });
     expect(page.orders).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe("/marketplace/v1/orders");
@@ -155,7 +153,7 @@ describe("BrandLoversClient", () => {
   test("POST endpoints serialize the JSON body with a content type header", async () => {
     const { fetch, calls } = mockFetch(() => new Response("", { status: 200 }));
     const client = new BrandLoversClient({ fetch });
-    await client.markShipmentSent("ORD-1", shipmentStatusBody);
+    await client.op("markShipmentSent").call({ orderId: "ORD-1" }, shipmentStatusBody);
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.url).toBe("https://api.brandlovers.com/marketplace/v1/order/ORD-1/shipment/sent");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -165,7 +163,7 @@ describe("BrandLoversClient", () => {
   test("PUT bulk product prices sends the array payload", async () => {
     const { fetch, calls } = mockFetch(() => json({ ok: true }));
     const client = new BrandLoversClient({ fetch });
-    await client.bulkUpdateProductPrices([{ skuSellerId: "SKU-1", price: { default: 1000, offer: 900 } }]);
+    await client.op("bulkUpdateProductPrices").call([{ skuSellerId: "SKU-1", price: { default: 1000, offer: 900 } }]);
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.url).toBe("https://api.brandlovers.com/marketplace/v1/products/prices");
     expect(JSON.parse(calls[0]?.body ?? "[]")).toHaveLength(1);
@@ -176,14 +174,14 @@ describe("BrandLoversClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ tickets: [], metadata: [] })
     );
     const client = new BrandLoversClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listTickets()).resolves.toEqual({ tickets: [], metadata: [] });
+    await expect(client.op("listTickets").call()).resolves.toEqual({ tickets: [], metadata: [] });
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 and then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new BrandLoversClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.getProduct("SKU-1").catch((err: unknown) => err);
+    const error = await client.op("getProduct").call({ skuSellerId: "SKU-1" }).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -195,14 +193,14 @@ describe("BrandLoversClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "bad token" }, 401));
     const client = new BrandLoversClient({ fetch, maxRetries: 3 });
-    await expect(client.listOrders()).rejects.toThrow("HTTP 401");
+    await expect(client.op("listOrders").call()).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new BrandLoversClient({ fetch, maxRetries: 0 });
-    await expect(client.listProducts()).rejects.toThrow("Malformed JSON response");
+    await expect(client.op("listProducts").call()).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects missing path parameters and unsafe base URLs", () => {
@@ -221,7 +219,7 @@ describe("BrandLoversClient", () => {
         controller.abort();
       });
     const client = new BrandLoversClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.listOrders({}, { signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.op("listOrders").call({}, { signal: controller.signal })).rejects.toThrow("aborted");
   });
 });
 
@@ -237,6 +235,15 @@ describe("MCP server", () => {
     }
   });
 
+  test("generates required path parameter fields from the route template", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.operationId === "listTicketMessages");
+    if (!tool) {
+      throw new Error("list_ticket_messages tool missing");
+    }
+    expect(tool.inputSchema.safeParse({}).success).toBe(false);
+    expect(tool.inputSchema.safeParse({ ticketId: "T-1", limit: 5 }).success).toBe(true);
+  });
+
   test("get_order handler executes the SDK call", async () => {
     const { fetch } = mockFetch(() => json(sampleOrder));
     const tools = createMcpTools(new BrandLoversClient({ fetch }));
@@ -249,10 +256,10 @@ describe("MCP server", () => {
     expect(JSON.parse(result.content[0]?.text ?? "{}")).toMatchObject({ orderId: "ORD-1" });
   });
 
-  test("cancel_shipment validates its body and reports HTTP failures as tool errors", async () => {
+  test("cancel_shipment validates its input and reports HTTP failures as tool errors", async () => {
     const { fetch } = mockFetch(() => json({ message: "bad token" }, 401));
     const server = createMcpServer(new BrandLoversClient({ fetch }));
-    const invalid = await server.callTool("cancel_shipment", { orderId: "ORD-1", body: { items: [] } });
+    const invalid = await server.callTool("cancel_shipment", { orderId: "ORD-1" });
     expect(invalid.isError).toBe(true);
     const failure = await server.callTool("cancel_shipment", { orderId: "ORD-1", body: trackingRefundBody });
     expect(failure.isError).toBe(true);
