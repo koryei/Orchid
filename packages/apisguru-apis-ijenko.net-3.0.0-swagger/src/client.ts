@@ -4,9 +4,10 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  *
- * Every operation is declared once in `ROWS`. That single table feeds the
- * exported `SDK_ENDPOINTS` manifest, the typed convenience methods and the
- * request dispatch, so verbs, paths and operation ids never repeat.
+ * Every operation is declared once in `ROWS`: operation id, verb, path,
+ * method name and the trailing call arguments (`body` or query names). That
+ * single table feeds the exported `SDK_ENDPOINTS` manifest, the typed
+ * convenience methods and the request dispatch, so nothing repeats.
  *
  * All path parameters, query values, header values and JSON bodies pass
  * through the hardening helpers below before they reach the wire: origin
@@ -510,82 +511,129 @@ export class ApiError extends Error {
 }
 
 /**
- * `[operationId, method, path, methodName]` for every operation of the
- * OpenAPI document: the manifest, the dispatch and the typed methods all
- * come from this single table.
+ * One operation: `[operationId, method, path, methodName, ...trailingArgs]`.
+ * A trailing argument named `body` is the request body; any other name is a
+ * query parameter (whose wire name is that name, except `embedMetadata`
+ * which is sent as `embed-metadata`).
  */
-const ROWS: readonly (readonly [string, string, string, string])[] = [
-  ["Account.changePassword", "POST", "/account/change-password", "changePassword"],
+type Row = readonly [string, string, string, string, ...string[]];
+
+const ROWS: readonly Row[] = [
+  ["Account.changePassword", "POST", "/account/change-password", "changePassword", "body"],
   ["Account.places", "GET", "/account/places", "accountPlaces"],
-  ["Account.newPlace", "POST", "/account/places", "accountNewPlace"],
+  ["Account.newPlace", "POST", "/account/places", "accountNewPlace", "body"],
   ["Account.tokens", "GET", "/account/tokens", "accountTokens"],
   ["Account.revokeToken", "DELETE", "/account/tokens/{tokenId}", "revokeToken"],
-  ["Account.users", "GET", "/account/users", "accountUsers"],
-  ["Account.newUser", "POST", "/account/users", "accountNewUser"],
+  ["Account.users", "GET", "/account/users", "accountUsers", "embedMetadata"],
+  ["Account.newUser", "POST", "/account/users", "accountNewUser", "body"],
   ["Account.deleteUser", "DELETE", "/account/users/{userId}", "deleteUser"],
   ["Account.getUser", "GET", "/account/users/{userId}", "getUser"],
-  ["Account.patchUser", "PATCH", "/account/users/{userId}", "patchUser"],
+  ["Account.patchUser", "PATCH", "/account/users/{userId}", "patchUser", "body"],
   ["User.getMetadata", "GET", "/account/users/{userId}/metadata", "userMetadata"],
-  ["User.patchMetadata", "PATCH", "/account/users/{userId}/metadata", "patchUserMetadata"],
-  ["AuthAccountLogin", "POST", "/auth/login", "login"],
-  ["AuthRefreshToken", "POST", "/auth/refresh", "refresh"],
-  ["AuthResetPassword", "POST", "/auth/reset-password", "resetPassword"],
+  ["User.patchMetadata", "PATCH", "/account/users/{userId}/metadata", "patchUserMetadata", "body"],
+  ["AuthAccountLogin", "POST", "/auth/login", "login", "body"],
+  ["AuthRefreshToken", "POST", "/auth/refresh", "refresh", "body"],
+  ["AuthResetPassword", "POST", "/auth/reset-password", "resetPassword", "body"],
   ["AuthRevokeToken", "POST", "/auth/revoke", "revoke"],
   ["Devices.get", "GET", "/devices/{deviceId}", "device"],
-  ["Devices.patch", "PATCH", "/devices/{deviceId}", "patchDevice"],
-  ["Device.addFunctionality", "POST", "/devices/{deviceId}/functionalities", "addFunctionality"],
+  ["Devices.patch", "PATCH", "/devices/{deviceId}", "patchDevice", "body"],
+  ["Device.addFunctionality", "POST", "/devices/{deviceId}/functionalities", "addFunctionality", "body"],
   ["Device.getMetadata", "GET", "/devices/{deviceId}/metadata", "deviceMetadata"],
-  ["Device.patchMetadata", "PATCH", "/devices/{deviceId}/metadata", "patchDeviceMetadata"],
-  ["Device.run", "POST", "/devices/{deviceId}/run/{action}", "runDeviceAction"],
+  ["Device.patchMetadata", "PATCH", "/devices/{deviceId}/metadata", "patchDeviceMetadata", "body"],
+  ["Device.run", "POST", "/devices/{deviceId}/run/{action}", "runDeviceAction", "body", "functionalities"],
   ["Device.getTags", "GET", "/devices/{deviceId}/tags", "deviceTags"],
-  ["Device.patchTags", "PATCH", "/devices/{deviceId}/tags", "patchDeviceTags"],
+  ["Device.patchTags", "PATCH", "/devices/{deviceId}/tags", "patchDeviceTags", "body"],
   ["Functionalities.get", "GET", "/functionalities/{functionalityId}", "functionality"],
-  ["Functionality.patch", "PATCH", "/functionalities/{functionalityId}", "patchFunctionality"],
-  ["Functionality.values", "GET", "/functionalities/{functionalityId}/attributes", "attributeValues"],
+  ["Functionality.patch", "PATCH", "/functionalities/{functionalityId}", "patchFunctionality", "body"],
+  [
+    "Functionality.values",
+    "GET",
+    "/functionalities/{functionalityId}/attributes",
+    "attributeValues",
+    "names",
+    "from",
+    "to",
+    "surround",
+  ],
   ["Functionality.value", "GET", "/functionalities/{functionalityId}/attributes/{attributeName}", "attributeValue"],
-  ["Functionality.set", "PUT", "/functionalities/{functionalityId}/attributes/{attributeName}", "setAttribute"],
+  [
+    "Functionality.set",
+    "PUT",
+    "/functionalities/{functionalityId}/attributes/{attributeName}",
+    "setAttribute",
+    "body",
+  ],
   ["Functionality.getMetadata", "GET", "/functionalities/{functionalityId}/metadata", "functionalityMetadata"],
-  ["Functionality.patchMetadata", "PATCH", "/functionalities/{functionalityId}/metadata", "patchFunctionalityMetadata"],
-  ["Functionality.run", "POST", "/functionalities/{functionalityId}/run/{action}", "runFunctionalityAction"],
+  [
+    "Functionality.patchMetadata",
+    "PATCH",
+    "/functionalities/{functionalityId}/metadata",
+    "patchFunctionalityMetadata",
+    "body",
+  ],
+  ["Functionality.run", "POST", "/functionalities/{functionalityId}/run/{action}", "runFunctionalityAction", "body"],
   ["Functionality.getTags", "GET", "/functionalities/{functionalityId}/tags", "functionalityTags"],
-  ["Functionality.patchTags", "PATCH", "/functionalities/{functionalityId}/tags", "patchFunctionalityTags"],
+  ["Functionality.patchTags", "PATCH", "/functionalities/{functionalityId}/tags", "patchFunctionalityTags", "body"],
   ["Me.get", "GET", "/me", "me"],
-  ["Me.patch", "PATCH", "/me", "patchMe"],
+  ["Me.patch", "PATCH", "/me", "patchMe", "body"],
   ["Notification.delete", "DELETE", "/notifications/{notificationId}", "deleteNotification"],
   ["Notifications.get", "GET", "/notifications/{notificationId}", "notification"],
-  ["Notification.patch", "PATCH", "/notifications/{notificationId}", "patchNotification"],
+  ["Notification.patch", "PATCH", "/notifications/{notificationId}", "patchNotification", "body"],
   ["Notification.getMetadata", "GET", "/notifications/{notificationId}/metadata", "notificationMetadata"],
-  ["Notification.patchMetadata", "PATCH", "/notifications/{notificationId}/metadata", "patchNotificationMetadata"],
-  ["Me.places", "GET", "/places", "places"],
+  [
+    "Notification.patchMetadata",
+    "PATCH",
+    "/notifications/{notificationId}/metadata",
+    "patchNotificationMetadata",
+    "body",
+  ],
+  ["Me.places", "GET", "/places", "places", "embedMetadata"],
   ["Places.get", "GET", "/places/{placeId}", "place"],
-  ["Place.patch", "PATCH", "/places/{placeId}", "patchPlace"],
-  ["Place.buses", "GET", "/places/{placeId}/buses", "buses"],
+  ["Place.patch", "PATCH", "/places/{placeId}", "patchPlace", "body"],
+  ["Place.buses", "GET", "/places/{placeId}/buses", "buses", "withPairing"],
   ["Place.pairing", "GET", "/places/{placeId}/buses/{busId}/pairing", "pairing"],
-  ["Place.openPairing", "PUT", "/places/{placeId}/buses/{busId}/pairing", "openPairing"],
-  ["Place.devices", "GET", "/places/{placeId}/devices", "placeDevices"],
-  ["Place.Electricity.autonomy", "GET", "/places/{placeId}/electricity/autonomy", "electricityAutonomy"],
-  ["Place.Electricity.getFlows", "GET", "/places/{placeId}/electricity/flows", "electricityFlows"],
+  ["Place.openPairing", "PUT", "/places/{placeId}/buses/{busId}/pairing", "openPairing", "body"],
+  ["Place.devices", "GET", "/places/{placeId}/devices", "placeDevices", "devices", "embedMetadata"],
+  [
+    "Place.Electricity.autonomy",
+    "GET",
+    "/places/{placeId}/electricity/autonomy",
+    "electricityAutonomy",
+    "when",
+    "span",
+  ],
+  ["Place.Electricity.getFlows", "GET", "/places/{placeId}/electricity/flows", "electricityFlows", "flows"],
   ["Place.Electricity.getFlowsSetup", "GET", "/places/{placeId}/electricity/flows/setup", "electricityFlowsSetup"],
   [
     "Place.Electricity.selfConsumption",
     "GET",
     "/places/{placeId}/electricity/self-consumption",
     "electricitySelfConsumption",
+    "when",
+    "span",
   ],
-  ["Place.functionalities", "GET", "/places/{placeId}/functionalities", "placeFunctionalities"],
+  [
+    "Place.functionalities",
+    "GET",
+    "/places/{placeId}/functionalities",
+    "placeFunctionalities",
+    "devices",
+    "functionalities",
+    "embedMetadata",
+  ],
   ["Place.getMetadata", "GET", "/places/{placeId}/metadata", "placeMetadata"],
-  ["Place.patchMetadata", "PATCH", "/places/{placeId}/metadata", "patchPlaceMetadata"],
-  ["Place.notifications", "GET", "/places/{placeId}/notifications", "placeNotifications"],
-  ["Place.newNotification", "POST", "/places/{placeId}/notifications", "placeNewNotification"],
-  ["Place.programs", "GET", "/places/{placeId}/programs", "placePrograms"],
-  ["Place.newProgram", "POST", "/places/{placeId}/programs", "placeNewProgram"],
-  ["Place.run", "POST", "/places/{placeId}/run/{action}", "runPlaceAction"],
+  ["Place.patchMetadata", "PATCH", "/places/{placeId}/metadata", "patchPlaceMetadata", "body"],
+  ["Place.notifications", "GET", "/places/{placeId}/notifications", "placeNotifications", "embedMetadata"],
+  ["Place.newNotification", "POST", "/places/{placeId}/notifications", "placeNewNotification", "body"],
+  ["Place.programs", "GET", "/places/{placeId}/programs", "placePrograms", "embedMetadata"],
+  ["Place.newProgram", "POST", "/places/{placeId}/programs", "placeNewProgram", "body"],
+  ["Place.run", "POST", "/places/{placeId}/run/{action}", "runPlaceAction", "body", "devices", "functionalities"],
   ["Program.delete", "DELETE", "/programs/{programId}", "deleteProgram"],
   ["Programs.get", "GET", "/programs/{programId}", "program"],
-  ["Program.patch", "PATCH", "/programs/{programId}", "patchProgram"],
-  ["Program.log", "GET", "/programs/{programId}/log", "programLog"],
+  ["Program.patch", "PATCH", "/programs/{programId}", "patchProgram", "body"],
+  ["Program.log", "GET", "/programs/{programId}/log", "programLog", "from", "to"],
   ["Program.getMetadata", "GET", "/programs/{programId}/metadata", "programMetadata"],
-  ["Program.patchMetadata", "PATCH", "/programs/{programId}/metadata", "patchProgramMetadata"],
+  ["Program.patchMetadata", "PATCH", "/programs/{programId}/metadata", "patchProgramMetadata", "body"],
   ["Program.run", "POST", "/programs/{programId}/run", "runProgram"],
 ];
 
@@ -599,8 +647,7 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([operationId, me
 const DEFAULT_BASE_URL = "https://ioe2api.ijenko.net";
 const RETRYABLE = [429, 502, 503, 504];
 const PATH_PARAM = /\{([^}]+)\}/g;
-const MAX_RETRY_DELAY_MS = 2_000;
-const ALLOWED_PROTOCOLS = ["https:", "http:"];
+const ALLOWED_PROTOCOL = /^https?:$/;
 const DANGEROUS_KEYS = ["__proto__", "constructor", "prototype"];
 
 /** Path parameter names of an endpoint path, in order of appearance. */
@@ -750,10 +797,9 @@ export class OrchidClient {
   buildUrl(path: string, pathParams?: Record<string, string>, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/$/, "");
     const parsedBase = new URL(base);
-    if (!ALLOWED_PROTOCOLS.includes(parsedBase.protocol)) {
+    if (!ALLOWED_PROTOCOL.test(parsedBase.protocol)) {
       throw new Error(`Unsupported protocol: ${parsedBase.protocol}`);
     }
-    const origin = parsedBase.origin;
     const filled = path.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
@@ -768,14 +814,10 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     const url = new URL(base + (filled.startsWith("/") ? filled : `/${filled}`));
-    if (!ALLOWED_PROTOCOLS.includes(url.protocol)) {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== origin) {
+    if (url.origin !== parsedBase.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const segments = url.pathname.split("/");
-    if (segments.some((segment) => segment === "." || segment === "..")) {
+    if (url.pathname.split("/").some((segment) => segment === "." || segment === "..")) {
       throw new Error("Path traversal detected");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -849,14 +891,14 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const requested = parseRetryAfter(response.headers.get("Retry-After"));
     const delay = requested !== null && requested > 0 ? requested : this.baseDelayMs * (attempt + 1);
-    return Math.min(delay, MAX_RETRY_DELAY_MS);
+    return Math.min(delay, 2_000);
   }
 }
 
 /**
  * Typed convenience methods, one per OpenAPI operation. This declaration is
  * types only (zero runtime cost): the implementations are installed on the
- * prototype from `ROWS` and `ARGS` at module load.
+ * prototype from `ROWS` at module load.
  */
 export interface OrchidClient {
   /** `POST /account/change-password` */
@@ -1104,84 +1146,33 @@ export interface OrchidClient {
   runProgram(programId: string, options?: RequestOptions): Promise<void>;
 }
 
-/**
- * Extra arguments after the path parameters, in call order: `body` for the
- * request body and any other name for a query parameter (whose wire name is
- * the same, except `embedMetadata` which is sent as `embed-metadata`).
- */
-const ARGS: Record<string, readonly string[]> = {
-  "GET /account/users": ["embedMetadata"],
-  "POST /account/change-password": ["body"],
-  "POST /account/places": ["body"],
-  "POST /account/users": ["body"],
-  "PATCH /account/users/{userId}": ["body"],
-  "PATCH /account/users/{userId}/metadata": ["body"],
-  "POST /auth/login": ["body"],
-  "POST /auth/refresh": ["body"],
-  "POST /auth/reset-password": ["body"],
-  "PATCH /devices/{deviceId}": ["body"],
-  "POST /devices/{deviceId}/functionalities": ["body"],
-  "PATCH /devices/{deviceId}/metadata": ["body"],
-  "POST /devices/{deviceId}/run/{action}": ["body", "functionalities"],
-  "PATCH /devices/{deviceId}/tags": ["body"],
-  "PATCH /functionalities/{functionalityId}": ["body"],
-  "GET /functionalities/{functionalityId}/attributes": ["names", "from", "to", "surround"],
-  "PUT /functionalities/{functionalityId}/attributes/{attributeName}": ["body"],
-  "PATCH /functionalities/{functionalityId}/metadata": ["body"],
-  "POST /functionalities/{functionalityId}/run/{action}": ["body"],
-  "PATCH /functionalities/{functionalityId}/tags": ["body"],
-  "PATCH /me": ["body"],
-  "PATCH /notifications/{notificationId}": ["body"],
-  "PATCH /notifications/{notificationId}/metadata": ["body"],
-  "GET /places": ["embedMetadata"],
-  "GET /places/{placeId}/buses": ["withPairing"],
-  "PUT /places/{placeId}/buses/{busId}/pairing": ["body"],
-  "GET /places/{placeId}/devices": ["devices", "embedMetadata"],
-  "GET /places/{placeId}/electricity/autonomy": ["when", "span"],
-  "GET /places/{placeId}/electricity/flows": ["flows"],
-  "GET /places/{placeId}/electricity/self-consumption": ["when", "span"],
-  "GET /places/{placeId}/functionalities": ["devices", "functionalities", "embedMetadata"],
-  "PATCH /places/{placeId}/metadata": ["body"],
-  "GET /places/{placeId}/notifications": ["embedMetadata"],
-  "POST /places/{placeId}/notifications": ["body"],
-  "GET /places/{placeId}/programs": ["embedMetadata"],
-  "POST /places/{placeId}/programs": ["body"],
-  "POST /places/{placeId}/run/{action}": ["body", "devices", "functionalities"],
-  "PATCH /programs/{programId}": ["body"],
-  "GET /programs/{programId}/log": ["from", "to"],
-  "PATCH /programs/{programId}/metadata": ["body"],
-};
-
 const proto = OrchidClient.prototype as unknown as Record<string, unknown>;
 
-for (const [, method, path, name] of ROWS) {
+for (const [, method, path, name, ...tail] of ROWS) {
   const keys = pathKeysOf(path);
-  const tail = ARGS[`${method} ${path}`] ?? [];
   proto[name] = function dispatch(this: OrchidClient, ...args: readonly unknown[]): Promise<unknown> {
     const pathParams: Record<string, string> = {};
     keys.forEach((key, index) => {
       pathParams[key] = String(args[index]);
     });
-    const bodyAt = tail.indexOf("body");
-    const queryAt = tail.findIndex((entry) => entry !== "body");
     const query: Record<string, QueryValue> = {};
-    if (queryAt >= 0) {
-      const source = (args[keys.length + queryAt] ?? {}) as Record<string, QueryValue>;
-      for (const argName of tail) {
-        if (argName !== "body") {
-          query[argName === "embedMetadata" ? "embed-metadata" : argName] = source[argName];
-        }
+    const queryNames = tail.filter((entry) => entry !== "body");
+    if (queryNames.length > 0) {
+      const source = (args[keys.length + tail.indexOf(queryNames[0] ?? "")] ?? {}) as Record<
+        string,
+        QueryValue
+      >;
+      for (const argName of queryNames) {
+        query[argName === "embedMetadata" ? "embed-metadata" : argName] = source[argName];
       }
     }
-    const options = (args[keys.length + tail.length] ?? {}) as RequestOptions;
-    const params: { path: Record<string, string>; query: Record<string, QueryValue>; body?: unknown } = {
-      path: pathParams,
-      query,
-    };
+    let body: unknown;
+    const bodyAt = tail.indexOf("body");
     if (bodyAt >= 0) {
-      params.body = args[keys.length + bodyAt];
+      body = args[keys.length + bodyAt];
     }
-    return this.request(method, path, { ...params, signal: options.signal });
+    const options = (args[keys.length + tail.length] ?? {}) as RequestOptions;
+    return this.request(method, path, { path: pathParams, query, body, signal: options.signal });
   };
 }
 
