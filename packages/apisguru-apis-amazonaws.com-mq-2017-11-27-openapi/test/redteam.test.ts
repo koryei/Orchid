@@ -105,8 +105,14 @@ describe("redteam: path traversal", () => {
     const { fetch, calls } = mockFetch();
     const client = new MqClient({ fetch });
 
-    await expect(client.describeBroker("../../v1/configurations")).rejects.toThrow(UNSAFE_INPUT);
-    await expect(client.deleteUser(BROKER_ID, "%2e%2e%2fadmin")).rejects.toThrow(UNSAFE_INPUT);
+    await expect(
+      client.request("GET /v1/brokers/{broker-id}", { p: { "broker-id": "../../v1/configurations" } })
+    ).rejects.toThrow(UNSAFE_INPUT);
+    await expect(
+      client.request("DELETE /v1/brokers/{broker-id}/users/{username}", {
+        p: { "broker-id": BROKER_ID, username: "%2e%2e%2fadmin" },
+      })
+    ).rejects.toThrow(UNSAFE_INPUT);
     expect(calls).toHaveLength(0);
   });
 });
@@ -172,7 +178,10 @@ describe("redteam: CRLF and header injection", () => {
     const client = new MqClient({ fetch });
 
     await expect(
-      client.describeBroker(BROKER_ID, { headers: { "X-Trace": "ok\r\nX-Injected: 1" } })
+      client.request("GET /v1/brokers/{broker-id}", {
+        p: { "broker-id": BROKER_ID },
+        headers: { "X-Trace": "ok\r\nX-Injected: 1" },
+      })
     ).rejects.toThrow(UNSAFE_INPUT);
     expect(calls).toHaveLength(0);
   });
@@ -216,7 +225,7 @@ describe("redteam: credential leakage and OAuth refresh races", () => {
       await new MqClient({
         fetch: forbiddenFetch(),
         headers: { "X-Amz-Security-Token": token },
-      }).deleteBroker(BROKER_ID);
+      }).request("DELETE /v1/brokers/{broker-id}", { p: { "broker-id": BROKER_ID } });
     } catch (error) {
       caught = error;
     }

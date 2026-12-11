@@ -74,7 +74,10 @@ describe("MqClient", () => {
     );
     const client = new MqClient({ fetch, headers: { "X-Amz-Security-Token": "session" } });
 
-    const res = await client.listBrokers({ maxResults: 20, nextToken: "t1" });
+    const res = await client.request<{ NextToken?: string; BrokerSummaries?: JsonObject[] }>(
+      "GET /v1/brokers",
+      { q: { maxResults: 20, nextToken: "t1" } }
+    );
 
     expect(res.NextToken).toBe("t2");
     expect(res.BrokerSummaries?.[0]?.BrokerState).toBe("RUNNING");
@@ -88,15 +91,17 @@ describe("MqClient", () => {
   test("createBroker POSTs JSON and returns the broker identity", async () => {
     const { fetch, calls } = mockFetch(() => json({ BrokerArn: BROKER_ARN, BrokerId: BROKER_ID }));
 
-    const res = await createClient({ fetch }).createBroker({
-      brokerName: "my-broker",
-      engineType: "ACTIVEMQ",
-      engineVersion: "5.17.6",
-      hostInstanceType: "mq.t3.micro",
-      deploymentMode: "SINGLE_INSTANCE",
-      publiclyAccessible: false,
-      autoMinorVersionUpgrade: true,
-      users: [{ Username: "admin", Password: "supersecret1234" }],
+    const res = await createClient({ fetch }).request<{ BrokerId?: string }>("POST /v1/brokers", {
+      b: {
+        brokerName: "my-broker",
+        engineType: "ACTIVEMQ",
+        engineVersion: "5.17.6",
+        hostInstanceType: "mq.t3.micro",
+        deploymentMode: "SINGLE_INSTANCE",
+        publiclyAccessible: false,
+        autoMinorVersionUpgrade: true,
+        users: [{ Username: "admin", Password: "supersecret1234" }],
+      },
     });
 
     expect(res.BrokerId).toBe(BROKER_ID);
@@ -112,7 +117,9 @@ describe("MqClient", () => {
   test("path parameters are templated and percent-encoded", async () => {
     const { fetch, calls } = mockFetch(() => json({ BrokerId: BROKER_ID }));
 
-    await createClient({ fetch }).describeBroker(BROKER_ID);
+    await createClient({ fetch }).request("GET /v1/brokers/{broker-id}", {
+      p: { "broker-id": BROKER_ID },
+    });
 
     expect(callAt(calls, 0).url).toBe(`${BASE}/v1/brokers/${BROKER_ID}`);
     expect(fillPath("/v1/tags/{resource-arn}", { "resource-arn": BROKER_ARN })).toBe(
@@ -124,7 +131,10 @@ describe("MqClient", () => {
   test("deleteTags sends repeated tagKeys query params and no body", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
 
-    await createClient({ fetch }).deleteTags(BROKER_ARN, ["env", "team"]);
+    await createClient({ fetch }).request("DELETE /v1/tags/{resource-arn}#tagKeys", {
+      p: { "resource-arn": BROKER_ARN },
+      q: { tagKeys: ["env", "team"] },
+    });
 
     const call = callAt(calls, 0);
     expect(call.method).toBe("DELETE");
@@ -137,9 +147,9 @@ describe("MqClient", () => {
   test("updateUser PUTs a JSON body to the templated user path", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
 
-    await createClient({ fetch }).updateUser(BROKER_ID, "app-user", {
-      groups: ["admins"],
-      consoleAccess: true,
+    await createClient({ fetch }).request("PUT /v1/brokers/{broker-id}/users/{username}", {
+      p: { "broker-id": BROKER_ID, username: "app-user" },
+      b: { groups: ["admins"], consoleAccess: true },
     });
 
     const call = callAt(calls, 0);
@@ -158,7 +168,10 @@ describe("MqClient", () => {
       return json({ BrokerId: BROKER_ID, BrokerState: "RUNNING" });
     });
 
-    const res = await createClient({ fetch, maxRetries: 2 }).describeBroker(BROKER_ID);
+    const res = await createClient({ fetch, maxRetries: 2 }).request<{ BrokerState?: string }>(
+      "GET /v1/brokers/{broker-id}",
+      { p: { "broker-id": BROKER_ID } }
+    );
 
     expect(res.BrokerState).toBe("RUNNING");
     expect(calls).toHaveLength(2);
@@ -171,7 +184,9 @@ describe("MqClient", () => {
 
     let caught: unknown;
     try {
-      await createClient({ fetch }).deleteBroker(BROKER_ID);
+      await createClient({ fetch }).request("DELETE /v1/brokers/{broker-id}", {
+        p: { "broker-id": BROKER_ID },
+      });
     } catch (err) {
       caught = err;
     }
@@ -187,7 +202,9 @@ describe("MqClient", () => {
     const { fetch, calls } = mockFetch(() => new Response("unavailable", { status: 503 }));
 
     await expect(
-      createClient({ fetch, maxRetries: 1 }).rebootBroker(BROKER_ID)
+      createClient({ fetch, maxRetries: 1 }).request("POST /v1/brokers/{broker-id}/reboot", {
+        p: { "broker-id": BROKER_ID },
+      })
     ).rejects.toBeInstanceOf(MqApiError);
     expect(calls).toHaveLength(2);
   });
@@ -201,7 +218,10 @@ describe("MqClient", () => {
     );
 
     await expect(
-      createClient({ fetch, timeoutMs: 1, maxRetries: 0 }).describeConfiguration(CONFIG_ID)
+      createClient({ fetch, timeoutMs: 1, maxRetries: 0 }).request(
+        "GET /v1/configurations/{configuration-id}",
+        { p: { "configuration-id": CONFIG_ID } }
+      )
     ).rejects.toThrow();
   });
 
@@ -216,9 +236,10 @@ describe("MqClient", () => {
     controller.abort();
 
     await expect(
-      createClient({ fetch, maxRetries: 0, signal: controller.signal }).promote(BROKER_ID, {
-        mode: "FAILOVER",
-      })
+      createClient({ fetch, maxRetries: 0, signal: controller.signal }).request(
+        "POST /v1/brokers/{broker-id}/promote",
+        { p: { "broker-id": BROKER_ID }, b: { mode: "FAILOVER" } }
+      )
     ).rejects.toThrow();
   });
 
