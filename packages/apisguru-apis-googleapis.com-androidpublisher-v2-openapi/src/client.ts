@@ -6,6 +6,10 @@
  * `AbortController`. Every route is described once in a compact table and the
  * typed operation methods are generated from it, which keeps the minified
  * bundle small while preserving 100% endpoint parity.
+ *
+ * Every value that reaches a URL, a header or a JSON payload passes through a
+ * guard that blocks SSRF origin overrides, path traversal, prototype pollution,
+ * header injection and unbounded payloads.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -402,15 +406,34 @@ const DEFAULT_BASE_URL = "https://www.googleapis.com/androidpublisher/v2/applica
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_PATH = /\.\.|\/|\\|%2e|%2f/i;
 const CRLF = /[\r\n]/;
+const POLLUTED_KEY = /^(?:__proto__|constructor|prototype)$/;
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_BODY_CHARS = 1_048_576;
+const MAX_VALUE_CHARS = 8_192;
 
-function sanitizeHeaderValue(value: string): string {
+/**
+ * Rejects CRLF and control characters so a value can never open a second
+ * header line or split a request.
+ */
+export function sanitizeHeaderValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 && code !== 0x09) {
+      throw new Error("Invalid control character in header value");
+    }
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+/**
+ * Percent-encodes a path parameter exactly once, refusing traversal sequences,
+ * encoded separators and control characters.
+ */
+export function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
@@ -418,7 +441,50 @@ function sanitizePathParam(value: PathValue): string {
   if (UNSAFE_PATH.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
+  if (CRLF.test(raw)) {
+    throw new Error("Invalid CRLF sequence in path parameter");
+  }
   return encodeURIComponent(raw);
+}
+
+/**
+ * Rejects `__proto__`, `constructor` and `prototype` keys anywhere in a payload
+ * and bounds depth, node count and string length so a hostile body cannot cause
+ * a stack overflow or an unbounded allocation.
+ */
+export function assertSafePayload(value: unknown): void {
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error("Payload exceeds the maximum node count");
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error("Payload exceeds the maximum nesting depth");
+    }
+    if (typeof node === "string") {
+      if (node.length > MAX_VALUE_CHARS) {
+        throw new Error("Payload string exceeds the maximum length");
+      }
+      return;
+    }
+    if (node === null || typeof node !== "object") {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const entry of node) {
+        walk(entry, depth + 1);
+      }
+      return;
+    }
+    for (const [key, entry] of Object.entries(node)) {
+      if (POLLUTED_KEY.test(key)) {
+        throw new Error(`Unsafe payload key: ${key}`);
+      }
+      walk(entry, depth + 1);
+    }
+  };
+  walk(value, 0);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -447,6 +513,9 @@ function toQuery(source: object | undefined): Record<string, QueryValue> {
     return out;
   }
   for (const [key, value] of Object.entries(source)) {
+    if (POLLUTED_KEY.test(key)) {
+      throw new Error(`Unsafe query key: ${key}`);
+    }
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out[key] = value;
     }
@@ -502,6 +571,9 @@ export class AndroidPublisherClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTED_KEY.test(key)) {
+        throw new Error(`Unsafe query key: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -533,6 +605,18 @@ export class AndroidPublisherClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      if (typeof body === "string") {
+        payload = body;
+      } else {
+        assertSafePayload(body);
+        payload = JSON.stringify(body);
+      }
+      if (payload !== undefined && payload.length > MAX_BODY_CHARS) {
+        throw new Error("Request body exceeds the maximum size");
+      }
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -543,7 +627,7 @@ export class AndroidPublisherClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         if (!headers.has("Accept")) {
           headers.set("Accept", "application/json");
@@ -551,9 +635,7 @@ export class AndroidPublisherClient {
         if (this.accessToken !== undefined && !headers.has("Authorization")) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          payload = typeof body === "string" ? body : JSON.stringify(body);
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
 
@@ -627,7 +709,7 @@ export interface AndroidPublisherClient {
   listingsDeleteAll(packageName: string, editId: string, options?: RequestOptions): Promise<void>;
   listingsList(packageName: string, editId: string, options?: RequestOptions): Promise<unknown>;
   listingsDelete(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<void>;
-  listingsGet(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<Listing>;
+  listingsGet(packageName: string, editId: string, language: string, options?: RequestOptions): Promise<AppDetails>;
   listingsPatch(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
   listingsUpdate(packageName: string, editId: string, language: string, body?: Listing, options?: RequestOptions): Promise<Listing>;
   imagesDeleteAll(params: ImagePath, options?: RequestOptions): Promise<unknown>;
