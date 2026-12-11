@@ -1,5 +1,20 @@
+/**
+ * Semantic MCP server for the Azure Cosmos DB Resource Provider API.
+ *
+ * One strict tool per OpenAPI operation. Each tool's Zod input schema is
+ * generated from the operation's path template, and each handler is wired to
+ * the SDK client, so 100% endpoint coverage is structural.
+ */
 import { z } from "zod";
 import { ApiError, CosmosDbClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
+import { pathParamNames } from "./endpoints";
+import {
+  DEFAULT_LIMITS,
+  MAX_PATH_PARAM_LENGTH,
+  assertSafePathSegment,
+  redactSecrets,
+  sanitizeJsonValue,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +50,7 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-cosmos-db-2015-04-08-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_TOOL_INPUT_BYTES = DEFAULT_LIMITS.maxBytes;
 
 /** Human readable descriptions keyed by operationId. */
 const DESCRIPTIONS: Readonly<Record<string, string>> = {
@@ -129,11 +145,6 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   DatabaseAccounts_ListUsages: "List usages for a database account.",
 };
 
-/** Path parameter names of a path template, in order of appearance. */
-function pathParams(template: string): readonly string[] {
-  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((name) => name.length > 0);
-}
-
 /** Operations of the OpenAPI document that accept a JSON request body. */
 const OPERATIONS_WITH_BODY: ReadonlySet<string> = new Set([
   "DatabaseAccounts_Patch",
@@ -162,16 +173,42 @@ const OPERATIONS_WITH_BODY: ReadonlySet<string> = new Set([
   "DatabaseAccounts_UpdateTableThroughput",
 ]);
 
+/**
+ * A path parameter schema: bounded length, no control characters, no
+ * backslash, plus a refinement running the same traversal validator the SDK
+ * uses. Both checks are linear scans with no nested quantifiers, so a hostile
+ * value cannot drive them into catastrophic backtracking.
+ */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine((value: string) => !/[\u0000-\u001f\u007f]/.test(value), { message: `Control character in ${name}` })
+    .refine(
+      (value: string) => {
+        try {
+          assertSafePathSegment(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `Unsafe path parameter: ${name}` }
+    )
+    .describe(`Path parameter \`${name}\``);
+}
+
 /** Build a strict Zod schema for one operation: required path params plus body. */
 function buildSchema(template: string, hasBody: boolean): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of pathParams(template)) {
-    shape[name] = z.string().min(1).describe(`Path parameter \`${name}\``);
+  for (const name of pathParamNames(template)) {
+    shape[name] = pathParamSchema(name);
   }
   shape["body"] = hasBody
     ? z
         .unknown()
-        .refine((value): boolean => value !== undefined, "body is required for this operation")
+        .refine((value: unknown): boolean => value !== undefined, "body is required for this operation")
         .describe("JSON request body for the operation")
     : z.unknown().optional().describe("Unused: this operation has no request body");
   shape["signal"] = z.unknown().optional().describe("Optional AbortSignal forwarded to fetch");
@@ -192,8 +229,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, token?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, [token]);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -206,6 +244,7 @@ export function createMcpTools(client: CosmosDbClient): readonly McpTool[] {
   return SDK_ENDPOINTS.map((endpoint): McpTool => {
     const hasBody = OPERATIONS_WITH_BODY.has(endpoint.operationId);
     const schema = buildSchema(endpoint.path, hasBody);
+    const names = pathParamNames(endpoint.path);
     return {
       name: toolName(endpoint.operationId),
       description: DESCRIPTIONS[endpoint.operationId] ?? `${endpoint.method} ${endpoint.path}`,
@@ -214,20 +253,24 @@ export function createMcpTools(client: CosmosDbClient): readonly McpTool[] {
       operationId: endpoint.operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
-        const parsed = schema.safeParse(input);
-        if (!parsed.success) {
-          return errorResult(parsed.error);
-        }
-        const values = parsed.data as Record<string, unknown>;
-        const pathValues: Record<string, string> = {};
-        for (const name of pathParams(endpoint.path)) {
-          const value = values[name];
-          if (typeof value === "string") {
-            pathValues[name] = value;
-          }
-        }
         try {
-          return textResult(await client.invoke(endpoint.operationId, pathValues, values["body"]));
+          const parsed = schema.safeParse(input);
+          if (!parsed.success) {
+            return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+          }
+          const values = parsed.data as Record<string, unknown>;
+          if (JSON.stringify(values).length > MAX_TOOL_INPUT_BYTES) {
+            return errorResult(new Error("Tool input too large"));
+          }
+          const pathValues: Record<string, string> = {};
+          for (const name of names) {
+            const value = values[name];
+            if (typeof value === "string") {
+              pathValues[name] = value;
+            }
+          }
+          const body = values["body"] === undefined ? undefined : sanitizeJsonValue(values["body"]);
+          return textResult(await client.invoke(endpoint.operationId, pathValues, body));
         } catch (error) {
           return errorResult(error);
         }
