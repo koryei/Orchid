@@ -387,6 +387,12 @@ export interface ListPoolsResult {
   readonly nextLink?: string;
 }
 
+/** Outcome of a token refresh performed by an injected callback. */
+export interface TokenRefreshResult {
+  readonly accessToken: string;
+  readonly expiresInMs?: number;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the OpenAPI server `https://management.azure.com`. */
@@ -405,6 +411,10 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Async callback exchanging the current bearer token for a fresh one. */
+  refreshToken?: (current: string | undefined) => Promise<TokenRefreshResult>;
+  /** Refresh proactively when the token is older than this (default 5 minutes). */
+  refreshSkewMs?: number;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -423,12 +433,74 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-09-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_BODY_DEPTH = 64;
+const MAX_BODY_NODES = 20_000;
+const MAX_JSON_CHARS = 4_000_000;
+const MAX_SEGMENT_LENGTH = 512;
+const MAX_QUERY_VALUE = 2_048;
+const MAX_HEADER_VALUE = 4_096;
+const MAX_API_VERSION = 64;
+const MAX_ERROR_BODY_CHARS = 2_000;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
+/** Rejects CR/LF (and oversized values) in a header value. */
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (value.length > MAX_HEADER_VALUE) {
+    throw new Error("Header value too long");
+  }
   return value;
+}
+
+/** Repeatedly percent-decodes a value so double encoding cannot hide a payload. */
+function fullyDecode(value: string): string {
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Rejects traversal, separators, host tricks, control characters and schemes. */
+function assertSafeSegment(name: string, value: string): string {
+  const decoded = fullyDecode(value);
+  if (decoded.includes("..") || /[/\\@?#]/.test(decoded) || CONTROL_CHARS.test(decoded)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  if (URL_SCHEME.test(decoded)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  return encodeURIComponent(value);
+}
+
+/** Rejects protocol-relative, absolute and dot-segment request paths. */
+function assertSafePath(path: string): void {
+  const decoded = fullyDecode(path);
+  if (decoded.includes("//") || decoded.includes("\\") || CONTROL_CHARS.test(decoded)) {
+    throw new Error("Unsafe path");
+  }
+  if (URL_SCHEME.test(decoded.replace(/^\//, ""))) {
+    throw new Error("Unsafe path");
+  }
+  for (const segment of decoded.split("/")) {
+    if (segment === "." || segment === "..") {
+      throw new Error("Unsafe path");
+    }
+  }
 }
 
 function fillPath(template: string, params: object): string {
@@ -438,8 +510,21 @@ function fillPath(template: string, params: object): string {
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    if (value.length > MAX_SEGMENT_LENGTH) {
+      throw new Error(`Path parameter too long: ${name}`);
+    }
+    return assertSafeSegment(name, value);
   });
+}
+
+function assertSafeQuery(key: string, value: string): string {
+  if (value.length > MAX_QUERY_VALUE) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
+  }
+  return value;
 }
 
 function listQuery(params: ListOptions): Record<string, QueryValue> {
@@ -460,14 +545,60 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_JSON_CHARS) {
+    throw new ApiError("Response body too large", ok ? 200 : 413, undefined);
+  }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 200));
     }
-    return text;
+    return text.slice(0, MAX_ERROR_BODY_CHARS);
   }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Rejects payloads that would pollute prototypes or exhaust the stack, and
+ * returns a clean copy without `__proto__`, `constructor` or `prototype` keys.
+ */
+function sanitizePayload(value: unknown, depth = 0, budget = { nodes: 0 }): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_BODY_NODES) {
+    throw new Error("Payload too large");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1, budget));
+  }
+  if (isPlainObject(value)) {
+    const clean: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt blocked: ${key}`);
+      }
+      clean[key] = sanitizePayload(value[key], depth + 1, budget);
+    }
+    return clean;
+  }
+  return value;
+}
+
+/** Removes credentials from a string before it becomes part of an error. */
+function redact(message: string, secrets: readonly (string | undefined)[]): string {
+  let out = message.replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [redacted]");
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out.slice(0, 500);
 }
 
 /**
@@ -483,16 +614,22 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshCallback: ClientOptions["refreshToken"];
+  private readonly refreshSkewMs: number;
+  private refreshAt = 0;
+  private refreshing: Promise<void> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.origin = new URL(this.baseUrl).origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -500,25 +637,46 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshCallback = options.refreshToken;
+    this.refreshSkewMs = options.refreshSkewMs ?? 300_000;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    assertSafePath(relative);
+    const url = new URL(`${this.baseUrl}${relative}`);
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQuery(key, String(value)));
       }
     }
     return url;
+  }
+
+  /** Refreshes the bearer token at most once even under concurrent calls. */
+  private async ensureToken(): Promise<void> {
+    const callback = this.refreshCallback;
+    if (callback === undefined || Date.now() < this.refreshAt) {
+      return;
+    }
+    if (this.refreshing === null) {
+      this.refreshing = (async (): Promise<void> => {
+        const result = await callback(this.accessToken);
+        this.accessToken = result.accessToken;
+        const lifetime = Math.max(result.expiresInMs ?? 3_600_000, 1_000);
+        this.refreshAt = Date.now() + lifetime - this.refreshSkewMs;
+      })().finally(() => {
+        this.refreshing = null;
+      });
+    }
+    await this.refreshing;
   }
 
   /** `GET /providers/Microsoft.Batch/operations` - list the available provider operations. */
@@ -719,10 +877,15 @@ export class OrchidClient {
     signal?: AbortSignal
   ): Promise<T> {
     const path = fillPath(template, params);
-    const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.apiVersion, ...query });
-    let lastError: unknown = null;
+    const apiVersion = params.apiVersion ?? this.apiVersion;
+    if (apiVersion.length > MAX_API_VERSION) {
+      throw new Error("api-version too long");
+    }
+    const url = this.buildUrl(path, { "api-version": apiVersion, ...query });
+    const payload = body === undefined ? undefined : sanitizePayload(body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      await this.ensureToken();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -742,9 +905,9 @@ export class OrchidClient {
           requestHeaders.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers: requestHeaders, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           requestHeaders.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = JSON.stringify(payload);
         }
 
         const response = await this.fetchFn(url, init);
@@ -758,26 +921,27 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, [this.accessToken, apiVersion]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const detail = error instanceof Error ? error.message : "unknown transport error";
+        throw new Error(redact(`${method} ${path} failed: ${detail}`, [this.accessToken, apiVersion]));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
