@@ -263,7 +263,7 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, timeouts and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
@@ -326,6 +326,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error raised when a request is aborted (caller signal or per-attempt timeout). */
+export class AbortError extends Error {
+  readonly timedOut: boolean;
+
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.name = "AbortError";
+    this.timedOut = timedOut;
   }
 }
 
@@ -479,7 +490,7 @@ function wait(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -487,7 +498,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -710,6 +721,56 @@ export class OrchidClient {
     return this.refresh;
   }
 
+  /**
+   * Run one fetch attempt with its own timeout controller, distinguishing a
+   * per-attempt timeout (transient, retryable) from a caller abort (final).
+   */
+  private async attempt(
+    url: URL,
+    method: string,
+    body: unknown,
+    bearer: string | undefined,
+    options: RequestOptions
+  ): Promise<Response> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeout);
+    const caller = options.signal;
+    const forward = (): void => controller.abort();
+    caller?.addEventListener("abort", forward, { once: true });
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.extraHeaders)) {
+        headers.set(headerName(key), headerValue(value));
+      }
+      headers.set("Accept", "application/json");
+      if (bearer !== undefined && bearer.length > 0) {
+        headers.set("Authorization", `Bearer ${headerValue(bearer)}`);
+      }
+      const init: RequestInit = { method, headers, signal: controller.signal };
+      if (body !== undefined) {
+        headers.set("Content-Type", "application/json");
+        init.body = JSON.stringify(body);
+      }
+      return await this.fetchFn(url, init);
+    } catch (error) {
+      if (caller?.aborted === true) {
+        throw new AbortError("Request aborted by caller signal", false);
+      }
+      if (timedOut || controller.signal.aborted) {
+        throw new AbortError(`Request timed out after ${this.timeout}ms`, true);
+      }
+      const message = error instanceof Error ? error.message : "request failed";
+      throw new Error(this.redact(message, bearer));
+    } finally {
+      clearTimeout(timer);
+      caller?.removeEventListener("abort", forward);
+    }
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -725,31 +786,17 @@ export class OrchidClient {
       headerName(key);
       headerValue(value);
     }
+    if (options.signal?.aborted === true) {
+      throw new AbortError("Request aborted by caller signal", false);
+    }
     const bearer = this.token ?? (await this.resolveToken());
-    let lastError: unknown = null;
+    let lastError: Error = new Error(`Request failed: ${method} ${path}`);
 
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeout);
-      const forward = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.extraHeaders)) {
-          headers.set(headerName(key), headerValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (bearer !== undefined) {
-          headers.set("Authorization", `Bearer ${headerValue(bearer)}`);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, init);
-        const parsed = parseBody(await response.text(), response.ok);
+        const response = await this.attempt(url, method, body, bearer, options);
+        const text = await response.text();
+        const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
@@ -764,6 +811,10 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
+        // A caller abort is final; a timeout is transient and may be retried.
+        if (error instanceof AbortError && !error.timedOut) {
+          throw error;
+        }
         if (error instanceof ApiError) {
           throw error;
         }
@@ -774,19 +825,24 @@ export class OrchidClient {
           continue;
         }
         throw lastError;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${path}`);
+    throw lastError;
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After");
+    if (raw === null) {
+      return this.delay * (attempt + 1);
+    }
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
+    }
+    const date = Date.parse(raw);
+    if (Number.isFinite(date)) {
+      return Math.min(Math.max(date - Date.now(), 0), 2_000);
     }
     return this.delay * (attempt + 1);
   }
