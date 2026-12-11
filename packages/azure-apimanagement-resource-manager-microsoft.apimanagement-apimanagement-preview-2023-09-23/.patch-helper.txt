@@ -1,0 +1,20 @@
+  if (hasBody) {
+    shape.body = z
+      .object({
+        properties: z
+          .object({
+            subject: z.string().optional(),
+            title: z.string().optional(),
+            description: z.string().optional(),
+            body: z.string().optional(),
+            parameters: z
+              .array(z.object({ name: z.string(), title: z.string().optional() }))
+              .optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional()
+      .describe("Email template update payload.");
+  }
