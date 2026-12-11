@@ -24,6 +24,7 @@ import {
   secretFragments,
 } from "./guard";
 import { resolveSameOrigin } from "./url";
+import { ABORT_MESSAGE, isAborted } from "./abort";
 import { OPERATION_IDS, OPERATION_ROWS } from "./endpoints";
 import { pagingKeys } from "./endpoints/types";
 
@@ -67,6 +68,27 @@ export class CodeBuildApiError extends Error {
     this.status = status;
     this.body = body;
     this.operationId = operationId;
+  }
+}
+
+/** Error thrown when a request exceeded its configured timeout. */
+export class CodeBuildTimeoutError extends Error {
+  readonly operationId: string;
+  readonly timeoutMs: number;
+
+  constructor(operationId: string, timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms for ${operationId}`);
+    this.name = "CodeBuildTimeoutError";
+    this.operationId = operationId;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller's abort signal cancelled the request. */
+export class CodeBuildAbortError extends Error {
+  constructor() {
+    super(ABORT_MESSAGE);
+    this.name = "CodeBuildAbortError";
   }
 }
 
@@ -235,6 +257,13 @@ export class CodeBuildClient {
     return this.call<Model.RetryBuildResponse>("RetryBuild", body, options);
   }
 
+  /**
+   * Runs one request with timeout, abort forwarding and retry.
+   *
+   * A timeout or a caller abort is never retried: retrying a request the
+   * caller cancelled would ignore their signal, and retrying a hang would
+   * multiply the wait by `maxRetries + 1`.
+   */
   private async send<T>(
     operationId: string,
     path: string,
@@ -248,8 +277,15 @@ export class CodeBuildClient {
     const external = options?.signal ?? this.signal;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(external)) {
+        throw new CodeBuildAbortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
@@ -278,7 +314,16 @@ export class CodeBuildClient {
           redactErrorBody(parsed, secretFragments(headers))
         );
       } catch (error) {
-        if (error instanceof CodeBuildApiError || attempt >= this.maxRetries) {
+        if (error instanceof CodeBuildApiError) {
+          throw error;
+        }
+        if (timedOut) {
+          throw new CodeBuildTimeoutError(operationId, this.timeoutMs);
+        }
+        if (isAborted(external)) {
+          throw new CodeBuildAbortError();
+        }
+        if (attempt >= this.maxRetries) {
           throw error;
         }
         await sleep(backoffDelay(attempt, 50, null));

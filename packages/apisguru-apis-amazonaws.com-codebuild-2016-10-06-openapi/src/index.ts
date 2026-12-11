@@ -1,7 +1,9 @@
 export * from "@factory/core";
 export {
+  CodeBuildAbortError,
   CodeBuildApiError,
   CodeBuildClient,
+  CodeBuildTimeoutError,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
   OPERATION_IDS,
