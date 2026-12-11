@@ -34,6 +34,28 @@ export {
 } from "./client";
 
 export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_ITEMS,
+  MAX_JSON_STRING,
+  MAX_PATH_SEGMENT,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeKey,
+  assertSafePathValue,
+  encodePathValue,
+  isTraversalSegment,
+  isUnsafeKey,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+} from "./security";
+
+export {
+  jsonObjectSchema,
+  jsonValueSchema,
+  segmentSchema,
+} from "./schema";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
