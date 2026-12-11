@@ -1,8 +1,11 @@
 Endpoint parity spot-check
 
-The manifest assertion in test/sdk.test.ts compares the full
-`METHOD path` key set of SDK_ENDPOINTS against the 21 operations of
+SDK_ENDPOINTS is built from the ROUTES table in src/client.ts and covers all
+21 operations of
 specs/valid/apisguru-apis-azure.com-batchai-batchai-2017-09-01-preview-swagger.json,
 including the templated job output-files route:
 
 POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}/listOutputFiles
+
+MCP_TOOLS is built from the same catalogue, so every (METHOD, path) appears in
+both the SDK manifest and the MCP tool list.
