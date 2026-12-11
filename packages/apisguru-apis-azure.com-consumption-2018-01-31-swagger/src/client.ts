@@ -5,6 +5,16 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertNoPrototypePollution,
+  redactMessage,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathSegment,
+  sanitizeQueryValue,
+  ValidationError,
+} from "./sanitize";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -451,20 +461,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-31";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -488,6 +485,11 @@ function parseBody(text: string, ok: boolean): unknown {
 
 /**
  * Typed client for the Azure Consumption Management API.
+ *
+ * All path parameters, query values, headers and request bodies are validated
+ * before they reach `fetch`: path traversal, CRLF injection, SSRF origin
+ * overrides and prototype-polluting payloads are refused with a
+ * {@link ValidationError}.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -514,20 +516,31 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Redact the access token from any message before it leaves the client. */
+  redact(message: string): string {
+    return redactMessage(message, [this.accessToken]);
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\r\n\u0000]/.test(path)) {
+      throw new ValidationError("Invalid control character in request path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new ValidationError(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== new URL(base).origin || url.username !== "" || url.password !== "") {
+      throw new ValidationError("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.pathname.split("/").some((segment) => segment === ".." || segment === ".")) {
+      throw new ValidationError("Path traversal blocked in request path");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQueryValue(String(value), key));
       }
     }
     return url;
@@ -798,22 +811,22 @@ export class OrchidClient {
   }
 
   private subscriptionPath(subscriptionId: string): string {
-    return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
+    return `/subscriptions/${sanitizePathSegment(subscriptionId, "subscriptionId")}`;
   }
 
   private reservationOrderPath(reservationOrderId: string): string {
     return (
       "/providers/Microsoft.Capacity/reservationorders/" +
-      encodeSegment(reservationOrderId, "reservationOrderId")
+      sanitizePathSegment(reservationOrderId, "reservationOrderId")
     );
   }
 
   private reservationPath(params: ReservationDetailsParams | ReservationSummariesParams): string {
     const reservationId = params.reservationId;
     if (reservationId === undefined) {
-      throw new Error("Missing required path parameter: reservationId");
+      throw new ValidationError("Missing required path parameter: reservationId");
     }
-    return `${this.reservationOrderPath(params.reservationOrderId)}/reservations/${encodeSegment(
+    return `${this.reservationOrderPath(params.reservationOrderId)}/reservations/${sanitizePathSegment(
       reservationId,
       "reservationId"
     )}`;
@@ -822,9 +835,9 @@ export class OrchidClient {
   private billingPeriodPath(params: SubscriptionListParams): string {
     const billingPeriodName = params.billingPeriodName;
     if (billingPeriodName === undefined) {
-      throw new Error("Missing required path parameter: billingPeriodName");
+      throw new ValidationError("Missing required path parameter: billingPeriodName");
     }
-    return `${this.subscriptionPath(params.subscriptionId)}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(
+    return `${this.subscriptionPath(params.subscriptionId)}/providers/Microsoft.Billing/billingPeriods/${sanitizePathSegment(
       billingPeriodName,
       "billingPeriodName"
     )}`;
@@ -837,18 +850,37 @@ export class OrchidClient {
   private budgetPath(params: BudgetParams): string {
     return `${this.subscriptionBudgetPath({
       subscriptionId: params.subscriptionId,
-    })}/${encodeSegment(params.budgetName, "budgetName")}`;
+    })}/${sanitizePathSegment(params.budgetName, "budgetName")}`;
   }
 
   private resourceGroupBudgetPath(params: BudgetParams, budgetName?: string): string {
     const resourceGroupName = params.resourceGroupName;
     if (resourceGroupName === undefined) {
-      throw new Error("Missing required path parameter: resourceGroupName");
+      throw new ValidationError("Missing required path parameter: resourceGroupName");
     }
     const base =
       `${this.subscriptionPath(params.subscriptionId)}/resourceGroups/` +
-      `${encodeSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Consumption/budgets`;
-    return budgetName === undefined ? base : `${base}/${encodeSegment(budgetName, "budgetName")}`;
+      `${sanitizePathSegment(resourceGroupName, "resourceGroupName")}/providers/Microsoft.Consumption/budgets`;
+    return budgetName === undefined ? base : `${base}/${sanitizePathSegment(budgetName, "budgetName")}`;
+  }
+
+  private buildHeaders(): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      const name = sanitizeHeaderName(key);
+      if (name.toLowerCase() === "authorization" || name.toLowerCase() === "host") {
+        throw new ValidationError(`Header not allowed: ${name}`);
+      }
+      headers.set(name, sanitizeHeaderValue(value, name));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      if (/[\r\n]/.test(this.accessToken)) {
+        throw new ValidationError("Invalid CRLF sequence in header value: Authorization");
+      }
+      headers.set("Authorization", `Bearer ${this.accessToken}`);
+    }
+    return headers;
   }
 
   private async request<T>(
@@ -859,6 +891,9 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertNoPrototypePollution(body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -867,14 +902,7 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const headers = this.buildHeaders();
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
@@ -883,6 +911,9 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (text.length > MAX_RESPONSE_BYTES) {
+          throw new ApiError("Response body too large", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -894,7 +925,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof ValidationError) {
           throw error;
         }
         lastError = error;
@@ -902,7 +933,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(this.redact(`Request failed for ${method} ${path}: ${message}`));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
