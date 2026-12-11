@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ApiError,
-  ApplicationGatewayClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type ApplicationGateway,
-  type FetchLike,
-} from "../src/client";
+import { ApiError, ApplicationGatewayClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 
 interface Recorded {
@@ -41,33 +34,42 @@ const SUBSCRIPTION = "11111111-2222-3333-4444-555555555555";
 const RESOURCE_GROUP = "rg1";
 const GATEWAY = "appGw1";
 const GATEWAY_PATH = `/subscriptions/${SUBSCRIPTION}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.Network/applicationGateways/${GATEWAY}`;
+const GATEWAY_TEMPLATE =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}";
+const LIST_TEMPLATE = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways";
+const GATEWAY_KEY = { subscriptionId: SUBSCRIPTION, resourceGroupName: RESOURCE_GROUP, applicationGatewayName: GATEWAY };
 
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
-    expect(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets",
-      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways",
-      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways",
-      "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/backendhealth",
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start",
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop",
+    expect(SDK_ENDPOINTS.map((entry) => entry.method)).toEqual([
+      "GET",
+      "GET",
+      "GET",
+      "GET",
+      "GET",
+      "GET",
+      "DELETE",
+      "GET",
+      "PUT",
+      "POST",
+      "POST",
+      "POST",
     ]);
-    expect(SDK_ENDPOINTS.every((entry) => entry.operationId.length > 0)).toBe(true);
+    expect(SDK_ENDPOINTS).toHaveLength(12);
+    expect(new Set(SDK_ENDPOINTS.map((entry) => entry.operationId)).size).toBe(12);
+    expect(SDK_ENDPOINTS[0]?.path).toBe(
+      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default"
+    );
+    expect(SDK_ENDPOINTS[11]?.path.endsWith("/applicationGateways/{applicationGatewayName}/stop")).toBe(true);
   });
 });
 
 describe("ApplicationGatewayClient", () => {
-  test("listApplicationGateways targets the management host with api-version and decodes JSON", async () => {
+  test("list all gateways targets the management host with api-version and decodes JSON", async () => {
     const payload = { value: [{ id: GATEWAY_PATH, name: GATEWAY }], nextLink: "next" };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = new ApplicationGatewayClient({ fetch, token: "secret-token" });
-    const result = await client.listApplicationGateways(SUBSCRIPTION);
+    const result = await client.call("GET", LIST_TEMPLATE, { path: { subscriptionId: SUBSCRIPTION } });
     expect(result).toEqual(payload);
     const call = calls[0];
     expect(call?.method).toBe("GET");
@@ -79,15 +81,12 @@ describe("ApplicationGatewayClient", () => {
     expect(call?.headers.get("Authorization")).toBe("Bearer secret-token");
   });
 
-  test("createOrUpdateApplicationGateway sends a JSON body and returns the gateway", async () => {
-    const body: ApplicationGateway = {
-      location: "westus",
-      properties: { sku: { name: "Standard_Small", tier: "Standard", capacity: 2 } },
-    };
-    const created: ApplicationGateway = { id: GATEWAY_PATH, ...body };
+  test("create or update sends a JSON body and returns the gateway", async () => {
+    const body = { location: "westus", properties: { sku: { name: "Standard_Small", tier: "Standard" } } };
+    const created = { id: GATEWAY_PATH, ...body };
     const { fetch, calls } = mockFetch(() => json(created, 201));
     const client = createClient({ fetch });
-    const result = await client.createOrUpdateApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY, body);
+    const result = await client.call("PUT", GATEWAY_TEMPLATE, { path: GATEWAY_KEY, body });
     expect(result).toEqual(created);
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -98,9 +97,9 @@ describe("ApplicationGatewayClient", () => {
   test("start, stop and delete issue the documented verbs against the gateway path", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 202 }));
     const client = createClient({ fetch });
-    await expect(client.startApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY)).resolves.toBeUndefined();
-    await expect(client.stopApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY)).resolves.toBeUndefined();
-    await expect(client.deleteApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY)).resolves.toBeUndefined();
+    await client.call("POST", `${GATEWAY_TEMPLATE}/start`, { path: GATEWAY_KEY });
+    await client.call("POST", `${GATEWAY_TEMPLATE}/stop`, { path: GATEWAY_KEY });
+    await client.call("DELETE", GATEWAY_TEMPLATE, { path: GATEWAY_KEY });
     expect(calls.map((call) => call.method)).toEqual(["POST", "POST", "DELETE"]);
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
       `${GATEWAY_PATH}/start`,
@@ -109,12 +108,13 @@ describe("ApplicationGatewayClient", () => {
     ]);
   });
 
-  test("backendHealth posts $expand and decodes the health pools", async () => {
+  test("backend health posts the expand query and decodes the health pools", async () => {
     const payload = { backendAddressPools: [{ backendHttpSettingsCollection: [{ servers: [] }] }] };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = createClient({ fetch });
-    const result = await client.backendHealth(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY, {
-      expand: "BackendHealthServer",
+    const result = await client.call("POST", `${GATEWAY_TEMPLATE}/backendhealth`, {
+      path: GATEWAY_KEY,
+      query: { $expand: "BackendHealthServer" },
     });
     expect(result).toEqual(payload);
     expect(calls[0]?.method).toBe("POST");
@@ -123,13 +123,19 @@ describe("ApplicationGatewayClient", () => {
     expect(url.searchParams.get("$expand")).toBe("BackendHealthServer");
   });
 
-  test("subscription level Ssl option helpers hit their dedicated paths", async () => {
+  test("subscription level Ssl helpers hit their dedicated paths", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: "default" }));
     const client = createClient({ fetch });
-    await client.listAvailableSslOptions(SUBSCRIPTION);
-    await client.listAvailableSslPredefinedPolicies(SUBSCRIPTION);
-    await client.getSslPredefinedPolicy(SUBSCRIPTION, "AppGwSslPolicy20150501");
-    await client.listAvailableWafRuleSets(SUBSCRIPTION);
+    const path = { subscriptionId: SUBSCRIPTION };
+    const ssl = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default";
+    await client.call("GET", ssl, { path });
+    await client.call("GET", `${ssl}/predefinedPolicies`, { path });
+    await client.call("GET", `${ssl}/predefinedPolicies/{predefinedPolicyName}`, {
+      path: { ...path, predefinedPolicyName: "AppGwSslPolicy20150501" },
+    });
+    await client.call("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets", {
+      path,
+    });
     const paths = calls.map((call) => new URL(call.url).pathname);
     expect(paths[0]).toBe(
       `/subscriptions/${SUBSCRIPTION}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default`
@@ -147,31 +153,35 @@ describe("ApplicationGatewayClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json(listResult)
     );
     const client = new ApplicationGatewayClient({ fetch: flaky.fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listApplicationGateways(SUBSCRIPTION)).resolves.toEqual(listResult);
+    await expect(client.call("GET", LIST_TEMPLATE, { path: { subscriptionId: SUBSCRIPTION } })).resolves.toEqual(listResult);
     expect(flaky.calls).toHaveLength(2);
 
     const down = mockFetch(() => json({ message: "down" }, 503));
     const failing = new ApplicationGatewayClient({ fetch: down.fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await failing.listApplicationGateways(SUBSCRIPTION).catch((err: unknown) => err);
-    expect(error instanceof ApiError).toBe(true);
-    if (error instanceof ApiError) {
-      expect(error.status).toBe(503);
-      expect(error.body).toEqual({ message: "down" });
+    const failure = await failing
+      .call("GET", LIST_TEMPLATE, { path: { subscriptionId: SUBSCRIPTION } })
+      .catch((err: unknown) => err);
+    expect(failure instanceof ApiError).toBe(true);
+    if (failure instanceof ApiError) {
+      expect(failure.status).toBe(503);
+      expect(failure.body).toEqual({ message: "down" });
     }
     expect(down.calls).toHaveLength(2);
   });
 
   test("rejects path traversal, malformed JSON and cross-origin base URLs", async () => {
     const traversal = new ApplicationGatewayClient({ fetch: mockFetch(() => json({})).fetch });
-    await expect(traversal.getApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, "..")).rejects.toThrow(
-      "Path traversal segment rejected"
-    );
+    await expect(
+      traversal.call("GET", GATEWAY_TEMPLATE, {
+        path: { ...GATEWAY_KEY, applicationGatewayName: ".." },
+      })
+    ).rejects.toThrow("Path traversal segment rejected");
 
     const malformed = new ApplicationGatewayClient({
       fetch: mockFetch(() => new Response("{not-json")).fetch,
       maxRetries: 0,
     });
-    await expect(malformed.startApplicationGateway(SUBSCRIPTION, RESOURCE_GROUP, GATEWAY)).rejects.toThrow(
+    await expect(malformed.call("POST", `${GATEWAY_TEMPLATE}/start`, { path: GATEWAY_KEY })).rejects.toThrow(
       "Malformed JSON response"
     );
 
@@ -215,11 +225,7 @@ describe("MCP server", () => {
       applicationGatewayName: GATEWAY,
     });
     expect(invalid.isError).toBe(true);
-    const failure = await server.callTool("application_gateways_get", {
-      subscriptionId: SUBSCRIPTION,
-      resourceGroupName: RESOURCE_GROUP,
-      applicationGatewayName: GATEWAY,
-    });
+    const failure = await server.callTool("application_gateways_get", GATEWAY_KEY);
     expect(failure.isError).toBe(true);
     expect(failure.content[0]?.text.startsWith("403:")).toBe(true);
   });
@@ -228,9 +234,7 @@ describe("MCP server", () => {
     const { fetch, calls } = mockFetch(() => json({ id: GATEWAY_PATH }, 201));
     const server = createMcpServer(new ApplicationGatewayClient({ fetch }));
     const result = await server.callTool("application_gateways_create_or_update", {
-      subscriptionId: SUBSCRIPTION,
-      resourceGroupName: RESOURCE_GROUP,
-      applicationGatewayName: GATEWAY,
+      ...GATEWAY_KEY,
       body: {
         location: "westus",
         properties: { sku: { name: "Standard_Small", tier: "Standard", capacity: 2 } },

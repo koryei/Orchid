@@ -2,7 +2,9 @@
  * Zero-dependency TypeScript SDK for the Azure Network Application Gateway
  * management API (`apisguru-apis-azure.com-network-applicationgateway-2017-06-01-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and
+ * `AbortController`. Every OpenAPI operation is one row of {@link SDK_ENDPOINTS}
+ * and is executed by a single generic request function.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,69 +14,41 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Application Gateway OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default",
-    operationId: "ApplicationGateways_ListAvailableSslOptions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies",
-    operationId: "ApplicationGateways_ListAvailableSslPredefinedPolicies",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}",
-    operationId: "ApplicationGateways_GetSslPredefinedPolicy",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets",
-    operationId: "ApplicationGateways_ListAvailableWafRuleSets",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways",
-    operationId: "ApplicationGateways_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways",
-    operationId: "ApplicationGateways_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/backendhealth",
-    operationId: "ApplicationGateways_BackendHealth",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start",
-    operationId: "ApplicationGateways_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop",
-    operationId: "ApplicationGateways_Stop",
-  },
+/** `METHOD /path/{param} operationId` rows, one per OpenAPI operation. */
+const ROWS: readonly string[] = [
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default ApplicationGateways_ListAvailableSslOptions",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies ApplicationGateways_ListAvailableSslPredefinedPolicies",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName} ApplicationGateways_GetSslPredefinedPolicy",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets ApplicationGateways_ListAvailableWafRuleSets",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways ApplicationGateways_ListAll",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways ApplicationGateways_List",
+  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName} ApplicationGateways_Delete",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName} ApplicationGateways_Get",
+  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName} ApplicationGateways_CreateOrUpdate",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/backendhealth ApplicationGateways_BackendHealth",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start ApplicationGateways_Start",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop ApplicationGateways_Stop",
 ];
+
+function row(spec: string): EndpointSpec {
+  const [method, path, operationId] = spec.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+}
+
+/** 100% of the operations defined in the Application Gateway OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(row);
+
+/** Names of the path parameters of a template, in template order. */
+export function pathParams(template: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
+    const key = match[1];
+    if (key !== undefined && !names.includes(key)) {
+      names.push(key);
+    }
+  }
+  return names;
+}
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -498,6 +472,13 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Options of one generic request. */
+export interface CallOptions extends RequestOptions {
+  readonly path?: Readonly<Record<string, string | undefined>>;
+  readonly query?: Readonly<Record<string, QueryValue>>;
+  readonly body?: unknown;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -515,20 +496,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-06-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
-
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -542,17 +509,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
 function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
@@ -560,7 +516,10 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    if (value === "." || value === "..") {
+      throw new Error("Path traversal segment rejected");
+    }
+    return encodeURIComponent(value);
   });
 }
 
@@ -583,7 +542,7 @@ function parseBody(text: string, ok: boolean): unknown {
  *
  * @example
  * const client = new ApplicationGatewayClient({ token: azureAccessToken });
- * const gateways = await client.listApplicationGateways(subscriptionId);
+ * const gateways = await client.call("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways", { path: { subscriptionId } });
  */
 export class ApplicationGatewayClient {
   readonly baseUrl: string;
@@ -607,7 +566,7 @@ export class ApplicationGatewayClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -625,177 +584,11 @@ export class ApplicationGatewayClient {
     return url;
   }
 
-  /** `GET` available Ssl options for configuring Ssl policy. */
-  async listAvailableSslOptions(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayAvailableSslOptions> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default",
-      { subscriptionId }
-    );
-    return this.send<ApplicationGatewayAvailableSslOptions>("GET", path, { signal: options.signal });
-  }
-
-  /** `GET` all Ssl predefined policies. */
-  async listAvailableSslPredefinedPolicies(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayAvailableSslPredefinedPolicies> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies",
-      { subscriptionId }
-    );
-    return this.send<ApplicationGatewayAvailableSslPredefinedPolicies>("GET", path, { signal: options.signal });
-  }
-
-  /** `GET` the Ssl predefined policy with the given name. */
-  async getSslPredefinedPolicy(
-    subscriptionId: string,
-    predefinedPolicyName: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewaySslPredefinedPolicy> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}",
-      { subscriptionId, predefinedPolicyName }
-    );
-    return this.send<ApplicationGatewaySslPredefinedPolicy>("GET", path, { signal: options.signal });
-  }
-
-  /** `GET` all available web application firewall rule sets. */
-  async listAvailableWafRuleSets(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayAvailableWafRuleSetsResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets",
-      { subscriptionId }
-    );
-    return this.send<ApplicationGatewayAvailableWafRuleSetsResult>("GET", path, { signal: options.signal });
-  }
-
-  /** `GET` all application gateways in a subscription. */
-  async listApplicationGateways(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways", {
-      subscriptionId,
-    });
-    return this.send<ApplicationGatewayListResult>("GET", path, { signal: options.signal });
-  }
-
-  /** `GET` all application gateways in a resource group. */
-  async listApplicationGatewaysInResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<ApplicationGatewayListResult>("GET", path, { signal: options.signal });
-  }
-
-  /** `DELETE` the specified application gateway. */
-  async deleteApplicationGateway(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
-  }
-
-  /** `GET` the specified application gateway. */
-  async getApplicationGateway(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGateway> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    return this.send<ApplicationGateway>("GET", path, { signal: options.signal });
-  }
-
-  /** `PUT` creates or updates the specified application gateway. */
-  async createOrUpdateApplicationGateway(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    body: ApplicationGateway,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGateway> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    return this.send<ApplicationGateway>("PUT", path, { body, signal: options.signal });
-  }
-
-  /** `POST` gets the backend health of the specified application gateway. */
-  async backendHealth(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    params: { expand?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayBackendHealth> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/backendhealth",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    return this.send<ApplicationGatewayBackendHealth>("POST", path, {
-      query: { "$expand": params.expand },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST` starts the specified application gateway. */
-  async startApplicationGateway(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    await this.sendRaw("POST", path, { signal: options.signal });
-  }
-
-  /** `POST` stops the specified application gateway. */
-  async stopApplicationGateway(
-    subscriptionId: string,
-    resourceGroupName: string,
-    applicationGatewayName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop",
-      { subscriptionId, resourceGroupName, applicationGatewayName }
-    );
-    await this.sendRaw("POST", path, { signal: options.signal });
-  }
-
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
+  /** Execute one OpenAPI operation described by a path template. */
+  async call<T>(method: string, template: string, options: CallOptions = {}): Promise<T> {
+    const path = fillPath(template, options.path ?? {});
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -825,7 +618,7 @@ export class ApplicationGatewayClient {
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -836,7 +629,6 @@ export class ApplicationGatewayClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -848,10 +640,7 @@ export class ApplicationGatewayClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${method} ${template}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
