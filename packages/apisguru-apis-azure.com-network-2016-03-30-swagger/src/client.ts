@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-network-2016-03-30-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (base URL, path parameter, query key, header, body) is
+ * validated or neutralised before it can reach a request.
  */
+import {
+  DEFAULT_JSON_BOUNDS,
+  SingleFlight,
+  encodeSegmentValue,
+  isBlockedKey,
+  isBoundedJson,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeader,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -115,6 +127,9 @@ export type ParamValue = string | number | boolean | null | undefined;
 /** Arbitrary JSON payload sent as a request body. */
 export type JsonBody = Record<string, unknown> | readonly unknown[];
 
+/** Refreshes an expired OAuth access token; concurrent callers share one call. */
+export type TokenRefresher = () => Promise<string>;
+
 /** Per-call options shared by every generated method. */
 export interface RequestOptions {
   /** Query-string parameters (`api-version`, `$expand`, `domainNameLabel`, ...). */
@@ -137,6 +152,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /** Single-flight OAuth refresher invoked once per 401 burst. */
+  refreshAccessToken?: TokenRefresher;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -164,14 +181,12 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-03-30";
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_BASE_DELAY_MS = 50;
+const MAX_RETRY_DELAY_MS = 2_000;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const PLACEHOLDER = /\{([^{}]+)\}/g;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -193,17 +208,27 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function encodeParam(value: ParamValue): string {
-  return encodeURIComponent(String(value));
+function toParamString(value: ParamValue): string {
+  if (value === null || value === undefined) return "";
+  return String(value);
 }
 
+/**
+ * Fill `{name}` placeholders from `params`, percent-encoding every value.
+ * Hostile values (traversal, CRLF, NUL) are refused by
+ * {@link encodeSegmentValue} before they reach the URL.
+ */
 function fillPath(template: string, params: Record<string, ParamValue>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+  return template.replace(PLACEHOLDER, (_match, rawName: string) => {
+    const name = rawName.trim();
+    if (isBlockedKey(name)) {
+      throw new Error("Invalid path parameter name");
+    }
     const value = params[name];
-    if (value === undefined || value === null || value === "") {
+    if (value === null || value === undefined || value === "") {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeParam(value);
+    return encodeSegmentValue(toParamString(value));
   });
 }
 
@@ -218,7 +243,9 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string | undefined;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
+  private readonly refreshAccessToken: TokenRefresher | undefined;
+  private readonly refreshFlight: SingleFlight<string> | null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -226,42 +253,45 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const origin = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = origin.toString().replace(/\/$/, "");
     this.subscriptionId = options.subscriptionId;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.refreshAccessToken = options.refreshAccessToken;
+    this.refreshFlight =
+      options.refreshAccessToken === undefined ? null : new SingleFlight(options.refreshAccessToken);
+    this.headers = { ...(options.headers ?? {}) };
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, ParamValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (/[\r\n\0]/.test(path)) {
+      throw new Error("Invalid control character in request path");
     }
-    if (url.origin !== new URL(base).origin) {
+    const base = parseBaseUrl(this.baseUrl);
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    const url = new URL(`${base.toString().replace(/\/$/, "")}${relative}`);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (isBlockedKey(key)) continue;
+      const text = toParamString(value);
+      if (value !== undefined && value !== null && value !== "" && !/[\r\n\0]/.test(text)) {
+        url.searchParams.set(key, text);
       }
     }
     return url;
   }
 
-  /** Escape a single path segment (empty input is rejected). */
+  /** Escape a single path segment (empty or hostile input is rejected). */
   segment(value: string): string {
-    if (value.length === 0) {
-      throw new Error("Path segment must not be empty");
-    }
-    return encodeParam(value);
+    return encodeSegmentValue(value);
   }
 
   /**
@@ -281,14 +311,30 @@ export class OrchidClient {
     return this.request(method.toUpperCase(), path, query, options);
   }
 
+  private redact(text: string): string {
+    return redactSecrets(text, [this.accessToken]);
+  }
+
+  private async refreshToken(): Promise<void> {
+    if (this.refreshFlight === null) return;
+    const token = await this.refreshFlight.run();
+    if (typeof token === "string" && token.length > 0) {
+      this.accessToken = token;
+    }
+  }
+
   private async request(
     method: string,
     path: string,
     query: Record<string, ParamValue>,
     options: RequestOptions
   ): Promise<unknown> {
+    if (options.body !== undefined && !isBoundedJson(options.body, DEFAULT_JSON_BOUNDS)) {
+      throw new Error("Request body rejected: exceeds JSON depth, node or size limits");
+    }
     const url = this.buildUrl(path, query);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -298,13 +344,13 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitizeHeader(key, value));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitizeHeader(key, value));
         }
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${this.accessToken}`);
+          headers.set("Authorization", `Bearer ${sanitizeHeader("authorization", this.accessToken)}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -320,11 +366,16 @@ export class OrchidClient {
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401 && !refreshed && this.refreshFlight !== null) {
+          refreshed = true;
+          await this.refreshToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -350,7 +401,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
