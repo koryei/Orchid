@@ -212,572 +212,99 @@ export class RdsAbortError extends Error {
   }
 }
 
-const p = (name: string, kind: ParamKind = "str", required = false): OperationParam => ({
-  name,
-  kind,
-  required,
-});
+function param(name: string, kind: ParamKind = "str", required = false): OperationParam {
+  return { name, kind, required };
+}
+
+/**
+ * Packed action table: one row per action, `<Action>:<parameter>,...` where a
+ * parameter is its documented name (lower case unless the document spells it
+ * with capitals), optionally followed by `~<kind>` (`n` number, `b` boolean,
+ * `d` date, `l` list) and by `*` when it is required. Every action of the
+ * OpenAPI document appears exactly once, in document order.
+ */
+const ACTION_TABLE = [
+  "AddSourceIdentifierToSubscription:SubscriptionName*,SourceIdentifier*",
+  "AddTagsToResource:ResourceName*,Tags~l*",
+  "AuthorizeDBSecurityGroupIngress:DBSecurityGroupName*,CIDRIP,EC2SecurityGroupName,EC2SecurityGroupId,EC2SecurityGroupOwnerId",
+  "CopyDBParameterGroup:SourceDBParameterGroupIdentifier*,TargetDBParameterGroupIdentifier*,TargetDBParameterGroupDescription*,Tags~l",
+  "CopyDBSnapshot:SourceDBSnapshotIdentifier*,TargetDBSnapshotIdentifier*,Tags~l",
+  "CopyOptionGroup:SourceOptionGroupIdentifier*,TargetOptionGroupIdentifier*,TargetOptionGroupDescription*,Tags~l",
+  "CreateDBInstance:DBName,DBInstanceIdentifier*,AllocatedStorage~n*,DBInstanceClass*,Engine*,MasterUsername*,MasterUserPassword*,DBSecurityGroups~l,VpcSecurityGroupIds~l,AvailabilityZone,DBSubnetGroupName,PreferredMaintenanceWindow,DBParameterGroupName,BackupRetentionPeriod~n,PreferredBackupWindow,Port~n,MultiAZ~b,EngineVersion,AutoMinorVersionUpgrade~b,LicenseModel,Iops~n,OptionGroupName,CharacterSetName,PubliclyAccessible~b,Tags~l,StorageType,TdeCredentialArn,TdeCredentialPassword",
+  "CreateDBInstanceReadReplica:DBInstanceIdentifier*,SourceDBInstanceIdentifier*,DBInstanceClass,AvailabilityZone,Port~n,AutoMinorVersionUpgrade~b,Iops~n,OptionGroupName,PubliclyAccessible~b,Tags~l,DBSubnetGroupName,StorageType",
+  "CreateDBParameterGroup:DBParameterGroupName*,DBParameterGroupFamily*,Description*,Tags~l",
+  "CreateDBSecurityGroup:DBSecurityGroupName*,DBSecurityGroupDescription*,Tags~l",
+  "CreateDBSnapshot:DBSnapshotIdentifier*,DBInstanceIdentifier*,Tags~l",
+  "CreateDBSubnetGroup:DBSubnetGroupName*,DBSubnetGroupDescription*,SubnetIds~l*,Tags~l",
+  "CreateEventSubscription:SubscriptionName*,SnsTopicArn*,SourceType,EventCategories~l,SourceIds~l,Enabled~b,Tags~l",
+  "CreateOptionGroup:OptionGroupName*,EngineName*,MajorEngineVersion*,OptionGroupDescription*,Tags~l",
+  "DeleteDBInstance:DBInstanceIdentifier*,SkipFinalSnapshot~b,FinalDBSnapshotIdentifier",
+  "DeleteDBParameterGroup:DBParameterGroupName*",
+  "DeleteDBSecurityGroup:DBSecurityGroupName*",
+  "DeleteDBSnapshot:DBSnapshotIdentifier*",
+  "DeleteDBSubnetGroup:DBSubnetGroupName*",
+  "DeleteEventSubscription:SubscriptionName*",
+  "DeleteOptionGroup:OptionGroupName*",
+  "DescribeDBEngineVersions:Engine,EngineVersion,DBParameterGroupFamily,Filters~l,MaxRecords~n,Marker,DefaultOnly~b,ListSupportedCharacterSets~b",
+  "DescribeDBInstances:DBInstanceIdentifier,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBLogFiles:DBInstanceIdentifier*,FilenameContains,FileLastWritten~n,FileSize~n,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBParameterGroups:DBParameterGroupName,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBParameters:DBParameterGroupName*,Source,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBSecurityGroups:DBSecurityGroupName,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBSnapshots:DBInstanceIdentifier,DBSnapshotIdentifier,SnapshotType,Filters~l,MaxRecords~n,Marker",
+  "DescribeDBSubnetGroups:DBSubnetGroupName,Filters~l,MaxRecords~n,Marker",
+  "DescribeEngineDefaultParameters:DBParameterGroupFamily*,Filters~l,MaxRecords~n,Marker",
+  "DescribeEventCategories:SourceType,Filters~l",
+  "DescribeEventSubscriptions:SubscriptionName,Filters~l,MaxRecords~n,Marker",
+  "DescribeEvents:SourceIdentifier,SourceType,StartTime~d,EndTime~d,Duration~n,EventCategories~l,Filters~l,MaxRecords~n,Marker",
+  "DescribeOptionGroupOptions:EngineName*,MajorEngineVersion,Filters~l,MaxRecords~n,Marker",
+  "DescribeOptionGroups:OptionGroupName,Filters~l,Marker,MaxRecords~n,EngineName,MajorEngineVersion",
+  "DescribeOrderableDBInstanceOptions:Engine*,EngineVersion,DBInstanceClass,LicenseModel,Vpc~b,Filters~l,MaxRecords~n,Marker",
+  "DescribeReservedDBInstances:ReservedDBInstanceId,ReservedDBInstancesOfferingId,DBInstanceClass,Duration,ProductDescription,OfferingType,MultiAZ~b,Filters~l,MaxRecords~n,Marker",
+  "DescribeReservedDBInstancesOfferings:ReservedDBInstancesOfferingId,DBInstanceClass,Duration,ProductDescription,OfferingType,MultiAZ~b,Filters~l,MaxRecords~n,Marker",
+  "DownloadDBLogFilePortion:DBInstanceIdentifier*,LogFileName*,Marker,NumberOfLines~n",
+  "ListTagsForResource:ResourceName*,Filters~l",
+  "ModifyDBInstance:DBInstanceIdentifier*,AllocatedStorage~n,DBInstanceClass,DBSecurityGroups~l,VpcSecurityGroupIds~l,ApplyImmediately~b,MasterUserPassword,DBParameterGroupName,BackupRetentionPeriod~n,PreferredBackupWindow,PreferredMaintenanceWindow,MultiAZ~b,EngineVersion,AllowMajorVersionUpgrade~b,AutoMinorVersionUpgrade~b,Iops~n,OptionGroupName,NewDBInstanceIdentifier,StorageType,TdeCredentialArn,TdeCredentialPassword",
+  "ModifyDBParameterGroup:DBParameterGroupName*,Parameters~l*",
+  "ModifyDBSubnetGroup:DBSubnetGroupName*,DBSubnetGroupDescription,SubnetIds~l*",
+  "ModifyEventSubscription:SubscriptionName*,SnsTopicArn,SourceType,EventCategories~l,Enabled~b",
+  "ModifyOptionGroup:OptionGroupName*,OptionsToInclude~l,OptionsToRemove~l,ApplyImmediately~b",
+  "PromoteReadReplica:DBInstanceIdentifier*,BackupRetentionPeriod~n,PreferredBackupWindow",
+  "PurchaseReservedDBInstancesOffering:ReservedDBInstancesOfferingId*,ReservedDBInstanceId,DBInstanceCount~n,Tags~l",
+  "RebootDBInstance:DBInstanceIdentifier*,ForceFailover~b",
+  "RemoveSourceIdentifierFromSubscription:SubscriptionName*,SourceIdentifier*",
+  "RemoveTagsFromResource:ResourceName*,TagKeys~l*",
+  "ResetDBParameterGroup:DBParameterGroupName*,ResetAllParameters~b,Parameters~l",
+  "RestoreDBInstanceFromDBSnapshot:DBInstanceIdentifier*,DBSnapshotIdentifier*,DBInstanceClass,Port~n,AvailabilityZone,DBSubnetGroupName,MultiAZ~b,PubliclyAccessible~b,AutoMinorVersionUpgrade~b,LicenseModel,DBName,Engine,Iops~n,OptionGroupName,Tags~l,StorageType,TdeCredentialArn,TdeCredentialPassword",
+  "RestoreDBInstanceToPointInTime:SourceDBInstanceIdentifier*,TargetDBInstanceIdentifier*,RestoreTime~d,UseLatestRestorableTime~b,DBInstanceClass,Port~n,AvailabilityZone,DBSubnetGroupName,MultiAZ~b,PubliclyAccessible~b,AutoMinorVersionUpgrade~b,LicenseModel,DBName,Engine,Iops~n,OptionGroupName,Tags~l,StorageType,TdeCredentialArn,TdeCredentialPassword",
+  "RevokeDBSecurityGroupIngress:DBSecurityGroupName*,CIDRIP,EC2SecurityGroupName,EC2SecurityGroupId,EC2SecurityGroupOwnerId",
+] as const;
+
+const KIND_BY_MARKER: Record<string, ParamKind> = { n: "num", b: "bool", d: "date", l: "list" };
+
+function decodeParam(token: string): OperationParam {
+  const required = token.endsWith("*");
+  const body = required ? token.slice(0, -1) : token;
+  const at = body.indexOf("~");
+  if (at < 0) {
+    return param(body, "str", required);
+  }
+  return param(body.slice(0, at), KIND_BY_MARKER[body.slice(at + 1)] ?? "str", required);
+}
+
+function decodeAction(row: string): Operation {
+  const cut = row.indexOf(":");
+  const id = row.slice(0, cut);
+  const rest = row.slice(cut + 1);
+  return {
+    id,
+    summary: `AWS Query action ${id}.`,
+    params: rest.length === 0 ? [] : rest.split(",").map(decodeParam),
+  };
+}
 
 /** Every action defined by the OpenAPI document, with its documented parameters. */
-export const OPERATIONS: readonly Operation[] = [
-  {
-    id: "AddSourceIdentifierToSubscription",
-    summary: "Adds a source identifier to an existing RDS event notification subscription.",
-    params: [p("SubscriptionName", "str", true), p("SourceIdentifier", "str", true)],
-  },
-  {
-    id: "AddTagsToResource",
-    summary: "Adds metadata tags to an RDS resource such as a DB instance or snapshot.",
-    params: [p("ResourceName", "str", true), p("Tags", "list", true)],
-  },
-  {
-    id: "AuthorizeDBSecurityGroupIngress",
-    summary: "Enables ingress to a DB security group from an IP range or an EC2 group.",
-    params: [
-      p("DBSecurityGroupName", "str", true),
-      p("CIDRIP"),
-      p("EC2SecurityGroupName"),
-      p("EC2SecurityGroupId"),
-      p("EC2SecurityGroupOwnerId"),
-    ],
-  },
-  {
-    id: "CopyDBParameterGroup",
-    summary: "Copies the specified DB parameter group.",
-    params: [
-      p("SourceDBParameterGroupIdentifier", "str", true),
-      p("TargetDBParameterGroupIdentifier", "str", true),
-      p("TargetDBParameterGroupDescription", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CopyDBSnapshot",
-    summary: "Copies the specified DB snapshot.",
-    params: [
-      p("SourceDBSnapshotIdentifier", "str", true),
-      p("TargetDBSnapshotIdentifier", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CopyOptionGroup",
-    summary: "Copies the specified option group.",
-    params: [
-      p("SourceOptionGroupIdentifier", "str", true),
-      p("TargetOptionGroupIdentifier", "str", true),
-      p("TargetOptionGroupDescription", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateDBInstance",
-    summary: "Creates a new DB instance.",
-    params: [
-      p("DBName"),
-      p("DBInstanceIdentifier", "str", true),
-      p("AllocatedStorage", "num", true),
-      p("DBInstanceClass", "str", true),
-      p("Engine", "str", true),
-      p("MasterUsername", "str", true),
-      p("MasterUserPassword", "str", true),
-      p("DBSecurityGroups", "list"),
-      p("VpcSecurityGroupIds", "list"),
-      p("AvailabilityZone"),
-      p("DBSubnetGroupName"),
-      p("PreferredMaintenanceWindow"),
-      p("DBParameterGroupName"),
-      p("BackupRetentionPeriod", "num"),
-      p("PreferredBackupWindow"),
-      p("Port", "num"),
-      p("MultiAZ", "bool"),
-      p("EngineVersion"),
-      p("AutoMinorVersionUpgrade", "bool"),
-      p("LicenseModel"),
-      p("Iops", "num"),
-      p("OptionGroupName"),
-      p("CharacterSetName"),
-      p("PubliclyAccessible", "bool"),
-      p("Tags", "list"),
-      p("StorageType"),
-      p("TdeCredentialArn"),
-      p("TdeCredentialPassword"),
-    ],
-  },
-  {
-    id: "CreateDBInstanceReadReplica",
-    summary: "Creates a DB instance as a read replica of an existing DB instance.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("SourceDBInstanceIdentifier", "str", true),
-      p("DBInstanceClass"),
-      p("AvailabilityZone"),
-      p("Port", "num"),
-      p("AutoMinorVersionUpgrade", "bool"),
-      p("Iops", "num"),
-      p("OptionGroupName"),
-      p("PubliclyAccessible", "bool"),
-      p("Tags", "list"),
-      p("DBSubnetGroupName"),
-      p("StorageType"),
-    ],
-  },
-  {
-    id: "CreateDBParameterGroup",
-    summary: "Creates a new DB parameter group.",
-    params: [
-      p("DBParameterGroupName", "str", true),
-      p("DBParameterGroupFamily", "str", true),
-      p("Description", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateDBSecurityGroup",
-    summary: "Creates a new DB security group.",
-    params: [
-      p("DBSecurityGroupName", "str", true),
-      p("DBSecurityGroupDescription", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateDBSnapshot",
-    summary: "Creates a DB snapshot of an available DB instance.",
-    params: [
-      p("DBSnapshotIdentifier", "str", true),
-      p("DBInstanceIdentifier", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateDBSubnetGroup",
-    summary: "Creates a new DB subnet group for a VPC.",
-    params: [
-      p("DBSubnetGroupName", "str", true),
-      p("DBSubnetGroupDescription", "str", true),
-      p("SubnetIds", "list", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateEventSubscription",
-    summary: "Creates an RDS event notification subscription.",
-    params: [
-      p("SubscriptionName", "str", true),
-      p("SnsTopicArn", "str", true),
-      p("SourceType"),
-      p("EventCategories", "list"),
-      p("SourceIds", "list"),
-      p("Enabled", "bool"),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "CreateOptionGroup",
-    summary: "Creates a new option group.",
-    params: [
-      p("OptionGroupName", "str", true),
-      p("EngineName", "str", true),
-      p("MajorEngineVersion", "str", true),
-      p("OptionGroupDescription", "str", true),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "DeleteDBInstance",
-    summary: "Deletes a DB instance, optionally taking a final snapshot first.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("SkipFinalSnapshot", "bool"),
-      p("FinalDBSnapshotIdentifier"),
-    ],
-  },
-  {
-    id: "DeleteDBParameterGroup",
-    summary: "Deletes a DB parameter group.",
-    params: [p("DBParameterGroupName", "str", true)],
-  },
-  {
-    id: "DeleteDBSecurityGroup",
-    summary: "Deletes a DB security group.",
-    params: [p("DBSecurityGroupName", "str", true)],
-  },
-  {
-    id: "DeleteDBSnapshot",
-    summary: "Deletes a DB snapshot.",
-    params: [p("DBSnapshotIdentifier", "str", true)],
-  },
-  {
-    id: "DeleteDBSubnetGroup",
-    summary: "Deletes a DB subnet group.",
-    params: [p("DBSubnetGroupName", "str", true)],
-  },
-  {
-    id: "DeleteEventSubscription",
-    summary: "Deletes an RDS event notification subscription.",
-    params: [p("SubscriptionName", "str", true)],
-  },
-  {
-    id: "DeleteOptionGroup",
-    summary: "Deletes an existing option group.",
-    params: [p("OptionGroupName", "str", true)],
-  },
-  {
-    id: "DescribeDBEngineVersions",
-    summary: "Returns a list of the available DB engines.",
-    params: [
-      p("Engine"),
-      p("EngineVersion"),
-      p("DBParameterGroupFamily"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-      p("DefaultOnly", "bool"),
-      p("ListSupportedCharacterSets", "bool"),
-    ],
-  },
-  {
-    id: "DescribeDBInstances",
-    summary: "Returns information about provisioned RDS instances.",
-    params: [p("DBInstanceIdentifier"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
-  },
-  {
-    id: "DescribeDBLogFiles",
-    summary: "Returns a list of log files for a DB instance.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("FilenameContains"),
-      p("FileLastWritten", "num"),
-      p("FileSize", "num"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeDBParameterGroups",
-    summary: "Returns a list of DBParameterGroup descriptions.",
-    params: [p("DBParameterGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
-  },
-  {
-    id: "DescribeDBParameters",
-    summary: "Returns the detailed parameter list for a DB parameter group.",
-    params: [
-      p("DBParameterGroupName", "str", true),
-      p("Source"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeDBSecurityGroups",
-    summary: "Returns a list of DBSecurityGroup descriptions.",
-    params: [p("DBSecurityGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
-  },
-  {
-    id: "DescribeDBSnapshots",
-    summary: "Returns information about DB snapshots.",
-    params: [
-      p("DBInstanceIdentifier"),
-      p("DBSnapshotIdentifier"),
-      p("SnapshotType"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeDBSubnetGroups",
-    summary: "Returns a list of DBSubnetGroup descriptions.",
-    params: [p("DBSubnetGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
-  },
-  {
-    id: "DescribeEngineDefaultParameters",
-    summary: "Returns the default engine and system parameter information.",
-    params: [
-      p("DBParameterGroupFamily", "str", true),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeEventCategories",
-    summary: "Lists all supported event categories for a source type.",
-    params: [p("SourceType"), p("Filters", "list")],
-  },
-  {
-    id: "DescribeEventSubscriptions",
-    summary: "Lists all the subscription descriptions for an account.",
-    params: [p("SubscriptionName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
-  },
-  {
-    id: "DescribeEvents",
-    summary: "Returns events related to DB instances, security groups and snapshots.",
-    params: [
-      p("SourceIdentifier"),
-      p("SourceType"),
-      p("StartTime", "date"),
-      p("EndTime", "date"),
-      p("Duration", "num"),
-      p("EventCategories", "list"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeOptionGroupOptions",
-    summary: "Describes all available options for an engine.",
-    params: [
-      p("EngineName", "str", true),
-      p("MajorEngineVersion"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeOptionGroups",
-    summary: "Describes the available option groups.",
-    params: [
-      p("OptionGroupName"),
-      p("Filters", "list"),
-      p("Marker"),
-      p("MaxRecords", "num"),
-      p("EngineName"),
-      p("MajorEngineVersion"),
-    ],
-  },
-  {
-    id: "DescribeOrderableDBInstanceOptions",
-    summary: "Returns a list of orderable DB instance options for an engine.",
-    params: [
-      p("Engine", "str", true),
-      p("EngineVersion"),
-      p("DBInstanceClass"),
-      p("LicenseModel"),
-      p("Vpc", "bool"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeReservedDBInstances",
-    summary: "Returns information about reserved DB instances for an account.",
-    params: [
-      p("ReservedDBInstanceId"),
-      p("ReservedDBInstancesOfferingId"),
-      p("DBInstanceClass"),
-      p("Duration"),
-      p("ProductDescription"),
-      p("OfferingType"),
-      p("MultiAZ", "bool"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DescribeReservedDBInstancesOfferings",
-    summary: "Lists available reserved DB instance offerings.",
-    params: [
-      p("ReservedDBInstancesOfferingId"),
-      p("DBInstanceClass"),
-      p("Duration"),
-      p("ProductDescription"),
-      p("OfferingType"),
-      p("MultiAZ", "bool"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
-  },
-  {
-    id: "DownloadDBLogFilePortion",
-    summary: "Downloads all or a portion of a specified log file.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("LogFileName", "str", true),
-      p("Marker"),
-      p("NumberOfLines", "num"),
-    ],
-  },
-  {
-    id: "ListTagsForResource",
-    summary: "Lists all tags on an RDS resource.",
-    params: [p("ResourceName", "str", true), p("Filters", "list")],
-  },
-  {
-    id: "ModifyDBInstance",
-    summary: "Modifies settings for a DB instance.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("AllocatedStorage", "num"),
-      p("DBInstanceClass"),
-      p("DBSecurityGroups", "list"),
-      p("VpcSecurityGroupIds", "list"),
-      p("ApplyImmediately", "bool"),
-      p("MasterUserPassword"),
-      p("DBParameterGroupName"),
-      p("BackupRetentionPeriod", "num"),
-      p("PreferredBackupWindow"),
-      p("PreferredMaintenanceWindow"),
-      p("MultiAZ", "bool"),
-      p("EngineVersion"),
-      p("AllowMajorVersionUpgrade", "bool"),
-      p("AutoMinorVersionUpgrade", "bool"),
-      p("Iops", "num"),
-      p("OptionGroupName"),
-      p("NewDBInstanceIdentifier"),
-      p("StorageType"),
-      p("TdeCredentialArn"),
-      p("TdeCredentialPassword"),
-    ],
-  },
-  {
-    id: "ModifyDBParameterGroup",
-    summary: "Modifies the parameters of a DB parameter group.",
-    params: [p("DBParameterGroupName", "str", true), p("Parameters", "list", true)],
-  },
-  {
-    id: "ModifyDBSubnetGroup",
-    summary: "Modifies an existing DB subnet group.",
-    params: [
-      p("DBSubnetGroupName", "str", true),
-      p("DBSubnetGroupDescription"),
-      p("SubnetIds", "list", true),
-    ],
-  },
-  {
-    id: "ModifyEventSubscription",
-    summary: "Modifies an existing RDS event notification subscription.",
-    params: [
-      p("SubscriptionName", "str", true),
-      p("SnsTopicArn"),
-      p("SourceType"),
-      p("EventCategories", "list"),
-      p("Enabled", "bool"),
-    ],
-  },
-  {
-    id: "ModifyOptionGroup",
-    summary: "Modifies an existing option group.",
-    params: [
-      p("OptionGroupName", "str", true),
-      p("OptionsToInclude", "list"),
-      p("OptionsToRemove", "list"),
-      p("ApplyImmediately", "bool"),
-    ],
-  },
-  {
-    id: "PromoteReadReplica",
-    summary: "Promotes a read replica to a standalone DB instance.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("BackupRetentionPeriod", "num"),
-      p("PreferredBackupWindow"),
-    ],
-  },
-  {
-    id: "PurchaseReservedDBInstancesOffering",
-    summary: "Purchases a reserved DB instance offering.",
-    params: [
-      p("ReservedDBInstancesOfferingId", "str", true),
-      p("ReservedDBInstanceId"),
-      p("DBInstanceCount", "num"),
-      p("Tags", "list"),
-    ],
-  },
-  {
-    id: "RebootDBInstance",
-    summary: "Reboots a DB instance, optionally forcing a failover.",
-    params: [p("DBInstanceIdentifier", "str", true), p("ForceFailover", "bool")],
-  },
-  {
-    id: "RemoveSourceIdentifierFromSubscription",
-    summary: "Removes a source identifier from an existing event subscription.",
-    params: [p("SubscriptionName", "str", true), p("SourceIdentifier", "str", true)],
-  },
-  {
-    id: "RemoveTagsFromResource",
-    summary: "Removes metadata tags from an RDS resource.",
-    params: [p("ResourceName", "str", true), p("TagKeys", "list", true)],
-  },
-  {
-    id: "ResetDBParameterGroup",
-    summary: "Resets parameters of a DB parameter group to their defaults.",
-    params: [
-      p("DBParameterGroupName", "str", true),
-      p("ResetAllParameters", "bool"),
-      p("Parameters", "list"),
-    ],
-  },
-  {
-    id: "RestoreDBInstanceFromDBSnapshot",
-    summary: "Creates a new DB instance from a DB snapshot.",
-    params: [
-      p("DBInstanceIdentifier", "str", true),
-      p("DBSnapshotIdentifier", "str", true),
-      p("DBInstanceClass"),
-      p("Port", "num"),
-      p("AvailabilityZone"),
-      p("DBSubnetGroupName"),
-      p("MultiAZ", "bool"),
-      p("PubliclyAccessible", "bool"),
-      p("AutoMinorVersionUpgrade", "bool"),
-      p("LicenseModel"),
-      p("DBName"),
-      p("Engine"),
-      p("Iops", "num"),
-      p("OptionGroupName"),
-      p("Tags", "list"),
-      p("StorageType"),
-      p("TdeCredentialArn"),
-      p("TdeCredentialPassword"),
-    ],
-  },
-  {
-    id: "RestoreDBInstanceToPointInTime",
-    summary: "Restores a DB instance to a point in time.",
-    params: [
-      p("SourceDBInstanceIdentifier", "str", true),
-      p("TargetDBInstanceIdentifier", "str", true),
-      p("RestoreTime", "date"),
-      p("UseLatestRestorableTime", "bool"),
-      p("DBInstanceClass"),
-      p("Port", "num"),
-      p("AvailabilityZone"),
-      p("DBSubnetGroupName"),
-      p("MultiAZ", "bool"),
-      p("PubliclyAccessible", "bool"),
-      p("AutoMinorVersionUpgrade", "bool"),
-      p("LicenseModel"),
-      p("DBName"),
-      p("Engine"),
-      p("Iops", "num"),
-      p("OptionGroupName"),
-      p("Tags", "list"),
-      p("StorageType"),
-      p("TdeCredentialArn"),
-      p("TdeCredentialPassword"),
-    ],
-  },
-  {
-    id: "RevokeDBSecurityGroupIngress",
-    summary: "Revokes ingress from a DB security group.",
-    params: [
-      p("DBSecurityGroupName", "str", true),
-      p("CIDRIP"),
-      p("EC2SecurityGroupName"),
-      p("EC2SecurityGroupId"),
-      p("EC2SecurityGroupOwnerId"),
-    ],
-  },
-];
+export const OPERATIONS: readonly Operation[] = ACTION_TABLE.map(decodeAction);
 
 /** Every action id defined by the OpenAPI document. */
 export const OPERATION_IDS: readonly string[] = OPERATIONS.map((operation) => operation.id);
@@ -1042,7 +569,8 @@ interface AttemptOutcome {
  *
  * Origin locking, header/token validation, response bounding, timeouts, abort
  * forwarding, single-flight token refresh and retry with exponential backoff
- * live in {@link RdsClient.invoke}; each action method is a thin typed wrapper.
+ * live in {@link RdsClient.invoke}; each action method is a thin typed wrapper
+ * installed from {@link OPERATIONS} on the prototype.
  */
 export class RdsClient {
   private readonly baseUrl: string;
@@ -1089,7 +617,7 @@ export class RdsClient {
     if (operation === undefined) {
       throw new Error(`Unknown RDS operation: ${operationId}`);
     }
-    const known = new Map(operation.params.map((param) => [param.name, param]));
+    const known = new Set(operation.params.map((entry) => entry.name));
     for (const [name, value] of Object.entries(params)) {
       assertSafeKey(name);
       if (!known.has(name)) {
@@ -1111,13 +639,13 @@ export class RdsClient {
         throw new Error(`Parameter "${name}" must be a primitive value`);
       }
     }
-    for (const param of operation.params) {
-      if (!param.required) {
+    for (const entry of operation.params) {
+      if (!entry.required) {
         continue;
       }
-      const value = params[param.name];
+      const value = params[entry.name];
       if (value === undefined || value === "") {
-        throw new Error(`Missing required parameter "${param.name}" for ${operationId}`);
+        throw new Error(`Missing required parameter "${entry.name}" for ${operationId}`);
       }
     }
     return operation;
@@ -1295,276 +823,37 @@ export class RdsClient {
     }
     throw lastError;
   }
+}
 
-  /** Adds a source identifier to an event notification subscription. */
-  addSourceIdentifierToSubscription(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "AddSourceIdentifierToSubscription", params, options);
-  }
+/** Operation ids declared by {@link ACTION_TABLE}. */
+type ActionId = (typeof ACTION_TABLE)[number] extends `${infer Head}:${string}` ? Head : never;
 
-  /** Adds tags to an RDS resource. */
-  addTagsToResource(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "AddTagsToResource", params, options);
-  }
+/** Typed per-action methods installed on {@link RdsClient}. */
+export type ActionMethods = {
+  [K in ActionId as Uncapitalize<K>]: (
+    params?: Record<string, ParamValue>,
+    options?: RequestOptions
+  ) => Promise<RdsResult>;
+};
 
-  /** Authorizes ingress to a DB security group. */
-  authorizeDBSecurityGroupIngress(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "AuthorizeDBSecurityGroupIngress", params, options);
-  }
+/** The client also exposes one typed method per action of the OpenAPI document. */
+export interface RdsClient extends ActionMethods {}
 
-  /** Copies a DB parameter group. */
-  copyDBParameterGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CopyDBParameterGroup", params, options);
-  }
-
-  /** Copies a DB snapshot. */
-  copyDBSnapshot(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CopyDBSnapshot", params, options);
-  }
-
-  /** Copies an option group. */
-  copyOptionGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CopyOptionGroup", params, options);
-  }
-
-  /** Creates a DB instance. */
-  createDBInstance(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBInstance", params, options);
-  }
-
-  /** Creates a read replica DB instance. */
-  createDBInstanceReadReplica(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBInstanceReadReplica", params, options);
-  }
-
-  /** Creates a DB parameter group. */
-  createDBParameterGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBParameterGroup", params, options);
-  }
-
-  /** Creates a DB security group. */
-  createDBSecurityGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBSecurityGroup", params, options);
-  }
-
-  /** Creates a DB snapshot. */
-  createDBSnapshot(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBSnapshot", params, options);
-  }
-
-  /** Creates a DB subnet group. */
-  createDBSubnetGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateDBSubnetGroup", params, options);
-  }
-
-  /** Creates an event notification subscription. */
-  createEventSubscription(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateEventSubscription", params, options);
-  }
-
-  /** Creates an option group. */
-  createOptionGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "CreateOptionGroup", params, options);
-  }
-
-  /** Deletes a DB instance. */
-  deleteDBInstance(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteDBInstance", params, options);
-  }
-
-  /** Deletes a DB parameter group. */
-  deleteDBParameterGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteDBParameterGroup", params, options);
-  }
-
-  /** Deletes a DB security group. */
-  deleteDBSecurityGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteDBSecurityGroup", params, options);
-  }
-
-  /** Deletes a DB snapshot. */
-  deleteDBSnapshot(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteDBSnapshot", params, options);
-  }
-
-  /** Deletes a DB subnet group. */
-  deleteDBSubnetGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteDBSubnetGroup", params, options);
-  }
-
-  /** Deletes an event notification subscription. */
-  deleteEventSubscription(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteEventSubscription", params, options);
-  }
-
-  /** Deletes an option group. */
-  deleteOptionGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DeleteOptionGroup", params, options);
-  }
-
-  /** Describes available DB engines. */
-  describeDBEngineVersions(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBEngineVersions", params, options);
-  }
-
-  /** Describes provisioned DB instances. */
-  describeDBInstances(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBInstances", params, options);
-  }
-
-  /** Lists log files for a DB instance. */
-  describeDBLogFiles(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBLogFiles", params, options);
-  }
-
-  /** Describes DB parameter groups. */
-  describeDBParameterGroups(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBParameterGroups", params, options);
-  }
-
-  /** Describes the parameters of a DB parameter group. */
-  describeDBParameters(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBParameters", params, options);
-  }
-
-  /** Describes DB security groups. */
-  describeDBSecurityGroups(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBSecurityGroups", params, options);
-  }
-
-  /** Describes DB snapshots. */
-  describeDBSnapshots(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBSnapshots", params, options);
-  }
-
-  /** Describes DB subnet groups. */
-  describeDBSubnetGroups(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeDBSubnetGroups", params, options);
-  }
-
-  /** Describes the default engine parameters. */
-  describeEngineDefaultParameters(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeEngineDefaultParameters", params, options);
-  }
-
-  /** Describes supported event categories. */
-  describeEventCategories(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeEventCategories", params, options);
-  }
-
-  /** Describes event subscriptions. */
-  describeEventSubscriptions(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeEventSubscriptions", params, options);
-  }
-
-  /** Describes RDS events. */
-  describeEvents(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeEvents", params, options);
-  }
-
-  /** Describes available options for an engine. */
-  describeOptionGroupOptions(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeOptionGroupOptions", params, options);
-  }
-
-  /** Describes option groups. */
-  describeOptionGroups(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeOptionGroups", params, options);
-  }
-
-  /** Describes orderable DB instance options. */
-  describeOrderableDBInstanceOptions(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeOrderableDBInstanceOptions", params, options);
-  }
-
-  /** Describes reserved DB instances. */
-  describeReservedDBInstances(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeReservedDBInstances", params, options);
-  }
-
-  /** Describes reserved DB instance offerings. */
-  describeReservedDBInstancesOfferings(params: Record<string, ParamValue> = {}, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DescribeReservedDBInstancesOfferings", params, options);
-  }
-
-  /** Downloads a portion of a log file. */
-  downloadDBLogFilePortion(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "DownloadDBLogFilePortion", params, options);
-  }
-
-  /** Lists tags for a resource. */
-  listTagsForResource(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ListTagsForResource", params, options);
-  }
-
-  /** Modifies a DB instance. */
-  modifyDBInstance(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ModifyDBInstance", params, options);
-  }
-
-  /** Modifies a DB parameter group. */
-  modifyDBParameterGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ModifyDBParameterGroup", params, options);
-  }
-
-  /** Modifies a DB subnet group. */
-  modifyDBSubnetGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ModifyDBSubnetGroup", params, options);
-  }
-
-  /** Modifies an event subscription. */
-  modifyEventSubscription(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ModifyEventSubscription", params, options);
-  }
-
-  /** Modifies an option group. */
-  modifyOptionGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ModifyOptionGroup", params, options);
-  }
-
-  /** Promotes a read replica. */
-  promoteReadReplica(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "PromoteReadReplica", params, options);
-  }
-
-  /** Purchases a reserved DB instance offering. */
-  purchaseReservedDBInstancesOffering(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "PurchaseReservedDBInstancesOffering", params, options);
-  }
-
-  /** Reboots a DB instance. */
-  rebootDBInstance(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RebootDBInstance", params, options);
-  }
-
-  /** Removes a source identifier from a subscription. */
-  removeSourceIdentifierFromSubscription(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RemoveSourceIdentifierFromSubscription", params, options);
-  }
-
-  /** Removes tags from a resource. */
-  removeTagsFromResource(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RemoveTagsFromResource", params, options);
-  }
-
-  /** Resets a DB parameter group. */
-  resetDBParameterGroup(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "ResetDBParameterGroup", params, options);
-  }
-
-  /** Restores a DB instance from a snapshot. */
-  restoreDBInstanceFromDBSnapshot(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RestoreDBInstanceFromDBSnapshot", params, options);
-  }
-
-  /** Restores a DB instance to a point in time. */
-  restoreDBInstanceToPointInTime(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RestoreDBInstanceToPointInTime", params, options);
-  }
-
-  /** Revokes ingress from a DB security group. */
-  revokeDBSecurityGroupIngress(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
-    return this.invoke("GET", "RevokeDBSecurityGroupIngress", params, options);
-  }
+/**
+ * Installs one typed method per action (`describeDBInstances`, ...) on the
+ * client prototype by lower-casing the first letter of the action id. The
+ * wrapper body is shared, so the per-action cost is one table row, not one
+ * distinct function.
+ */
+for (const operation of OPERATIONS) {
+  const method = operation.id.charAt(0).toLowerCase() + operation.id.slice(1);
+  (RdsClient.prototype as unknown as Record<string, unknown>)[method] = function (
+    this: RdsClient,
+    params: Record<string, ParamValue> = {},
+    options?: RequestOptions
+  ): Promise<RdsResult> {
+    return this.invoke("GET", operation.id, params, options);
+  };
 }
 
 /** Validates and normalises a configured base URL (scheme, host, path prefix). */
