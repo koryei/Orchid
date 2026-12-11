@@ -3,8 +3,19 @@
  * (`apisguru-apis-brex.io-2021.12-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers`, `URLSearchParams` and
- * `AbortController`.
+ * `AbortController`, plus the local hardening helpers in `./security`.
  */
+
+import {
+  SingleFlight,
+  assertSafeHeaderName,
+  assertSafeKey,
+  assertSafePathTemplate,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeRecord,
+  unsafePathReason,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -86,6 +97,14 @@ export type QueryValue = string | number | boolean | null | undefined;
 /** Map of form fields sent as `application/x-www-form-urlencoded`. */
 export type FormFields = Record<string, QueryValue>;
 
+/** Pluggable OAuth-style credential source with a single-flight refresh. */
+export interface TokenProvider {
+  /** Current access token. */
+  get(): string;
+  /** Obtain a fresh access token (concurrent callers share one refresh). */
+  refresh(): Promise<string>;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -102,6 +121,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Optional refreshable token source (used on HTTP 401). */
+  tokenProvider?: TokenProvider;
 }
 
 /** Per-call options. */
@@ -138,13 +159,6 @@ const DEFAULT_BASE_URL = "https://api.kompany.com/";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -165,23 +179,36 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Fill `{param}` placeholders after rejecting traversal and URL fragments. */
 function encodePath(
   template: string,
   params: Record<string, string | number> | undefined
 ): string {
+  assertSafePathTemplate(template);
   const values = params ?? {};
-  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+  const filled = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    assertSafeKey(key);
     const value = values[key];
     if (value === undefined || value === null || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    const text = String(value);
+    const reason = unsafePathReason(text);
+    if (reason !== null) {
+      throw new Error(`Unsafe path parameter "${key}" rejected: ${reason}`);
+    }
+    return encodeURIComponent(text);
   });
+  if (filled.includes("{") || filled.includes("}")) {
+    throw new Error("Unresolved path placeholder");
+  }
+  return filled;
 }
 
 function encodeForm(fields: FormFields | undefined): string {
+  const safe = sanitizeRecord(fields);
   const body = new URLSearchParams();
-  for (const [key, value] of Object.entries(fields ?? {})) {
+  for (const [key, value] of Object.entries(safe ?? {})) {
     if (value !== undefined && value !== null) {
       body.set(key, String(value));
     }
@@ -204,6 +231,9 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private readonly refreshFlight: SingleFlight<string> | null;
+  private accessToken: string | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -213,20 +243,63 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.tokenProvider;
+    this.refreshFlight =
+      options.tokenProvider === undefined
+        ? null
+        : new SingleFlight<string>(() => this.performRefresh());
+  }
+
+  private async performRefresh(): Promise<string> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      throw new Error("No token provider configured");
+    }
+    const token = await provider.refresh();
+    if (typeof token !== "string" || token.length === 0) {
+      throw new Error("Token refresh returned an empty token");
+    }
+    this.accessToken = token;
+    return token;
+  }
+
+  /** Current bearer/access token, if a token provider is configured. */
+  get accessTokenValue(): string | undefined {
+    return this.accessToken ?? this.tokenProvider?.get();
+  }
+
+  /**
+   * Refresh the access token. Concurrent callers share one in-flight refresh
+   * so a burst of 401 responses cannot start a refresh race.
+   */
+  refreshToken(): Promise<string> {
+    const flight = this.refreshFlight;
+    if (flight === null) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    return flight.run();
   }
 
   /** Build a same-origin URL for an endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    const reason = unsafePathReason(relative);
+    if (reason !== null) {
+      throw new Error(`Unsafe request path rejected: ${reason}`);
+    }
+    const baseUrl = new URL(base);
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(sanitizeRecord(query) ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -251,22 +324,40 @@ export class OrchidClient {
     const path = encodePath(pathTemplate, params.path);
     const url = this.buildUrl(path, params.query);
     const body = params.form === undefined ? undefined : encodeForm(params.form);
-    return this.request<T>(method, path, url, body, params.headers ?? {}, options);
+    return this.request<T>(method, path, url, body, sanitizeRecord(params.headers) ?? {}, options);
   }
 
   private buildHeaders(callHeaders: Record<string, string>): Headers {
     const headers = new Headers();
     headers.set("Accept", "application/json");
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
-    }
+    const apply = (source: Record<string, string>): void => {
+      for (const [key, value] of Object.entries(source)) {
+        assertSafeHeaderName(key);
+        headers.set(key, sanitizeHeaderValue(value));
+      }
+    };
+    apply(this.headers);
     if (this.apiKey !== undefined) {
       headers.set("user_key", sanitizeHeaderValue(this.apiKey));
     }
-    for (const [key, value] of Object.entries(callHeaders)) {
-      headers.set(key, sanitizeHeaderValue(value));
+    const token = this.accessTokenValue;
+    if (token !== undefined) {
+      headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
     }
+    apply(callHeaders);
     return headers;
+  }
+
+  private redact(text: string): string {
+    const secrets: string[] = [];
+    if (this.apiKey !== undefined) {
+      secrets.push(this.apiKey);
+    }
+    const token = this.accessTokenValue;
+    if (token !== undefined) {
+      secrets.push(token);
+    }
+    return redactSecrets(text, secrets);
   }
 
   private async request<T>(
@@ -278,8 +369,10 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     let lastError: unknown = null;
+    let retries = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -301,18 +394,29 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (response.status === 401 && !refreshed && this.refreshFlight !== null) {
+          refreshed = true;
+          await this.refreshToken();
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        if (RETRYABLE_STATUS.has(response.status) && retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.retryDelay(response, retries - 1));
+          continue;
+        }
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.baseDelayMs * retries);
           continue;
         }
         throw error;
@@ -347,41 +451,18 @@ export class OrchidClient {
   }
 
   /** `GET /api/v1/company/deepsearch/lei/{number}` */
-  companyDeepsearchLei(
-    number: string,
-    query?: { page?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/deepsearch/lei/{number}",
-      { path: { number }, query },
-      options
-    );
+  companyDeepsearchLei(number: string, query?: { page?: QueryValue }, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/deepsearch/lei/{number}", { path: { number }, query }, options);
   }
 
   /** `GET /api/v1/company/deepsearch/name/{country}/{name}` */
   companyDeepsearchName(country: string, name: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/deepsearch/name/{country}/{name}",
-      { path: { country, name } },
-      options
-    );
+    return this.call("GET", "/api/v1/company/deepsearch/name/{country}/{name}", { path: { country, name } }, options);
   }
 
   /** `GET /api/v1/company/deepsearch/number/{country}/{number}` */
-  companyDeepsearchNumber(
-    country: string,
-    number: string,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/deepsearch/number/{country}/{number}",
-      { path: { country, number } },
-      options
-    );
+  companyDeepsearchNumber(country: string, number: string, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/deepsearch/number/{country}/{number}", { path: { country, number } }, options);
   }
 
   /** `GET /api/v1/company/monitoring/changeTypes` */
@@ -400,17 +481,8 @@ export class OrchidClient {
   }
 
   /** `POST /api/v1/company/monitoring/register/{id}` */
-  companyMonitorRegister(
-    id: string,
-    form?: FormFields,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/company/monitoring/register/{id}",
-      { path: { id }, form },
-      options
-    );
+  companyMonitorRegister(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/company/monitoring/register/{id}", { path: { id }, form }, options);
   }
 
   /** `POST /api/v1/company/monitoring/unregister/{id}` */
@@ -429,105 +501,43 @@ export class OrchidClient {
   }
 
   /** `POST /api/v1/company/notification/register/{id}` */
-  companyNotificationRegister(
-    id: string,
-    form?: FormFields,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/company/notification/register/{id}",
-      { path: { id }, form },
-      options
-    );
+  companyNotificationRegister(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/company/notification/register/{id}", { path: { id }, form }, options);
   }
 
   /** `POST /api/v1/company/notification/unregister/{id}` */
   companyNotificationUnregister(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/company/notification/unregister/{id}",
-      { path: { id } },
-      options
-    );
+    return this.call("POST", "/api/v1/company/notification/unregister/{id}", { path: { id } }, options);
   }
 
   /** `GET /api/v1/company/search/name/{country}/{name}` */
-  companySearchName(
-    country: string,
-    name: string,
-    query?: { limit?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/search/name/{country}/{name}",
-      { path: { country, name }, query },
-      options
-    );
+  companySearchName(country: string, name: string, query?: { limit?: QueryValue }, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/search/name/{country}/{name}", { path: { country, name }, query }, options);
   }
 
   /** `GET /api/v1/company/search/number/{country}/{number}` */
-  companySearchNumber(
-    country: string,
-    number: string,
-    query?: { limit?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/search/number/{country}/{number}",
-      { path: { country, number }, query },
-      options
-    );
+  companySearchNumber(country: string, number: string, query?: { limit?: QueryValue }, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/search/number/{country}/{number}", { path: { country, number }, query }, options);
   }
 
   /** `POST /api/v1/company/search/{country}` */
-  companyAlternativeSearch(
-    country: string,
-    form?: FormFields,
-    options?: RequestOptions
-  ): Promise<unknown> {
+  companyAlternativeSearch(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
     return this.call("POST", "/api/v1/company/search/{country}", { path: { country }, form }, options);
   }
 
   /** `GET /api/v1/company/{id}/announcements` */
-  companyIdAnnouncements(
-    id: string,
-    query?: { limit?: QueryValue; offset?: QueryValue; data?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
+  companyIdAnnouncements(id: string, query?: { limit?: QueryValue; offset?: QueryValue; data?: QueryValue }, options?: RequestOptions): Promise<unknown> {
     return this.call("GET", "/api/v1/company/{id}/announcements", { path: { id }, query }, options);
   }
 
   /** `GET /api/v1/company/{id}/super/{country}` */
-  companyIdSuper(
-    id: string,
-    country: string,
-    query?: { lang?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/{id}/super/{country}",
-      { path: { id, country }, query },
-      options
-    );
+  companyIdSuper(id: string, country: string, query?: { lang?: QueryValue }, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/{id}/super/{country}", { path: { id, country }, query }, options);
   }
 
   /** `GET /api/v1/company/{id}/{dataset}` */
-  companyIdDataset(
-    id: string,
-    dataset: string,
-    query?: { check_stock_listing?: QueryValue; lang?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/company/{id}/{dataset}",
-      { path: { id, dataset }, query },
-      options
-    );
+  companyIdDataset(id: string, dataset: string, query?: { check_stock_listing?: QueryValue; lang?: QueryValue }, options?: RequestOptions): Promise<unknown> {
+    return this.call("GET", "/api/v1/company/{id}/{dataset}", { path: { id, dataset }, query }, options);
   }
 
   /** `GET /api/v1/ein-verification/basic-check` */
@@ -537,19 +547,11 @@ export class OrchidClient {
 
   /** `GET /api/v1/ein-verification/comprehensive-check` */
   einVerificationComprehensive(ein: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/ein-verification/comprehensive-check",
-      { query: { ein } },
-      options
-    );
+    return this.call("GET", "/api/v1/ein-verification/comprehensive-check", { query: { ein } }, options);
   }
 
   /** `GET /api/v1/ein-verification/lookup` */
-  einVerificationLookup(
-    query: { name: string; state?: QueryValue; zip?: QueryValue; tight?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
+  einVerificationLookup(query: { name: string; state?: QueryValue; zip?: QueryValue; tight?: QueryValue }, options?: RequestOptions): Promise<unknown> {
     return this.call("GET", "/api/v1/ein-verification/lookup", { query }, options);
   }
 
@@ -560,32 +562,17 @@ export class OrchidClient {
 
   /** `POST /api/v1/iban-verification/comprehensive-check-iban` */
   ibanComprehensive(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/iban-verification/comprehensive-check-iban",
-      { form },
-      options
-    );
+    return this.call("POST", "/api/v1/iban-verification/comprehensive-check-iban", { form }, options);
   }
 
   /** `POST /api/v1/nif-verification/basic-check/{country}` */
   nifBasic(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/nif-verification/basic-check/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/nif-verification/basic-check/{country}", { path: { country }, form }, options);
   }
 
   /** `POST /api/v1/nif-verification/comprehensive-check/{country}` */
   nifComprehensive(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/nif-verification/comprehensive-check/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/nif-verification/comprehensive-check/{country}", { path: { country }, form }, options);
   }
 
   /** `GET /api/v1/pepsanction/monitor/list` */
@@ -600,46 +587,22 @@ export class OrchidClient {
 
   /** `POST /api/v1/pepsanction/monitor/update/{id}` */
   pepMonitorUpdate(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/pepsanction/monitor/update/{id}",
-      { path: { id }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/pepsanction/monitor/update/{id}", { path: { id }, form }, options);
   }
 
   /** `POST /api/v1/pepsanction/order/{type}/{search}` */
-  pepOrder(
-    type: string,
-    search: string,
-    form?: FormFields,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/pepsanction/order/{type}/{search}",
-      { path: { type, search }, form },
-      options
-    );
+  pepOrder(type: string, search: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/pepsanction/order/{type}/{search}", { path: { type, search }, form }, options);
   }
 
   /** `GET /api/v1/pepsanction/retrieve/{id}` */
-  pepRetrieve(
-    id: string,
-    headers?: Record<string, string>,
-    options?: RequestOptions
-  ): Promise<unknown> {
+  pepRetrieve(id: string, headers?: Record<string, string>, options?: RequestOptions): Promise<unknown> {
     return this.call("GET", "/api/v1/pepsanction/retrieve/{id}", { path: { id }, headers }, options);
   }
 
   /** `GET /api/v1/product/availability/{sku}/{subjectId}` */
   productAvailability(sku: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/product/availability/{sku}/{subjectId}",
-      { path: { sku, subjectId } },
-      options
-    );
+    return this.call("GET", "/api/v1/product/availability/{sku}/{subjectId}", { path: { sku, subjectId } }, options);
   }
 
   /** `GET /api/v1/product/catalog/{country}` */
@@ -649,27 +612,12 @@ export class OrchidClient {
 
   /** `GET /api/v1/product/notifier/{notifierId}` */
   productNotifier(notifierId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/product/notifier/{notifierId}",
-      { path: { notifierId } },
-      options
-    );
+    return this.call("GET", "/api/v1/product/notifier/{notifierId}", { path: { notifierId } }, options);
   }
 
   /** `POST /api/v1/product/notifier/{orderId}/{type}/{uri}` */
-  productNotifierCreate(
-    orderId: string,
-    type: string,
-    uri: string,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/product/notifier/{orderId}/{type}/{uri}",
-      { path: { orderId, type, uri } },
-      options
-    );
+  productNotifierCreate(orderId: string, type: string, uri: string, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/product/notifier/{orderId}/{type}/{uri}", { path: { orderId, type, uri } }, options);
   }
 
   /** `POST /api/v1/product/order/concierge` */
@@ -683,28 +631,13 @@ export class OrchidClient {
   }
 
   /** `POST /api/v1/product/order/{sku}/{option}/{subjectId}` */
-  productOrderWithOption(
-    sku: string,
-    option: string,
-    subjectId: string,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/product/order/{sku}/{option}/{subjectId}",
-      { path: { sku, option, subjectId } },
-      options
-    );
+  productOrderWithOption(sku: string, option: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/product/order/{sku}/{option}/{subjectId}", { path: { sku, option, subjectId } }, options);
   }
 
   /** `POST /api/v1/product/order/{sku}/{subjectId}` */
   productOrder(sku: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/product/order/{sku}/{subjectId}",
-      { path: { sku, subjectId } },
-      options
-    );
+    return this.call("POST", "/api/v1/product/order/{sku}/{subjectId}", { path: { sku, subjectId } }, options);
   }
 
   /** `GET /api/v1/product/search/{subjectId}` */
@@ -718,18 +651,8 @@ export class OrchidClient {
   }
 
   /** `POST /api/v1/product/update/{action}/{orderId}` */
-  productUpdateAction(
-    action: string,
-    orderId: string,
-    form?: FormFields,
-    options?: RequestOptions
-  ): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/product/update/{action}/{orderId}",
-      { path: { action, orderId }, form },
-      options
-    );
+  productUpdateAction(action: string, orderId: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
+    return this.call("POST", "/api/v1/product/update/{action}/{orderId}", { path: { action, orderId }, form }, options);
   }
 
   /** `GET /api/v1/product/{orderId}` */
@@ -754,19 +677,11 @@ export class OrchidClient {
 
   /** `GET /api/v1/tin-verification/basic-check` */
   tinVerificationBasicCheck(tin: string, name: string, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "GET",
-      "/api/v1/tin-verification/basic-check",
-      { query: { tin, name } },
-      options
-    );
+    return this.call("GET", "/api/v1/tin-verification/basic-check", { query: { tin, name } }, options);
   }
 
   /** `GET /api/v1/tin-verification/comprehensive-check` */
-  tinVerificationComprehensiveCheck(
-    query: { tin: string; name: string; threshold?: QueryValue },
-    options?: RequestOptions
-  ): Promise<unknown> {
+  tinVerificationComprehensiveCheck(query: { tin: string; name: string; threshold?: QueryValue }, options?: RequestOptions): Promise<unknown> {
     return this.call("GET", "/api/v1/tin-verification/comprehensive-check", { query }, options);
   }
 
@@ -777,42 +692,22 @@ export class OrchidClient {
 
   /** `POST /api/v1/vat-verification/basic-check/{country}` */
   vatBasic(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/vat-verification/basic-check/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/vat-verification/basic-check/{country}", { path: { country }, form }, options);
   }
 
   /** `POST /api/v1/vat-verification/comprehensive-check/{country}` */
   vatComprehensive(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/vat-verification/comprehensive-check/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/vat-verification/comprehensive-check/{country}", { path: { country }, form }, options);
   }
 
   /** `POST /api/v1/vat-verification/leveltwo-check/{country}` */
   vatLevelTwo(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/vat-verification/leveltwo-check/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/vat-verification/leveltwo-check/{country}", { path: { country }, form }, options);
   }
 
   /** `POST /api/v1/vat-verification/lookup/{country}` */
   vatLookup(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call(
-      "POST",
-      "/api/v1/vat-verification/lookup/{country}",
-      { path: { country }, form },
-      options
-    );
+    return this.call("POST", "/api/v1/vat-verification/lookup/{country}", { path: { country }, form }, options);
   }
 }
 

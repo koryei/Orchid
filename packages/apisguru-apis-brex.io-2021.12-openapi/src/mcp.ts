@@ -8,6 +8,7 @@ import {
   type FormFields,
   type QueryValue,
 } from "./client";
+import { assertBoundedInput, redactSecrets, stripUnsafeKeys } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,7 +45,20 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-brex.io-2021.12-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const scalar = z.union([z.string(), z.number(), z.boolean()]);
+/** Longest accepted path parameter / header / form value. */
+export const MAX_FIELD_LENGTH = 1024;
+/** Longest accepted query or form key. */
+export const MAX_KEY_LENGTH = 128;
+/** Most entries accepted in one query/form/header record. */
+export const MAX_RECORD_ENTRIES = 64;
+
+const boundedString = z.string().max(MAX_FIELD_LENGTH);
+const scalar = z.union([boundedString, z.number(), z.boolean()]);
+const boundedRecord = z
+  .record(scalar)
+  .refine((value) => Object.keys(value).length <= MAX_RECORD_ENTRIES, {
+    message: `at most ${MAX_RECORD_ENTRIES} entries are accepted`,
+  });
 
 /** Names of the `{param}` placeholders of a path template. */
 export function pathParamNames(template: string): readonly string[] {
@@ -58,21 +72,27 @@ export function pathParamNames(template: string): readonly string[] {
   return names;
 }
 
-/** Build the strict Zod input schema of one operation. */
+/** Build the strict, bounded Zod input schema of one operation. */
 export function buildInputSchema(template: string): z.ZodObject<z.ZodRawShape> {
   const shape: z.ZodRawShape = {};
   for (const name of pathParamNames(template)) {
-    shape[name] = z.string().min(1).describe(`Path parameter "${name}" of the operation URL`);
+    shape[name] = boundedString
+      .min(1)
+      .describe(`Path parameter "${name}" of the operation URL`);
   }
-  shape.query = z
-    .record(scalar)
+  shape.query = boundedRecord
     .optional()
     .describe("Query-string parameters (numbers and booleans are serialized)");
-  shape.form = z
-    .record(scalar)
+  shape.form = boundedRecord
     .optional()
     .describe("application/x-www-form-urlencoded request body fields");
-  shape.headers = z.record(z.string()).optional().describe("Extra request headers for this call");
+  shape.headers = z
+    .record(z.string().max(MAX_FIELD_LENGTH))
+    .refine((value) => Object.keys(value).length <= MAX_RECORD_ENTRIES, {
+      message: `at most ${MAX_RECORD_ENTRIES} headers are accepted`,
+    })
+    .optional()
+    .describe("Extra request headers for this call");
   return z.object(shape).strict();
 }
 
@@ -96,8 +116,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -118,6 +139,11 @@ function makeHandler(
 ): (input: unknown) => Promise<McpToolResult> {
   const pathNames = pathParamNames(endpoint.path);
   return async (input: unknown): Promise<McpToolResult> => {
+    try {
+      assertBoundedInput(input);
+    } catch (error) {
+      return errorResult(error);
+    }
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
       return errorResult(parsed.error);
@@ -141,9 +167,9 @@ function makeHandler(
         },
         {}
       );
-      return textResult(data);
+      return textResult(stripUnsafeKeys(data));
     } catch (error) {
-      return errorResult(error);
+      return errorResult(error, [client.accessTokenValue ?? ""]);
     }
   };
 }

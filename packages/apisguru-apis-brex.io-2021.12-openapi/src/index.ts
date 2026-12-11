@@ -10,11 +10,15 @@ export {
   type FormFields,
   type QueryValue,
   type RequestOptions,
+  type TokenProvider,
 } from "./client";
 
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  MAX_FIELD_LENGTH,
+  MAX_KEY_LENGTH,
+  MAX_RECORD_ENTRIES,
   buildInputSchema,
   createMcpServer,
   createMcpTools,
@@ -24,3 +28,20 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  DANGEROUS_KEYS,
+  SingleFlight,
+  assertBoundedInput,
+  assertSafeHeaderName,
+  assertSafeKey,
+  assertSafePathTemplate,
+  decodeFully,
+  isDangerousKey,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeRecord,
+  stripUnsafeKeys,
+  unsafePathReason,
+  type InputLimits,
+} from "./security";
