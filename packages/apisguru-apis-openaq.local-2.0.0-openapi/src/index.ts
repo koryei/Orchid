@@ -3,6 +3,8 @@ export {
   OpenAQClient,
   SDK_ENDPOINTS,
   createClient,
+  isUnsafeHeader,
+  redactSecrets,
   type AveragesParams,
   type CitiesOrder,
   type CitiesParams,
@@ -62,10 +64,13 @@ export {
 } from "./client";
 
 export {
+  MAX_INPUT_BYTES,
+  MAX_INPUT_DEPTH,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  sanitizeMcpInput,
   type McpServer,
   type McpTextContent,
   type McpTool,

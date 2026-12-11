@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OpenAQClient, type ClientOptions, type JsonValue } from "./client";
+import { ApiError, OpenAQClient, redactSecrets, type ClientOptions, type JsonValue } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,6 +36,11 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-openaq.local-2.0.0-openapi";
 const SERVER_VERSION = "2.0.0";
 
+/** Maximum JSON nesting accepted from an MCP caller (DoS hardening). */
+export const MAX_INPUT_DEPTH = 16;
+/** Maximum serialized input size accepted from an MCP caller. */
+export const MAX_INPUT_BYTES = 256 * 1024;
+
 const sortEnum = z.enum(["asc", "desc"]);
 const entityEnum = z.enum(["government", "community", "research"]);
 const sensorTypeEnum = z.enum(["reference grade", "low-cost sensor"]);
@@ -55,8 +60,12 @@ const measurementsOrderEnum = z.enum(["city", "country", "location", "datetime"]
 const projectsOrderEnum = z.enum(["id", "name", "subtitle", "firstUpdated", "lastUpdated"]);
 const sourcesOrderEnum = z.enum(["sourceName", "firstUpdated", "lastUpdated"]);
 
-const pathInt = z.number().int().min(0).describe("Positive integer identifier");
-const tileInt = z.number().int().min(0).describe("Tile coordinate component");
+const safeText = z.string().min(1).max(256);
+const safeTextArray = z.array(safeText).max(64);
+const safeDate = z.string().min(1).max(64);
+
+const pathInt = z.number().int().min(0).max(1_000_000_000).describe("Positive integer identifier");
+const tileInt = z.number().int().min(0).max(64).describe("Tile coordinate component");
 
 const pagingFields = {
   limit: z.number().int().min(1).max(100000).optional().describe("Change the number of results returned."),
@@ -67,17 +76,18 @@ const pagingFields = {
 
 const countryFields = {
   country_id: z.string().length(2).optional().describe("Two letter country code (ex. US)."),
-  country: z.array(z.string().length(2)).optional().describe("One or more two letter country codes."),
+  country: z.array(z.string().length(2)).max(64).optional().describe("One or more two letter country codes."),
 };
 
 const cityFields = {
-  city: z.array(z.string().min(1)).optional().describe("One or more city names."),
+  city: safeTextArray.optional().describe("One or more city names."),
 };
 
 const geoFields = {
   has_geo: z.boolean().optional().describe("Only return locations with coordinates."),
   coordinates: z
     .string()
+    .max(32)
     .regex(/^-?\d{1,2}\.?\d{0,8},-?1?\d{1,2}\.?\d{0,8}$/)
     .optional()
     .describe("Latitude,longitude pair for a radius search."),
@@ -86,22 +96,22 @@ const geoFields = {
 
 const parameterFields = {
   parameter_id: z.number().int().optional(),
-  parameter: z.array(z.union([z.number().int(), z.string().min(1)])).optional(),
-  unit: z.array(z.string().min(1)).optional(),
+  parameter: z.array(z.union([z.number().int(), safeText])).max(64).optional(),
+  unit: safeTextArray.optional(),
 };
 
 const locationQueryFields = {
-  location: z.array(z.union([z.number().int(), z.string().min(1)])).optional(),
+  location: z.array(z.union([z.number().int(), safeText])).max(64).optional(),
 };
 
 const sensorFields = {
   isMobile: z.boolean().optional().describe("Location is mobile."),
   isAnalysis: z.boolean().optional().describe("Data is the product of a previous analysis."),
-  sourceName: z.array(z.string().min(1)).optional().describe("Name of the data source."),
+  sourceName: safeTextArray.optional().describe("Name of the data source."),
   entity: entityEnum.optional().describe("Source entity type."),
   sensorType: sensorTypeEnum.optional().describe("Type of sensor."),
-  modelName: z.array(z.string().min(1)).optional().describe("Model name of sensor."),
-  manufacturerName: z.array(z.string().min(1)).optional().describe("Manufacturer of sensor."),
+  modelName: safeTextArray.optional().describe("Model name of sensor."),
+  manufacturerName: safeTextArray.optional().describe("Manufacturer of sensor."),
 };
 
 const dumpRawField = { dumpRaw: z.boolean().optional() };
@@ -125,9 +135,9 @@ const measurementsFields = {
   ...countryFields,
   ...cityFields,
   ...locationQueryFields,
-  format: z.string().optional(),
-  date_from: z.string().optional().describe("ISO date or date-time lower bound."),
-  date_to: z.string().optional().describe("ISO date or date-time upper bound."),
+  format: safeText.optional(),
+  date_from: safeDate.optional().describe("ISO date or date-time lower bound."),
+  date_to: safeDate.optional().describe("ISO date or date-time upper bound."),
   order_by: measurementsOrderEnum.optional(),
   isMobile: z.boolean().optional(),
   isAnalysis: z.boolean().optional(),
@@ -136,16 +146,16 @@ const measurementsFields = {
   sensorType: sensorTypeEnum.optional(),
   value_from: z.number().optional(),
   value_to: z.number().optional(),
-  include_fields: z.string().optional(),
+  include_fields: safeText.optional(),
   location_id: z.number().int().optional(),
 };
 
 const parametersFields = {
   ...pagingFields,
-  sourceName: z.array(z.string().min(1)).optional(),
-  sourceId: z.array(z.number().int()).optional(),
-  sourceSlug: z.array(z.string().min(1)).optional(),
-  order_by: z.string().min(1).optional(),
+  sourceName: safeTextArray.optional(),
+  sourceId: z.array(z.number().int()).max(64).optional(),
+  sourceSlug: safeTextArray.optional(),
+  order_by: safeText.optional(),
 };
 
 const countryByIdFields = {
@@ -153,15 +163,15 @@ const countryByIdFields = {
   page: z.number().int().min(1).max(6000).optional(),
   offset: z.number().int().min(0).max(10000).optional(),
   sort: sortEnum.optional(),
-  country: z.array(z.string().length(2)).optional(),
+  country: z.array(z.string().length(2)).max(64).optional(),
   order_by: countriesOrderEnum.optional(),
 };
 
 const tileFields = {
-  parameter: z.union([z.number().int(), z.string().min(1)]).optional(),
-  location: z.array(z.number().int()).optional().describe("Limit data to location ids."),
-  lastUpdatedFrom: z.string().optional(),
-  lastUpdatedTo: z.string().optional(),
+  parameter: z.union([z.number().int(), safeText]).optional(),
+  location: z.array(z.number().int()).max(64).optional().describe("Limit data to location ids."),
+  lastUpdatedFrom: safeDate.optional(),
+  lastUpdatedTo: safeDate.optional(),
   isMobile: z.boolean().optional(),
   project: z.number().int().optional(),
   isAnalysis: z.boolean().optional(),
@@ -175,7 +185,7 @@ const citiesSchema = z
     ...countryFields,
     ...cityFields,
     order_by: citiesOrderEnum.optional(),
-    entity: z.string().min(1).optional(),
+    entity: safeText.optional(),
   })
   .strict();
 
@@ -210,7 +220,7 @@ const parametersSchema = z.object(parametersFields).strict();
 const sourcesV1Schema = z
   .object({
     ...pagingFields,
-    name: z.string().min(1).optional(),
+    name: safeText.optional(),
     order_by: z.enum(["name"]).optional(),
   })
   .strict();
@@ -218,9 +228,9 @@ const sourcesV1Schema = z
 const sourcesV2Schema = z
   .object({
     ...pagingFields,
-    sourceName: z.array(z.string().min(1)).optional(),
-    sourceId: z.array(z.number().int()).optional(),
-    sourceSlug: z.array(z.string().min(1)).optional(),
+    sourceName: safeTextArray.optional(),
+    sourceId: z.array(z.number().int()).max(64).optional(),
+    sourceSlug: safeTextArray.optional(),
     order_by: sourcesOrderEnum.optional(),
   })
   .strict();
@@ -229,18 +239,18 @@ const averagesSchema = z
   .object({
     ...pagingFields,
     ...countryFields,
-    date_from: z.string().optional(),
-    date_to: z.string().optional(),
+    date_from: safeDate.optional(),
+    date_to: safeDate.optional(),
     parameter_id: z.number().int().optional(),
-    parameter: z.array(z.union([z.number().int(), z.string().min(1)])).optional(),
-    unit: z.array(z.string().min(1)).optional(),
+    parameter: z.array(z.union([z.number().int(), safeText])).max(64).optional(),
+    unit: safeTextArray.optional(),
     project_id: z.number().int().optional(),
-    project: z.array(z.union([z.number().int(), z.string().min(1)])).optional(),
+    project: z.array(z.union([z.number().int(), safeText])).max(64).optional(),
     spatial: z.enum(["country", "location", "project", "total"]).describe("Aggregation space"),
     temporal: z
       .enum(["day", "month", "year", "moy", "dow", "hour", "hod"])
       .describe("Aggregation time bucket"),
-    location: z.array(z.string().min(1)).optional(),
+    location: safeTextArray.optional(),
     group: z.boolean().optional(),
   })
   .strict();
@@ -249,13 +259,13 @@ const projectFields = {
   ...pagingFields,
   ...countryFields,
   ...parameterFields,
-  project: z.array(z.union([z.number().int(), z.string().min(1)])).optional(),
+  project: z.array(z.union([z.number().int(), safeText])).max(64).optional(),
   order_by: projectsOrderEnum.optional(),
   isMobile: z.boolean().optional(),
   isAnalysis: z.boolean().optional(),
-  entity: z.string().min(1).optional(),
-  sensorType: z.string().min(1).optional(),
-  sourceName: z.array(z.string().min(1)).optional(),
+  entity: safeText.optional(),
+  sensorType: safeText.optional(),
+  sourceName: safeTextArray.optional(),
 };
 
 const projectsSchema = z
@@ -271,13 +281,73 @@ const mobileTileSchema = z
     z: tileInt,
     x: tileInt,
     y: tileInt,
-    dateFrom: z.string().describe("ISO date or date-time lower bound"),
-    dateTo: z.string().describe("ISO date or date-time upper bound"),
+    dateFrom: safeDate.describe("ISO date or date-time lower bound"),
+    dateTo: safeDate.describe("ISO date or date-time upper bound"),
     ...tileFields,
   })
   .strict();
 
-const readmeSchema = z.object({ slug: z.string().min(1).describe("Source slug") }).strict();
+const readmeSchema = z.object({ slug: safeText.describe("Source slug") }).strict();
+
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+/** Reject oversized / deeply nested / prototype-polluting MCP inputs. */
+export function sanitizeMcpInput(input: unknown): { ok: true; value: unknown } | { ok: false; reason: string } {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input ?? {}) ?? "";
+  } catch {
+    return { ok: false, reason: "Input is not serializable" };
+  }
+  if (serialized.length > MAX_INPUT_BYTES) {
+    return { ok: false, reason: `Input exceeds ${MAX_INPUT_BYTES} bytes` };
+  }
+  let depth = 0;
+  let maxDepth = 0;
+  let inString = false;
+  let escaped = false;
+  for (const char of serialized) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+      maxDepth = Math.max(maxDepth, depth);
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  if (maxDepth > MAX_INPUT_DEPTH) {
+    return { ok: false, reason: `Input nesting exceeds ${MAX_INPUT_DEPTH} levels` };
+  }
+  const clean = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map((item) => clean(item));
+    }
+    if (value && typeof value === "object") {
+      const source = value as Record<string, unknown>;
+      const target: Record<string, unknown> = {};
+      for (const key of Object.keys(source)) {
+        if (DANGEROUS_KEYS.has(key)) {
+          continue;
+        }
+        target[key] = clean(source[key]);
+      }
+      return target;
+    }
+    return value;
+  };
+  return { ok: true, value: clean(input ?? {}) };
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data instanceof ArrayBuffer) {
@@ -285,11 +355,12 @@ function textResult(data: unknown): McpToolResult {
     return { content: [{ type: "text", text: JSON.stringify(summary) }] };
   }
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: text.slice(0, MAX_INPUT_BYTES) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -302,11 +373,17 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
+  const sanitized = sanitizeMcpInput(input);
+  if (!sanitized.ok) {
+    return errorResult(new Error(sanitized.reason));
+  }
+  const parsed = schema.safeParse(sanitized.value);
   if (!parsed.success) {
-    return errorResult(
-      new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "))
-    );
+    const issues = parsed.error.issues
+      .slice(0, 16)
+      .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+    return errorResult(new Error(issues));
   }
   try {
     return textResult(await execute(parsed.data));
@@ -680,7 +757,7 @@ export function createMcpServer(client: OpenAQClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

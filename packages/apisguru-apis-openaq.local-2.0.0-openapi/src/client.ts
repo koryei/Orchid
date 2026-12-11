@@ -241,6 +241,12 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Upper bound for a single response body in bytes (default 8 MiB). */
+  maxResponseBytes?: number;
+  /** Maximum accepted JSON nesting depth (default 64). */
+  maxJsonDepth?: number;
+  /** Credential source; concurrent callers share a single in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -452,15 +458,61 @@ export interface MobileTileParams extends TileParams {
 type ResponseKind = "json" | "binary" | "text";
 
 const DEFAULT_BASE_URL = "http://openaq.local";
+const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_JSON_DEPTH = 64;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const SECRET_KEY_RE = /(?:authorization|token|secret|password|api[_-]?key|access[_-]?token|bearer)/i;
 const ACCEPT_BY_KIND: Record<ResponseKind, string> = {
   json: "application/json",
   binary: "application/x-protobuf",
   text: "text/html",
 };
 
+/** Redact credential-looking material so errors never leak auth tokens. */
+export function redactSecrets(message: string): string {
+  return message
+    .replace(/(authorization\s*[:=]\s*)(?:bearer|basic|token)?\s*[^\s,;]+/gi, "$1[REDACTED]")
+    .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "[REDACTED]")
+    .replace(/\b(?:sk|pk|ak|ghp|gho|xox[bap])[_-]?[A-Za-z0-9]{8,}\b/gi, "[REDACTED]")
+    .replace(/([?&](?:api[_-]?key|token|access_token|secret|password|sig)=)[^&\s]+/gi, "$1[REDACTED]");
+}
+
+/** Recursively redact values stored under credential-looking object keys. */
+function redactValue(value: unknown, depth = 0): unknown {
+  if (depth > 16) {
+    return value;
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const target: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      target[key] = SECRET_KEY_RE.test(key) ? "[REDACTED]" : redactValue(source[key], depth + 1);
+    }
+    return target;
+  }
+  return value;
+}
+
+/** True when a header name/value could split the header block (CRLF injection). */
+export function isUnsafeHeader(name: string, value: string): boolean {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    return true;
+  }
+  if (/[\r\n\u0000-\u001f\u007f]/.test(value)) {
+    return true;
+  }
+  return /__proto__|constructor|prototype/i.test(name);
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000-\u001f\u007f]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -471,10 +523,14 @@ function sanitizePathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (/[./\\%@\u0000-\u001f\u007f]/.test(raw) || /%2e|%2f|%5c|%25/i.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+function isDangerousKey(key: string): boolean {
+  return DANGEROUS_KEYS.has(key);
 }
 
 function appendQuery(url: URL, params: object | undefined): void {
@@ -483,6 +539,9 @@ function appendQuery(url: URL, params: object | undefined): void {
   }
   const entries = Object.entries(params as { [key: string]: unknown });
   for (const [key, raw] of entries) {
+    if (isDangerousKey(key)) {
+      throw new Error(`Unsafe query parameter name: ${key}`);
+    }
     if (Array.isArray(raw)) {
       for (const item of raw) {
         appendQueryValue(url, key, item);
@@ -508,6 +567,59 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Measure JSON nesting depth without recursing into the parsed value. */
+function nestingDepth(text: string): number {
+  let depth = 0;
+  let max = 0;
+  let inString = false;
+  let escaped = false;
+  for (const char of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+      if (depth > max) {
+        max = depth;
+      }
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  return max;
+}
+
+/** Strip prototype-polluting keys from a parsed JSON value. */
+function stripDangerousKeys(value: unknown, depth = 0): unknown {
+  if (depth > 64) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripDangerousKeys(item, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const target: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isDangerousKey(key)) {
+        continue;
+      }
+      target[key] = stripDangerousKeys(source[key], depth + 1);
+    }
+    return target;
+  }
+  return value;
+}
+
 /** Typed client for the OpenAQ API. */
 export class OpenAQClient {
   readonly baseUrl: string;
@@ -516,14 +628,29 @@ export class OpenAQClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly maxResponseBytes: number;
+  private readonly maxJsonDepth: number;
+  private readonly tokenProvider: (() => Promise<string>) | null;
+  private token: string | null = null;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
+    const base = new URL(options.baseUrl ?? DEFAULT_BASE_URL);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username || base.password) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    this.maxJsonDepth = options.maxJsonDepth ?? DEFAULT_MAX_JSON_DEPTH;
+    this.tokenProvider = options.tokenProvider ?? null;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -549,8 +676,53 @@ export class OpenAQClient {
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username || url.password) {
+      throw new Error("Credentials in URL are not allowed");
+    }
     appendQuery(url, query);
     return url;
+  }
+
+  /**
+   * Resolve the bearer credential, deduplicating concurrent refreshes so a
+   * burst of parallel calls performs exactly one token exchange.
+   */
+  async getToken(): Promise<string> {
+    if (this.token !== null) {
+      return this.token;
+    }
+    const provider = this.tokenProvider;
+    if (!provider) {
+      throw new Error("No token provider configured");
+    }
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+    const pending = provider().then(
+      (token) => {
+        if (this.refreshInFlight === pending) {
+          this.refreshInFlight = null;
+        }
+        if (!token || /[\r\n]/.test(token)) {
+          throw new Error("Invalid token received from provider");
+        }
+        this.token = token;
+        return token;
+      },
+      (error: unknown) => {
+        if (this.refreshInFlight === pending) {
+          this.refreshInFlight = null;
+        }
+        throw error;
+      }
+    );
+    this.refreshInFlight = pending;
+    return pending;
+  }
+
+  /** Drop the cached credential so the next call refreshes it. */
+  invalidateToken(): void {
+    this.token = null;
   }
 
   /** `GET /favicon.ico` */
@@ -852,41 +1024,53 @@ export class OpenAQClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (isUnsafeHeader(key, value)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
           headers.set(key, sanitizeHeaderValue(value));
+        }
+        if (this.tokenProvider) {
+          const token = await this.getToken();
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         headers.set("Accept", ACCEPT_BY_KIND[kind]);
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
 
         if (!response.ok) {
-          const failureText = await response.text();
-          const failureBody = decodeJson(failureText);
+          const failureText = await readCappedText(response, this.maxResponseBytes);
+          const decoded = decodeJson(failureText);
+          const failureBody = decoded === MALFORMED ? redactSecrets(failureText) : redactValue(decoded);
           if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
             await sleep(this.retryDelay(response, attempt));
             continue;
           }
           throw new ApiError(
-            `HTTP ${response.status} for ${method} ${path}`,
+            redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
             response.status,
             failureBody
           );
         }
 
         if (kind === "binary") {
-          const buffer = await response.arrayBuffer();
+          const buffer = await readCappedArrayBuffer(response, this.maxResponseBytes);
           const binaryResult: unknown = buffer;
           return binaryResult as T;
         }
-        const text = await response.text();
+        const text = await readCappedText(response, this.maxResponseBytes);
         if (kind === "text") {
           const textResult: unknown = text;
           return textResult as T;
         }
-        const parsed: unknown = text.length === 0 ? undefined : decodeJson(text);
+        const parsed: unknown = text.length === 0 ? undefined : decodeJson(text, this.maxJsonDepth);
         if (parsed === MALFORMED) {
-          throw new ApiError("Malformed JSON response", response.status, text);
+          throw new ApiError(
+            "Malformed JSON response",
+            response.status,
+            redactSecrets(text.slice(0, 512))
+          );
         }
-        return parsed as T;
+        return stripDangerousKeys(parsed) as T;
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -896,7 +1080,9 @@ export class OpenAQClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error
+          ? new Error(redactSecrets(error.message))
+          : new Error("Request failed");
       } finally {
         clearTimeout(timer);
         opts.signal?.removeEventListener("abort", forwardAbort);
@@ -904,7 +1090,7 @@ export class OpenAQClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -920,12 +1106,54 @@ export class OpenAQClient {
 
 const MALFORMED = Symbol("malformed-json");
 
-function decodeJson(text: string): unknown {
+function decodeJson(text: string, maxDepth = DEFAULT_MAX_JSON_DEPTH): unknown {
+  if (nestingDepth(text) > maxDepth) {
+    return MALFORMED;
+  }
   try {
     return JSON.parse(text) as unknown;
   } catch {
     return MALFORMED;
   }
+}
+
+async function readCappedText(response: Response, limit: number): Promise<string> {
+  const buffer = await readCappedArrayBuffer(response, limit);
+  return new TextDecoder().decode(buffer);
+}
+
+async function readCappedArrayBuffer(response: Response, limit: number): Promise<ArrayBuffer> {
+  const declared = Number(response.headers.get("Content-Length") ?? "0");
+  if (Number.isFinite(declared) && declared > limit) {
+    throw new Error(`Response body exceeds ${limit} bytes`);
+  }
+  if (!response.body) {
+    return new ArrayBuffer(0);
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (value) {
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new Error(`Response body exceeds ${limit} bytes`);
+      }
+      chunks.push(value);
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
 }
 
 /** Convenience factory mirroring `new OpenAQClient(options)`. */
