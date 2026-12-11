@@ -10,6 +10,7 @@
  * payloads are de-polluted and depth/size limited, header values reject CRLF,
  * and bearer tokens are never echoed into error messages.
  */
+import { pause, retryDelay } from "./retry";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -450,12 +451,6 @@ function redact(message: string, secrets: readonly (string | undefined)[]): stri
     }
   }
   return message;
-}
-
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
 
 /** Ordered `{placeholder}` names of a path template. */
@@ -926,6 +921,7 @@ export class ServiceFabricMeshClient {
   /**
    * Resolve the bearer token, collapsing concurrent callers onto one in-flight
    * refresh so an OAuth refresh race cannot fan out into N provider calls.
+   * A failed refresh clears the cache so the next caller can retry.
    */
   private async resolveToken(): Promise<string | undefined> {
     if (this.provider === undefined) {
@@ -956,7 +952,7 @@ export class ServiceFabricMeshClient {
       params.signal?.addEventListener("abort", forward, { once: true });
       try {
         if (params.signal?.aborted === true) {
-          throw new Error("aborted");
+          throw new Error("Request aborted");
         }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extra)) {
@@ -985,20 +981,19 @@ export class ServiceFabricMeshClient {
         }
         const status = response.status;
         if ((status === 429 || status === 502 || status === 503 || status === 504) && attempt < this.retries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await pause(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.delay * (attempt + 1));
+          await pause(retryDelay(response.headers.get("Retry-After"), this.delay, attempt), params.signal);
           continue;
         }
         throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, data);
       } catch (error) {
-        if (error instanceof ApiError || controller.signal.aborted) {
+        if (error instanceof ApiError || controller.signal.aborted || params.signal?.aborted === true) {
           throw error;
         }
         if (attempt >= this.retries) {
           const message = error instanceof Error ? error.message : String(error);
           throw new Error(`Request failed: ${method} ${path}: ${redact(message, [token, this.token])}`);
         }
-        await pause(this.delay * (attempt + 1));
+        await pause(this.delay * (attempt + 1), params.signal);
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forward);
