@@ -12,193 +12,68 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Operation table: operation id -> HTTP method and path template. */
-const ENDPOINTS = {
-  P2sVpnGateways_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/p2svpnGateways",
-  },
-  VirtualHubs_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualHubs",
-  },
-  VirtualWans_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualWans",
-  },
-  VpnGateways_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnGateways",
-  },
-  VpnSites_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnSites",
-  },
-  P2sVpnGateways_ListByResourceGroup: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways",
-  },
-  P2sVpnGateways_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways/{gatewayName}",
-  },
-  P2sVpnGateways_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways/{gatewayName}",
-  },
-  P2sVpnGateways_UpdateTags: {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways/{gatewayName}",
-  },
-  P2sVpnGateways_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways/{gatewayName}",
-  },
-  P2sVpnGateways_GenerateVpnProfile: {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways/{gatewayName}/generatevpnprofile",
-  },
-  VirtualHubs_ListByResourceGroup: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs",
-  },
-  VirtualHubs_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}",
-  },
-  VirtualHubs_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}",
-  },
-  VirtualHubs_UpdateTags: {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}",
-  },
-  VirtualHubs_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}",
-  },
-  HubVirtualNetworkConnections_List: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}/hubVirtualNetworkConnections",
-  },
-  HubVirtualNetworkConnections_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs/{virtualHubName}/hubVirtualNetworkConnections/{connectionName}",
-  },
-  VirtualWans_ListByResourceGroup: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans",
-  },
-  VirtualWans_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{VirtualWANName}",
-  },
-  VirtualWans_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{VirtualWANName}",
-  },
-  VirtualWans_UpdateTags: {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{VirtualWANName}",
-  },
-  VirtualWans_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{VirtualWANName}",
-  },
-  SupportedSecurityProviders: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWANName}/supportedSecurityProviders",
-  },
-  VpnSitesConfiguration_Download: {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWANName}/vpnConfiguration",
-  },
-  P2sVpnServerConfigurations_ListByVirtualWan: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWanName}/p2sVpnServerConfigurations",
-  },
-  P2sVpnServerConfigurations_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}",
-  },
-  P2sVpnServerConfigurations_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}",
-  },
-  P2sVpnServerConfigurations_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}",
-  },
-  VpnGateways_ListByResourceGroup: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways",
-  },
-  VpnGateways_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}",
-  },
-  VpnGateways_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}",
-  },
-  VpnGateways_UpdateTags: {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}",
-  },
-  VpnGateways_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}",
-  },
-  VpnConnections_ListByVpnGateway: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}/vpnConnections",
-  },
-  VpnConnections_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}/vpnConnections/{connectionName}",
-  },
-  VpnConnections_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}/vpnConnections/{connectionName}",
-  },
-  VpnConnections_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways/{gatewayName}/vpnConnections/{connectionName}",
-  },
-  VpnSites_ListByResourceGroup: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites",
-  },
-  VpnSites_Delete: {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites/{vpnSiteName}",
-  },
-  VpnSites_Get: {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites/{vpnSiteName}",
-  },
-  VpnSites_UpdateTags: {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites/{vpnSiteName}",
-  },
-  VpnSites_CreateOrUpdate: {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites/{vpnSiteName}",
-  },
-} as const;
+const S = "/subscriptions/{subscriptionId}";
+const G = S + "/resourceGroups/{resourceGroupName}";
+const N = "/providers/Microsoft.Network/";
+
+/** Compact route table: operation id, HTTP method, path template. */
+const ROUTES = [
+  ["P2sVpnGateways_List", "GET", S + N + "p2svpnGateways"],
+  ["VirtualHubs_List", "GET", S + N + "virtualHubs"],
+  ["VirtualWans_List", "GET", S + N + "virtualWans"],
+  ["VpnGateways_List", "GET", S + N + "vpnGateways"],
+  ["VpnSites_List", "GET", S + N + "vpnSites"],
+  ["P2sVpnGateways_ListByResourceGroup", "GET", G + N + "p2svpnGateways"],
+  ["P2sVpnGateways_Delete", "DELETE", G + N + "p2svpnGateways/{gatewayName}"],
+  ["P2sVpnGateways_Get", "GET", G + N + "p2svpnGateways/{gatewayName}"],
+  ["P2sVpnGateways_UpdateTags", "PATCH", G + N + "p2svpnGateways/{gatewayName}"],
+  ["P2sVpnGateways_CreateOrUpdate", "PUT", G + N + "p2svpnGateways/{gatewayName}"],
+  ["P2sVpnGateways_GenerateVpnProfile", "POST", G + N + "p2svpnGateways/{gatewayName}/generatevpnprofile"],
+  ["VirtualHubs_ListByResourceGroup", "GET", G + N + "virtualHubs"],
+  ["VirtualHubs_Delete", "DELETE", G + N + "virtualHubs/{virtualHubName}"],
+  ["VirtualHubs_Get", "GET", G + N + "virtualHubs/{virtualHubName}"],
+  ["VirtualHubs_UpdateTags", "PATCH", G + N + "virtualHubs/{virtualHubName}"],
+  ["VirtualHubs_CreateOrUpdate", "PUT", G + N + "virtualHubs/{virtualHubName}"],
+  ["HubVirtualNetworkConnections_List", "GET", G + N + "virtualHubs/{virtualHubName}/hubVirtualNetworkConnections"],
+  ["HubVirtualNetworkConnections_Get", "GET", G + N + "virtualHubs/{virtualHubName}/hubVirtualNetworkConnections/{connectionName}"],
+  ["VirtualWans_ListByResourceGroup", "GET", G + N + "virtualWans"],
+  ["VirtualWans_Delete", "DELETE", G + N + "virtualWans/{VirtualWANName}"],
+  ["VirtualWans_Get", "GET", G + N + "virtualWans/{VirtualWANName}"],
+  ["VirtualWans_UpdateTags", "PATCH", G + N + "virtualWans/{VirtualWANName}"],
+  ["VirtualWans_CreateOrUpdate", "PUT", G + N + "virtualWans/{VirtualWANName}"],
+  ["SupportedSecurityProviders", "GET", G + N + "virtualWans/{virtualWANName}/supportedSecurityProviders"],
+  ["VpnSitesConfiguration_Download", "POST", G + N + "virtualWans/{virtualWANName}/vpnConfiguration"],
+  ["P2sVpnServerConfigurations_ListByVirtualWan", "GET", G + N + "virtualWans/{virtualWanName}/p2sVpnServerConfigurations"],
+  ["P2sVpnServerConfigurations_Delete", "DELETE", G + N + "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}"],
+  ["P2sVpnServerConfigurations_Get", "GET", G + N + "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}"],
+  ["P2sVpnServerConfigurations_CreateOrUpdate", "PUT", G + N + "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}"],
+  ["VpnGateways_ListByResourceGroup", "GET", G + N + "vpnGateways"],
+  ["VpnGateways_Delete", "DELETE", G + N + "vpnGateways/{gatewayName}"],
+  ["VpnGateways_Get", "GET", G + N + "vpnGateways/{gatewayName}"],
+  ["VpnGateways_UpdateTags", "PATCH", G + N + "vpnGateways/{gatewayName}"],
+  ["VpnGateways_CreateOrUpdate", "PUT", G + N + "vpnGateways/{gatewayName}"],
+  ["VpnConnections_ListByVpnGateway", "GET", G + N + "vpnGateways/{gatewayName}/vpnConnections"],
+  ["VpnConnections_Delete", "DELETE", G + N + "vpnGateways/{gatewayName}/vpnConnections/{connectionName}"],
+  ["VpnConnections_Get", "GET", G + N + "vpnGateways/{gatewayName}/vpnConnections/{connectionName}"],
+  ["VpnConnections_CreateOrUpdate", "PUT", G + N + "vpnGateways/{gatewayName}/vpnConnections/{connectionName}"],
+  ["VpnSites_ListByResourceGroup", "GET", G + N + "vpnSites"],
+  ["VpnSites_Delete", "DELETE", G + N + "vpnSites/{vpnSiteName}"],
+  ["VpnSites_Get", "GET", G + N + "vpnSites/{vpnSiteName}"],
+  ["VpnSites_UpdateTags", "PATCH", G + N + "vpnSites/{vpnSiteName}"],
+  ["VpnSites_CreateOrUpdate", "PUT", G + N + "vpnSites/{vpnSiteName}"],
+] as const;
 
 /** Identifier of one operation of the API. */
-export type OperationId = keyof typeof ENDPOINTS;
+export type OperationId = (typeof ROUTES)[number][0];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
-  Object.keys(ENDPOINTS) as OperationId[]
-).map((operationId) => ({
-  method: ENDPOINTS[operationId].method,
-  path: ENDPOINTS[operationId].path,
-  operationId,
-}));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([operationId, method, path]) => ({ method, path, operationId })
+);
+
+const BY_ID = new Map<string, EndpointSpec>(
+  SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -343,20 +218,6 @@ export interface VpnSiteParams extends ResourceGroupParams {
   vpnSiteName: string;
 }
 
-/** Every parameter name that may appear in an operation path template. */
-type PathParams = Partial<
-  ResourceGroupParams &
-    VirtualWanParams &
-    VirtualWanNamedParams &
-    P2sVpnGatewayParams &
-    VirtualHubParams &
-    HubConnectionParams &
-    P2sVpnServerConfigurationParams &
-    VpnGatewayParams &
-    VpnConnectionParams &
-    VpnSiteParams
->;
-
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -405,9 +266,8 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2018-08-01";
 
 function sanitize(value: string, label: string): string {
   if (/[\r\n]/.test(value)) {
@@ -436,17 +296,6 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
-/** Copy the defined entries of `source` into a string record. */
-function compact(source: Record<string, string | undefined>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && value !== "") {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
 /**
  * Typed client for the Azure VirtualWAN management API.
  *
@@ -465,8 +314,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.headers = options.headers ?? {};
     this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? 30_000;
@@ -477,9 +326,8 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -496,27 +344,33 @@ export class OrchidClient {
 
   /** Expand a path template with the supplied parameter values. */
   expandPath(template: string, params: Record<string, string | number> = {}): string {
-    const lower = new Map<string, string | number>(
-      Object.entries(params).map(([key, value]) => [key.toLowerCase(), value])
-    );
-    return template.replace(/\{([^}]+)\}/g, (_match, rawName: string) => {
-      const value = params[rawName] ?? lower.get(rawName.toLowerCase());
+    const lower: Record<string, string | number> = {};
+    for (const [key, value] of Object.entries(params)) {
+      lower[key.toLowerCase()] = value;
+    }
+    return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+      const value = params[name] ?? lower[name.toLowerCase()];
       if (value === undefined) {
-        throw new Error(`Missing path parameter: ${rawName}`);
+        throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(sanitize(String(value), `path parameter ${rawName}`));
+      return encodeURIComponent(sanitize(String(value), `path parameter ${name}`));
     });
   }
 
   /** Execute one operation by its OpenAPI operation id. */
   async invoke<T = unknown>(operationId: OperationId, options: InvokeOptions = {}): Promise<T> {
-    const endpoint = ENDPOINTS[operationId];
-    const path = this.expandPath(endpoint.path, options.path);
+    const endpoint = BY_ID.get(operationId)!;
     const query: Record<string, QueryValue> = {
-      "api-version": this.apiVersion,
-      ...compactQuery(options.query),
+      ...options.query,
+      "api-version": options.query?.["api-version"] ?? this.apiVersion,
     };
-    return this.request<T>(endpoint.method, path, query, options.body, options);
+    return this.request<T>(
+      endpoint.method,
+      this.expandPath(endpoint.path, options.path),
+      query,
+      options.body,
+      options
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/p2svpnGateways` */
@@ -565,10 +419,7 @@ export class OrchidClient {
   }
 
   /** `PUT .../p2svpnGateways/{gatewayName}` */
-  p2sVpnGatewaysCreateOrUpdate(
-    p: P2sVpnGatewayParams,
-    body: P2SVpnGateway
-  ): Promise<P2SVpnGateway> {
+  p2sVpnGatewaysCreateOrUpdate(p: P2sVpnGatewayParams, body: P2SVpnGateway): Promise<P2SVpnGateway> {
     return this.invoke("P2sVpnGateways_CreateOrUpdate", { ...this.options(p), body });
   }
 
@@ -606,16 +457,12 @@ export class OrchidClient {
   }
 
   /** `GET .../virtualHubs/{virtualHubName}/hubVirtualNetworkConnections` */
-  hubVirtualNetworkConnectionsList(
-    p: VirtualHubParams
-  ): Promise<PagedResult<HubVirtualNetworkConnection>> {
+  hubVirtualNetworkConnectionsList(p: VirtualHubParams): Promise<PagedResult<HubVirtualNetworkConnection>> {
     return this.invoke("HubVirtualNetworkConnections_List", this.options(p));
   }
 
   /** `GET .../hubVirtualNetworkConnections/{connectionName}` */
-  hubVirtualNetworkConnectionsGet(
-    p: HubConnectionParams
-  ): Promise<HubVirtualNetworkConnection> {
+  hubVirtualNetworkConnectionsGet(p: HubConnectionParams): Promise<HubVirtualNetworkConnection> {
     return this.invoke("HubVirtualNetworkConnections_Get", this.options(p));
   }
 
@@ -650,10 +497,7 @@ export class OrchidClient {
   }
 
   /** `POST .../virtualWans/{virtualWANName}/vpnConfiguration` */
-  vpnSitesConfigurationDownload(
-    p: VirtualWanParams,
-    body: GetVpnSitesConfigurationRequest
-  ): Promise<void> {
+  vpnSitesConfigurationDownload(p: VirtualWanParams, body: GetVpnSitesConfigurationRequest): Promise<void> {
     return this.invoke("VpnSitesConfiguration_Download", { ...this.options(p), body });
   }
 
@@ -670,9 +514,7 @@ export class OrchidClient {
   }
 
   /** `GET .../p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}` */
-  p2sVpnServerConfigurationsGet(
-    p: P2sVpnServerConfigurationParams
-  ): Promise<P2SVpnServerConfiguration> {
+  p2sVpnServerConfigurationsGet(p: P2sVpnServerConfigurationParams): Promise<P2SVpnServerConfiguration> {
     return this.invoke("P2sVpnServerConfigurations_Get", this.options(p));
   }
 
@@ -681,10 +523,7 @@ export class OrchidClient {
     p: P2sVpnServerConfigurationParams,
     body: P2SVpnServerConfiguration
   ): Promise<P2SVpnServerConfiguration> {
-    return this.invoke("P2sVpnServerConfigurations_CreateOrUpdate", {
-      ...this.options(p),
-      body,
-    });
+    return this.invoke("P2sVpnServerConfigurations_CreateOrUpdate", { ...this.options(p), body });
   }
 
   /** `GET .../vpnGateways` */
@@ -728,10 +567,7 @@ export class OrchidClient {
   }
 
   /** `PUT .../vpnConnections/{connectionName}` */
-  vpnConnectionsCreateOrUpdate(
-    p: VpnConnectionParams,
-    body: VpnConnection
-  ): Promise<VpnConnection> {
+  vpnConnectionsCreateOrUpdate(p: VpnConnectionParams, body: VpnConnection): Promise<VpnConnection> {
     return this.invoke("VpnConnections_CreateOrUpdate", { ...this.options(p), body });
   }
 
@@ -762,19 +598,11 @@ export class OrchidClient {
 
   /** Translate typed parameters into {@link InvokeOptions}. */
   private options(p: SubscriptionParams): InvokeOptions {
-    const extra = p as PathParams;
-    const path = compact({
-      subscriptionId: p.subscriptionId,
-      resourceGroupName: extra.resourceGroupName,
-      gatewayName: extra.gatewayName,
-      virtualHubName: extra.virtualHubName,
-      virtualWANName: extra.virtualWANName,
-      virtualWanName: extra.virtualWanName,
-      connectionName: extra.connectionName,
-      p2SVpnServerConfigurationName: extra.p2SVpnServerConfigurationName,
-      vpnSiteName: extra.vpnSiteName,
-    });
-    return { path, query: { "api-version": p.apiVersion }, signal: p.signal };
+    return {
+      path: p as unknown as Record<string, string | number>,
+      query: { "api-version": p.apiVersion },
+      signal: p.signal,
+    };
   }
 
   private async request<T>(
@@ -785,24 +613,23 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
+        const headers: Record<string, string> = {};
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitize(value, "header value"));
+          headers[key] = sanitize(value, "header value");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(this.token, "token")}`);
+          headers.Authorization = `Bearer ${sanitize(this.token, "token")}`;
         }
-        headers.set("Accept", "application/json");
+        headers.Accept = "application/json";
         if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
+          headers["Content-Type"] = "application/json";
         }
 
         const response = await this.fetchFn(url, {
@@ -811,57 +638,34 @@ export class OrchidClient {
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const status = response.status;
+        if (
+          (status === 429 || status === 502 || status === 503 || status === 504) &&
+          attempt < this.maxRetries
+        ) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-/** Drop undefined query values so they never override defaults. */
-function compactQuery(query: Record<string, QueryValue> | undefined): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) {
-      out[key] = value;
-    }
-  }
-  return out;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
