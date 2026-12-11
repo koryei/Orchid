@@ -4,6 +4,10 @@
  *
  * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and
  * `AbortController`. No npm package is imported by this module.
+ *
+ * Every value that reaches a URL, a header or a JSON body is validated first:
+ * path parameters are traversal-checked, header values are CRLF-checked, query
+ * keys are prototype-pollution-checked and bodies are depth-limited.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -296,73 +300,56 @@ const LOCAL_GATEWAY = `${LOCAL_GATEWAYS}/{localNetworkGatewayName}`;
 const GATEWAYS = `${NETWORK}/virtualNetworkGateways`;
 const GATEWAY = `${GATEWAYS}/{virtualNetworkGatewayName}`;
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: CONNECTIONS, operationId: "VirtualNetworkGatewayConnections_List" },
-  { method: "DELETE", path: CONNECTION, operationId: "VirtualNetworkGatewayConnections_Delete" },
-  { method: "GET", path: CONNECTION, operationId: "VirtualNetworkGatewayConnections_Get" },
-  { method: "PATCH", path: CONNECTION, operationId: "VirtualNetworkGatewayConnections_UpdateTags" },
-  { method: "PUT", path: CONNECTION, operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate" },
-  { method: "GET", path: `${CONNECTION}/sharedkey`, operationId: "VirtualNetworkGatewayConnections_GetSharedKey" },
-  { method: "PUT", path: `${CONNECTION}/sharedkey`, operationId: "VirtualNetworkGatewayConnections_SetSharedKey" },
-  {
-    method: "POST",
-    path: `${CONNECTION}/sharedkey/reset`,
-    operationId: "VirtualNetworkGatewayConnections_ResetSharedKey",
-  },
-  {
-    method: "POST",
-    path: `${CONNECTION}/vpndeviceconfigurationscript`,
-    operationId: "VirtualNetworkGateways_VpnDeviceConfigurationScript",
-  },
-  { method: "GET", path: LOCAL_GATEWAYS, operationId: "LocalNetworkGateways_List" },
-  { method: "DELETE", path: LOCAL_GATEWAY, operationId: "LocalNetworkGateways_Delete" },
-  { method: "GET", path: LOCAL_GATEWAY, operationId: "LocalNetworkGateways_Get" },
-  { method: "PATCH", path: LOCAL_GATEWAY, operationId: "LocalNetworkGateways_UpdateTags" },
-  { method: "PUT", path: LOCAL_GATEWAY, operationId: "LocalNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: GATEWAYS, operationId: "VirtualNetworkGateways_List" },
-  { method: "DELETE", path: GATEWAY, operationId: "VirtualNetworkGateways_Delete" },
-  { method: "GET", path: GATEWAY, operationId: "VirtualNetworkGateways_Get" },
-  { method: "PATCH", path: GATEWAY, operationId: "VirtualNetworkGateways_UpdateTags" },
-  { method: "PUT", path: GATEWAY, operationId: "VirtualNetworkGateways_CreateOrUpdate" },
-  { method: "GET", path: `${GATEWAY}/connections`, operationId: "VirtualNetworkGateways_ListConnections" },
-  {
-    method: "POST",
-    path: `${GATEWAY}/generatevpnclientpackage`,
-    operationId: "VirtualNetworkGateways_Generatevpnclientpackage",
-  },
-  {
-    method: "POST",
-    path: `${GATEWAY}/generatevpnprofile`,
-    operationId: "VirtualNetworkGateways_GenerateVpnProfile",
-  },
-  {
-    method: "POST",
-    path: `${GATEWAY}/getAdvertisedRoutes`,
-    operationId: "VirtualNetworkGateways_GetAdvertisedRoutes",
-  },
-  {
-    method: "POST",
-    path: `${GATEWAY}/getBgpPeerStatus`,
-    operationId: "VirtualNetworkGateways_GetBgpPeerStatus",
-  },
-  {
-    method: "POST",
-    path: `${GATEWAY}/getLearnedRoutes`,
-    operationId: "VirtualNetworkGateways_GetLearnedRoutes",
-  },
-  {
-    method: "POST",
-    path: `${GATEWAY}/getvpnprofilepackageurl`,
-    operationId: "VirtualNetworkGateways_GetVpnProfilePackageUrl",
-  },
-  { method: "POST", path: `${GATEWAY}/reset`, operationId: "VirtualNetworkGateways_Reset" },
-  {
-    method: "POST",
-    path: `${GATEWAY}/supportedvpndevices`,
-    operationId: "VirtualNetworkGateways_SupportedVpnDevices",
-  },
+/** One row of the operation table: method, path template and operation id. */
+export type EndpointRow = readonly [method: string, path: string, operationId: string];
+
+/** Every operation of the OpenAPI document, as compact table rows. */
+export const ENDPOINT_ROWS: readonly EndpointRow[] = [
+  ["GET", CONNECTIONS, "VirtualNetworkGatewayConnections_List"],
+  ["DELETE", CONNECTION, "VirtualNetworkGatewayConnections_Delete"],
+  ["GET", CONNECTION, "VirtualNetworkGatewayConnections_Get"],
+  ["PATCH", CONNECTION, "VirtualNetworkGatewayConnections_UpdateTags"],
+  ["PUT", CONNECTION, "VirtualNetworkGatewayConnections_CreateOrUpdate"],
+  ["GET", `${CONNECTION}/sharedkey`, "VirtualNetworkGatewayConnections_GetSharedKey"],
+  ["PUT", `${CONNECTION}/sharedkey`, "VirtualNetworkGatewayConnections_SetSharedKey"],
+  ["POST", `${CONNECTION}/sharedkey/reset`, "VirtualNetworkGatewayConnections_ResetSharedKey"],
+  ["POST", `${CONNECTION}/vpndeviceconfigurationscript`, "VirtualNetworkGateways_VpnDeviceConfigurationScript"],
+  ["GET", LOCAL_GATEWAYS, "LocalNetworkGateways_List"],
+  ["DELETE", LOCAL_GATEWAY, "LocalNetworkGateways_Delete"],
+  ["GET", LOCAL_GATEWAY, "LocalNetworkGateways_Get"],
+  ["PATCH", LOCAL_GATEWAY, "LocalNetworkGateways_UpdateTags"],
+  ["PUT", LOCAL_GATEWAY, "LocalNetworkGateways_CreateOrUpdate"],
+  ["GET", GATEWAYS, "VirtualNetworkGateways_List"],
+  ["DELETE", GATEWAY, "VirtualNetworkGateways_Delete"],
+  ["GET", GATEWAY, "VirtualNetworkGateways_Get"],
+  ["PATCH", GATEWAY, "VirtualNetworkGateways_UpdateTags"],
+  ["PUT", GATEWAY, "VirtualNetworkGateways_CreateOrUpdate"],
+  ["GET", `${GATEWAY}/connections`, "VirtualNetworkGateways_ListConnections"],
+  ["POST", `${GATEWAY}/generatevpnclientpackage`, "VirtualNetworkGateways_Generatevpnclientpackage"],
+  ["POST", `${GATEWAY}/generatevpnprofile`, "VirtualNetworkGateways_GenerateVpnProfile"],
+  ["POST", `${GATEWAY}/getAdvertisedRoutes`, "VirtualNetworkGateways_GetAdvertisedRoutes"],
+  ["POST", `${GATEWAY}/getBgpPeerStatus`, "VirtualNetworkGateways_GetBgpPeerStatus"],
+  ["POST", `${GATEWAY}/getLearnedRoutes`, "VirtualNetworkGateways_GetLearnedRoutes"],
+  ["POST", `${GATEWAY}/getvpnprofilepackageurl`, "VirtualNetworkGateways_GetVpnProfilePackageUrl"],
+  ["POST", `${GATEWAY}/reset`, "VirtualNetworkGateways_Reset"],
+  ["POST", `${GATEWAY}/supportedvpndevices`, "VirtualNetworkGateways_SupportedVpnDevices"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Operation index keyed by operation id. */
+export const OPERATIONS: ReadonlyMap<string, EndpointSpec> = new Map(
+  SDK_ENDPOINTS.map((entry) => [entry.operationId, entry] as const)
+);
+
+const ROW_BY_OPERATION: ReadonlyMap<string, EndpointRow> = new Map(
+  ENDPOINT_ROWS.map((row) => [row[2], row] as const)
+);
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
@@ -389,7 +376,13 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/**
+ * Error thrown for non-2xx responses or malformed payloads.
+ *
+ * Messages are built only from the status code, the HTTP method and the path
+ * template, so they can never contain a bearer token, a query string or a
+ * secret carried by a request body.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -406,11 +399,119 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+/** Maximum accepted path parameter length (guards oversized payload DoS). */
+const MAX_PARAM_LENGTH = 1024;
+/** Maximum accepted request body depth (guards deep-nesting DoS). */
+const MAX_BODY_DEPTH = 32;
+/** Maximum accepted serialized request body length. */
+const MAX_BODY_LENGTH = 1_048_576;
+
+const DOT_SEGMENT = /(?:^|\/)\.{1,2}(?:\/|$)/;
+const FORBIDDEN_QUERY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function rejectRaw(value: string, message: string): void {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`${message}: control characters are not allowed`);
+  }
+}
+
+/**
+ * Validate one path parameter: bounded length, no control characters, no dot
+ * segments and no encoded separator that a server could decode into one.
+ *
+ * A literal separator is allowed because it is percent-encoded before it
+ * reaches the URL; a separator that only appears AFTER decoding is a
+ * double-decoding attempt and is refused.
+ */
+export function assertSafePathParam(name: string, raw: string): void {
+  if (raw.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Invalid path parameter ${name}: value too long`);
+  }
+  rejectRaw(raw, `Invalid path parameter ${name}`);
+  if (raw.includes("\\")) {
+    throw new Error(`Invalid path parameter ${name}: path separators are not allowed`);
+  }
+  let decoded = raw;
+  for (let round = 0; round < 3; round += 1) {
+    let next = decoded;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error(`Invalid path parameter ${name}: malformed percent encoding`);
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (DOT_SEGMENT.test(decoded) || DOT_SEGMENT.test(raw)) {
+    throw new Error(`Invalid path parameter ${name}: path traversal is not allowed`);
+  }
+  if (/[\\/]/.test(decoded) && !/[\\/]/.test(raw)) {
+    throw new Error(`Invalid path parameter ${name}: path separators are not allowed`);
+  }
+}
+
+/**
+ * Validate a header name/value pair. CR, LF and NUL are rejected so no header
+ * can be split or smuggled.
+ */
+export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  rejectRaw(value, "Invalid header value");
   return value;
+}
+
+/** Validate a header name (RFC 7230 token) before it reaches `Headers`. */
+export function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject query keys that could pollute an object prototype. */
+export function assertSafeQueryKey(key: string): void {
+  if (FORBIDDEN_QUERY_KEYS.has(key)) {
+    throw new Error(`Unsafe query parameter: ${key}`);
+  }
+}
+
+/**
+ * Serialize a request body after checking its depth, its size and its keys.
+ * `__proto__`, `constructor` and `prototype` keys are refused so a payload can
+ * never pollute a prototype of the receiver.
+ */
+export function serializeBody(body: unknown): string {
+  const text = JSON.stringify(body, (key, value: unknown) => {
+    if (FORBIDDEN_QUERY_KEYS.has(key)) {
+      throw new Error(`Unsafe body key: ${key}`);
+    }
+    return value;
+  });
+  if (text === undefined) {
+    throw new Error("Request body is not serializable");
+  }
+  if (text.length > MAX_BODY_LENGTH) {
+    throw new Error("Request body too large");
+  }
+  assertBodyDepth(body, 0);
+  return text;
+}
+
+function assertBodyDepth(value: unknown, depth: number): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body is nested too deeply");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const children: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+  for (const child of children) {
+    assertBodyDepth(child, depth + 1);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -424,10 +525,11 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    return parsed;
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
     return text;
   }
@@ -435,6 +537,33 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function paramBag(params: object): Record<string, ParamValue> {
   return params as Record<string, ParamValue>;
+}
+
+/** Operations that accept a request body. */
+const BODY_OPERATIONS = new Set<string>([
+  "VirtualNetworkGatewayConnections_UpdateTags",
+  "VirtualNetworkGatewayConnections_CreateOrUpdate",
+  "VirtualNetworkGatewayConnections_SetSharedKey",
+  "VirtualNetworkGatewayConnections_ResetSharedKey",
+  "VirtualNetworkGateways_VpnDeviceConfigurationScript",
+  "LocalNetworkGateways_UpdateTags",
+  "LocalNetworkGateways_CreateOrUpdate",
+  "VirtualNetworkGateways_UpdateTags",
+  "VirtualNetworkGateways_CreateOrUpdate",
+  "VirtualNetworkGateways_Generatevpnclientpackage",
+  "VirtualNetworkGateways_GenerateVpnProfile",
+]);
+
+/** Path parameter names of a template, in order of appearance. */
+export function templatePlaceholders(template: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(/\{(\w+)\}/g)) {
+    const name = match[1];
+    if (name !== undefined && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 /**
@@ -453,6 +582,9 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenProvider: TokenProvider | undefined = undefined;
+  private tokenInFlight: Promise<string> | null = null;
+  private cachedToken: string | undefined = undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -463,6 +595,24 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Install an async bearer-token source. Concurrent requests that need a
+   * token share ONE refresh (single flight), so a burst of calls can never
+   * race several refreshes or leak several tokens.
+   */
+  useTokenProvider(provider: TokenProvider | undefined): this {
+    this.tokenProvider = provider;
+    this.tokenInFlight = null;
+    this.cachedToken = undefined;
+    return this;
+  }
+
+  /** Drop the cached token so the next request refreshes it. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
+    this.tokenInFlight = null;
   }
 
   /** Build a same-origin URL, expanding `{placeholders}` from `params`. */
@@ -476,8 +626,14 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(String(value));
+      const text = String(value);
+      assertSafePathParam(key, text);
+      return encodeURIComponent(text);
     });
+    // A protocol-relative path ("//evil.test/x") would replace the origin.
+    if (path.startsWith("//") || path.startsWith("/\\")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -491,12 +647,39 @@ export class OrchidClient {
       if (used.has(key) || value === undefined || value === "") {
         continue;
       }
+      assertSafeQueryKey(key);
       url.searchParams.set(key, String(value));
     }
     if (!url.searchParams.has("api-version")) {
       url.searchParams.set("api-version", this.apiVersion);
     }
     return url;
+  }
+
+  /**
+   * Dispatch one operation of the table by its operation id. Path parameters
+   * are read from `params`, extra keys become query parameters and a body is
+   * serialized only for the operations that accept one.
+   */
+  async requestOperation(
+    operationId: string,
+    params: Record<string, string | undefined> = {},
+    body?: unknown,
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    const row = ROW_BY_OPERATION.get(operationId);
+    if (row === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const template = row[1];
+    for (const name of templatePlaceholders(template)) {
+      const value = params[name];
+      if (value === undefined || value === "") {
+        throw new Error(`Missing path parameter: ${name}`);
+      }
+    }
+    const payload = BODY_OPERATIONS.has(operationId) ? body : undefined;
+    return this.request(row[0], template, params, payload, options);
   }
 
   /** `GET .../connections` — list every connection of a resource group. */
@@ -725,6 +908,26 @@ export class OrchidClient {
     return this.request("POST", `${GATEWAY}/supportedvpndevices`, params, undefined, options);
   }
 
+  private async bearerToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.authToken;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.tokenInFlight === null) {
+      this.tokenInFlight = this.tokenProvider()
+        .then((token) => {
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.tokenInFlight = null;
+        });
+    }
+    return this.tokenInFlight;
+  }
+
   private async request<T>(
     method: string,
     template: string,
@@ -733,6 +936,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(template, params);
+    const payload = body === undefined ? undefined : serializeBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -743,15 +947,16 @@ export class OrchidClient {
       try {
         const headers = new Headers({ Accept: "application/json" });
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
-        if (this.authToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.authToken)}`);
+        const token = await this.bearerToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -764,6 +969,9 @@ export class OrchidClient {
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
+        }
+        if (response.status === 401) {
+          this.invalidateToken();
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
@@ -796,6 +1004,9 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** Async bearer-token source used by {@link OrchidClient.useTokenProvider}. */
+export type TokenProvider = () => Promise<string>;
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
