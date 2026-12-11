@@ -20,6 +20,13 @@ import {
   type StringVar,
   type TableDef,
 } from "./client";
+import {
+  MAX_ARRAY_LENGTH,
+  MAX_PATH_SEGMENT_LENGTH,
+  MAX_STRING_LENGTH,
+  assertSafeDepth,
+  redactSecrets,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -55,9 +62,24 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-opto22.com-pac-r1.0a-swagger";
 const SERVER_VERSION = "0.0.1";
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
-const ioNameShape = { ioName: z.string().min(1).describe("Name of the I/O point") };
-const tableNameShape = { tableName: z.string().min(1).describe("Name of the table") };
+/**
+ * Bounded identifier schema: rejects empty, oversized and control-character
+ * bearing names before they ever reach a path parameter. The check is a
+ * single character-class scan, so it is linear in the input length.
+ */
+function nameSchema(label: string): z.ZodType<string, z.ZodTypeDef, string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_SEGMENT_LENGTH)
+    .refine((value) => !CONTROL_CHAR_RE.test(value), { message: `Invalid characters in ${label}` })
+    .describe(label);
+}
+
+const ioNameShape = { ioName: nameSchema("Name of the I/O point") };
+const tableNameShape = { tableName: nameSchema("Name of the table") };
 const indexShape = { index: z.number().int().describe("Index of the table element") };
 const startIndexShape = {
   startIndex: z.number().int().optional().describe("Index of first element to access (default 0)"),
@@ -65,30 +87,24 @@ const startIndexShape = {
 const numElementsShape = {
   numElements: z.number().int().optional().describe("Number of elements to read (default: rest of table)"),
 };
-const floatVarNameShape = { floatName: z.string().min(1).describe("Name of the float variable") };
-const int32VarNameShape = { int32Name: z.string().min(1).describe("Name of the integer32 variable") };
-const int64VarNameShape = { int64Name: z.string().min(1).describe("Name of the integer64 variable") };
-const stringVarNameShape = { stringName: z.string().min(1).describe("Name of the string variable") };
-const downTimerNameShape = { downTimerName: z.string().min(1).describe("Name of the down timer") };
-const upTimerNameShape = { upTimerName: z.string().min(1).describe("Name of the up timer") };
+const floatVarNameShape = { floatName: nameSchema("Name of the float variable") };
+const int32VarNameShape = { int32Name: nameSchema("Name of the integer32 variable") };
+const int64VarNameShape = { int64Name: nameSchema("Name of the integer64 variable") };
+const stringVarNameShape = { stringName: nameSchema("Name of the string variable") };
+const downTimerNameShape = { downTimerName: nameSchema("Name of the down timer") };
+const upTimerNameShape = { upTimerName: nameSchema("Name of the up timer") };
 
-const floatValueBody = z.object({ value: z.number().describe("Float value") }).strict();
-const digitalStateBody = z
-  .object({ value: z.boolean().describe("Digital point state (true = on, false = off)") })
-  .strict();
-const int32ValueBody = z.object({ value: z.number().int().describe("Integer32 value") }).strict();
-const int64ValueBody = z.object({ value: z.number().int().describe("Integer64 value") }).strict();
-const int64StringValueBody = z
-  .object({ value: z.string().describe("Integer64 value as a decimal string, e.g. 34359738367") })
-  .strict();
-const stringValueBody = z
-  .object({ value: z.string().max(1024).describe("String value, truncated to the configured width") })
-  .strict();
-const floatTableBody = z.array(z.number().describe("Float element value")).min(1);
-const int32TableBody = z.array(z.number().int().describe("Integer32 element value")).min(1);
-const int64TableBody = z.array(z.number().int().describe("Integer64 element value")).min(1);
-const int64StringTableBody = z.array(z.string().describe("Integer64 element value as a decimal string")).min(1);
-const stringTableBody = z.array(z.string().max(1024).describe("String element value")).min(1);
+const floatTableBody = z.array(z.number().describe("Float element value")).min(1).max(MAX_ARRAY_LENGTH);
+const int32TableBody = z.array(z.number().int().describe("Integer32 element value")).min(1).max(MAX_ARRAY_LENGTH);
+const int64TableBody = z.array(z.number().int().describe("Integer64 element value")).min(1).max(MAX_ARRAY_LENGTH);
+const int64StringTableBody = z
+  .array(z.string().max(MAX_STRING_LENGTH).describe("Integer64 element value as a decimal string"))
+  .min(1)
+  .max(MAX_ARRAY_LENGTH);
+const stringTableBody = z
+  .array(z.string().max(MAX_STRING_LENGTH).describe("String element value"))
+  .min(1)
+  .max(MAX_ARRAY_LENGTH);
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
@@ -96,7 +112,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -104,11 +121,21 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Validate `input` against a strict schema after rejecting hostile shapes
+ * (excessive nesting / node counts). Zod schemas here are non-recursive, so
+ * validation stays linear in the payload size.
+ */
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeDepth(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -126,7 +153,6 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   const ioNameSchema = z.object(ioNameShape).strict();
   const tableNameSchema = z.object(tableNameShape).strict();
   const tableRangeSchema = z.object({ ...tableNameShape, ...startIndexShape, ...numElementsShape }).strict();
-  const tableWriteRangeSchema = z.object({ ...tableNameShape, ...startIndexShape }).strict();
   const tableElementSchema = z.object({ ...tableNameShape, ...indexShape }).strict();
 
   return [
@@ -524,7 +550,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         .object({
           ...tableNameShape,
           ...indexShape,
-          value: z.string().describe("Element value as decimal string"),
+          value: z.string().max(MAX_STRING_LENGTH).describe("Element value as decimal string"),
         })
         .strict(),
       handler: (input) =>
@@ -593,7 +619,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/device/strategy/tables/strings/{tableName}/{index}",
       operationId: "writeStringTableElement",
       inputSchema: z
-        .object({ ...tableNameShape, ...indexShape, value: z.string().max(1024).describe("Element value") })
+        .object({
+          ...tableNameShape,
+          ...indexShape,
+          value: z.string().max(MAX_STRING_LENGTH).describe("Element value"),
+        })
         .strict(),
       handler: (input) =>
         run(
@@ -764,7 +794,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/device/strategy/vars/int64s/{int64Name}/_string",
       operationId: "writeInt64VarAsString",
       inputSchema: z
-        .object({ ...int64VarNameShape, value: z.string().describe("Value as decimal string") })
+        .object({
+          ...int64VarNameShape,
+          value: z.string().max(MAX_STRING_LENGTH).describe("Value as decimal string"),
+        })
         .strict(),
       handler: (input) =>
         run(
@@ -802,7 +835,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/device/strategy/vars/strings/{stringName}",
       operationId: "writeStringVar",
       inputSchema: z
-        .object({ ...stringVarNameShape, value: z.string().max(1024).describe("String to write") })
+        .object({ ...stringVarNameShape, value: z.string().max(MAX_STRING_LENGTH).describe("String to write") })
         .strict(),
       handler: (input) =>
         run(
