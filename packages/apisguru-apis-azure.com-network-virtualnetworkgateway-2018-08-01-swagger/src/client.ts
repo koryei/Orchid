@@ -1,14 +1,10 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Virtual Network Gateway API
- * (`apisguru-apis-azure.com-network-virtualnetworkgateway-2018-08-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Virtual Network Gateway API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every outbound request is validated against SSRF, path traversal, header
- * injection, prototype pollution and payload amplification before it is sent.
- *
- * A single operation table drives both the exported `SDK_ENDPOINTS` manifest
- * and the runtime method dispatch; the typed method signatures are declared on
- * the merged client interface and erased at build time.
+ * Uses only Web Standards (`fetch`, `URL`, `Headers`, `AbortController`) and is
+ * hardened against SSRF, path traversal, header injection, prototype pollution
+ * and payload amplification. One compact operation table drives both the
+ * exported `SDK_ENDPOINTS` manifest and the runtime method dispatch.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -23,53 +19,45 @@ const C = `${N}/connections/{virtualNetworkGatewayConnectionName}`;
 const L = `${N}/localNetworkGateways/{localNetworkGatewayName}`;
 const G = `${N}/virtualNetworkGateways/{virtualNetworkGatewayName}`;
 
-/**
- * One row per OpenAPI operation:
- * `[method name, HTTP method, path, operationId, extra argument]`.
- *
- * The path template declares its own parameters in order (subscription,
- * resource group, then an optional resource name). The extra argument is
- * `body` for a request payload, or a query parameter name with a trailing `?`
- * when that parameter is optional.
- */
-type Op = readonly [string, string, string, string, string?];
+/** `[method name, HTTP method, path template, body | query parameter]`. */
+type Op = readonly [string, string, string, string?];
 
 const OPS: readonly Op[] = [
-  ["listConnections", "GET", `${N}/connections`, "VirtualNetworkGatewayConnections_List"],
-  ["deleteConnection", "DELETE", C, "VirtualNetworkGatewayConnections_Delete"],
-  ["getConnection", "GET", C, "VirtualNetworkGatewayConnections_Get"],
-  ["updateConnectionTags", "PATCH", C, "VirtualNetworkGatewayConnections_UpdateTags", "body"],
-  ["createOrUpdateConnection", "PUT", C, "VirtualNetworkGatewayConnections_CreateOrUpdate", "body"],
-  ["getConnectionSharedKey", "GET", `${C}/sharedkey`, "VirtualNetworkGatewayConnections_GetSharedKey"],
-  ["setConnectionSharedKey", "PUT", `${C}/sharedkey`, "VirtualNetworkGatewayConnections_SetSharedKey", "body"],
-  ["resetConnectionSharedKey", "POST", `${C}/sharedkey/reset`, "VirtualNetworkGatewayConnections_ResetSharedKey", "body"],
-  ["vpnDeviceConfigurationScript", "POST", `${C}/vpndeviceconfigurationscript`, "VirtualNetworkGateways_VpnDeviceConfigurationScript", "body"],
-  ["listLocalNetworkGateways", "GET", `${N}/localNetworkGateways`, "LocalNetworkGateways_List"],
-  ["deleteLocalNetworkGateway", "DELETE", L, "LocalNetworkGateways_Delete"],
-  ["getLocalNetworkGateway", "GET", L, "LocalNetworkGateways_Get"],
-  ["updateLocalNetworkGatewayTags", "PATCH", L, "LocalNetworkGateways_UpdateTags", "body"],
-  ["createOrUpdateLocalNetworkGateway", "PUT", L, "LocalNetworkGateways_CreateOrUpdate", "body"],
-  ["listVirtualNetworkGateways", "GET", `${N}/virtualNetworkGateways`, "VirtualNetworkGateways_List"],
-  ["deleteVirtualNetworkGateway", "DELETE", G, "VirtualNetworkGateways_Delete"],
-  ["getVirtualNetworkGateway", "GET", G, "VirtualNetworkGateways_Get"],
-  ["updateVirtualNetworkGatewayTags", "PATCH", G, "VirtualNetworkGateways_UpdateTags", "body"],
-  ["createOrUpdateVirtualNetworkGateway", "PUT", G, "VirtualNetworkGateways_CreateOrUpdate", "body"],
-  ["listGatewayConnections", "GET", `${G}/connections`, "VirtualNetworkGateways_ListConnections"],
-  ["generateVpnClientPackage", "POST", `${G}/generatevpnclientpackage`, "VirtualNetworkGateways_Generatevpnclientpackage", "body"],
-  ["generateVpnProfile", "POST", `${G}/generatevpnprofile`, "VirtualNetworkGateways_GenerateVpnProfile", "body"],
-  ["getAdvertisedRoutes", "POST", `${G}/getAdvertisedRoutes`, "VirtualNetworkGateways_GetAdvertisedRoutes", "peer"],
-  ["getBgpPeerStatus", "POST", `${G}/getBgpPeerStatus`, "VirtualNetworkGateways_GetBgpPeerStatus", "peer?"],
-  ["getLearnedRoutes", "POST", `${G}/getLearnedRoutes`, "VirtualNetworkGateways_GetLearnedRoutes"],
-  ["getVpnClientIpsecParameters", "POST", `${G}/getvpnclientipsecparameters`, "VirtualNetworkGateways_GetVpnclientIpsecParameters"],
-  ["getVpnProfilePackageUrl", "POST", `${G}/getvpnprofilepackageurl`, "VirtualNetworkGateways_GetVpnProfilePackageUrl"],
-  ["resetVirtualNetworkGateway", "POST", `${G}/reset`, "VirtualNetworkGateways_Reset", "gatewayVip?"],
-  ["resetVpnClientSharedKey", "POST", `${G}/resetvpnclientsharedkey`, "VirtualNetworkGateways_ResetVpnClientSharedKey"],
-  ["setVpnClientIpsecParameters", "POST", `${G}/setvpnclientipsecparameters`, "VirtualNetworkGateways_SetVpnclientIpsecParameters", "body"],
-  ["listSupportedVpnDevices", "POST", `${G}/supportedvpndevices`, "VirtualNetworkGateways_SupportedVpnDevices"],
+  ["listConnections", "GET", `${N}/connections`],
+  ["deleteConnection", "DELETE", C],
+  ["getConnection", "GET", C],
+  ["updateConnectionTags", "PATCH", C, "body"],
+  ["createOrUpdateConnection", "PUT", C, "body"],
+  ["getConnectionSharedKey", "GET", `${C}/sharedkey`],
+  ["setConnectionSharedKey", "PUT", `${C}/sharedkey`, "body"],
+  ["resetConnectionSharedKey", "POST", `${C}/sharedkey/reset`, "body"],
+  ["vpnDeviceConfigurationScript", "POST", `${C}/vpndeviceconfigurationscript`, "body"],
+  ["listLocalNetworkGateways", "GET", `${N}/localNetworkGateways`],
+  ["deleteLocalNetworkGateway", "DELETE", L],
+  ["getLocalNetworkGateway", "GET", L],
+  ["updateLocalNetworkGatewayTags", "PATCH", L, "body"],
+  ["createOrUpdateLocalNetworkGateway", "PUT", L, "body"],
+  ["listVirtualNetworkGateways", "GET", `${N}/virtualNetworkGateways`],
+  ["deleteVirtualNetworkGateway", "DELETE", G],
+  ["getVirtualNetworkGateway", "GET", G],
+  ["updateVirtualNetworkGatewayTags", "PATCH", G, "body"],
+  ["createOrUpdateVirtualNetworkGateway", "PUT", G, "body"],
+  ["listGatewayConnections", "GET", `${G}/connections`],
+  ["generateVpnClientPackage", "POST", `${G}/generatevpnclientpackage`, "body"],
+  ["generateVpnProfile", "POST", `${G}/generatevpnprofile`, "body"],
+  ["getAdvertisedRoutes", "POST", `${G}/getAdvertisedRoutes`, "peer"],
+  ["getBgpPeerStatus", "POST", `${G}/getBgpPeerStatus`, "peer?"],
+  ["getLearnedRoutes", "POST", `${G}/getLearnedRoutes`],
+  ["getVpnClientIpsecParameters", "POST", `${G}/getvpnclientipsecparameters`],
+  ["getVpnProfilePackageUrl", "POST", `${G}/getvpnprofilepackageurl`],
+  ["resetVirtualNetworkGateway", "POST", `${G}/reset`, "gatewayVip?"],
+  ["resetVpnClientSharedKey", "POST", `${G}/resetvpnclientsharedkey`],
+  ["setVpnClientIpsecParameters", "POST", `${G}/setvpnclientipsecparameters`, "body"],
+  ["listSupportedVpnDevices", "POST", `${G}/supportedvpndevices`],
 ];
 
 /** 100% of the operations defined in the virtualNetworkGateway OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([, method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([operationId, method, path]) => ({
   method,
   path,
   operationId,
@@ -221,19 +209,13 @@ export interface VirtualNetworkGatewayIPConfiguration extends AzureResource {
 /** VPN client root certificate. */
 export interface VpnClientRootCertificate extends AzureResource {
   readonly etag?: string;
-  readonly properties?: {
-    readonly provisioningState?: string;
-    readonly publicCertData?: string;
-  };
+  readonly properties?: { readonly provisioningState?: string; readonly publicCertData?: string };
 }
 
 /** VPN client revoked certificate. */
 export interface VpnClientRevokedCertificate extends AzureResource {
   readonly etag?: string;
-  readonly properties?: {
-    readonly provisioningState?: string;
-    readonly thumbprint?: string;
-  };
+  readonly properties?: { readonly provisioningState?: string; readonly thumbprint?: string };
 }
 
 /** VPN client configuration of a virtual network gateway. */
@@ -354,10 +336,7 @@ export interface ClientOptions {
   baseUrl?: string;
   /** `api-version` query value, defaults to `2018-08-01`. */
   apiVersion?: string;
-  /**
-   * OAuth2 bearer token, or a provider invoked at most once per concurrent
-   * refresh (single-flight) and sent as `Authorization: Bearer <token>`.
-   */
+  /** OAuth2 bearer token, or a single-flight provider invoked on refresh. */
   token?: string | TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
@@ -397,32 +376,17 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-08-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
-/** Longest accepted single path or query parameter value. */
-const MAX_PARAM_LENGTH = 2048;
-/** Deepest accepted request body nesting. */
-const MAX_PAYLOAD_DEPTH = 32;
-/** Largest accepted serialized request body, in bytes. */
-const MAX_PAYLOAD_BYTES = 262_144;
-/** Longest accepted header value. */
-const MAX_HEADER_LENGTH = 8_192;
-/** Keys that would let attacker-controlled input reach an object prototype. */
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-/** RFC 7230 token characters allowed in a header name. */
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** C0 controls (including CR/LF) and DEL, which enable header and path injection. */
-const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
-/** Path separators, which would escape a single path parameter. */
-const SEPARATOR_PATTERN = /[/\\]/;
-
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
+const BASE = "https://management.azure.com";
+const API_VERSION = "2018-08-01";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_PARAM = 2048;
+const MAX_DEPTH = 32;
+const MAX_BODY = 262_144;
+const MAX_HEADER = 8_192;
+const FORBIDDEN: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const SEPARATOR = /[/\\]/;
 
 interface SendOptions {
   readonly query?: Readonly<Record<string, QueryValue>>;
@@ -431,30 +395,30 @@ interface SendOptions {
 }
 
 function assertSafeKey(key: string): void {
-  if (FORBIDDEN_KEYS.has(key)) {
+  if (FORBIDDEN.has(key)) {
     throw new Error(`Prototype pollution key rejected: ${key}`);
   }
 }
 
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
+function headerName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
     throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
   return name;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (CONTROL_CHARACTER_PATTERN.test(value)) {
+function headerValue(value: string): string {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (value.length > MAX_HEADER_LENGTH) {
+  if (value.length > MAX_HEADER) {
     throw new Error("Header value too long");
   }
   return value;
 }
 
 /** Percent-decode at most three times so double/triple encoding cannot hide a separator. */
-function fullyDecode(value: string): string {
+function decodeDeep(value: string): string {
   let current = value;
   for (let pass = 0; pass < 3; pass += 1) {
     let decoded: string;
@@ -471,39 +435,25 @@ function fullyDecode(value: string): string {
   return current;
 }
 
-function assertSafePathSegment(key: string, value: string): void {
-  if (value.length > MAX_PARAM_LENGTH) {
+function assertPathSegment(key: string, value: string): void {
+  if (value.length > MAX_PARAM) {
     throw new Error(`Path parameter too long: ${key}`);
   }
-  const decoded = fullyDecode(value);
-  for (const candidate of [value, decoded]) {
+  for (const candidate of [value, decodeDeep(value)]) {
     if (candidate === "." || candidate.includes("..")) {
       throw new Error("Path traversal segment rejected");
     }
-    if (SEPARATOR_PATTERN.test(candidate)) {
+    if (SEPARATOR.test(candidate)) {
       throw new Error(`Path separator rejected in parameter: ${key}`);
     }
-    if (CONTROL_CHARACTER_PATTERN.test(candidate)) {
+    if (CONTROL.test(candidate)) {
       throw new Error(`Control character rejected in parameter: ${key}`);
     }
   }
 }
 
-function assertSafeQueryEntry(key: string, value: string): void {
-  assertSafeKey(key);
-  if (CONTROL_CHARACTER_PATTERN.test(key)) {
-    throw new Error("Control character rejected in query key");
-  }
-  if (value.length > MAX_PARAM_LENGTH) {
-    throw new Error(`Query parameter too long: ${key}`);
-  }
-  if (CONTROL_CHARACTER_PATTERN.test(value)) {
-    throw new Error(`Control character rejected in query parameter: ${key}`);
-  }
-}
-
 function sanitizePayload(value: unknown, depth: number): unknown {
-  if (depth > MAX_PAYLOAD_DEPTH) {
+  if (depth > MAX_DEPTH) {
     throw new Error("Request payload nesting too deep");
   }
   if (value === null || typeof value !== "object") {
@@ -559,7 +509,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class VirtualNetworkGatewayClient {
   static {
-    for (const [name, method, path, , arg] of OPS) {
+    for (const [name, method, path, arg] of OPS) {
       const slots = path.split("{").length - 1;
       const query = arg === undefined || arg === "body" ? undefined : arg.replace("?", "");
       const isBody = arg === "body";
@@ -573,11 +523,11 @@ export class VirtualNetworkGatewayClient {
           if (!value) {
             throw new Error(`Missing path parameter: ${key}`);
           }
-          assertSafePathSegment(key, value);
+          assertPathSegment(key, value);
           return encodeURIComponent(value);
         });
         const options = (args[arg === undefined ? slots : slots + 1] ?? {}) as RequestOptions;
-        return this.run(method, filled, {
+        return this.send(method, filled, {
           ...(isBody ? { body: args[slots] } : query ? { query: { [query]: args[slots] as QueryValue } } : {}),
           signal: options.signal,
         });
@@ -587,27 +537,27 @@ export class VirtualNetworkGatewayClient {
 
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly tokenSource: string | TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private cachedToken: string | undefined;
-  private inflightToken: Promise<string> | undefined;
+  private readonly src: string | TokenProvider | undefined;
+  private readonly hdr: Readonly<Record<string, string>>;
+  private readonly tmo: number;
+  private readonly retries: number;
+  private readonly delay: number;
+  private readonly ff: FetchLike;
+  private cached: string | undefined;
+  private inflight: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.tokenSource = options.token;
-    this.headers = { ...(options.headers ?? {}) };
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    for (const [key, value] of Object.entries(this.headers)) {
-      sanitizeHeaderName(key);
-      sanitizeHeaderValue(value);
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.src = options.token;
+    this.hdr = { ...(options.headers ?? {}) };
+    this.tmo = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.ff = options.fetch ?? globalThis.fetch;
+    for (const [key, value] of Object.entries(this.hdr)) {
+      headerName(key);
+      headerValue(value);
     }
   }
 
@@ -617,147 +567,134 @@ export class VirtualNetworkGatewayClient {
    * issue duplicate refreshes or expose a half-written token.
    */
   async resolveToken(): Promise<string | undefined> {
-    const source = this.tokenSource;
+    const source = this.src;
     if (source === undefined) {
       return undefined;
     }
     if (typeof source === "string") {
       return source;
     }
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
+    if (this.cached !== undefined) {
+      return this.cached;
     }
-    if (this.inflightToken === undefined) {
-      this.inflightToken = Promise.resolve()
+    if (this.inflight === undefined) {
+      this.inflight = Promise.resolve()
         .then(() => source())
         .then((token) => {
-          this.cachedToken = token;
+          this.cached = token;
           return token;
         })
         .finally(() => {
-          this.inflightToken = undefined;
+          this.inflight = undefined;
         });
     }
-    return this.inflightToken;
+    return this.inflight;
   }
 
   /** Drop the cached token so the next call performs a fresh refresh. */
   invalidateToken(): void {
-    this.cachedToken = undefined;
+    this.cached = undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const parsedBase = new URL(base);
-    if (parsedBase.username.length > 0 || parsedBase.password.length > 0) {
+    const origin = new URL(base);
+    if (origin.username.length > 0 || origin.password.length > 0) {
       throw new Error("Credentials in base URL rejected");
     }
     const relative = path.startsWith("/") ? path : `/${path}`;
-    if (CONTROL_CHARACTER_PATTERN.test(relative)) {
+    if (CONTROL.test(relative)) {
       throw new Error("Control character rejected in request path");
     }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== parsedBase.origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (url.username.length > 0 || url.password.length > 0) {
       throw new Error("Credentials in request URL rejected");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        const text = String(value);
-        assertSafeQueryEntry(key, text);
-        url.searchParams.set(key, text);
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      assertSafeKey(key);
+      if (CONTROL.test(key)) {
+        throw new Error("Control character rejected in query key");
+      }
+      if (text.length > MAX_PARAM) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      if (CONTROL.test(text)) {
+        throw new Error(`Control character rejected in query parameter: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
 
   /** Execute one operation and wrap the raw response in an {@link ApiResult}. */
-  private async run(method: string, path: string, send: SendOptions): Promise<ApiResult<unknown>> {
-    const raw = await this.sendRaw(method, path, send);
-    const location = raw.headers.get("Location");
-    const retryAfter = raw.headers.get("Retry-After");
-    return {
-      status: raw.status,
-      data: raw.data,
-      ...(location === null ? {} : { location }),
-      ...(retryAfter === null ? {} : { retryAfter }),
-    };
-  }
-
-  private secrets(token: string | undefined): readonly string[] {
-    const values: string[] = [];
-    if (token !== undefined) {
-      values.push(token);
-    }
-    for (const [key, value] of Object.entries(this.headers)) {
-      if (/authorization|key|secret|token/i.test(key)) {
-        values.push(value);
-      }
-    }
-    return values;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
+  private async send(method: string, path: string, options: SendOptions): Promise<ApiResult<unknown>> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    let bodyText: string | undefined;
+    let body: string | undefined;
     if (options.body !== undefined) {
-      const sanitized = sanitizePayload(options.body, 0);
-      bodyText = JSON.stringify(sanitized);
-      if (bodyText === undefined) {
+      body = JSON.stringify(sanitizePayload(options.body, 0));
+      if (body === undefined) {
         throw new Error("Request payload is not serializable");
       }
-      if (bodyText.length > MAX_PAYLOAD_BYTES) {
+      if (body.length > MAX_BODY) {
         throw new Error("Request payload too large");
       }
     }
     const token = await this.resolveToken();
-    const secrets = this.secrets(token);
-    let lastError: unknown = null;
+    const secrets: string[] = token === undefined ? [] : [token];
+    for (const [key, value] of Object.entries(this.hdr)) {
+      if (/authorization|key|secret|token/i.test(key)) {
+        secrets.push(value);
+      }
+    }
     let refreshed = token === undefined;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.tmo);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.hdr)) {
+          headers.set(headerName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const activeToken = await this.resolveToken();
-        if (activeToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(activeToken)}`);
+        const active = await this.resolveToken();
+        if (active !== undefined) {
+          headers.set("Authorization", `Bearer ${headerValue(active)}`);
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.ff(url, { method, headers, body, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          const location = response.headers.get("Location");
+          const retryAfter = response.headers.get("Retry-After");
+          return {
+            status: response.status,
+            data: parsed,
+            ...(location === null ? {} : { location }),
+            ...(retryAfter === null ? {} : { retryAfter }),
+          };
         }
-        if (response.status === 401 && !refreshed && attempt < this.maxRetries) {
+        if (response.status === 401 && !refreshed && attempt < this.retries) {
           refreshed = true;
           this.invalidateToken();
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -770,23 +707,16 @@ export class VirtualNetworkGatewayClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.delay * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
-        throw new Error(redact(message, secrets));
+        throw new Error(redact(error instanceof Error ? error.message : "Request failed", secrets));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(redact(`Request failed: ${method} ${path}`, secrets));
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -794,76 +724,42 @@ export class VirtualNetworkGatewayClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1_000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delay * (attempt + 1);
   }
 }
 
-/**
- * Typed surface of {@link VirtualNetworkGatewayClient}: one method per
- * OpenAPI operation, dispatched by the operation table at runtime.
- */
+/** Typed surface of {@link VirtualNetworkGatewayClient}: one method per OpenAPI operation. */
 export interface VirtualNetworkGatewayClient {
-  /** `GET` list of connections in a resource group. */
   listConnections(s: string, r: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayConnectionListResult>>;
-  /** `DELETE` a virtual network gateway connection. */
   deleteConnection(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<void>>;
-  /** `GET` a virtual network gateway connection. */
   getConnection(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayConnection>>;
-  /** `PATCH` the tags of a virtual network gateway connection. */
   updateConnectionTags(s: string, r: string, n: string, body: TagsObject, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayConnection>>;
-  /** `PUT` (create or update) a virtual network gateway connection. */
   createOrUpdateConnection(s: string, r: string, n: string, body: VirtualNetworkGatewayConnection, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayConnection>>;
-  /** `GET` the shared key of a connection. */
   getConnectionSharedKey(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<ConnectionSharedKey>>;
-  /** `PUT` the shared key of a connection. */
   setConnectionSharedKey(s: string, r: string, n: string, body: ConnectionSharedKey, o?: RequestOptions): Promise<ApiResult<ConnectionSharedKey>>;
-  /** `POST` reset the shared key of a connection. */
   resetConnectionSharedKey(s: string, r: string, n: string, body: ConnectionResetSharedKey, o?: RequestOptions): Promise<ApiResult<ConnectionResetSharedKey>>;
-  /** `POST` the VPN device configuration script for a connection. */
   vpnDeviceConfigurationScript(s: string, r: string, n: string, body: VpnDeviceScriptParameters, o?: RequestOptions): Promise<ApiResult<string>>;
-  /** `GET` all local network gateways in a resource group. */
   listLocalNetworkGateways(s: string, r: string, o?: RequestOptions): Promise<ApiResult<LocalNetworkGatewayListResult>>;
-  /** `DELETE` a local network gateway. */
   deleteLocalNetworkGateway(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<void>>;
-  /** `GET` a local network gateway. */
   getLocalNetworkGateway(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<LocalNetworkGateway>>;
-  /** `PATCH` the tags of a local network gateway. */
   updateLocalNetworkGatewayTags(s: string, r: string, n: string, body: TagsObject, o?: RequestOptions): Promise<ApiResult<LocalNetworkGateway>>;
-  /** `PUT` (create or update) a local network gateway. */
   createOrUpdateLocalNetworkGateway(s: string, r: string, n: string, body: LocalNetworkGateway, o?: RequestOptions): Promise<ApiResult<LocalNetworkGateway>>;
-  /** `GET` all virtual network gateways in a resource group. */
   listVirtualNetworkGateways(s: string, r: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayListResult>>;
-  /** `DELETE` a virtual network gateway. */
   deleteVirtualNetworkGateway(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<void>>;
-  /** `GET` a virtual network gateway. */
   getVirtualNetworkGateway(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGateway>>;
-  /** `PATCH` the tags of a virtual network gateway. */
   updateVirtualNetworkGatewayTags(s: string, r: string, n: string, body: TagsObject, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGateway>>;
-  /** `PUT` (create or update) a virtual network gateway. */
   createOrUpdateVirtualNetworkGateway(s: string, r: string, n: string, body: VirtualNetworkGateway, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGateway>>;
-  /** `GET` all connections of a virtual network gateway. */
   listGatewayConnections(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGatewayListConnectionsResult>>;
-  /** `POST` generate a VPN client package. */
   generateVpnClientPackage(s: string, r: string, n: string, body: VpnClientParameters, o?: RequestOptions): Promise<ApiResult<string>>;
-  /** `POST` generate a VPN profile. */
   generateVpnProfile(s: string, r: string, n: string, body: VpnClientParameters, o?: RequestOptions): Promise<ApiResult<string>>;
-  /** `POST` the routes the gateway advertises to a peer. */
   getAdvertisedRoutes(s: string, r: string, n: string, peer: string, o?: RequestOptions): Promise<ApiResult<GatewayRouteListResult>>;
-  /** `POST` the status of all BGP peers. */
   getBgpPeerStatus(s: string, r: string, n: string, peer?: string, o?: RequestOptions): Promise<ApiResult<BgpPeerStatusListResult>>;
-  /** `POST` the routes the gateway has learned. */
   getLearnedRoutes(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<GatewayRouteListResult>>;
-  /** `POST` the VPN client IPSec parameters currently set on a gateway. */
   getVpnClientIpsecParameters(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<VpnClientIPsecParameters>>;
-  /** `POST` the URL of a pre-generated VPN profile package. */
   getVpnProfilePackageUrl(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<string>>;
-  /** `POST` reset the primary instance of a virtual network gateway. */
   resetVirtualNetworkGateway(s: string, r: string, n: string, gatewayVip?: string, o?: RequestOptions): Promise<ApiResult<VirtualNetworkGateway>>;
-  /** `POST` reset the VPN client shared key of a gateway. */
   resetVpnClientSharedKey(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<void>>;
-  /** `POST` set the VPN client IPSec parameters of a gateway. */
   setVpnClientIpsecParameters(s: string, r: string, n: string, body: VpnClientIPsecParameters, o?: RequestOptions): Promise<ApiResult<VpnClientIPsecParameters>>;
-  /** `POST` the XML representation of the supported VPN devices. */
   listSupportedVpnDevices(s: string, r: string, n: string, o?: RequestOptions): Promise<ApiResult<string>>;
 }
 
