@@ -14,6 +14,7 @@ export const MAX_FILTER_LENGTH = 2_048;
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_DECODE_ROUNDS = 4;
 
 /** Error thrown when hostile input is refused by the SDK or MCP layer. */
 export class ValidationError extends Error {
@@ -29,6 +30,40 @@ function decodeLenient(value: string): string {
   } catch {
     return value;
   }
+}
+
+/**
+ * Decode a value until it stops changing.
+ *
+ * A single decode pass is not enough: `%252e%252e` decodes to `%2e%2e` and a
+ * downstream server that decodes again sees `..`. Every intermediate form is
+ * therefore inspected before the value is accepted.
+ */
+function decodeFully(value: string): string {
+  let current = value;
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round += 1) {
+    const next = decodeLenient(current);
+    if (next === current) {
+      return next;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function hasTraversalSegment(value: string): boolean {
+  let candidate = value;
+  for (let round = 0; round <= MAX_DECODE_ROUNDS; round += 1) {
+    if (candidate.split(/[\\/]/).some((segment) => segment === "." || segment === "..")) {
+      return true;
+    }
+    const next = decodeLenient(candidate);
+    if (next === candidate) {
+      return false;
+    }
+    candidate = next;
+  }
+  return true;
 }
 
 /**
@@ -48,8 +83,8 @@ export function sanitizePathSegment(value: string, label: string): string {
   if (/[\\]/.test(value) || /[?#]/.test(value)) {
     throw new ValidationError(`Invalid character in path parameter: ${label}`);
   }
-  const decoded = decodeLenient(value);
-  if (decoded.split(/[\\/]/).some((segment) => segment === "." || segment === "..")) {
+  const decoded = decodeFully(value);
+  if (hasTraversalSegment(value)) {
     throw new ValidationError(`Path traversal blocked in parameter: ${label}`);
   }
   if (decoded.includes("\u0000") || /[\r\n]/.test(decoded)) {
