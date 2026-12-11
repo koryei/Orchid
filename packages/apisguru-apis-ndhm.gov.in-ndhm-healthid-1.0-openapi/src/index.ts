@@ -1,35 +1,21 @@
-export {
-  ApiError,
-  HealthIdClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type CallOptions,
-  type ClientOptions,
-  type EndpointSpec,
-  type FetchLike,
-  type QueryValue,
-  type JsonObject,
-  type TxnResponse,
-  type JwtRequest,
-  type JwtResponse,
-  type MobileVerificationToken,
-  type RetrieveHealthIdPayloadResponse,
-  type DistrictDTO,
-  type StatesDTO,
-  type TagRequest,
-  type UserDTO,
-  type CreateAccountJwtResponse,
-  type SearchResponseSingle,
-  type HidBenefitLinkedResponsePayload,
-} from "./client";
+export { ApiError, HealthIdClient, SDK_ENDPOINTS, createClient } from "./client";
+
+export type * from "./types";
+
+export { ROUTES, type ArgKind, type Route } from "./endpoints";
 
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  buildTool,
   createMcpServer,
   createMcpTools,
+  schemaFor,
+  snakeCase,
+  toolName,
   type McpServer,
   type McpTextContent,
   type McpTool,
   type McpToolResult,
+  type ToolInput,
 } from "./mcp";
