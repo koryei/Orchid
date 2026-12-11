@@ -6,6 +6,12 @@
  * parameters, retries, timeouts, abort signals) lives in `@factory/core`;
  * this module declares only the service origin, the operation table and the
  * `SDK_ENDPOINTS` manifest covering 100% of the OpenAPI operations.
+ *
+ * Hostile input is handled before anything reaches the wire: the region and
+ * base URL are validated, paths are checked for control characters, request
+ * headers are checked for CRLF smuggling, payloads are depth- and size-bounded
+ * and stripped of prototype-polluting keys, and error messages are scrubbed of
+ * credential-looking text.
  */
 import {
   AwsJsonClient,
@@ -18,6 +24,16 @@ import {
   type AwsRequestOptions,
 } from "@factory/core";
 import { methodName } from "./naming";
+import {
+  assertBoundedPayload,
+  assertOperationId,
+  assertSafeBaseUrl,
+  assertSafeRegion,
+  assertSafeRequestPath,
+  redactError,
+  sanitizeHeaders,
+  sanitizePayload,
+} from "./hardening";
 
 /** Loose JSON object shape used for free-form payloads. */
 export type JsonObject = AwsJsonObject;
@@ -84,6 +100,8 @@ export const OPERATION_IDS = [
 /** Identifier of one operation. */
 export type OperationId = (typeof OPERATION_IDS)[number];
 
+const OPERATION_ID_SET: ReadonlySet<string> = new Set<string>(OPERATION_IDS);
+
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
@@ -99,15 +117,49 @@ export interface Route53ResolverClientConfig extends AwsClientConfig {
 /** Shared transport configured for Route 53 Resolver. */
 class ResolverClientBase extends AwsJsonClient<ResponseJson> {
   constructor(config: Route53ResolverClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    super(config, {
-      baseUrl: `https://route53resolver.${region}.amazonaws.com`,
-      target: SERVICE_TARGET_PREFIX,
-      headers: { "Content-Type": "application/x-amz-json-1.1" },
-    });
+    const region = assertSafeRegion(config.region ?? DEFAULT_REGION);
+    const baseUrl = assertSafeBaseUrl(
+      config.baseUrl ?? `https://route53resolver.${region}.amazonaws.com`
+    );
+    super(
+      { ...config, baseUrl, headers: sanitizeHeaders(config.headers) },
+      {
+        baseUrl,
+        target: SERVICE_TARGET_PREFIX,
+        headers: { "Content-Type": "application/x-amz-json-1.1" },
+      }
+    );
   }
 
-  protected createError(
+  /** Resolves an endpoint path, refusing control characters and escapes. */
+  override buildUrl(path: string): string {
+    return super.buildUrl(assertSafeRequestPath(path));
+  }
+
+  /** Sends one validated operation, redacting credentials from failures. */
+  override async request(
+    operationId: string,
+    body?: AwsJsonObject,
+    options?: AwsRequestOptions
+  ): Promise<ResponseJson> {
+    assertOperationId(operationId, OPERATION_ID_SET);
+    let payload: AwsJsonObject | undefined;
+    if (body !== undefined) {
+      assertBoundedPayload(body);
+      payload = sanitizePayload(body);
+    }
+    const safeOptions: AwsRequestOptions = {
+      ...options,
+      headers: sanitizeHeaders(options?.headers),
+    };
+    try {
+      return await super.request(operationId, payload, safeOptions);
+    } catch (error) {
+      throw redactError(error);
+    }
+  }
+
+  protected override createError(
     message: string,
     status: number,
     body: unknown,

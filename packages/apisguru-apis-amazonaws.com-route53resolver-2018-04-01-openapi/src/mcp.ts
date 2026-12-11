@@ -5,6 +5,11 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  * The tool surface is generated from one compact table: each row lists the
  * required request fields, then `|`, then the optional ones.
+ *
+ * Tool input is untrusted: it is sanitised against prototype pollution and
+ * bounded in depth and size before the strict schema runs, string fields
+ * reject CRLF and NUL characters, and every failure message is scrubbed of
+ * credential-looking text.
  */
 import { z } from "zod";
 import {
@@ -15,8 +20,23 @@ import {
   type JsonObject,
 } from "./client";
 import { methodName } from "./naming";
+import {
+  MAX_PAYLOAD_BYTES,
+  MAX_PAYLOAD_DEPTH,
+  assertBoundedPayload,
+  jsonDepth,
+  redactSecrets,
+  sanitizePayload,
+} from "./hardening";
 
-const text = (max = 2048): z.ZodString => z.string().min(1).max(max);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+const text = (max = 2048): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]*$/, "Value contains a forbidden control character");
 const idSchema = text(64);
 const tagSchema = z.object({ Key: text(128), Value: z.string().max(256) });
 const ipSchema = z.object({
@@ -164,7 +184,15 @@ function buildInputSchema(operationId: string): z.ZodTypeAny {
   for (const field of fieldNames(optionalPart)) {
     shape[field] = fieldSchema(field).optional();
   }
-  return z.object(shape).strict();
+  return z.object(shape).strict().superRefine((value, ctx) => {
+    if (jsonDepth(value, MAX_PAYLOAD_DEPTH) > MAX_PAYLOAD_DEPTH) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload nesting is too deep" });
+      return;
+    }
+    if (JSON.stringify(value).length > MAX_PAYLOAD_BYTES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Payload is too large" });
+    }
+  });
 }
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
@@ -192,6 +220,22 @@ export function toolPath(operationId: string): string {
   return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
 }
 
+/**
+ * Validates raw tool input: prototype-polluting keys are stripped, depth and
+ * size are bounded, then the strict per-operation schema runs.
+ *
+ * @throws Error with a credential-free message when the input is refused.
+ */
+export function parseToolInput(inputSchema: z.ZodTypeAny, input: unknown): JsonObject {
+  assertBoundedPayload(input);
+  const parsed = inputSchema.safeParse(sanitizePayload(input));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]?.message ?? "rejected";
+    throw new Error(redactSecrets(`Invalid input: ${CONTROL_CHARS.test(issue) ? "rejected" : issue}`));
+  }
+  return parsed.data as JsonObject;
+}
+
 function defineTool(operationId: string): McpTool {
   const inputSchema = buildInputSchema(operationId);
   const words = operationId.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
@@ -202,7 +246,7 @@ function defineTool(operationId: string): McpTool {
     path: toolPath(operationId),
     inputSchema,
     handler: async (input: unknown, client?: Route53ResolverClient): Promise<unknown> => {
-      const parsed = inputSchema.parse(input) as JsonObject;
+      const parsed = parseToolInput(inputSchema, input);
       const active = client ?? getSharedClient();
       const methods = active as unknown as Record<string, Invoke>;
       const method = methods[methodName(operationId)];
@@ -230,7 +274,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${redactSecrets(name).slice(0, 64)}`);
   }
   return tool.handler(input, client);
 }
