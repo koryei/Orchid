@@ -1,28 +1,6 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type AccountParams,
-  type Application,
-  type ApplicationCreateParameters,
-  type ApplicationPackage,
-  type ApplicationUpdateParameters,
-  type BatchAccount,
-  type BatchAccountCreateParameters,
-  type BatchAccountKeys,
-  type BatchAccountListResult,
-  type BatchAccountUpdateParameters,
-  type BatchLocationQuota,
-  type Certificate,
-  type CheckNameAvailabilityResult,
-  type JsonObject,
-  type JsonValue,
-  type ListApplicationsResult,
-  type ListCertificatesResult,
-  type ListPoolsResult,
-  type OperationListResult,
-  type Pool,
-} from "./client";
+import { ApiError, OrchidClient, type CallParams } from "./client";
+import { ENDPOINTS, type EndpointRow } from "./endpoints";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,145 +37,109 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-batch-batchmanagement-2017-09-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Client API version query parameter, defaults to 2017-09-01");
+/** Parsed tool input: path parameters, list/conditional extras and an optional body. */
+type ToolInput = Record<string, unknown>;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The Azure subscription ID (GUID-formatted string)");
+/** Zod schema per path parameter name used by the OpenAPI document. */
+const PARAM_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  subscriptionId: z.string().min(1).describe("The Azure subscription ID (GUID-formatted string)"),
+  resourceGroupName: z.string().min(1).describe("The resource group that contains the Batch account"),
+  accountName: z.string().min(3).max(24).describe("The Batch account name, unique within its region"),
+  locationName: z.string().min(1).describe("The Azure region, for example japaneast"),
+  applicationId: z.string().min(1).describe("The ID of the application"),
+  version: z.string().min(1).describe("The version of the application package"),
+  certificateName: z.string().min(1).describe("Thumbprint algorithm and thumbprint separated by a dash"),
+  poolName: z.string().min(1).max(64).describe("The pool name, unique within the account"),
+};
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group that contains the Batch account");
+/** Fields accepted by every tool, mapped onto query parameters, headers and body. */
+const BASE_SHAPE: Readonly<Record<string, z.ZodTypeAny>> = {
+  apiVersion: z.string().min(1).optional().describe("API version, defaults to 2017-09-01"),
+  body: z.record(z.string(), z.unknown()).optional().describe("JSON request body"),
+  maxresults: z.number().int().optional().describe("Maximum number of items to return"),
+  select: z.string().optional().describe("Comma separated list of properties to return"),
+  filter: z.string().optional().describe("OData filter expression applied to the collection"),
+  ifMatch: z.string().optional().describe("Entity state (ETag); a star applies unconditionally"),
+  ifNoneMatch: z.string().optional().describe("A star allows creation but prevents updates"),
+};
 
-const accountNameSchema = z
-  .string()
-  .min(3)
-  .max(24)
-  .describe("The name of the Batch account, unique within its region");
-
-const locationNameSchema = z.string().min(1).describe("The Azure region, for example japaneast");
-
-const applicationIdSchema = z.string().min(1).describe("The ID of the application");
-
-const versionSchema = z.string().min(1).describe("The version of the application package");
-
-const certificateNameSchema = z
-  .string()
-  .min(1)
-  .describe("The certificate identifier: thumbprint algorithm and thumbprint separated by a dash");
-
-const poolNameSchema = z.string().min(1).max(64).describe("The pool name, unique within the account");
-
-const maxresultsSchema = z
-  .number()
-  .int()
-  .optional()
-  .describe("The maximum number of items to return in the response");
-
-const selectSchema = z
-  .string()
-  .optional()
-  .describe('Comma separated list of properties to return, e.g. "properties/provisioningState"');
-
-const filterSchema = z
-  .string()
-  .optional()
-  .describe("OData filter expression applied to the collection");
-
-const ifMatchSchema = z
-  .string()
-  .optional()
-  .describe('The entity state (ETag) version; "*" applies the operation unconditionally');
-
-const ifNoneMatchSchema = z
-  .string()
-  .optional()
-  .describe('Set to "*" to allow creation but prevent updating an existing entity');
-
-const jsonObjectSchema = z
-  .record(z.string(), z.unknown())
-  .describe("Arbitrary JSON object payload forwarded as the request body");
-
-const subscriptionParams = { subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema };
-const resourceGroupParams = { ...subscriptionParams, resourceGroupName: resourceGroupNameSchema };
-const accountParams = { ...resourceGroupParams, accountName: accountNameSchema };
-const locationParams = { ...subscriptionParams, locationName: locationNameSchema };
-const applicationParams = { ...accountParams, applicationId: applicationIdSchema };
-const packageParams = { ...applicationParams, version: versionSchema };
-const certificateParams = { ...accountParams, certificateName: certificateNameSchema };
-const poolParams = { ...accountParams, poolName: poolNameSchema };
-const listParams = { maxresults: maxresultsSchema, select: selectSchema, filter: filterSchema };
-
-const operationsListSchema = z.object({ apiVersion: apiVersionSchema }).strict();
-const accountsListSchema = z.object(subscriptionParams).strict();
-const checkNameAvailabilitySchema = z
-  .object({
-    ...locationParams,
-    name: z.string().min(1).describe("The name to check for availability"),
-  })
-  .strict();
-const quotasSchema = z.object(locationParams).strict();
-const resourceGroupAccountsSchema = z.object(resourceGroupParams).strict();
-const accountGetSchema = z.object(accountParams).strict();
-const accountUpdateSchema = z.object({ ...accountParams, body: jsonObjectSchema }).strict();
-const accountCreateSchema = z
-  .object({
-    ...accountParams,
-    location: z.string().min(1).describe("The region in which to create the account"),
-    body: jsonObjectSchema,
-  })
-  .strict();
-const applicationListSchema = z.object({ ...accountParams, ...listParams }).strict();
-const applicationSchema = z.object(applicationParams).strict();
-const applicationUpdateSchema = z.object({ ...applicationParams, body: jsonObjectSchema }).strict();
-const applicationCreateSchema = z.object({ ...applicationParams, body: jsonObjectSchema }).strict();
-const packageSchema = z.object(packageParams).strict();
-const activateSchema = z
-  .object({
-    ...packageParams,
-    format: z.string().min(1).describe("The format of the application package binary file"),
-  })
-  .strict();
-const certificateListSchema = z.object({ ...accountParams, ...listParams }).strict();
-const certificateSchema = z.object(certificateParams).strict();
-const certificateWriteSchema = z
-  .object({
-    ...certificateParams,
-    ifMatch: ifMatchSchema,
-    ifNoneMatch: ifNoneMatchSchema,
-    body: jsonObjectSchema,
-  })
-  .strict();
-const keysSchema = z.object(accountParams).strict();
-const poolListSchema = z.object({ ...accountParams, ...listParams }).strict();
-const poolSchema = z.object(poolParams).strict();
-const poolWriteSchema = z
-  .object({ ...poolParams, ifMatch: ifMatchSchema, ifNoneMatch: ifNoneMatchSchema, body: jsonObjectSchema })
-  .strict();
-const regenerateKeySchema = z
-  .object({
-    ...accountParams,
+/** Extra required fields of the operations whose body is not free-form. */
+const EXTRA_SHAPES: Readonly<Record<string, Readonly<Record<string, z.ZodTypeAny>>>> = {
+  Location_CheckNameAvailability: { name: z.string().min(1).describe("The name to check") },
+  ApplicationPackage_Activate: { format: z.string().min(1).describe("The package binary format") },
+  BatchAccount_Create: { location: z.string().min(1).describe("The region of the new account") },
+  BatchAccount_RegenerateKey: {
     keyName: z.enum(["Primary", "Secondary"]).describe("The type of account key to regenerate"),
-  })
-  .strict();
+  },
+};
 
-interface ScopeFields {
-  readonly subscriptionId: string;
-  readonly resourceGroupName: string;
-  readonly accountName: string;
-  readonly apiVersion?: string;
+/** Builds the strict input schema of one operation from its path template. */
+function buildSchema(operationId: string, template: string): z.ZodType<ToolInput> {
+  const shape: Record<string, z.ZodTypeAny> = { ...BASE_SHAPE };
+  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1] ?? "";
+    const paramSchema = PARAM_SCHEMAS[name];
+    if (paramSchema !== undefined) {
+      shape[name] = paramSchema;
+    }
+  }
+  for (const [key, value] of Object.entries(EXTRA_SHAPES[operationId] ?? {})) {
+    shape[key] = value;
+  }
+  return z.object(shape).strict() as unknown as z.ZodType<ToolInput>;
 }
 
-interface ListFields extends ScopeFields {
-  readonly maxresults?: number;
-  readonly select?: string;
-  readonly filter?: string;
+/** `Pool_ListByBatchAccount` -> `pool_list_by_batch_account`. */
+function toolName(operationId: string): string {
+  return operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/_+/g, "_")
+    .toLowerCase();
+}
+
+function stringField(input: ToolInput, key: string): string | undefined {
+  const value = input[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function recordField(input: ToolInput, key: string): Record<string, unknown> {
+  const value = input[key];
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Path parameters plus the optional query, header and version fields of one call. */
+function toParams(input: ToolInput, template: string): CallParams {
+  const params: Record<string, unknown> = { apiVersion: stringField(input, "apiVersion") };
+  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1] ?? "";
+    params[name] = stringField(input, name);
+  }
+  const maxresults = input.maxresults;
+  params.maxresults = typeof maxresults === "number" ? maxresults : undefined;
+  params.select = stringField(input, "select");
+  params.filter = stringField(input, "filter");
+  params.ifMatch = stringField(input, "ifMatch");
+  params.ifNoneMatch = stringField(input, "ifNoneMatch");
+  return params as CallParams;
+}
+
+/** The request body of an operation, including its required non-free-form fields. */
+function buildBody(operationId: string, input: ToolInput): unknown {
+  if (operationId === "Location_CheckNameAvailability") {
+    return { name: stringField(input, "name"), type: "Microsoft.Batch/batchAccounts" };
+  }
+  if (operationId === "ApplicationPackage_Activate") {
+    return { format: stringField(input, "format") };
+  }
+  if (operationId === "BatchAccount_RegenerateKey") {
+    return { keyName: stringField(input, "keyName") };
+  }
+  if (operationId === "BatchAccount_Create") {
+    return { location: stringField(input, "location"), ...recordField(input, "body") };
+  }
+  return input.body;
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -225,559 +167,43 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
+async function run(
+  schema: z.ZodType<ToolInput>,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: ToolInput) => Promise<unknown>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
 }
 
-function toAccountParams(parsed: ScopeFields): AccountParams {
+/** One MCP tool per endpoint row of the table. */
+function makeTool(client: OrchidClient, row: EndpointRow): McpTool {
+  const [method, path, operationId] = row;
+  const schema = buildSchema(operationId, path);
   return {
-    subscriptionId: parsed.subscriptionId,
-    resourceGroupName: parsed.resourceGroupName,
-    accountName: parsed.accountName,
-    apiVersion: parsed.apiVersion,
+    name: toolName(operationId),
+    description: `${operationId}: ${method} ${path}`,
+    method,
+    path,
+    operationId,
+    inputSchema: schema,
+    handler: (input) =>
+      run(schema, input, (parsed) =>
+        client.request(method, path, toParams(parsed, path), buildBody(operationId, parsed))
+      ),
   };
-}
-
-function toApplicationParams(parsed: ScopeFields & { readonly applicationId: string }) {
-  return { ...toAccountParams(parsed), applicationId: parsed.applicationId };
-}
-
-function toPackageParams(parsed: ScopeFields & { readonly applicationId: string; readonly version: string }) {
-  return { ...toApplicationParams(parsed), version: parsed.version };
-}
-
-function toCertificateParams(parsed: ScopeFields & { readonly certificateName: string }) {
-  return { ...toAccountParams(parsed), certificateName: parsed.certificateName };
-}
-
-function toPoolParams(parsed: ScopeFields & { readonly poolName: string }) {
-  return { ...toAccountParams(parsed), poolName: parsed.poolName };
-}
-
-function toListOptions(parsed: ListFields): { maxresults?: number; select?: string; filter?: string } {
-  return { maxresults: parsed.maxresults, select: parsed.select, filter: parsed.filter };
-}
-
-function asStringRecord(value: unknown): Record<string, string> | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof entry === "string") {
-      out[key] = entry;
-    }
-  }
-  return out;
-}
-
-function asJsonObject(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  return value as JsonObject;
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function asBoolean(value: unknown): boolean | undefined {
-  return typeof value === "boolean" ? value : undefined;
-}
-
-function toAccountBody(body: Record<string, unknown>) {
-  return { tags: asStringRecord(body.tags), properties: asJsonObject(body.properties) };
-}
-
-function toApplicationBody(body: Record<string, unknown>, update: boolean) {
-  if (update) {
-    const parsed: ApplicationUpdateParameters = {
-      allowUpdates: asBoolean(body.allowUpdates),
-      defaultVersion: asString(body.defaultVersion),
-      displayName: asString(body.displayName),
-    };
-    return parsed;
-  }
-  const created: ApplicationCreateParameters = {
-    allowUpdates: asBoolean(body.allowUpdates),
-    displayName: asString(body.displayName),
-  };
-  return created;
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "operations_list",
-      description:
-        "Lists available operations for the Microsoft.Batch provider (GET /providers/Microsoft.Batch/operations).",
-      method: "GET",
-      path: "/providers/Microsoft.Batch/operations",
-      operationId: "Operations_List",
-      inputSchema: operationsListSchema,
-      handler: (input) =>
-        run(operationsListSchema, input, async (parsed): Promise<OperationListResult> =>
-          client.operationsList({ apiVersion: parsed.apiVersion })
-        ),
-    },
-    {
-      name: "batch_account_list",
-      description:
-        "Gets information about the Batch accounts associated with the subscription (GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts",
-      operationId: "BatchAccount_List",
-      inputSchema: accountsListSchema,
-      handler: (input) =>
-        run(accountsListSchema, input, async (parsed): Promise<BatchAccountListResult> =>
-          client.batchAccountList({
-            subscriptionId: parsed.subscriptionId,
-            apiVersion: parsed.apiVersion,
-          })
-        ),
-    },
-    {
-      name: "location_check_name_availability",
-      description:
-        "Checks whether the Batch account name is available in the specified region (POST .../locations/{locationName}/checkNameAvailability).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-      operationId: "Location_CheckNameAvailability",
-      inputSchema: checkNameAvailabilitySchema,
-      handler: (input) =>
-        run(checkNameAvailabilitySchema, input, async (parsed): Promise<CheckNameAvailabilityResult> =>
-          client.locationCheckNameAvailability(
-            {
-              subscriptionId: parsed.subscriptionId,
-              locationName: parsed.locationName,
-              apiVersion: parsed.apiVersion,
-            },
-            { name: parsed.name, type: "Microsoft.Batch/batchAccounts" }
-          )
-        ),
-    },
-    {
-      name: "location_get_quotas",
-      description:
-        "Gets the Batch service quotas for the subscription at the given location (GET .../locations/{locationName}/quotas).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas",
-      operationId: "Location_GetQuotas",
-      inputSchema: quotasSchema,
-      handler: (input) =>
-        run(quotasSchema, input, async (parsed): Promise<BatchLocationQuota> =>
-          client.locationGetQuotas({
-            subscriptionId: parsed.subscriptionId,
-            locationName: parsed.locationName,
-            apiVersion: parsed.apiVersion,
-          })
-        ),
-    },
-    {
-      name: "batch_account_list_by_resource_group",
-      description:
-        "Gets information about the Batch accounts associated with the specified resource group (GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-      operationId: "BatchAccount_ListByResourceGroup",
-      inputSchema: resourceGroupAccountsSchema,
-      handler: (input) =>
-        run(resourceGroupAccountsSchema, input, async (parsed): Promise<BatchAccountListResult> =>
-          client.batchAccountListByResourceGroup({
-            subscriptionId: parsed.subscriptionId,
-            resourceGroupName: parsed.resourceGroupName,
-            apiVersion: parsed.apiVersion,
-          })
-        ),
-    },
-    {
-      name: "batch_account_delete",
-      description: "Deletes the specified Batch account (DELETE .../batchAccounts/{accountName}).",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-      operationId: "BatchAccount_Delete",
-      inputSchema: accountGetSchema,
-      handler: (input) =>
-        run(accountGetSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.batchAccountDelete(toAccountParams(parsed))
-        ),
-    },
-    {
-      name: "batch_account_get",
-      description: "Gets information about the specified Batch account (GET .../batchAccounts/{accountName}).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-      operationId: "BatchAccount_Get",
-      inputSchema: accountGetSchema,
-      handler: (input) =>
-        run(accountGetSchema, input, async (parsed): Promise<BatchAccount> =>
-          client.batchAccountGet(toAccountParams(parsed))
-        ),
-    },
-    {
-      name: "batch_account_update",
-      description: "Updates the properties of an existing Batch account (PATCH .../batchAccounts/{accountName}).",
-      method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-      operationId: "BatchAccount_Update",
-      inputSchema: accountUpdateSchema,
-      handler: (input) =>
-        run(accountUpdateSchema, input, async (parsed): Promise<BatchAccount> => {
-          const body: BatchAccountUpdateParameters = toAccountBody(parsed.body);
-          return client.batchAccountUpdate(toAccountParams(parsed), body);
-        }),
-    },
-    {
-      name: "batch_account_create",
-      description:
-        "Creates a new Batch account with the specified parameters (PUT .../batchAccounts/{accountName}).",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-      operationId: "BatchAccount_Create",
-      inputSchema: accountCreateSchema,
-      handler: (input) =>
-        run(accountCreateSchema, input, async (parsed): Promise<BatchAccount> => {
-          const body: BatchAccountCreateParameters = {
-            location: parsed.location,
-            ...toAccountBody(parsed.body),
-          };
-          return client.batchAccountCreate(toAccountParams(parsed), body);
-        }),
-    },
-    {
-      name: "application_list",
-      description:
-        "Lists all of the applications in the specified account (GET .../batchAccounts/{accountName}/applications).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications",
-      operationId: "Application_List",
-      inputSchema: applicationListSchema,
-      handler: (input) =>
-        run(applicationListSchema, input, async (parsed): Promise<ListApplicationsResult> =>
-          client.applicationList({ ...toAccountParams(parsed), ...toListOptions(parsed) })
-        ),
-    },
-    {
-      name: "application_delete",
-      description: "Deletes an application (DELETE .../applications/{applicationId}).",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}",
-      operationId: "Application_Delete",
-      inputSchema: applicationSchema,
-      handler: (input) =>
-        run(applicationSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.applicationDelete(toApplicationParams(parsed))
-        ),
-    },
-    {
-      name: "application_get",
-      description: "Gets information about the specified application (GET .../applications/{applicationId}).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}",
-      operationId: "Application_Get",
-      inputSchema: applicationSchema,
-      handler: (input) =>
-        run(applicationSchema, input, async (parsed): Promise<Application> =>
-          client.applicationGet(toApplicationParams(parsed))
-        ),
-    },
-    {
-      name: "application_update",
-      description: "Updates settings for the specified application (PATCH .../applications/{applicationId}).",
-      method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}",
-      operationId: "Application_Update",
-      inputSchema: applicationUpdateSchema,
-      handler: (input) =>
-        run(applicationUpdateSchema, input, async (parsed): Promise<JsonValue | undefined> => {
-          const body: ApplicationUpdateParameters = toApplicationBody(parsed.body, true);
-          return client.applicationUpdate(toApplicationParams(parsed), body);
-        }),
-    },
-    {
-      name: "application_create",
-      description: "Adds an application to the specified Batch account (PUT .../applications/{applicationId}).",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}",
-      operationId: "Application_Create",
-      inputSchema: applicationCreateSchema,
-      handler: (input) =>
-        run(applicationCreateSchema, input, async (parsed): Promise<Application> => {
-          const body: ApplicationCreateParameters = toApplicationBody(parsed.body, false);
-          return client.applicationCreate(toApplicationParams(parsed), body);
-        }),
-    },
-    {
-      name: "application_package_delete",
-      description:
-        "Deletes an application package record and its associated binary file (DELETE .../applications/{applicationId}/versions/{version}).",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}/versions/{version}",
-      operationId: "ApplicationPackage_Delete",
-      inputSchema: packageSchema,
-      handler: (input) =>
-        run(packageSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.applicationPackageDelete(toPackageParams(parsed))
-        ),
-    },
-    {
-      name: "application_package_get",
-      description:
-        "Gets information about the specified application package (GET .../applications/{applicationId}/versions/{version}).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}/versions/{version}",
-      operationId: "ApplicationPackage_Get",
-      inputSchema: packageSchema,
-      handler: (input) =>
-        run(packageSchema, input, async (parsed): Promise<ApplicationPackage> =>
-          client.applicationPackageGet(toPackageParams(parsed))
-        ),
-    },
-    {
-      name: "application_package_create",
-      description:
-        "Creates an application package record (PUT .../applications/{applicationId}/versions/{version}).",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}/versions/{version}",
-      operationId: "ApplicationPackage_Create",
-      inputSchema: packageSchema,
-      handler: (input) =>
-        run(packageSchema, input, async (parsed): Promise<ApplicationPackage> =>
-          client.applicationPackageCreate(toPackageParams(parsed))
-        ),
-    },
-    {
-      name: "application_package_activate",
-      description:
-        "Activates the specified application package (POST .../applications/{applicationId}/versions/{version}/activate).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationId}/versions/{version}/activate",
-      operationId: "ApplicationPackage_Activate",
-      inputSchema: activateSchema,
-      handler: (input) =>
-        run(activateSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.applicationPackageActivate(toPackageParams(parsed), { format: parsed.format })
-        ),
-    },
-    {
-      name: "certificate_list_by_batch_account",
-      description:
-        "Lists all of the certificates in the specified account (GET .../batchAccounts/{accountName}/certificates).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates",
-      operationId: "Certificate_ListByBatchAccount",
-      inputSchema: certificateListSchema,
-      handler: (input) =>
-        run(certificateListSchema, input, async (parsed): Promise<ListCertificatesResult> =>
-          client.certificateListByBatchAccount({ ...toAccountParams(parsed), ...toListOptions(parsed) })
-        ),
-    },
-    {
-      name: "certificate_delete",
-      description: "Deletes the specified certificate (DELETE .../certificates/{certificateName}).",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-      operationId: "Certificate_Delete",
-      inputSchema: certificateSchema,
-      handler: (input) =>
-        run(certificateSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.certificateDelete(toCertificateParams(parsed))
-        ),
-    },
-    {
-      name: "certificate_get",
-      description: "Gets information about the specified certificate (GET .../certificates/{certificateName}).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-      operationId: "Certificate_Get",
-      inputSchema: certificateSchema,
-      handler: (input) =>
-        run(certificateSchema, input, async (parsed): Promise<Certificate> =>
-          client.certificateGet(toCertificateParams(parsed))
-        ),
-    },
-    {
-      name: "certificate_update",
-      description: "Updates the properties of an existing certificate (PATCH .../certificates/{certificateName}).",
-      method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-      operationId: "Certificate_Update",
-      inputSchema: certificateWriteSchema,
-      handler: (input) =>
-        run(certificateWriteSchema, input, async (parsed): Promise<Certificate> =>
-          client.certificateUpdate(
-            { ...toCertificateParams(parsed), ifMatch: parsed.ifMatch },
-            { properties: parsed.body }
-          )
-        ),
-    },
-    {
-      name: "certificate_create",
-      description: "Creates a new certificate inside the specified account (PUT .../certificates/{certificateName}).",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-      operationId: "Certificate_Create",
-      inputSchema: certificateWriteSchema,
-      handler: (input) =>
-        run(certificateWriteSchema, input, async (parsed): Promise<Certificate> =>
-          client.certificateCreate(
-            { ...toCertificateParams(parsed), ifMatch: parsed.ifMatch, ifNoneMatch: parsed.ifNoneMatch },
-            { properties: parsed.body }
-          )
-        ),
-    },
-    {
-      name: "certificate_cancel_deletion",
-      description:
-        "Cancels a failed deletion of a certificate from the specified account (POST .../certificates/{certificateName}/cancelDelete).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}/cancelDelete",
-      operationId: "Certificate_CancelDeletion",
-      inputSchema: certificateSchema,
-      handler: (input) =>
-        run(certificateSchema, input, async (parsed): Promise<Certificate> =>
-          client.certificateCancelDeletion(toCertificateParams(parsed))
-        ),
-    },
-    {
-      name: "batch_account_get_keys",
-      description:
-        "Gets the account keys for the specified Batch account (POST .../batchAccounts/{accountName}/listKeys).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/listKeys",
-      operationId: "BatchAccount_GetKeys",
-      inputSchema: keysSchema,
-      handler: (input) =>
-        run(keysSchema, input, async (parsed): Promise<BatchAccountKeys> =>
-          client.batchAccountGetKeys(toAccountParams(parsed))
-        ),
-    },
-    {
-      name: "pool_list_by_batch_account",
-      description: "Lists all of the pools in the specified account (GET .../batchAccounts/{accountName}/pools).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools",
-      operationId: "Pool_ListByBatchAccount",
-      inputSchema: poolListSchema,
-      handler: (input) =>
-        run(poolListSchema, input, async (parsed): Promise<ListPoolsResult> =>
-          client.poolListByBatchAccount({ ...toAccountParams(parsed), ...toListOptions(parsed) })
-        ),
-    },
-    {
-      name: "pool_delete",
-      description: "Deletes the specified pool (DELETE .../pools/{poolName}).",
-      method: "DELETE",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-      operationId: "Pool_Delete",
-      inputSchema: poolSchema,
-      handler: (input) =>
-        run(poolSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.poolDelete(toPoolParams(parsed))
-        ),
-    },
-    {
-      name: "pool_get",
-      description: "Gets information about the specified pool (GET .../pools/{poolName}).",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-      operationId: "Pool_Get",
-      inputSchema: poolSchema,
-      handler: (input) =>
-        run(poolSchema, input, async (parsed): Promise<Pool> => client.poolGet(toPoolParams(parsed))),
-    },
-    {
-      name: "pool_update",
-      description: "Updates the properties of an existing pool (PATCH .../pools/{poolName}).",
-      method: "PATCH",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-      operationId: "Pool_Update",
-      inputSchema: poolWriteSchema,
-      handler: (input) =>
-        run(poolWriteSchema, input, async (parsed): Promise<Pool> =>
-          client.poolUpdate({ ...toPoolParams(parsed), ifMatch: parsed.ifMatch }, { properties: parsed.body })
-        ),
-    },
-    {
-      name: "pool_create",
-      description: "Creates a new pool inside the specified account (PUT .../pools/{poolName}).",
-      method: "PUT",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-      operationId: "Pool_Create",
-      inputSchema: poolWriteSchema,
-      handler: (input) =>
-        run(poolWriteSchema, input, async (parsed): Promise<Pool> =>
-          client.poolCreate(
-            { ...toPoolParams(parsed), ifMatch: parsed.ifMatch, ifNoneMatch: parsed.ifNoneMatch },
-            { properties: parsed.body }
-          )
-        ),
-    },
-    {
-      name: "pool_disable_auto_scale",
-      description: "Disables automatic scaling for a pool (POST .../pools/{poolName}/disableAutoScale).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/disableAutoScale",
-      operationId: "Pool_DisableAutoScale",
-      inputSchema: poolSchema,
-      handler: (input) =>
-        run(poolSchema, input, async (parsed): Promise<Pool> =>
-          client.poolDisableAutoScale(toPoolParams(parsed))
-        ),
-    },
-    {
-      name: "pool_stop_resize",
-      description: "Stops an ongoing resize operation on the pool (POST .../pools/{poolName}/stopResize).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/stopResize",
-      operationId: "Pool_StopResize",
-      inputSchema: poolSchema,
-      handler: (input) =>
-        run(poolSchema, input, async (parsed): Promise<Pool> => client.poolStopResize(toPoolParams(parsed))),
-    },
-    {
-      name: "batch_account_regenerate_key",
-      description:
-        "Regenerates the specified account key for the Batch account (POST .../batchAccounts/{accountName}/regenerateKeys).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/regenerateKeys",
-      operationId: "BatchAccount_RegenerateKey",
-      inputSchema: regenerateKeySchema,
-      handler: (input) =>
-        run(regenerateKeySchema, input, async (parsed): Promise<BatchAccountKeys> =>
-          client.batchAccountRegenerateKey(toAccountParams(parsed), { keyName: parsed.keyName })
-        ),
-    },
-    {
-      name: "batch_account_synchronize_auto_storage_keys",
-      description:
-        "Synchronizes access keys for the auto-storage account configured for the specified Batch account (POST .../batchAccounts/{accountName}/syncAutoStorageKeys).",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/syncAutoStorageKeys",
-      operationId: "BatchAccount_SynchronizeAutoStorageKeys",
-      inputSchema: keysSchema,
-      handler: (input) =>
-        run(keysSchema, input, async (parsed): Promise<JsonValue | undefined> =>
-          client.batchAccountSynchronizeAutoStorageKeys(toAccountParams(parsed))
-        ),
-    },
-  ];
+  return ENDPOINTS.map((row) => makeTool(client, row));
 }
 
 /** Build a semantic MCP server over an SDK client. */

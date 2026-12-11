@@ -3,8 +3,13 @@
  * (`Microsoft.Batch`, api-version 2017-09-01).
  *
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
- * `AbortController` - no runtime npm dependencies.
+ * `AbortController` - no runtime npm dependencies. Every endpoint is one row of
+ * the table in `./endpoints`, and one shared request function dispatches all of
+ * them.
  */
+import { API_PATHS, ENDPOINTS, methodName } from "./endpoints";
+
+export { API_PATHS };
 
 /** A JSON scalar value. */
 export type JsonPrimitive = string | number | boolean | null;
@@ -24,75 +29,10 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
-const RESOURCE_GROUP = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}`;
-const ACCOUNT = `${RESOURCE_GROUP}/providers/Microsoft.Batch/batchAccounts/{accountName}`;
-const APPLICATION = `${ACCOUNT}/applications/{applicationId}`;
-const PACKAGE = `${APPLICATION}/versions/{version}`;
-const CERTIFICATE = `${ACCOUNT}/certificates/{certificateName}`;
-const POOL = `${ACCOUNT}/pools/{poolName}`;
-
-/** Every path template of the Azure Batch Management API. */
-export const API_PATHS = {
-  operations: "/providers/Microsoft.Batch/operations",
-  accounts: `${SUBSCRIPTION}/providers/Microsoft.Batch/batchAccounts`,
-  checkNameAvailability: `${SUBSCRIPTION}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability`,
-  quotas: `${SUBSCRIPTION}/providers/Microsoft.Batch/locations/{locationName}/quotas`,
-  resourceGroupAccounts: `${RESOURCE_GROUP}/providers/Microsoft.Batch/batchAccounts`,
-  account: ACCOUNT,
-  applications: `${ACCOUNT}/applications`,
-  application: APPLICATION,
-  package: PACKAGE,
-  activate: `${PACKAGE}/activate`,
-  certificates: `${ACCOUNT}/certificates`,
-  certificate: CERTIFICATE,
-  cancelDelete: `${CERTIFICATE}/cancelDelete`,
-  listKeys: `${ACCOUNT}/listKeys`,
-  pools: `${ACCOUNT}/pools`,
-  pool: POOL,
-  disableAutoScale: `${POOL}/disableAutoScale`,
-  stopResize: `${POOL}/stopResize`,
-  regenerateKeys: `${ACCOUNT}/regenerateKeys`,
-  syncAutoStorageKeys: `${ACCOUNT}/syncAutoStorageKeys`,
-} as const;
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: API_PATHS.operations, operationId: "Operations_List" },
-  { method: "GET", path: API_PATHS.accounts, operationId: "BatchAccount_List" },
-  { method: "POST", path: API_PATHS.checkNameAvailability, operationId: "Location_CheckNameAvailability" },
-  { method: "GET", path: API_PATHS.quotas, operationId: "Location_GetQuotas" },
-  { method: "GET", path: API_PATHS.resourceGroupAccounts, operationId: "BatchAccount_ListByResourceGroup" },
-  { method: "DELETE", path: API_PATHS.account, operationId: "BatchAccount_Delete" },
-  { method: "GET", path: API_PATHS.account, operationId: "BatchAccount_Get" },
-  { method: "PATCH", path: API_PATHS.account, operationId: "BatchAccount_Update" },
-  { method: "PUT", path: API_PATHS.account, operationId: "BatchAccount_Create" },
-  { method: "GET", path: API_PATHS.applications, operationId: "Application_List" },
-  { method: "DELETE", path: API_PATHS.application, operationId: "Application_Delete" },
-  { method: "GET", path: API_PATHS.application, operationId: "Application_Get" },
-  { method: "PATCH", path: API_PATHS.application, operationId: "Application_Update" },
-  { method: "PUT", path: API_PATHS.application, operationId: "Application_Create" },
-  { method: "DELETE", path: API_PATHS.package, operationId: "ApplicationPackage_Delete" },
-  { method: "GET", path: API_PATHS.package, operationId: "ApplicationPackage_Get" },
-  { method: "PUT", path: API_PATHS.package, operationId: "ApplicationPackage_Create" },
-  { method: "POST", path: API_PATHS.activate, operationId: "ApplicationPackage_Activate" },
-  { method: "GET", path: API_PATHS.certificates, operationId: "Certificate_ListByBatchAccount" },
-  { method: "DELETE", path: API_PATHS.certificate, operationId: "Certificate_Delete" },
-  { method: "GET", path: API_PATHS.certificate, operationId: "Certificate_Get" },
-  { method: "PATCH", path: API_PATHS.certificate, operationId: "Certificate_Update" },
-  { method: "PUT", path: API_PATHS.certificate, operationId: "Certificate_Create" },
-  { method: "POST", path: API_PATHS.cancelDelete, operationId: "Certificate_CancelDeletion" },
-  { method: "POST", path: API_PATHS.listKeys, operationId: "BatchAccount_GetKeys" },
-  { method: "GET", path: API_PATHS.pools, operationId: "Pool_ListByBatchAccount" },
-  { method: "DELETE", path: API_PATHS.pool, operationId: "Pool_Delete" },
-  { method: "GET", path: API_PATHS.pool, operationId: "Pool_Get" },
-  { method: "PATCH", path: API_PATHS.pool, operationId: "Pool_Update" },
-  { method: "PUT", path: API_PATHS.pool, operationId: "Pool_Create" },
-  { method: "POST", path: API_PATHS.disableAutoScale, operationId: "Pool_DisableAutoScale" },
-  { method: "POST", path: API_PATHS.stopResize, operationId: "Pool_StopResize" },
-  { method: "POST", path: API_PATHS.regenerateKeys, operationId: "BatchAccount_RegenerateKey" },
-  { method: "POST", path: API_PATHS.syncAutoStorageKeys, operationId: "BatchAccount_SynchronizeAutoStorageKeys" },
-];
+/** Every operation of the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS.map(
+  ([method, path, operationId]): EndpointSpec => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -445,10 +385,12 @@ const MAX_API_VERSION = 64;
 const MAX_ERROR_BODY_CHARS = 2_000;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const CRLF = /[\r\n]/;
+const UNSAFE_SEGMENT = /[/\\@?#]/;
 
 /** Rejects CR/LF (and oversized values) in a header value. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   if (value.length > MAX_HEADER_VALUE) {
@@ -478,7 +420,7 @@ function fullyDecode(value: string): string {
 /** Rejects traversal, separators, host tricks, control characters and schemes. */
 function assertSafeSegment(name: string, value: string): string {
   const decoded = fullyDecode(value);
-  if (decoded.includes("..") || /[/\\@?#]/.test(decoded) || CONTROL_CHARS.test(decoded)) {
+  if (decoded.includes("..") || UNSAFE_SEGMENT.test(decoded) || CONTROL_CHARS.test(decoded)) {
     throw new Error(`Unsafe path parameter: ${name}`);
   }
   if (URL_SCHEME.test(decoded)) {
@@ -527,12 +469,16 @@ function assertSafeQuery(key: string, value: string): string {
   return value;
 }
 
-function listQuery(params: ListOptions): Record<string, QueryValue> {
-  return { maxresults: params.maxresults, "$select": params.select, "$filter": params.filter };
+/** `maxresults`, `$select` and `$filter` carried by the parameter object. */
+function paramQuery(params: CallParams): Record<string, QueryValue> {
+  const values = params as CallParams & ListOptions;
+  return { maxresults: values.maxresults, "$select": values.select, "$filter": values.filter };
 }
 
-function conditional(params: ConditionalHeaders): Record<string, string | undefined> {
-  return { "If-Match": params.ifMatch, "If-None-Match": params.ifNoneMatch };
+/** `If-Match` and `If-None-Match` carried by the parameter object. */
+function paramHeaders(params: CallParams): Record<string, string | undefined> {
+  const values = params as CallParams & ConditionalHeaders;
+  return { "If-Match": values.ifMatch, "If-None-Match": values.ifNoneMatch };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -679,200 +625,11 @@ export class OrchidClient {
     await this.refreshing;
   }
 
-  /** `GET /providers/Microsoft.Batch/operations` - list the available provider operations. */
-  operationsList(params: CallParams = {}): Promise<OperationListResult> {
-    return this.send("GET", API_PATHS.operations, params);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts` */
-  batchAccountList(params: SubscriptionParams): Promise<BatchAccountListResult> {
-    return this.send("GET", API_PATHS.accounts, params);
-  }
-
-  /** `POST .../locations/{locationName}/checkNameAvailability` */
-  locationCheckNameAvailability(
-    params: LocationParams,
-    body: CheckNameAvailabilityParameters
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.send("POST", API_PATHS.checkNameAvailability, params, {}, {}, body);
-  }
-
-  /** `GET .../locations/{locationName}/quotas` */
-  locationGetQuotas(params: LocationParams): Promise<BatchLocationQuota> {
-    return this.send("GET", API_PATHS.quotas, params);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts` */
-  batchAccountListByResourceGroup(params: ResourceGroupParams): Promise<BatchAccountListResult> {
-    return this.send("GET", API_PATHS.resourceGroupAccounts, params);
-  }
-
-  /** `DELETE .../batchAccounts/{accountName}` */
-  batchAccountDelete(params: AccountParams): Promise<JsonValue | undefined> {
-    return this.send("DELETE", API_PATHS.account, params);
-  }
-
-  /** `GET .../batchAccounts/{accountName}` */
-  batchAccountGet(params: AccountParams): Promise<BatchAccount> {
-    return this.send("GET", API_PATHS.account, params);
-  }
-
-  /** `PATCH .../batchAccounts/{accountName}` */
-  batchAccountUpdate(params: AccountParams, body: BatchAccountUpdateParameters): Promise<BatchAccount> {
-    return this.send("PATCH", API_PATHS.account, params, {}, {}, body);
-  }
-
-  /** `PUT .../batchAccounts/{accountName}` */
-  batchAccountCreate(params: AccountParams, body: BatchAccountCreateParameters): Promise<BatchAccount> {
-    return this.send("PUT", API_PATHS.account, params, {}, {}, body);
-  }
-
-  /** `GET .../batchAccounts/{accountName}/applications` */
-  applicationList(params: ApplicationListParams): Promise<ListApplicationsResult> {
-    return this.send("GET", API_PATHS.applications, params, listQuery(params));
-  }
-
-  /** `DELETE .../applications/{applicationId}` */
-  applicationDelete(params: ApplicationParams): Promise<JsonValue | undefined> {
-    return this.send("DELETE", API_PATHS.application, params);
-  }
-
-  /** `GET .../applications/{applicationId}` */
-  applicationGet(params: ApplicationParams): Promise<Application> {
-    return this.send("GET", API_PATHS.application, params);
-  }
-
-  /** `PATCH .../applications/{applicationId}` */
-  applicationUpdate(
-    params: ApplicationParams,
-    body: ApplicationUpdateParameters
-  ): Promise<JsonValue | undefined> {
-    return this.send("PATCH", API_PATHS.application, params, {}, {}, body);
-  }
-
-  /** `PUT .../applications/{applicationId}` */
-  applicationCreate(params: ApplicationParams, body: ApplicationCreateParameters): Promise<Application> {
-    return this.send("PUT", API_PATHS.application, params, {}, {}, body);
-  }
-
-  /** `DELETE .../applications/{applicationId}/versions/{version}` */
-  applicationPackageDelete(params: PackageParams): Promise<JsonValue | undefined> {
-    return this.send("DELETE", API_PATHS.package, params);
-  }
-
-  /** `GET .../applications/{applicationId}/versions/{version}` */
-  applicationPackageGet(params: PackageParams): Promise<ApplicationPackage> {
-    return this.send("GET", API_PATHS.package, params);
-  }
-
-  /** `PUT .../applications/{applicationId}/versions/{version}` */
-  applicationPackageCreate(params: PackageParams): Promise<ApplicationPackage> {
-    return this.send("PUT", API_PATHS.package, params);
-  }
-
-  /** `POST .../applications/{applicationId}/versions/{version}/activate` */
-  applicationPackageActivate(
-    params: PackageParams,
-    body: ActivateApplicationPackageParameters
-  ): Promise<JsonValue | undefined> {
-    return this.send("POST", API_PATHS.activate, params, {}, {}, body);
-  }
-
-  /** `GET .../batchAccounts/{accountName}/certificates` */
-  certificateListByBatchAccount(params: CertificateListParams): Promise<ListCertificatesResult> {
-    return this.send("GET", API_PATHS.certificates, params, listQuery(params));
-  }
-
-  /** `DELETE .../certificates/{certificateName}` */
-  certificateDelete(params: CertificateParams): Promise<JsonValue | undefined> {
-    return this.send("DELETE", API_PATHS.certificate, params);
-  }
-
-  /** `GET .../certificates/{certificateName}` */
-  certificateGet(params: CertificateParams): Promise<Certificate> {
-    return this.send("GET", API_PATHS.certificate, params);
-  }
-
-  /** `PATCH .../certificates/{certificateName}` */
-  certificateUpdate(
-    params: CertificateParams & ConditionalHeaders,
-    body: CertificateCreateOrUpdateParameters
-  ): Promise<Certificate> {
-    return this.send("PATCH", API_PATHS.certificate, params, {}, conditional(params), body);
-  }
-
-  /** `PUT .../certificates/{certificateName}` */
-  certificateCreate(
-    params: CertificateParams & ConditionalHeaders,
-    body: CertificateCreateOrUpdateParameters
-  ): Promise<Certificate> {
-    return this.send("PUT", API_PATHS.certificate, params, {}, conditional(params), body);
-  }
-
-  /** `POST .../certificates/{certificateName}/cancelDelete` */
-  certificateCancelDeletion(params: CertificateParams): Promise<Certificate> {
-    return this.send("POST", API_PATHS.cancelDelete, params);
-  }
-
-  /** `POST .../batchAccounts/{accountName}/listKeys` */
-  batchAccountGetKeys(params: AccountParams): Promise<BatchAccountKeys> {
-    return this.send("POST", API_PATHS.listKeys, params);
-  }
-
-  /** `GET .../batchAccounts/{accountName}/pools` */
-  poolListByBatchAccount(params: PoolListParams): Promise<ListPoolsResult> {
-    return this.send("GET", API_PATHS.pools, params, listQuery(params));
-  }
-
-  /** `DELETE .../pools/{poolName}` */
-  poolDelete(params: PoolParams): Promise<JsonValue | undefined> {
-    return this.send("DELETE", API_PATHS.pool, params);
-  }
-
-  /** `GET .../pools/{poolName}` */
-  poolGet(params: PoolParams): Promise<Pool> {
-    return this.send("GET", API_PATHS.pool, params);
-  }
-
-  /** `PATCH .../pools/{poolName}` */
-  poolUpdate(params: PoolParams & ConditionalHeaders, body: Pool): Promise<Pool> {
-    return this.send("PATCH", API_PATHS.pool, params, {}, conditional(params), body);
-  }
-
-  /** `PUT .../pools/{poolName}` */
-  poolCreate(params: PoolParams & ConditionalHeaders, body: Pool): Promise<Pool> {
-    return this.send("PUT", API_PATHS.pool, params, {}, conditional(params), body);
-  }
-
-  /** `POST .../pools/{poolName}/disableAutoScale` */
-  poolDisableAutoScale(params: PoolParams): Promise<Pool> {
-    return this.send("POST", API_PATHS.disableAutoScale, params);
-  }
-
-  /** `POST .../pools/{poolName}/stopResize` */
-  poolStopResize(params: PoolParams): Promise<Pool> {
-    return this.send("POST", API_PATHS.stopResize, params);
-  }
-
-  /** `POST .../batchAccounts/{accountName}/regenerateKeys` */
-  batchAccountRegenerateKey(
-    params: AccountParams,
-    body: BatchAccountRegenerateKeyParameters
-  ): Promise<BatchAccountKeys> {
-    return this.send("POST", API_PATHS.regenerateKeys, params, {}, {}, body);
-  }
-
-  /** `POST .../batchAccounts/{accountName}/syncAutoStorageKeys` */
-  batchAccountSynchronizeAutoStorageKeys(params: AccountParams): Promise<JsonValue | undefined> {
-    return this.send("POST", API_PATHS.syncAutoStorageKeys, params);
-  }
-
-  private async send<T>(
+  /** Executes one operation of the endpoint table (the single request path). */
+  async request<T>(
     method: string,
     template: string,
-    params: CallParams,
-    query: Record<string, QueryValue> = {},
-    headers: Record<string, string | undefined> = {},
+    params: CallParams = {},
     body?: unknown,
     signal?: AbortSignal
   ): Promise<T> {
@@ -881,8 +638,10 @@ export class OrchidClient {
     if (apiVersion.length > MAX_API_VERSION) {
       throw new Error("api-version too long");
     }
-    const url = this.buildUrl(path, { "api-version": apiVersion, ...query });
-    const payload = body === undefined ? undefined : sanitizePayload(body);
+    const url = this.buildUrl(path, { "api-version": apiVersion, ...paramQuery(params) });
+    const extraHeaders = paramHeaders(params);
+    const sendsBody = method !== "GET" && method !== "HEAD" && body !== undefined;
+    const payload = sendsBody ? sanitizePayload(body) : undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       await this.ensureToken();
@@ -895,7 +654,7 @@ export class OrchidClient {
         for (const [key, value] of Object.entries(this.headers)) {
           requestHeaders.set(key, sanitizeHeaderValue(value));
         }
-        for (const [key, value] of Object.entries(headers)) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           if (value !== undefined) {
             requestHeaders.set(key, sanitizeHeaderValue(value));
           }
@@ -952,6 +711,74 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed method per operation, installed from the endpoint table at load time. */
+export interface OrchidClient {
+  operationsList(params?: CallParams): Promise<OperationListResult>;
+  batchAccountList(params: SubscriptionParams): Promise<BatchAccountListResult>;
+  locationCheckNameAvailability(
+    params: LocationParams,
+    body: CheckNameAvailabilityParameters
+  ): Promise<CheckNameAvailabilityResult>;
+  locationGetQuotas(params: LocationParams): Promise<BatchLocationQuota>;
+  batchAccountListByResourceGroup(params: ResourceGroupParams): Promise<BatchAccountListResult>;
+  batchAccountDelete(params: AccountParams): Promise<JsonValue | undefined>;
+  batchAccountGet(params: AccountParams): Promise<BatchAccount>;
+  batchAccountUpdate(params: AccountParams, body: BatchAccountUpdateParameters): Promise<BatchAccount>;
+  batchAccountCreate(params: AccountParams, body: BatchAccountCreateParameters): Promise<BatchAccount>;
+  applicationList(params: ApplicationListParams): Promise<ListApplicationsResult>;
+  applicationDelete(params: ApplicationParams): Promise<JsonValue | undefined>;
+  applicationGet(params: ApplicationParams): Promise<Application>;
+  applicationUpdate(
+    params: ApplicationParams,
+    body: ApplicationUpdateParameters
+  ): Promise<JsonValue | undefined>;
+  applicationCreate(params: ApplicationParams, body: ApplicationCreateParameters): Promise<Application>;
+  applicationPackageDelete(params: PackageParams): Promise<JsonValue | undefined>;
+  applicationPackageGet(params: PackageParams): Promise<ApplicationPackage>;
+  applicationPackageCreate(params: PackageParams): Promise<ApplicationPackage>;
+  applicationPackageActivate(
+    params: PackageParams,
+    body: ActivateApplicationPackageParameters
+  ): Promise<JsonValue | undefined>;
+  certificateListByBatchAccount(params: CertificateListParams): Promise<ListCertificatesResult>;
+  certificateDelete(params: CertificateParams): Promise<JsonValue | undefined>;
+  certificateGet(params: CertificateParams): Promise<Certificate>;
+  certificateUpdate(
+    params: CertificateParams & ConditionalHeaders,
+    body: CertificateCreateOrUpdateParameters
+  ): Promise<Certificate>;
+  certificateCreate(
+    params: CertificateParams & ConditionalHeaders,
+    body: CertificateCreateOrUpdateParameters
+  ): Promise<Certificate>;
+  certificateCancelDeletion(params: CertificateParams): Promise<Certificate>;
+  batchAccountGetKeys(params: AccountParams): Promise<BatchAccountKeys>;
+  poolListByBatchAccount(params: PoolListParams): Promise<ListPoolsResult>;
+  poolDelete(params: PoolParams): Promise<JsonValue | undefined>;
+  poolGet(params: PoolParams): Promise<Pool>;
+  poolUpdate(params: PoolParams & ConditionalHeaders, body: Pool): Promise<Pool>;
+  poolCreate(params: PoolParams & ConditionalHeaders, body: Pool): Promise<Pool>;
+  poolDisableAutoScale(params: PoolParams): Promise<Pool>;
+  poolStopResize(params: PoolParams): Promise<Pool>;
+  batchAccountRegenerateKey(
+    params: AccountParams,
+    body: BatchAccountRegenerateKeyParameters
+  ): Promise<BatchAccountKeys>;
+  batchAccountSynchronizeAutoStorageKeys(params: AccountParams): Promise<JsonValue | undefined>;
+}
+
+// One short row per operation installs the typed method of that operation:
+// `Pool_StopResize` -> `client.poolStopResize(params)` -> `request("POST", ...)`.
+for (const [method, path, operationId] of ENDPOINTS) {
+  Object.defineProperty(OrchidClient.prototype, methodName(operationId), {
+    value(this: OrchidClient, params: CallParams = {}, body?: unknown) {
+      return this.request(method, path, params, body);
+    },
+    writable: true,
+    configurable: true,
+  });
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
