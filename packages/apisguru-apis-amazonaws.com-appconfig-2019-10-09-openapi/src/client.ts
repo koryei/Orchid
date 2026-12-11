@@ -3,12 +3,16 @@
  * (`apisguru-apis-amazonaws.com-appconfig-2019-10-09-openapi`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * The whole surface is table-driven: one generic request pipeline plus one
+ * short row per OpenAPI operation in `./endpoints`, so the HTTP, retry, auth
+ * and hardening logic exists exactly once.
  *
  * Hostile input is treated as hostile: path parameters are fully encoded and
  * dot-segment checked, origins are pinned to the configured base URL, header
  * values are CRLF checked, credential-bearing keys are redacted from errors,
  * and concurrent token refreshes are collapsed into a single flight.
  */
+import { ROWS } from "./endpoints";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -18,51 +22,11 @@ export interface EndpointSpec {
 }
 
 /** 100% of the `(METHOD, path)` pairs defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/applications", operationId: "CreateApplication" },
-  { method: "GET", path: "/applications", operationId: "ListApplications" },
-  { method: "POST", path: "/applications/{ApplicationId}/configurationprofiles", operationId: "CreateConfigurationProfile" },
-  { method: "GET", path: "/applications/{ApplicationId}/configurationprofiles", operationId: "ListConfigurationProfiles" },
-  { method: "POST", path: "/deploymentstrategies", operationId: "CreateDeploymentStrategy" },
-  { method: "GET", path: "/deploymentstrategies", operationId: "ListDeploymentStrategies" },
-  { method: "POST", path: "/applications/{ApplicationId}/environments", operationId: "CreateEnvironment" },
-  { method: "GET", path: "/applications/{ApplicationId}/environments", operationId: "ListEnvironments" },
-  { method: "POST", path: "/extensions", operationId: "CreateExtension" },
-  { method: "GET", path: "/extensions", operationId: "ListExtensions" },
-  { method: "POST", path: "/extensionassociations", operationId: "CreateExtensionAssociation" },
-  { method: "GET", path: "/extensionassociations", operationId: "ListExtensionAssociations" },
-  { method: "POST", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions#Content-Type", operationId: "CreateHostedConfigurationVersion" },
-  { method: "DELETE", path: "/applications/{ApplicationId}", operationId: "DeleteApplication" },
-  { method: "GET", path: "/applications/{ApplicationId}", operationId: "GetApplication" },
-  { method: "PATCH", path: "/applications/{ApplicationId}", operationId: "UpdateApplication" },
-  { method: "DELETE", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}", operationId: "DeleteConfigurationProfile" },
-  { method: "GET", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}", operationId: "GetConfigurationProfile" },
-  { method: "PATCH", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}", operationId: "UpdateConfigurationProfile" },
-  { method: "DELETE", path: "/deployementstrategies/{DeploymentStrategyId}", operationId: "DeleteDeploymentStrategy" },
-  { method: "DELETE", path: "/applications/{ApplicationId}/environments/{EnvironmentId}", operationId: "DeleteEnvironment" },
-  { method: "GET", path: "/applications/{ApplicationId}/environments/{EnvironmentId}", operationId: "GetEnvironment" },
-  { method: "PATCH", path: "/applications/{ApplicationId}/environments/{EnvironmentId}", operationId: "UpdateEnvironment" },
-  { method: "DELETE", path: "/extensions/{ExtensionIdentifier}", operationId: "DeleteExtension" },
-  { method: "GET", path: "/extensions/{ExtensionIdentifier}", operationId: "GetExtension" },
-  { method: "PATCH", path: "/extensions/{ExtensionIdentifier}", operationId: "UpdateExtension" },
-  { method: "DELETE", path: "/extensionassociations/{ExtensionAssociationId}", operationId: "DeleteExtensionAssociation" },
-  { method: "GET", path: "/extensionassociations/{ExtensionAssociationId}", operationId: "GetExtensionAssociation" },
-  { method: "PATCH", path: "/extensionassociations/{ExtensionAssociationId}", operationId: "UpdateExtensionAssociation" },
-  { method: "DELETE", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}", operationId: "DeleteHostedConfigurationVersion" },
-  { method: "GET", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}", operationId: "GetHostedConfigurationVersion" },
-  { method: "GET", path: "/applications/{Application}/environments/{Environment}/configurations/{Configuration}#client_id", operationId: "GetConfiguration" },
-  { method: "GET", path: "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}", operationId: "GetDeployment" },
-  { method: "DELETE", path: "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}", operationId: "StopDeployment" },
-  { method: "GET", path: "/deploymentstrategies/{DeploymentStrategyId}", operationId: "GetDeploymentStrategy" },
-  { method: "PATCH", path: "/deploymentstrategies/{DeploymentStrategyId}", operationId: "UpdateDeploymentStrategy" },
-  { method: "GET", path: "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments", operationId: "ListDeployments" },
-  { method: "POST", path: "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments", operationId: "StartDeployment" },
-  { method: "GET", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions", operationId: "ListHostedConfigurationVersions" },
-  { method: "GET", path: "/tags/{ResourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource" },
-  { method: "DELETE", path: "/tags/{ResourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/validators#configuration_version", operationId: "ValidateConfiguration" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -148,6 +112,12 @@ export interface Application {
   readonly Description?: string;
 }
 
+/** A configuration validator. */
+export interface Validator {
+  readonly Type?: string;
+  readonly Content?: string;
+}
+
 /** A configuration profile. */
 export interface ConfigurationProfile {
   readonly ApplicationId?: string;
@@ -158,12 +128,6 @@ export interface ConfigurationProfile {
   readonly RetrievalRoleArn?: string;
   readonly Validators?: readonly Validator[];
   readonly Type?: string;
-}
-
-/** A configuration validator. */
-export interface Validator {
-  readonly Type?: string;
-  readonly Content?: string;
 }
 
 /** A deployment strategy. */
@@ -178,6 +142,12 @@ export interface DeploymentStrategy {
   readonly ReplicateTo?: string;
 }
 
+/** A CloudWatch alarm monitor. */
+export interface Monitor {
+  readonly AlarmArn?: string;
+  readonly AlarmRoleArn?: string;
+}
+
 /** An environment (deployment group of targets). */
 export interface Environment {
   readonly ApplicationId?: string;
@@ -186,12 +156,6 @@ export interface Environment {
   readonly Description?: string;
   readonly State?: string;
   readonly Monitors?: readonly Monitor[];
-}
-
-/** A CloudWatch alarm monitor. */
-export interface Monitor {
-  readonly AlarmArn?: string;
-  readonly AlarmRoleArn?: string;
 }
 
 /** An AppConfig extension. */
@@ -272,26 +236,25 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_REGION = "us-east-1";
-const RETRYABLE = new Set<number>([429, 500, 502, 503, 504]);
+const REGION = "us-east-1";
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 const REDACTED = "[REDACTED]";
-const SENSITIVE_KEY = /token|secret|password|passwd|credential|authorization|cookie|api[-_]?key|signature|session/i;
-const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const SENSITIVE =
+  /token|secret|password|passwd|credential|authorization|cookie|api[-_]?key|signature|session/i;
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_DEPTH = 32;
 const MAX_NODES = 50_000;
-const MAX_QUERY_VALUE_LENGTH = 8_192;
-const ABORT_MESSAGE = "The operation was aborted";
+const MAX_QUERY = 8_192;
+const ABORTED = "The operation was aborted";
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
-/** Throw a redaction-safe abort error when the caller signal is already aborted. */
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal !== undefined && signal.aborted) {
-    throw new Error(ABORT_MESSAGE);
+function stop(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new Error(ABORTED);
   }
 }
 
@@ -311,11 +274,18 @@ export function redactSecrets(text: string): string {
   return text
     .replace(/(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`)
     .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{12,}\b/g, REDACTED)
-    .replace(/((?:token|secret|password|api[-_]?key|authorization)["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi, `$1${REDACTED}`);
+    .replace(
+      /((?:token|secret|password|api[-_]?key|authorization)["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi,
+      `$1${REDACTED}`
+    );
 }
 
 /** Deep-redact a parsed response body before it is attached to an error. */
-export function redactDeep(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+export function redactDeep(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet<object>()
+): unknown {
   if (depth > 8) {
     return REDACTED;
   }
@@ -334,7 +304,7 @@ export function redactDeep(value: unknown, depth = 0, seen = new WeakSet<object>
   }
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactDeep(entry, depth + 1, seen);
+    out[key] = SENSITIVE.test(key) ? REDACTED : redactDeep(entry, depth + 1, seen);
   }
   return out;
 }
@@ -361,7 +331,7 @@ export function safeHeaderName(name: string): string {
  * Each round normalises `%2e`/`%2f`/`%5c` and then decodes once, so `..`,
  * `%2e%2e`, `..%2f`, `%252e%252e` and mixed forms are all caught.
  */
-function assertNoTraversal(name: string, raw: string): void {
+function noTraversal(name: string, raw: string): void {
   let current = raw;
   for (let round = 0; round < 3; round += 1) {
     const normalized = current
@@ -403,12 +373,12 @@ export function encodePathParam(name: string, value: string | number): string {
   if (/[\u0000-\u001f\u007f]/.test(raw)) {
     throw new Error(`Invalid control character in path parameter: ${name}`);
   }
-  assertNoTraversal(name, raw);
+  noTraversal(name, raw);
   return encodeURIComponent(raw);
 }
 
-function assertSafeKey(key: string): void {
-  if (DANGEROUS_KEYS.has(key)) {
+function safeKey(key: string): void {
+  if (FORBIDDEN.has(key)) {
     throw new Error(`Prototype pollution key blocked: ${key}`);
   }
 }
@@ -434,7 +404,7 @@ export function assertPollutionFree(value: unknown): void {
     }
     if (node !== null && typeof node === "object") {
       for (const [key, entry] of Object.entries(node as Record<string, unknown>)) {
-        assertSafeKey(key);
+        safeKey(key);
         stack.push({ value: entry, depth: depth + 1 });
       }
     }
@@ -447,14 +417,10 @@ export function serializeBody(body: JsonValue): string {
   return JSON.stringify(body);
 }
 
-function isList(value: QueryValue): value is readonly (string | number)[] {
-  return typeof value === "object" && value !== null;
-}
-
 function queryScalar(key: string, value: string | number | boolean): string {
-  assertSafeKey(key);
+  safeKey(key);
   const text = String(value);
-  if (text.length > MAX_QUERY_VALUE_LENGTH) {
+  if (text.length > MAX_QUERY) {
     throw new Error(`Query parameter too long: ${key}`);
   }
   if (/[\u0000-\u001f\u007f]/.test(text)) {
@@ -465,6 +431,10 @@ function queryScalar(key: string, value: string | number | boolean): string {
 
 /**
  * Typed client for Amazon AppConfig.
+ *
+ * Every operation is available as a camel-cased method named after its
+ * `operationId`; operations with path parameters take `(pathParams, options)`
+ * and the rest take `(options)`.
  *
  * @example
  * const client = new AppConfigClient({ region: "eu-west-1" });
@@ -483,7 +453,7 @@ export class AppConfigClient {
   private refreshInFlight: Promise<void> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? DEFAULT_REGION;
+    this.region = options.region ?? REGION;
     this.baseUrl = options.baseUrl ?? `https://appconfig.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -533,8 +503,10 @@ export class AppConfigClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null) continue;
-      if (isList(value)) {
+      if (Array.isArray(value)) {
         for (const item of value) resolved.searchParams.append(key, queryScalar(key, item));
+      } else if (typeof value === "object") {
+        continue;
       } else {
         resolved.searchParams.set(key, queryScalar(key, value));
       }
@@ -585,15 +557,14 @@ export class AppConfigClient {
     }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      throwIfAborted(options.signal);
+      stop(options.signal);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        const merged: Record<string, string> = { ...this.headers, ...options.headers };
-        for (const [key, value] of Object.entries(merged)) {
+        for (const [key, value] of Object.entries({ ...this.headers, ...options.headers })) {
           headers.set(safeHeaderName(key), safeHeader(value));
         }
         headers.set("Accept", "application/json");
@@ -635,7 +606,7 @@ export class AppConfigClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        throwIfAborted(options.signal);
+        stop(options.signal);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -653,441 +624,199 @@ export class AppConfigClient {
     }
     throw new Error(`Request failed: ${upper} ${path}`);
   }
+}
 
-  /** `POST /applications` - create an application. */
-  createApplication(options: CallOptions = {}): Promise<Application> {
-    return this.invoke("POST", "/applications", {}, options);
-  }
-
-  /** `GET /applications` - list applications. */
-  listApplications(options: CallOptions = {}): Promise<Page<Application>> {
-    return this.invoke("GET", "/applications", {}, options);
-  }
-
-  /** `POST /applications/{ApplicationId}/configurationprofiles` - create a configuration profile. */
+/** Typed per-operation methods, all derived from the endpoint table. */
+export interface AppConfigClient {
+  createApplication(options?: CallOptions): Promise<Application>;
+  listApplications(options?: CallOptions): Promise<Page<Application>>;
   createConfigurationProfile(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<ConfigurationProfile> {
-    return this.invoke("POST", "/applications/{ApplicationId}/configurationprofiles", pathParams, options);
-  }
-
-  /** `GET /applications/{ApplicationId}/configurationprofiles` - list configuration profiles. */
+    options?: CallOptions
+  ): Promise<ConfigurationProfile>;
   listConfigurationProfiles(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<Page<ConfigurationProfile>> {
-    return this.invoke("GET", "/applications/{ApplicationId}/configurationprofiles", pathParams, options);
-  }
-
-  /** `POST /deploymentstrategies` - create a deployment strategy. */
-  createDeploymentStrategy(options: CallOptions = {}): Promise<DeploymentStrategy> {
-    return this.invoke("POST", "/deploymentstrategies", {}, options);
-  }
-
-  /** `GET /deploymentstrategies` - list deployment strategies. */
-  listDeploymentStrategies(options: CallOptions = {}): Promise<Page<DeploymentStrategy>> {
-    return this.invoke("GET", "/deploymentstrategies", {}, options);
-  }
-
-  /** `POST /applications/{ApplicationId}/environments` - create an environment. */
+    options?: CallOptions
+  ): Promise<Page<ConfigurationProfile>>;
+  createDeploymentStrategy(options?: CallOptions): Promise<DeploymentStrategy>;
+  listDeploymentStrategies(options?: CallOptions): Promise<Page<DeploymentStrategy>>;
   createEnvironment(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<Environment> {
-    return this.invoke("POST", "/applications/{ApplicationId}/environments", pathParams, options);
-  }
-
-  /** `GET /applications/{ApplicationId}/environments` - list environments. */
+    options?: CallOptions
+  ): Promise<Environment>;
   listEnvironments(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<Page<Environment>> {
-    return this.invoke("GET", "/applications/{ApplicationId}/environments", pathParams, options);
-  }
-
-  /** `POST /extensions` - create an extension. */
-  createExtension(options: CallOptions = {}): Promise<Extension> {
-    return this.invoke("POST", "/extensions", {}, options);
-  }
-
-  /** `GET /extensions` - list extensions. */
-  listExtensions(options: CallOptions = {}): Promise<Page<Extension>> {
-    return this.invoke("GET", "/extensions", {}, options);
-  }
-
-  /** `POST /extensionassociations` - associate an extension with a resource. */
-  createExtensionAssociation(options: CallOptions = {}): Promise<ExtensionAssociation> {
-    return this.invoke("POST", "/extensionassociations", {}, options);
-  }
-
-  /** `GET /extensionassociations` - list extension associations. */
-  listExtensionAssociations(options: CallOptions = {}): Promise<Page<ExtensionAssociation>> {
-    return this.invoke("GET", "/extensionassociations", {}, options);
-  }
-
-  /** `POST /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions` - create a hosted configuration version. */
+    options?: CallOptions
+  ): Promise<Page<Environment>>;
+  createExtension(options?: CallOptions): Promise<Extension>;
+  listExtensions(options?: CallOptions): Promise<Page<Extension>>;
+  createExtensionAssociation(options?: CallOptions): Promise<ExtensionAssociation>;
+  listExtensionAssociations(options?: CallOptions): Promise<Page<ExtensionAssociation>>;
   createHostedConfigurationVersion(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<HostedConfigurationVersion> {
-    return this.invoke(
-      "POST",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions#Content-Type",
-      pathParams,
-      options
-    );
-  }
-
-  /** `DELETE /applications/{ApplicationId}` - delete an application. */
+    options?: CallOptions
+  ): Promise<HostedConfigurationVersion>;
   deleteApplication(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke("DELETE", "/applications/{ApplicationId}", pathParams, options);
-  }
-
-  /** `GET /applications/{ApplicationId}` - get an application. */
+    options?: CallOptions
+  ): Promise<void>;
   getApplication(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<Application> {
-    return this.invoke("GET", "/applications/{ApplicationId}", pathParams, options);
-  }
-
-  /** `PATCH /applications/{ApplicationId}` - update an application. */
+    options?: CallOptions
+  ): Promise<Application>;
   updateApplication(
     pathParams: { readonly ApplicationId: string },
-    options: CallOptions = {}
-  ): Promise<Application> {
-    return this.invoke("PATCH", "/applications/{ApplicationId}", pathParams, options);
-  }
-
-  /** `DELETE /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}` - delete a configuration profile. */
+    options?: CallOptions
+  ): Promise<Application>;
   deleteConfigurationProfile(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke(
-      "DELETE",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}` - get a configuration profile. */
+    options?: CallOptions
+  ): Promise<void>;
   getConfigurationProfile(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<ConfigurationProfile> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `PATCH /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}` - update a configuration profile. */
+    options?: CallOptions
+  ): Promise<ConfigurationProfile>;
   updateConfigurationProfile(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<ConfigurationProfile> {
-    return this.invoke(
-      "PATCH",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `DELETE /deployementstrategies/{DeploymentStrategyId}` - delete a deployment strategy. */
+    options?: CallOptions
+  ): Promise<ConfigurationProfile>;
   deleteDeploymentStrategy(
     pathParams: { readonly DeploymentStrategyId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke("DELETE", "/deployementstrategies/{DeploymentStrategyId}", pathParams, options);
-  }
-
-  /** `DELETE /applications/{ApplicationId}/environments/{EnvironmentId}` - delete an environment. */
+    options?: CallOptions
+  ): Promise<void>;
   deleteEnvironment(
     pathParams: { readonly ApplicationId: string; readonly EnvironmentId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke(
-      "DELETE",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{ApplicationId}/environments/{EnvironmentId}` - get an environment. */
+    options?: CallOptions
+  ): Promise<void>;
   getEnvironment(
     pathParams: { readonly ApplicationId: string; readonly EnvironmentId: string },
-    options: CallOptions = {}
-  ): Promise<Environment> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `PATCH /applications/{ApplicationId}/environments/{EnvironmentId}` - update an environment. */
+    options?: CallOptions
+  ): Promise<Environment>;
   updateEnvironment(
     pathParams: { readonly ApplicationId: string; readonly EnvironmentId: string },
-    options: CallOptions = {}
-  ): Promise<Environment> {
-    return this.invoke(
-      "PATCH",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `DELETE /extensions/{ExtensionIdentifier}` - delete an extension. */
+    options?: CallOptions
+  ): Promise<Environment>;
   deleteExtension(
     pathParams: { readonly ExtensionIdentifier: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke("DELETE", "/extensions/{ExtensionIdentifier}", pathParams, options);
-  }
-
-  /** `GET /extensions/{ExtensionIdentifier}` - get an extension. */
+    options?: CallOptions
+  ): Promise<void>;
   getExtension(
     pathParams: { readonly ExtensionIdentifier: string },
-    options: CallOptions = {}
-  ): Promise<Extension> {
-    return this.invoke("GET", "/extensions/{ExtensionIdentifier}", pathParams, options);
-  }
-
-  /** `PATCH /extensions/{ExtensionIdentifier}` - update an extension. */
+    options?: CallOptions
+  ): Promise<Extension>;
   updateExtension(
     pathParams: { readonly ExtensionIdentifier: string },
-    options: CallOptions = {}
-  ): Promise<Extension> {
-    return this.invoke("PATCH", "/extensions/{ExtensionIdentifier}", pathParams, options);
-  }
-
-  /** `DELETE /extensionassociations/{ExtensionAssociationId}` - delete an extension association. */
+    options?: CallOptions
+  ): Promise<Extension>;
   deleteExtensionAssociation(
     pathParams: { readonly ExtensionAssociationId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke(
-      "DELETE",
-      "/extensionassociations/{ExtensionAssociationId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /extensionassociations/{ExtensionAssociationId}` - get an extension association. */
+    options?: CallOptions
+  ): Promise<void>;
   getExtensionAssociation(
     pathParams: { readonly ExtensionAssociationId: string },
-    options: CallOptions = {}
-  ): Promise<ExtensionAssociation> {
-    return this.invoke(
-      "GET",
-      "/extensionassociations/{ExtensionAssociationId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `PATCH /extensionassociations/{ExtensionAssociationId}` - update an extension association. */
+    options?: CallOptions
+  ): Promise<ExtensionAssociation>;
   updateExtensionAssociation(
     pathParams: { readonly ExtensionAssociationId: string },
-    options: CallOptions = {}
-  ): Promise<ExtensionAssociation> {
-    return this.invoke(
-      "PATCH",
-      "/extensionassociations/{ExtensionAssociationId}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `DELETE /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}` - delete a hosted configuration version. */
+    options?: CallOptions
+  ): Promise<ExtensionAssociation>;
   deleteHostedConfigurationVersion(
     pathParams: {
       readonly ApplicationId: string;
       readonly ConfigurationProfileId: string;
       readonly VersionNumber: number;
     },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke(
-      "DELETE",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}` - get a hosted configuration version. */
+    options?: CallOptions
+  ): Promise<void>;
   getHostedConfigurationVersion(
     pathParams: {
       readonly ApplicationId: string;
       readonly ConfigurationProfileId: string;
       readonly VersionNumber: number;
     },
-    options: CallOptions = {}
-  ): Promise<HostedConfigurationVersion> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions/{VersionNumber}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{Application}/environments/{Environment}/configurations/{Configuration}#client_id` - (deprecated) retrieve the latest deployed configuration. */
+    options?: CallOptions
+  ): Promise<HostedConfigurationVersion>;
   getConfiguration(
     pathParams: {
       readonly Application: string;
       readonly Environment: string;
       readonly Configuration: string;
     },
-    options: CallOptions = {}
-  ): Promise<Configuration> {
-    return this.invoke(
-      "GET",
-      "/applications/{Application}/environments/{Environment}/configurations/{Configuration}#client_id",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}` - get a deployment. */
+    options?: CallOptions
+  ): Promise<Configuration>;
   getDeployment(
     pathParams: {
       readonly ApplicationId: string;
       readonly EnvironmentId: string;
       readonly DeploymentNumber: number;
     },
-    options: CallOptions = {}
-  ): Promise<Deployment> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `DELETE /applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}` - stop a deployment. */
+    options?: CallOptions
+  ): Promise<Deployment>;
   stopDeployment(
     pathParams: {
       readonly ApplicationId: string;
       readonly EnvironmentId: string;
       readonly DeploymentNumber: number;
     },
-    options: CallOptions = {}
-  ): Promise<Deployment> {
-    return this.invoke(
-      "DELETE",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments/{DeploymentNumber}",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /deploymentstrategies/{DeploymentStrategyId}` - get a deployment strategy. */
+    options?: CallOptions
+  ): Promise<Deployment>;
   getDeploymentStrategy(
     pathParams: { readonly DeploymentStrategyId: string },
-    options: CallOptions = {}
-  ): Promise<DeploymentStrategy> {
-    return this.invoke("GET", "/deploymentstrategies/{DeploymentStrategyId}", pathParams, options);
-  }
-
-  /** `PATCH /deploymentstrategies/{DeploymentStrategyId}` - update a deployment strategy. */
+    options?: CallOptions
+  ): Promise<DeploymentStrategy>;
   updateDeploymentStrategy(
     pathParams: { readonly DeploymentStrategyId: string },
-    options: CallOptions = {}
-  ): Promise<DeploymentStrategy> {
-    return this.invoke("PATCH", "/deploymentstrategies/{DeploymentStrategyId}", pathParams, options);
-  }
-
-  /** `GET /applications/{ApplicationId}/environments/{EnvironmentId}/deployments` - list deployments. */
+    options?: CallOptions
+  ): Promise<DeploymentStrategy>;
   listDeployments(
     pathParams: { readonly ApplicationId: string; readonly EnvironmentId: string },
-    options: CallOptions = {}
-  ): Promise<Page<Deployment>> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments",
-      pathParams,
-      options
-    );
-  }
-
-  /** `POST /applications/{ApplicationId}/environments/{EnvironmentId}/deployments` - start a deployment. */
+    options?: CallOptions
+  ): Promise<Page<Deployment>>;
   startDeployment(
     pathParams: { readonly ApplicationId: string; readonly EnvironmentId: string },
-    options: CallOptions = {}
-  ): Promise<Deployment> {
-    return this.invoke(
-      "POST",
-      "/applications/{ApplicationId}/environments/{EnvironmentId}/deployments",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions` - list hosted configuration versions. */
+    options?: CallOptions
+  ): Promise<Deployment>;
   listHostedConfigurationVersions(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<Page<HostedConfigurationVersion>> {
-    return this.invoke(
-      "GET",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/hostedconfigurationversions",
-      pathParams,
-      options
-    );
-  }
-
-  /** `GET /tags/{ResourceArn}` - list tags for a resource. */
+    options?: CallOptions
+  ): Promise<Page<HostedConfigurationVersion>>;
   listTagsForResource(
     pathParams: { readonly ResourceArn: string },
-    options: CallOptions = {}
-  ): Promise<ResourceTags> {
-    return this.invoke("GET", "/tags/{ResourceArn}", pathParams, options);
-  }
-
-  /** `POST /tags/{ResourceArn}` - tag a resource. */
+    options?: CallOptions
+  ): Promise<ResourceTags>;
   tagResource(
     pathParams: { readonly ResourceArn: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke("POST", "/tags/{ResourceArn}", pathParams, options);
-  }
-
-  /** `DELETE /tags/{ResourceArn}#tagKeys` - remove tags from a resource. */
+    options?: CallOptions
+  ): Promise<void>;
   untagResource(
     pathParams: { readonly ResourceArn: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke("DELETE", "/tags/{ResourceArn}#tagKeys", pathParams, options);
-  }
-
-  /** `POST /applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/validators#configuration_version` - validate a configuration. */
+    options?: CallOptions
+  ): Promise<void>;
   validateConfiguration(
     pathParams: { readonly ApplicationId: string; readonly ConfigurationProfileId: string },
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.invoke(
-      "POST",
-      "/applications/{ApplicationId}/configurationprofiles/{ConfigurationProfileId}/validators#configuration_version",
-      pathParams,
-      options
-    );
-  }
+    options?: CallOptions
+  ): Promise<void>;
+}
+
+type OperationMethod = (
+  this: AppConfigClient,
+  first?: PathParams | CallOptions,
+  second?: CallOptions
+) => Promise<unknown>;
+
+const prototype = AppConfigClient.prototype as unknown as Record<string, OperationMethod>;
+
+for (const [method, path, operationId] of ROWS) {
+  const templated = path.includes("{");
+  prototype[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: AppConfigClient,
+    first?: PathParams | CallOptions,
+    second?: CallOptions
+  ): Promise<unknown> {
+    return templated
+      ? this.invoke(method, path, (first ?? {}) as PathParams, second)
+      : this.invoke(method, path, {}, first as CallOptions | undefined);
+  };
 }
 
 /** Convenience factory mirroring `new AppConfigClient(options)`. */
