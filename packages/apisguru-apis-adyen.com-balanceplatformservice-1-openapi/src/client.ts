@@ -5,65 +5,69 @@
  * Transport is built exclusively from Web Standards: fetch, URL, URLSearchParams,
  * Headers and AbortController.
  */
+import {
+  DEFAULT_BASE_URL,
+  RETRYABLE_STATUS,
+  backoffDelay,
+  buildQuery,
+  fillPath,
+  parseBody,
+  parseRetryAfter,
+  sleep,
+} from "./transport";
+import type {
+  AccountHolder,
+  AccountHolderInfo,
+  AccountHolderUpdateRequest,
+  BalanceAccount,
+  BalanceAccountInfo,
+  BalanceAccountUpdateRequest,
+  BalancePlatform,
+  BalancePlatformClientConfig,
+  BankAccountIdentificationValidationRequest,
+  Document,
+  HttpMethod,
+  LegalEntity,
+  LegalEntityInfo,
+  LegalEntityInfoRequiredType,
+  PaginatedAccountHoldersResponse,
+  PaginatedBalanceAccountsResponse,
+  PaginatedPaymentInstrumentsResponse,
+  PaginationQuery,
+  PaymentInstrument,
+  PaymentInstrumentGroup,
+  PaymentInstrumentGroupInfo,
+  PaymentInstrumentInfo,
+  PaymentInstrumentRevealInfo,
+  PaymentInstrumentUpdateRequest,
+  QueryParams,
+  RequestOptions,
+  TransactionRule,
+  TransactionRuleInfo,
+  TransactionRuleResponse,
+  TransactionRulesResponse,
+  TransferInstrument,
+  TransferInstrumentInfo,
+  UpdatePaymentInstrument,
+  VoidResponse,
+} from "./models";
 
-/** Free-form JSON object used by the Adyen request and response bodies. */
-export interface JsonObject {
-  [key: string]: unknown;
-}
+export type * from "./models";
 
-/** One entry of the {@link SDK_ENDPOINTS} manifest. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+export {
+  DEFAULT_BASE_URL,
+  RETRYABLE_STATUS,
+  backoffDelay,
+  buildQuery,
+  fillPath,
+  parseBody,
+  parseRetryAfter,
+  sleep,
+} from "./transport";
 
-/** Per-call overrides accepted by every SDK method. */
-export interface RequestOptions {
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
-
-/** HTTP verbs used by the Configuration API. */
-export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
-
-/** A single OpenAPI operation descriptor. */
-export interface OperationDescriptor extends EndpointSpec {
-  readonly method: HttpMethod;
-  /** Name of the SDK method implementing this operation. */
-  readonly sdkMethod: string;
-}
-
-/** Values accepted in a query string. */
-export type QueryValue =
-  | string
-  | number
-  | boolean
-  | undefined
-  | null
-  | readonly (string | number)[];
-
-/** Query string parameters of one request. */
-export type QueryParams = Record<string, QueryValue>;
-
-/** Offset/limit pagination shared by the list endpoints. */
-export interface PaginationQuery {
-  /** The number of items to skip. */
-  offset?: number;
-  /** The number of items returned per page, maximum 100. */
-  limit?: number;
-  [key: string]: QueryValue;
-}
-
-/** Configuration for {@link BalancePlatformClient}. */
-export interface BalancePlatformClientConfig {
-  baseUrl?: string;
-  headers?: Record<string, string>;
-  fetch?: typeof globalThis.fetch;
-  timeoutMs?: number;
-  maxRetries?: number;
-  signal?: AbortSignal;
-}
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
 
 /** Error thrown for every non-2xx response. */
 export class BalancePlatformApiError extends Error {
@@ -78,390 +82,17 @@ export class BalancePlatformApiError extends Error {
   }
 }
 
-/** Base URL of the documented test environment. */
-export const DEFAULT_BASE_URL = "https://balanceplatform-api-test.adyen.com/bcl/v1";
-
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
-const BASE_RETRY_DELAY_MS = 50;
-const MAX_RETRY_DELAY_MS = 2000;
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function retryDelayMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
-  }
-  return Math.min(BASE_RETRY_DELAY_MS * (attempt + 1), MAX_RETRY_DELAY_MS);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-/** Replaces the `{param}` placeholders of an OpenAPI path template. */
-export function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter "${name}" for ${template}`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
-/** Serializes query parameters, skipping `undefined`/`null` values. */
-export function buildQuery(query?: QueryParams): string {
-  if (query === undefined) {
-    return "";
-  }
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === null) {
-      continue;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, String(item));
-      }
-      continue;
-    }
-    search.append(key, String(value));
-  }
-  const serialized = search.toString();
-  return serialized.length === 0 ? "" : `?${serialized}`;
-}
-
-// ---------------------------------------------------------------------------
-// Resource models
-// ---------------------------------------------------------------------------
-
-/** Response shape of endpoints that answer with an empty JSON object. */
-export type VoidResponse = JsonObject;
-
-export interface Amount extends JsonObject {
-  currency: string;
-  value: number;
-}
-
-export interface Balance extends JsonObject {
-  currency: string;
-  balance: number;
-  reserved: number;
-  available: number;
-}
-
-export interface Address extends JsonObject {
-  city?: string;
-  country: string;
-  houseNumberOrName?: string;
-  postalCode?: string;
-  stateOrProvince?: string;
-  street?: string;
-  street2?: string;
-}
-
-export interface Phone extends JsonObject {
-  number: string;
-  type: "Landline" | "Mobile" | string;
-}
-
-export interface ContactDetails extends JsonObject {
-  email: string;
-  phone: Phone;
-  address: Address;
-  webAddress?: string;
-}
-
-export interface AccountHolderCapability extends JsonObject {
-  allowed?: boolean;
-  allowedLevel?: "high" | "low" | "medium" | "notApplicable";
-  enabled?: boolean;
-  requested?: boolean;
-  requestedLevel?: "high" | "low" | "medium" | "notApplicable";
-  verificationStatus?: "invalid" | "pending" | "rejected" | "valid";
-}
-
-export interface AccountHolder extends JsonObject {
-  id: string;
-  legalEntityId: string;
-  balancePlatform?: string;
-  capabilities?: Record<string, AccountHolderCapability>;
-  contactDetails?: ContactDetails;
-  description?: string;
-  primaryBalanceAccount?: string;
-  reference?: string;
-  status?: "Active" | "Closed" | "Inactive" | "Suspended";
-  timeZone?: string;
-}
-
-export interface AccountHolderInfo extends JsonObject {
-  legalEntityId: string;
-  balancePlatform?: string;
-  capabilities?: Record<string, AccountHolderCapability>;
-  contactDetails?: ContactDetails;
-  description?: string;
-  reference?: string;
-  timeZone?: string;
-}
-
-export interface AccountHolderUpdateRequest extends JsonObject {
-  id?: string;
-  legalEntityId?: string;
-  balancePlatform?: string;
-  capabilities?: Record<string, AccountHolderCapability>;
-  contactDetails?: ContactDetails;
-  description?: string;
-  primaryBalanceAccount?: string;
-  reference?: string;
-  status?: "Active" | "Closed" | "Inactive" | "Suspended";
-  timeZone?: string;
-}
-
-export interface BalanceAccount extends JsonObject {
-  id: string;
-  accountHolderId: string;
-  balances?: Balance[];
-  defaultCurrencyCode?: string;
-  description?: string;
-  reference?: string;
-  status?: "Active" | "Closed" | "Inactive" | "Suspended";
-  timeZone?: string;
-}
-
-export interface BalanceAccountInfo extends JsonObject {
-  accountHolderId: string;
-  defaultCurrencyCode?: string;
-  description?: string;
-  reference?: string;
-  timeZone?: string;
-}
-
-export interface BalanceAccountUpdateRequest extends JsonObject {
-  accountHolderId?: string;
-  defaultCurrencyCode?: string;
-  description?: string;
-  reference?: string;
-  status?: "Active" | "Closed" | "Inactive" | "Suspended";
-  timeZone?: string;
-}
-
-export interface BalancePlatform extends JsonObject {
-  id: string;
-  description?: string;
-  status?: string;
-}
-
-export interface PaginatedAccountHoldersResponse extends JsonObject {
-  accountHolders: AccountHolder[];
-  hasPrevious: boolean;
-  hasNext: boolean;
-}
-
-export interface PaginatedBalanceAccountsResponse extends JsonObject {
-  balanceAccounts: BalanceAccount[];
-  hasPrevious: boolean;
-  hasNext: boolean;
-}
-
-export interface PaginatedPaymentInstrumentsResponse extends JsonObject {
-  paymentInstruments: PaymentInstrument[];
-  hasPrevious: boolean;
-  hasNext: boolean;
-}
-
-export interface PaymentInstrumentGroup extends JsonObject {
-  balancePlatform: string;
-  txVariant: string;
-  id?: string;
-  description?: string;
-  reference?: string;
-  properties?: Record<string, string>;
-}
-
-export interface PaymentInstrumentGroupInfo extends JsonObject {
-  balancePlatform: string;
-  txVariant: string;
-  description?: string;
-  reference?: string;
-  properties?: Record<string, string>;
-}
-
-export interface PaymentInstrument extends JsonObject {
-  id: string;
-  balanceAccountId: string;
-  issuingCountryCode: string;
-  type: "bankAccount" | "card";
-  card?: JsonObject;
-  bankAccount?: JsonObject;
-  description?: string;
-  paymentInstrumentGroupId?: string;
-  reference?: string;
-  status?: string;
-}
-
-export interface PaymentInstrumentInfo extends JsonObject {
-  balanceAccountId: string;
-  issuingCountryCode: string;
-  type: "bankAccount" | "card";
-  card?: JsonObject;
-  description?: string;
-  paymentInstrumentGroupId?: string;
-  reference?: string;
-  status?: string;
-}
-
-export interface PaymentInstrumentUpdateRequest extends JsonObject {
-  balanceAccountId?: string;
-  card?: JsonObject;
-  status?: string;
-  statusComment?: string;
-}
-
-export interface UpdatePaymentInstrument extends PaymentInstrument {}
-
-export interface PaymentInstrumentRevealInfo extends JsonObject {
-  pan: string;
-  expiration: { month?: string; year?: string };
-  cvc: string;
-}
-
-export interface TransactionRule extends JsonObject {
-  id?: string;
-  type: "allowList" | "blockList" | "maxUsage" | "velocity";
-  description: string;
-  reference: string;
-  amount?: Amount;
-  countries?: string[];
-  interval?: JsonObject;
-  status?: "active" | "inactive";
-  startDate?: string;
-  endDate?: string;
-  maxTransactions?: number;
-  paymentInstrumentId?: string;
-  paymentInstrumentGroupId?: string;
-}
-
-export interface TransactionRuleInfo extends JsonObject {
-  type: "allowList" | "blockList" | "maxUsage" | "velocity";
-  description: string;
-  reference: string;
-  amount?: Amount;
-  countries?: string[];
-  interval?: JsonObject;
-  status?: "active" | "inactive";
-  startDate?: string;
-  endDate?: string;
-  maxTransactions?: number;
-  paymentInstrumentId?: string;
-  paymentInstrumentGroupId?: string;
-}
-
-export interface TransactionRuleResponse extends JsonObject {
-  transactionRule?: TransactionRule;
-}
-
-export interface TransactionRulesResponse extends JsonObject {
-  transactionRules?: TransactionRule[];
-}
-
-export interface TransferInstrument extends JsonObject {
-  id: string;
-  legalEntityId: string;
-  type: "bankAccount" | "recurringDetail";
-  bankAccount: BankAccountInfo;
-}
-
-export interface TransferInstrumentInfo extends JsonObject {
-  legalEntityId: string;
-  type: "bankAccount" | "recurringDetail";
-  bankAccount: BankAccountInfo;
-}
-
-export interface BankAccountInfo extends JsonObject {
-  currencyCode: string;
-  accountNumber?: string;
-  accountType?: string;
-  bankBicSwift?: string;
-  bankCity?: string;
-  bankCode?: string;
-  bankName?: string;
-  branchCode?: string;
-  checkCode?: string;
-  countryCode?: string;
-  iban?: string;
-}
-
-export interface Document extends JsonObject {
-  id?: string;
-  type: string;
-  description: string;
-  owner?: JsonObject;
-  attachments?: JsonObject[];
-  fileName?: string;
-  creationDate?: string;
-  modificationDate?: string;
-  number?: string;
-}
-
-export interface LegalEntity extends JsonObject {
-  id: string;
-  type?: "individual" | "organization";
-  capabilities?: Record<string, JsonObject>;
-  entityAssociations?: JsonObject[];
-  individual?: JsonObject;
-  organization?: JsonObject;
-  reference?: string;
-  transferInstruments?: JsonObject[];
-}
-
-export interface LegalEntityInfoRequiredType extends JsonObject {
-  type: "individual" | "organization";
-  capabilities?: Record<string, JsonObject>;
-  entityAssociations?: JsonObject[];
-  individual?: JsonObject;
-  organization?: JsonObject;
-  reference?: string;
-}
-
-export interface LegalEntityInfo extends JsonObject {
-  type?: "individual" | "organization";
-  capabilities?: Record<string, JsonObject>;
-  entityAssociations?: JsonObject[];
-  individual?: JsonObject;
-  organization?: JsonObject;
-  reference?: string;
-}
-
-export interface BankAccountIdentificationValidationRequest extends JsonObject {
-  accountIdentification: JsonObject;
-}
-
-export interface RestServiceError extends JsonObject {
-  type: string;
-  errorCode: string;
-  title: string;
-  detail: string;
-  status: number;
-  instance?: string;
-  requestId?: string;
-  invalidFields?: JsonObject[];
-}
-
 // ---------------------------------------------------------------------------
 // Endpoint manifest
 // ---------------------------------------------------------------------------
+
+/** A single OpenAPI operation together with the SDK method implementing it. */
+export interface OperationDescriptor {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly operationId: string;
+  readonly sdkMethod: string;
+}
 
 function operation(
   method: HttpMethod,
@@ -510,6 +141,13 @@ export const SDK_OPERATIONS: readonly OperationDescriptor[] = [
   operation("POST", "/validateBankAccountIdentification", "post-validateBankAccountIdentification", "validateBankAccountIdentification"),
 ];
 
+/** One entry of the {@link SDK_ENDPOINTS} manifest. */
+export interface EndpointSpec {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
+
 /** Minimal `{ method, path, operationId }` manifest required by every Orchid SDK. */
 export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = SDK_OPERATIONS.map((op) => ({
   method: op.method,
@@ -531,9 +169,9 @@ interface CallOptions {
 /**
  * Client for the Adyen Configuration API v1.
  *
- * All transport concerns (timeouts, abort signals, retry with backoff) live in
- * {@link BalancePlatformClient.request} so each endpoint method stays a thin,
- * fully typed wrapper.
+ * All transport concerns (timeouts, abort signals, retries with backoff) live in
+ * the private `request` method so each endpoint method stays a thin, fully typed
+ * wrapper.
  */
 export class BalancePlatformClient {
   private readonly baseUrl: string;
@@ -597,7 +235,8 @@ export class BalancePlatformClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(retryDelayMs(attempt, response.headers.get("Retry-After")));
+          const delay = backoffDelay(attempt, parseRetryAfter(response.headers.get("Retry-After")));
+          await sleep(delay, external);
           continue;
         }
         throw new BalancePlatformApiError(
@@ -609,7 +248,10 @@ export class BalancePlatformClient {
         if (error instanceof BalancePlatformApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        await sleep(retryDelayMs(attempt, null));
+        if (external?.aborted === true) {
+          throw error;
+        }
+        await sleep(backoffDelay(attempt, null), external);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -714,10 +356,7 @@ export class BalancePlatformClient {
 
   // -- Documents ------------------------------------------------------------
 
-  uploadDocumentForVerificationChecks(
-    body: Document,
-    request?: RequestOptions
-  ): Promise<Document> {
+  uploadDocumentForVerificationChecks(body: Document, request?: RequestOptions): Promise<Document> {
     return this.request<Document>("POST", "/documents", { body, request });
   }
 

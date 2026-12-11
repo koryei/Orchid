@@ -2,66 +2,40 @@ export {
   BalancePlatformApiError,
   BalancePlatformClient,
   DEFAULT_BASE_URL,
+  RETRYABLE_STATUS,
   SDK_ENDPOINTS,
   SDK_OPERATIONS,
+  backoffDelay,
   buildQuery,
+  collectPages,
   createClient,
   fillPath,
+  parseBody,
+  parseRetryAfter,
+  sleep,
+  withApiKey,
+  withBasicAuth,
 } from "./client";
 
 export type {
-  AccountHolder,
-  AccountHolderCapability,
-  AccountHolderInfo,
-  AccountHolderUpdateRequest,
-  Address,
-  Amount,
-  Balance,
-  BalanceAccount,
-  BalanceAccountInfo,
-  BalanceAccountUpdateRequest,
-  BalancePlatform,
   BalancePlatformClientConfig,
-  BankAccountIdentificationValidationRequest,
-  BankAccountInfo,
-  ContactDetails,
-  Document,
   EndpointSpec,
   HttpMethod,
   JsonObject,
-  LegalEntity,
-  LegalEntityInfo,
-  LegalEntityInfoRequiredType,
   OperationDescriptor,
-  PaginatedAccountHoldersResponse,
-  PaginatedBalanceAccountsResponse,
-  PaginatedPaymentInstrumentsResponse,
+  PaginationOptions,
   PaginationQuery,
-  PaymentInstrument,
-  PaymentInstrumentGroup,
-  PaymentInstrumentGroupInfo,
-  PaymentInstrumentInfo,
-  PaymentInstrumentRevealInfo,
-  PaymentInstrumentUpdateRequest,
-  Phone,
   QueryParams,
   QueryValue,
   RequestOptions,
-  RestServiceError,
-  TransactionRule,
-  TransactionRuleInfo,
-  TransactionRuleResponse,
-  TransactionRulesResponse,
-  TransferInstrument,
-  TransferInstrumentInfo,
-  UpdatePaymentInstrument,
-  VoidResponse,
 } from "./client";
+
+export type * from "./models";
+
+export { OAuthTokenError, OAuthTokenManager, createOAuthClient } from "./auth";
+
+export type { CachedToken, OAuthConfig } from "./auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
-
-export { collectPages, withApiKey, withBasicAuth } from "./client";
-
-export type { PaginationOptions } from "./client";
