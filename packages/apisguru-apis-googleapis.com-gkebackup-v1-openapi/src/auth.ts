@@ -3,9 +3,9 @@
  *
  * `OAuthTokenProvider` implements a single-flight refresh: concurrent callers
  * share one in-flight refresh, so a burst of requests never mints duplicate
- * tokens, and a failed refresh is not cached.
+ * tokens, and a failed refresh is neither cached nor leaked into an error.
  */
-import type { TokenSource } from "./client";
+import { redact, type TokenSource } from "./client";
 
 /** Alias of the token source the client expects. */
 export type TokenProvider = TokenSource;
@@ -51,7 +51,16 @@ export class OAuthTokenProvider implements TokenSource {
     }
     const pending = (async (): Promise<string> => {
       this.refreshes += 1;
-      const fresh = await this.refreshFn();
+      let fresh: string;
+      try {
+        fresh = await this.refreshFn();
+      } catch (error) {
+        const message = redact(error instanceof Error ? error.message : "token refresh failed");
+        throw new Error(`OAuth refresh failed: ${message}`);
+      }
+      if (typeof fresh !== "string" || fresh.length === 0) {
+        throw new Error("OAuth refresh failed: empty token");
+      }
       this.token = fresh;
       this.expiresAt = this.now() + this.expiresInMs;
       return fresh;

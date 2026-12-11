@@ -1,6 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the Backup for GKE API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Every untrusted value (path parameters, query values, headers, tokens,
+ * request bodies, response bodies) passes through a hardening helper before it
+ * reaches the wire or an error message.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -143,15 +147,94 @@ export class ApiError extends Error {
 const BASE = "https://gkebackup.googleapis.com";
 const RETRY = [429, 502, 503, 504];
 const PH = /\{(\w+)\}/g;
-const CRLF = /[\r\n]/;
+const CRLF = /[\r\n\u0000]/;
+const SECRET = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+|\b(?:ya29|eyJ)[A-Za-z0-9._~+/=-]*|(?:access_token|refresh_token|id_token|client_secret|api_key|apikey)\s*[=:]\s*"?[A-Za-z0-9._~+/=-]+/gi;
+const TEMPLATE = /^\/v1\/[\w{}/:.-]*$/;
+const TRAVERSAL = /\.\.|%2e|%2f|%5c|\\/i;
+const SEGMENT = /^[^/\\\u0000-\u001f\u007f]+$/;
+const DEPTH = 64;
+const NODES = 20_000;
+const NAME_LIMIT = 2_048;
+const QUERY_LIMIT = 8_192;
 const WIRE: Record<string, string> = { xgafv: "$.xgafv", oauthToken: "oauth_token", uploadProtocol: "upload_protocol" };
 
-/** Reject header values that would split the header (CRLF injection). */
-function clean(value: string): string {
+/** Remove credentials from text that may end up in an error, a log or a tool result. */
+export function redact(text: string): string {
+  return text.replace(SECRET, "[REDACTED]");
+}
+
+/** Normalise a header value: reject CRLF/NUL, control characters and non-ASCII. */
+export function headerValue(value: string): string {
   if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
+  if (/[^\t\u0020-\u007e]/.test(value)) {
+    throw new Error("Invalid character in header value");
+  }
+  return value.trim();
+}
+
+/** Reject dangerous header names (CRLF, whitespace, separators, forbidden names). */
+export function headerName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  const lower = name.toLowerCase();
+  if (lower === "authorization" || lower === "host" || lower === "content-length" || lower === "cookie") {
+    throw new Error(`Header not allowed: ${lower}`);
+  }
+  return name;
+}
+
+/** Index assignment that can never touch an object prototype. */
+function put(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (key === "__proto__" || key === "constructor" || key === "prototype") {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+    return;
+  }
+  target[key] = value;
+}
+
+/**
+ * Deep-copy a value with a null prototype, refusing prototype-polluting keys,
+ * circular structures, over-deep nesting and absurdly large payloads.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): unknown => {
+    nodes += 1;
+    if (nodes > NODES) {
+      throw new Error("Payload too large");
+    }
+    if (depth > DEPTH) {
+      throw new Error("Payload nesting too deep");
+    }
+    if (node === null || typeof node === "string" || typeof node === "boolean") {
+      return node;
+    }
+    if (typeof node === "number") {
+      if (!Number.isFinite(node)) {
+        throw new Error("Payload contains a non-finite number");
+      }
+      return node;
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => walk(item, depth + 1));
+    }
+    if (typeof node === "object") {
+      const source = node as Record<string, unknown>;
+      const target: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+      for (const key of Object.keys(source)) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") {
+          throw new Error("Prototype pollution key rejected");
+        }
+        put(target, key, walk(source[key], depth + 1));
+      }
+      return target;
+    }
+    throw new Error("Payload contains a non-JSON value");
+  };
+  return walk(value, 0);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -165,26 +248,38 @@ function parse(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return sanitizeJson(JSON.parse(text));
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redact(text));
     }
-    return text;
+    return redact(text);
   }
 }
 
-/** Fill `{placeholder}` segments, percent-encoding each slash-separated segment. */
+/** Fill `{placeholder}` segments, rejecting traversal and percent-encoding each segment. */
 function render(template: string, params: Record<string, string>): string {
+  if (!TEMPLATE.test(template)) {
+    throw new Error("Unsupported endpoint template");
+  }
   return template.replace(PH, (_match: string, key: string) => {
     const value = params[key];
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return value
-      .split("/")
-      .map((segment) => encodeURIComponent(segment))
-      .join("/");
+    if (value.length > NAME_LIMIT) {
+      throw new Error(`Path parameter too long: ${key}`);
+    }
+    if (CRLF.test(value)) {
+      throw new Error(`Invalid CRLF sequence in path parameter: ${key}`);
+    }
+    const segments = value.split("/");
+    for (const segment of segments) {
+      if (segment === "." || segment === ".." || TRAVERSAL.test(segment) || !SEGMENT.test(segment)) {
+        throw new Error(`Invalid path parameter: ${key}`);
+      }
+    }
+    return segments.map((segment) => encodeURIComponent(segment)).join("/");
   });
 }
 
@@ -192,7 +287,7 @@ function render(template: string, params: Record<string, string>): string {
 function wire(params: Record<string, QueryValue>): Record<string, QueryValue> {
   const out: Record<string, QueryValue> = {};
   for (const key in params) {
-    out[WIRE[key] ?? key] = params[key];
+    put(out, WIRE[key] ?? key, params[key]);
   }
   return out;
 }
@@ -221,19 +316,35 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, params: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
-    if (!/^https?:$/.test(url.protocol)) {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    let base: URL;
+    try {
+      base = new URL(this.baseUrl.replace(/\/+$/, ""));
+    } catch {
+      throw new Error("Invalid base URL");
     }
-    if (url.origin !== new URL(base).origin) {
+    if (!/^https?:$/.test(base.protocol)) {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+      throw new Error("Invalid endpoint path");
+    }
+    const url = new URL(base.origin + path);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const key in params) {
       const value = params[key];
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      if (key.length > 128 || CRLF.test(key)) {
+        throw new Error("Invalid query parameter name");
+      }
+      if (text.length > QUERY_LIMIT || CRLF.test(text)) {
+        throw new Error(`Invalid query parameter value: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -344,6 +455,7 @@ export class OrchidClient {
     o: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(render(template, pathParams), this.withKey(wire(params)));
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -352,16 +464,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const key in this.headers) {
-          headers.set(key, clean(this.headers[key] ?? ""));
+          headers.set(headerName(key), headerValue(this.headers[key] ?? ""));
         }
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${clean(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${headerValue(this.accessToken)}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
         const response = await this.fetchFn(url, init);
         const data = parse(await response.text(), response.ok);
@@ -372,7 +484,7 @@ export class OrchidClient {
           await sleep(this.delay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, data);
+        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${template}`), response.status, data);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
@@ -409,8 +521,13 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
 /** Attach a bearer token to a request, keeping CRLF injection protection. */
 function withBearer(init: RequestInit | undefined, token: string): RequestInit {
   const headers = new Headers(init?.headers);
-  headers.set("Authorization", `Bearer ${clean(token)}`);
+  headers.set("Authorization", `Bearer ${headerValue(token)}`);
   return { ...init, headers };
+}
+
+/** The subset of a token source the OAuth client uses to force a refresh. */
+interface Refreshable extends TokenSource {
+  invalidate?(): void;
 }
 
 /**
@@ -429,7 +546,10 @@ export class OAuthClient extends OrchidClient {
       if (response.status !== 401) {
         return response;
       }
-      (auth as TokenSource & { invalidate?: () => void }).invalidate?.();
+      const refreshable = auth as Refreshable;
+      if (typeof refreshable.invalidate === "function") {
+        refreshable.invalidate();
+      }
       return inner(input, withBearer(init, await auth.getToken()));
     };
     super({ ...options, fetch: authorized });

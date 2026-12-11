@@ -4,6 +4,7 @@ import {
   OrchidClient,
   SDK_ENDPOINTS,
   callEndpoint,
+  redact,
   type ClientOptions,
   type QueryValue,
 } from "./client";
@@ -43,31 +44,54 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-gkebackup-v1-openapi";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum length of a full resource name accepted from a tool caller. */
+const NAME_MAX = 2_048;
+/** Maximum length of a free-form query string accepted from a tool caller. */
+const TEXT_MAX = 8_192;
+/** Maximum number of entries in a caller-supplied string array. */
+const LIST_MAX = 1_000;
+const CONTROL = /[\r\n\u0000]/;
+const TRAVERSAL = /\.\.|%2e|%2f|%5c|\\/i;
+
 const jsonObject = z.record(z.unknown());
+
+/** A bounded string that cannot carry CRLF or NUL into a header or path. */
+function safeText(max: number, label: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL.test(value), `${label} must not contain control characters`);
+}
+
+/** A bounded resource name that cannot escape its path segment. */
+function resourceName(key: string): z.ZodTypeAny {
+  return safeText(NAME_MAX, `{${key}}`).refine((value) => !TRAVERSAL.test(value), `{${key}} must not contain traversal sequences`);
+}
 
 /** Google common query parameters accepted by every operation. */
 const COMMON: Record<string, z.ZodTypeAny> = {
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format."),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for response."),
-  callback: z.string().optional().describe("JSONP callback name."),
-  fields: z.string().optional().describe("Fields to include in a partial response."),
-  key: z.string().optional().describe("API key that identifies your project."),
-  oauthToken: z.string().optional().describe("OAuth 2.0 token for the current user."),
+  callback: safeText(TEXT_MAX, "callback").optional().describe("JSONP callback name."),
+  fields: safeText(TEXT_MAX, "fields").optional().describe("Fields to include in a partial response."),
+  key: safeText(TEXT_MAX, "key").optional().describe("API key that identifies your project."),
+  oauthToken: safeText(TEXT_MAX, "oauthToken").optional().describe("OAuth 2.0 token for the current user."),
   prettyPrint: z.boolean().optional().describe("Pretty-print the response."),
-  quotaUser: z.string().optional().describe("Opaque string used for quota purposes."),
-  uploadProtocol: z.string().optional().describe("Upload protocol for media."),
-  uploadType: z.string().optional().describe("Legacy upload protocol for media."),
+  quotaUser: safeText(TEXT_MAX, "quotaUser").optional().describe("Opaque string used for quota purposes."),
+  uploadProtocol: safeText(TEXT_MAX, "uploadProtocol").optional().describe("Upload protocol for media."),
+  uploadType: safeText(TEXT_MAX, "uploadType").optional().describe("Legacy upload protocol for media."),
 };
 const COMMON_KEYS = Object.keys(COMMON);
 
 const PAGE = {
-  pageSize: z.number().int().optional().describe("Maximum number of results to return."),
-  pageToken: z.string().optional().describe("Token from a previous list call."),
+  pageSize: z.number().int().min(0).max(1_000).optional().describe("Maximum number of results to return."),
+  pageToken: safeText(TEXT_MAX, "pageToken").optional().describe("Token from a previous list call."),
 };
 
 const LIST = {
-  filter: z.string().optional().describe("Field match expression used to filter results."),
-  orderBy: z.string().optional().describe("Field by which to sort results."),
+  filter: safeText(TEXT_MAX, "filter").optional().describe("Field match expression used to filter results."),
+  orderBy: safeText(TEXT_MAX, "orderBy").optional().describe("Field by which to sort results."),
 };
 
 const QUERY_KEYS = [
@@ -125,30 +149,30 @@ function toolName(path: string, operationId: string): string {
 function shapeFor(method: string, path: string): Record<string, z.ZodTypeAny> {
   const shape: Record<string, z.ZodTypeAny> = { ...COMMON };
   for (const key of paramsOf(path)) {
-    shape[key] = z.string().min(1).describe(`Full resource name bound to {${key}}.`);
+    shape[key] = resourceName(key).describe(`Full resource name bound to {${key}}.`);
   }
   const tail = tailOf(path);
   if (path.endsWith(":getIamPolicy")) {
-    shape.requestedPolicyVersion = z.number().int().optional().describe("Maximum policy version to format.");
+    shape.requestedPolicyVersion = z.number().int().min(0).max(100).optional().describe("Maximum policy version to format.");
   } else if (path.endsWith(":setIamPolicy")) {
     shape.policy = jsonObject.describe("Policy to apply.");
-    shape.updateMask = z.string().optional().describe("Policy field mask.");
+    shape.updateMask = safeText(TEXT_MAX, "updateMask").optional().describe("Policy field mask.");
   } else if (path.endsWith(":testIamPermissions")) {
-    shape.permissions = z.array(z.string()).describe("Permissions to check.");
+    shape.permissions = z.array(safeText(512, "permission")).max(LIST_MAX).describe("Permissions to check.");
   } else if (path.endsWith(":cancel")) {
     shape.body = jsonObject.optional().describe("CancelOperation request body.");
   } else if (method === "GET" && !tail.startsWith("{")) {
     Object.assign(shape, PAGE, LIST);
   } else if (method === "DELETE") {
-    shape.etag = z.string().optional().describe("Optimistic concurrency etag.");
+    shape.etag = safeText(TEXT_MAX, "etag").optional().describe("Optimistic concurrency etag.");
     shape.force = z.boolean().optional().describe("Delete child resources too.");
   } else if (method === "PATCH") {
-    shape.updateMask = z.string().optional().describe("Fields to overwrite.");
+    shape.updateMask = safeText(TEXT_MAX, "updateMask").optional().describe("Fields to overwrite.");
     shape.restore = jsonObject.describe("Restore resource body.");
   } else if (method === "POST") {
     const key = resourceOf(tail);
     shape[key] = jsonObject.describe(`${key} resource body.`);
-    shape[`${key}Id`] = z.string().optional().describe(`Client-provided short name for the ${key}.`);
+    shape[`${key}Id`] = safeText(256, `${key}Id`).optional().describe(`Client-provided short name for the ${key}.`);
   }
   return shape;
 }
@@ -174,12 +198,12 @@ function bodyFor(method: string, path: string, input: Record<string, unknown>): 
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
+  const text = typeof data === "string" ? redact(data) : JSON.stringify(data ?? {});
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -252,7 +276,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
