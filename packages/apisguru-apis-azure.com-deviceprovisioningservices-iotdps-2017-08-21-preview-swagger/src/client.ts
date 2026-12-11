@@ -5,6 +5,17 @@
  * Web Standards only: fetch, URL, Headers, AbortController.
  */
 
+import {
+  MAX_PATH_TEXT,
+  TokenSource,
+  assertSafeHeaders,
+  assertSafeObject,
+  assertSafeQueryValue,
+  isForbiddenKey,
+  redactObject,
+  redactSecrets,
+} from "./security.js";
+
 export interface SdkEndpoint {
   readonly method: string;
   readonly path: string;
@@ -133,6 +144,8 @@ export interface ClientOptions extends RetryOptions {
   fetch?: typeof globalThis.fetch;
   headers?: Record<string, string>;
   apiVersion?: string;
+  /** Token source (for example an OAuth access token) resolved once per request. */
+  getToken?: () => Promise<string>;
 }
 export interface Scope {
   subscriptionId: string;
@@ -163,10 +176,10 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactObject(body);
   }
 }
 
@@ -222,12 +235,37 @@ const QUERY: Record<string, string> = {
   asyncinfo: "asyncinfo",
 };
 
+const UNSAFE_RAW = /(?:\.\.|\\|%2e|%2f|%5c|[\r\n\u0000:?#@])/i;
+const UNSAFE_DECODED = /(?:\.\.|[\\/]|%2e|%2f|%5c|[\r\n\u0000])/i;
+
+/**
+ * Encodes one path value. Traversal markers, encoded slashes/dots, header
+ * separators and URL-authority characters are refused outright, and every
+ * segment is percent-encoded after decoding once more to catch double encoding.
+ */
 export function sanitizePathParam(value: string): string {
   const raw = String(value);
-  if (!raw || raw.includes("..") || raw.includes("\\") || /[\r\n\u0000]/.test(raw) || /%2e/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (!raw || raw.length > MAX_PATH_TEXT || UNSAFE_RAW.test(raw) || raw.startsWith("//")) {
+    throw new Error("Unsafe path parameter rejected");
   }
-  return raw.split("/").map(encodeURIComponent).join("/");
+  const segments = raw.split("/");
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index] ?? "";
+    if (!segment) {
+      if (index === 0) continue;
+      throw new Error("Unsafe path parameter rejected");
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw new Error("Unsafe path parameter rejected");
+    }
+    if (UNSAFE_DECODED.test(decoded) || isForbiddenKey(decoded)) {
+      throw new Error("Unsafe path parameter rejected");
+    }
+  }
+  return segments.map((segment) => encodeURIComponent(segment)).join("/");
 }
 
 export function buildPath(template: string, params: Record<string, string>): string {
@@ -251,6 +289,23 @@ function requireValue(name: string, value: unknown): string {
   return value;
 }
 
+/** Only absolute http(s) origins without embedded credentials are accepted. */
+function resolveBase(raw: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (!parsed.hostname || parsed.username || parsed.password) {
+    throw new Error("Base URL must not contain credentials");
+  }
+  return parsed;
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -261,22 +316,24 @@ interface SendOptions {
 }
 
 export class IotDpsClient {
-  private readonly base: string;
+  private readonly baseUrl: string;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly headers: Record<string, string>;
   private readonly retries: number;
   private readonly delayMs: number;
   private readonly timeoutMs: number;
   private readonly apiVersion: string;
+  private readonly tokens: TokenSource | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.base = options.baseUrl ?? BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.headers = options.headers ?? {};
-    this.retries = options.maxRetries ?? 2;
-    this.delayMs = options.baseDelayMs ?? 20;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.retries = Math.max(0, Math.min(options.maxRetries ?? 2, 10));
+    this.delayMs = Math.max(0, options.baseDelayMs ?? 20);
+    this.timeoutMs = Math.max(1, options.timeoutMs ?? 15_000);
     this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.tokens = options.getToken ? new TokenSource(options.getToken) : undefined;
   }
 
   private async request<T>(
@@ -285,22 +342,22 @@ export class IotDpsClient {
     input: object,
     options: SendOptions = {}
   ): Promise<T> {
+    assertSafeObject(input, "request parameters");
     const params = input as Record<string, unknown>;
-    const base = new URL(this.base);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = resolveBase(this.baseUrl);
     const path = buildPath(template, params as Record<string, string>);
     const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${path}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.hostname !== base.hostname || url.username || url.password) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, wire] of Object.entries(QUERY)) {
       const value = params[key];
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-        if (value !== "") {
-          url.searchParams.set(wire, String(value));
+        const text = String(value);
+        if (text !== "") {
+          assertSafeQueryValue(wire, text);
+          url.searchParams.set(wire, text);
         }
       }
     }
@@ -313,6 +370,9 @@ export class IotDpsClient {
     if ("body" in options && (options.body === undefined || options.body === null)) {
       throw new Error("body is required");
     }
+    if (options.body !== undefined) {
+      assertSafeObject(options.body, "request body");
+    }
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const target = url.toString();
 
@@ -321,10 +381,12 @@ export class IotDpsClient {
         await delay(this.delayMs * attempt);
       }
       const headers = new Headers();
-      for (const [key, value] of Object.entries({ ...this.headers, ...extra })) {
-        if (/[\r\n]/.test(value)) {
-          throw new Error("Invalid CRLF sequence in header value");
-        }
+      const merged: Record<string, string> = { ...this.headers, ...extra };
+      if (this.tokens) {
+        merged.Authorization = `Bearer ${await this.tokens.get()}`;
+      }
+      assertSafeHeaders(merged);
+      for (const [key, value] of Object.entries(merged)) {
         headers.set(key, value);
       }
       if (payload !== undefined) {
@@ -345,9 +407,13 @@ export class IotDpsClient {
             parsed = JSON.parse(text);
           } catch {
             if (response.ok) {
-              throw new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
+              throw new ApiError(
+                `Malformed JSON response (${response.status})`,
+                response.status,
+                text.slice(0, 2048)
+              );
             }
-            parsed = text;
+            parsed = text.slice(0, 2048);
           }
         }
         if (response.ok) {

@@ -38,6 +38,21 @@ export {
 } from "./client.js";
 
 export {
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_PATH_TEXT,
+  MAX_QUERY_TEXT,
+  MAX_TEXT,
+  TokenSource,
+  assertSafeHeaders,
+  assertSafeObject,
+  assertSafeQueryValue,
+  isForbiddenKey,
+  redactObject,
+  redactSecrets,
+} from "./security.js";
+
+export {
   CheckNameAvailabilityInput,
   CreateOrUpdateCertificateInput,
   CreateOrUpdateProvisioningServiceInput,
