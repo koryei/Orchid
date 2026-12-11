@@ -1,3 +1,13 @@
+import {
+  assertSafeJson,
+  assertSafePathSegment,
+  assertSafeRequestPath,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeQueryValue,
+} from "./security";
+
 /**
  * Zero-dependency TypeScript SDK for the Apps Script API
  * (`apisguru-apis-googleapis.com-script-v1-openapi`).
@@ -290,6 +300,13 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | readonly string[] | null | undefined;
 
+/** Result of an OAuth token refresh exchange. */
+export interface TokenRefreshResult {
+  readonly access_token?: string;
+  readonly expires_in?: number;
+  readonly token_type?: string;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -306,6 +323,14 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** OAuth refresh hook; its result replaces the bearer token used afterwards. */
+  refreshAccessToken?: () => Promise<TokenRefreshResult>;
+  /** Fixed token endpoint used to refresh the access token. */
+  tokenUrl?: string;
+  /** Client identifier sent to the token endpoint. */
+  clientId?: string;
+  /** Client secret sent to the token endpoint (never logged). */
+  clientSecret?: string;
 }
 
 /** Per-call options. */
@@ -343,13 +368,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://script.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -393,7 +411,9 @@ function fillPath(template: string, params: Readonly<Record<string, string | num
     if (value === undefined || value === null || value === "") {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    const text = String(value);
+    assertSafePathSegment(name, text);
+    return encodeURIComponent(text);
   });
 }
 
@@ -404,11 +424,11 @@ function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): voi
     }
     if (typeof value === "object") {
       for (const item of value) {
-        url.searchParams.append(key, item);
+        url.searchParams.append(key, sanitizeQueryValue(item));
       }
       continue;
     }
-    url.searchParams.set(key, String(value));
+    url.searchParams.set(key, sanitizeQueryValue(String(value)));
   }
 }
 
@@ -551,12 +571,17 @@ export interface RunScriptParams extends CommonQuery {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshHook: (() => Promise<TokenRefreshResult>) | undefined;
+  private readonly tokenUrl: string | undefined;
+  private readonly clientId: string | undefined;
+  private readonly clientSecret: string | undefined;
+  private refreshing: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -566,10 +591,15 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshHook = options.refreshAccessToken;
+    this.tokenUrl = options.tokenUrl;
+    this.clientId = options.clientId;
+    this.clientSecret = options.clientSecret;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Readonly<Record<string, QueryValue>> = {}): URL {
+    assertSafeRequestPath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -807,6 +837,67 @@ export class OrchidClient {
     );
   }
 
+  private buildHeaders(payload: string | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    }
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
+  /**
+   * Refresh the access token exactly once for concurrent callers: every request
+   * that hits a 401 while a refresh is in flight awaits the same promise, so the
+   * token endpoint is never called in parallel and no token can leak between them.
+   */
+  private refreshToken(): Promise<string> {
+    if (this.refreshing !== undefined) {
+      return this.refreshing;
+    }
+    const pending = (async (): Promise<string> => {
+      try {
+        let token: string | undefined;
+        if (this.refreshHook !== undefined) {
+          token = (await this.refreshHook()).access_token;
+        } else if (this.tokenUrl !== undefined) {
+          const body = new URLSearchParams({ grant_type: "refresh_token" });
+          if (this.clientId !== undefined) {
+            body.set("client_id", this.clientId);
+          }
+          if (this.clientSecret !== undefined) {
+            body.set("client_secret", this.clientSecret);
+          }
+          const response = await this.fetchFn(new URL(this.tokenUrl), {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString(),
+          });
+          const payload: unknown = await response.json();
+          if (payload !== null && typeof payload === "object" && "access_token" in payload) {
+            const value = (payload as { access_token?: unknown }).access_token;
+            token = typeof value === "string" ? value : undefined;
+          }
+        }
+        if (token === undefined || token.length === 0) {
+          throw new Error("OAuth refresh failed");
+        }
+        this.accessToken = token;
+        return token;
+      } finally {
+        this.refreshing = undefined;
+      }
+    })();
+    this.refreshing = pending;
+    return pending;
+  }
+
   private async send<T>(
     method: string,
     pathTemplate: string,
@@ -815,9 +906,13 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
+    if (body !== undefined && body !== null && typeof body === "object") {
+      assertSafeJson(body);
+    }
     const url = this.buildUrl(fillPath(pathTemplate, pathParams), query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -825,22 +920,17 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-
+        const headers = this.buildHeaders(payload);
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
 
+        if (response.status === 401 && !refreshed && (this.refreshHook !== undefined || this.tokenUrl !== undefined)) {
+          refreshed = true;
+          await this.refreshToken();
+          continue;
+        }
+
+        const parsed = parseBody(text, response.ok);
         if (response.ok) {
           return parsed as T;
         }
@@ -848,7 +938,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${pathTemplate}`, [this.accessToken]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

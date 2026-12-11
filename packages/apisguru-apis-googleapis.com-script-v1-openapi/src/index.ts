@@ -1,4 +1,22 @@
 export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_JSON_STRING,
+  MAX_SEGMENT_LENGTH,
+  assertInputBudget,
+  assertSafeJson,
+  assertSafePathSegment,
+  assertSafeRequestPath,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeQueryValue,
+} from "./security";
+
+export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
@@ -57,6 +75,7 @@ export {
   type RunScriptParams,
   type ScriptProcessFilter,
   type Status,
+  type TokenRefreshResult,
   type UpdateContentParams,
   type UpdateDeploymentParams,
   type UpdateDeploymentRequest,

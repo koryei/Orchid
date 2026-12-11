@@ -14,6 +14,7 @@ import {
   type UserAccessLevel,
   type Version,
 } from "./client";
+import { assertInputBudget, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -82,20 +83,20 @@ const metricsGranularity = z.enum(["UNSPECIFIED_GRANULARITY", "WEEKLY", "DAILY"]
 
 const common = {
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format."),
-  accessToken: z.string().min(1).optional().describe("OAuth access token query parameter."),
+  accessToken: z.string().min(1).max(2048).optional().describe("OAuth access token query parameter."),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for response."),
-  callback: z.string().min(1).optional().describe("JSONP callback name."),
-  fields: z.string().min(1).optional().describe("Selector specifying which fields to include."),
-  key: z.string().min(1).optional().describe("API key for the project."),
-  oauthToken: z.string().min(1).optional().describe("OAuth 2.0 token for the current user."),
+  callback: z.string().min(1).max(256).optional().describe("JSONP callback name."),
+  fields: z.string().min(1).max(4096).optional().describe("Selector specifying which fields to include."),
+  key: z.string().min(1).max(512).optional().describe("API key for the project."),
+  oauthToken: z.string().min(1).max(2048).optional().describe("OAuth 2.0 token for the current user."),
   prettyPrint: z.boolean().optional().describe("Return indented JSON."),
   quotaUser: z.string().max(40).optional().describe("Opaque quota identifier, up to 40 characters."),
-  uploadProtocol: z.string().min(1).optional().describe("Upload protocol, e.g. raw or multipart."),
-  uploadType: z.string().min(1).optional().describe("Legacy upload protocol, e.g. media."),
+  uploadProtocol: z.string().min(1).max(64).optional().describe("Upload protocol, e.g. raw or multipart."),
+  uploadType: z.string().min(1).max(64).optional().describe("Legacy upload protocol, e.g. media."),
 };
 
-const scriptId = z.string().min(1).describe("The script project's Drive ID.");
-const deploymentId = z.string().min(1).describe("The deployment ID.");
+const scriptId = z.string().min(1).max(512).describe("The script project's Drive ID.");
+const deploymentId = z.string().min(1).max(512).describe("The deployment ID.");
 
 const fileSchema = z
   .object({
@@ -139,8 +140,8 @@ const versionSchema = z
 const executionRequestSchema = z
   .object({
     devMode: z.boolean().optional().describe("Run the most recently saved version."),
-    function: z.string().min(1).describe("The name of the function to execute."),
-    parameters: z.array(z.unknown()).optional().describe("Primitive parameters passed to the function."),
+    function: z.string().min(1).max(512).describe("The name of the function to execute."),
+    parameters: z.array(z.unknown()).max(64).optional().describe("Primitive parameters passed to the function."),
     sessionState: z.string().optional().describe("Deprecated Android add-on session state."),
   })
   .strict();
@@ -149,16 +150,16 @@ const listProcessesSchema = z
   .object({
     ...common,
     pageSize: z.number().int().min(1).optional(),
-    pageToken: z.string().min(1).optional(),
-    deploymentId: z.string().min(1).optional(),
-    endTime: z.string().min(1).optional(),
-    functionName: z.string().min(1).optional(),
-    projectName: z.string().min(1).optional(),
-    scriptId: z.string().min(1).optional(),
-    startTime: z.string().min(1).optional(),
-    statuses: z.array(processStatus).optional(),
-    types: z.array(processType).optional(),
-    userAccessLevels: z.array(userAccessLevel).optional(),
+    pageToken: z.string().min(1).max(4096).optional(),
+    deploymentId: z.string().min(1).max(512).optional(),
+    endTime: z.string().min(1).max(64).optional(),
+    functionName: z.string().min(1).max(512).optional(),
+    projectName: z.string().min(1).max(1024).optional(),
+    scriptId: z.string().min(1).max(512).optional(),
+    startTime: z.string().min(1).max(64).optional(),
+    statuses: z.array(processStatus).max(32).optional(),
+    types: z.array(processType).max(32).optional(),
+    userAccessLevels: z.array(userAccessLevel).max(32).optional(),
   })
   .strict();
 
@@ -166,15 +167,15 @@ const listScriptProcessesSchema = z
   .object({
     ...common,
     pageSize: z.number().int().min(1).optional(),
-    pageToken: z.string().min(1).optional(),
+    pageToken: z.string().min(1).max(4096).optional(),
     scriptId: scriptId.optional(),
-    deploymentId: z.string().min(1).optional(),
-    endTime: z.string().min(1).optional(),
-    functionName: z.string().min(1).optional(),
-    startTime: z.string().min(1).optional(),
-    statuses: z.array(processStatus).optional(),
-    types: z.array(processType).optional(),
-    userAccessLevels: z.array(userAccessLevel).optional(),
+    deploymentId: z.string().min(1).max(512).optional(),
+    endTime: z.string().min(1).max(64).optional(),
+    functionName: z.string().min(1).max(512).optional(),
+    startTime: z.string().min(1).max(64).optional(),
+    statuses: z.array(processStatus).max(32).optional(),
+    types: z.array(processType).max(32).optional(),
+    userAccessLevels: z.array(userAccessLevel).max(32).optional(),
   })
   .strict();
 
@@ -182,7 +183,7 @@ const createProjectSchema = z
   .object({
     ...common,
     body: z
-      .object({ parentId: z.string().optional(), title: z.string().optional() })
+      .object({ parentId: z.string().max(1024).optional(), title: z.string().max(1024).optional() })
       .strict()
       .optional(),
   })
@@ -201,7 +202,7 @@ const listDeploymentsSchema = z
     ...common,
     scriptId,
     pageSize: z.number().int().min(1).optional(),
-    pageToken: z.string().min(1).optional(),
+    pageToken: z.string().min(1).max(4096).optional(),
   })
   .strict();
 
@@ -224,7 +225,7 @@ const getMetricsSchema = z
   .object({
     ...common,
     scriptId,
-    deploymentId: z.string().min(1).optional(),
+    deploymentId: z.string().min(1).max(512).optional(),
     metricsGranularity: metricsGranularity.optional(),
   })
   .strict();
@@ -234,7 +235,7 @@ const listVersionsSchema = z
     ...common,
     scriptId,
     pageSize: z.number().int().min(1).optional(),
-    pageToken: z.string().min(1).optional(),
+    pageToken: z.string().min(1).max(4096).optional(),
   })
   .strict();
 
@@ -253,7 +254,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -268,6 +270,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertInputBudget(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
