@@ -38,13 +38,14 @@ import {
   type UpdateEvaluationInput,
   type UpdateMLModelInput,
 } from "./client";
+import { assertNoPrototypePollution } from "./security";
 
 /** Identifier of an Amazon ML entity. */
 const entityIdSchema = z
   .string()
   .min(1)
   .max(64)
-  .regex(/[a-zA-Z0-9_.-]+/)
+  .regex(/^[a-zA-Z0-9_.-]+$/)
   .describe("Entity ID assigned to an Amazon ML resource, e.g. exampleModelId.");
 
 /** Name or description of an Amazon ML resource. */
@@ -110,6 +111,7 @@ const pageLimitSchema = z
 
 const nextTokenSchema = z
   .string()
+  .max(1024)
   .describe("Pagination token returned by a previous describe call.");
 
 const comparatorValueSchema = z
@@ -141,6 +143,7 @@ const verboseSchema = z
 
 const dataRearrangementSchema = z
   .string()
+  .max(4096)
   .describe('JSON string such as {"splitting":{"percentBegin":0,"percentEnd":70}}.');
 
 const dataSchemaSchema = z
@@ -154,7 +157,7 @@ const rdsDatabaseSchema = z
       .string()
       .min(1)
       .max(63)
-      .regex(/[a-z0-9-]+/)
+      .regex(/^[a-z0-9-]+$/)
       .describe("Identifier of the Amazon RDS DB instance."),
     DatabaseName: z.string().min(1).max(64).describe("Name of the database hosted on RDS."),
   })
@@ -203,13 +206,13 @@ const redshiftDatabaseSchema = z
       .string()
       .min(1)
       .max(64)
-      .regex(/[a-z0-9]+/)
+      .regex(/^[a-z0-9]+$/)
       .describe("Name of the database hosted on the Amazon Redshift cluster."),
     ClusterIdentifier: z
       .string()
       .min(1)
       .max(63)
-      .regex(/[a-z0-9-]+/)
+      .regex(/^[a-z0-9-]+$/)
       .describe("Identifier of the Amazon Redshift cluster."),
   })
   .describe("Database details required to connect to Amazon Redshift.");
@@ -246,12 +249,21 @@ const s3DataSpecSchema = z
   })
   .describe("Data specification of an Amazon S3 DataSource.");
 
+/** Maximum number of entries accepted in a free-form string map. */
+const MAX_MAP_ENTRIES = 1000;
+
 const trainingParametersSchema = z
-  .record(z.string())
+  .record(z.string().max(256))
+  .refine((value) => Object.keys(value).length <= MAX_MAP_ENTRIES, {
+    message: "Too many training parameters",
+  })
   .describe("Training parameters such as sgd.maxPasses or sgd.shuffleType.");
 
 const observationRecordSchema = z
-  .record(z.string())
+  .record(z.string().max(1024))
+  .refine((value) => Object.keys(value).length <= MAX_MAP_ENTRIES, {
+    message: "Too many observation variables",
+  })
   .describe("Observation to predict: a map of variable name to value.");
 
 const batchPredictionFilterSchema = z
@@ -323,6 +335,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: MachineLearningClient): Promise<unknown> => {
+      assertNoPrototypePollution(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
@@ -346,7 +359,10 @@ export const MCP_TOOLS: McpTool[] = [
       ResourceId: entityIdSchema.describe("ID of the ML object to tag."),
       ResourceType: taggableResourceTypeSchema,
     }),
-    handler: (input, client) => client.addTags(input as AddTagsInput),
+    handler: (input, client) => {
+      const body: AddTagsInput = { Tags: input.Tags, ResourceId: input.ResourceId, ResourceType: input.ResourceType };
+      return client.addTags(body);
+    },
   }),
   defineTool({
     name: "CreateBatchPrediction",
@@ -360,7 +376,7 @@ export const MCP_TOOLS: McpTool[] = [
       BatchPredictionDataSourceId: entityIdSchema.describe("ID of the data source to predict."),
       OutputUri: s3UrlSchema.describe("Amazon S3 location receiving the prediction results."),
     }),
-    handler: (input, client) => client.createBatchPrediction(input as CreateBatchPredictionInput),
+    handler: (input, client): Promise<unknown> => client.createBatchPrediction(input as CreateBatchPredictionInput),
   }),
   defineTool({
     name: "CreateDataSourceFromRDS",
@@ -377,7 +393,8 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("Compute statistics from the observation data; required for training."),
     }),
-    handler: (input, client) => client.createDataSourceFromRDS(input as CreateDataSourceFromRDSInput),
+    handler: (input, client): Promise<unknown> =>
+      client.createDataSourceFromRDS(input as CreateDataSourceFromRDSInput),
   }),
   defineTool({
     name: "CreateDataSourceFromRedshift",
@@ -394,7 +411,7 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("Compute statistics from the observation data; required for training."),
     }),
-    handler: (input, client) =>
+    handler: (input, client): Promise<unknown> =>
       client.createDataSourceFromRedshift(input as CreateDataSourceFromRedshiftInput),
   }),
   defineTool({
@@ -411,7 +428,8 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("Compute statistics from the observation data; required for training."),
     }),
-    handler: (input, client) => client.createDataSourceFromS3(input as CreateDataSourceFromS3Input),
+    handler: (input, client): Promise<unknown> =>
+      client.createDataSourceFromS3(input as CreateDataSourceFromS3Input),
   }),
   defineTool({
     name: "CreateEvaluation",
@@ -424,7 +442,7 @@ export const MCP_TOOLS: McpTool[] = [
       MLModelId: entityIdSchema.describe("ID of the model to evaluate."),
       EvaluationDataSourceId: entityIdSchema.describe("ID of the data source used to evaluate."),
     }),
-    handler: (input, client) => client.createEvaluation(input as CreateEvaluationInput),
+    handler: (input, client): Promise<unknown> => client.createEvaluation(input as CreateEvaluationInput),
   }),
   defineTool({
     name: "CreateMLModel",
@@ -440,7 +458,7 @@ export const MCP_TOOLS: McpTool[] = [
       Recipe: z.string().max(131071).optional().describe("Recipe describing the training data."),
       RecipeUri: s3UrlSchema.optional().describe("Amazon S3 location of the recipe."),
     }),
-    handler: (input, client) => client.createMLModel(input as CreateMLModelInput),
+    handler: (input, client): Promise<unknown> => client.createMLModel(input as CreateMLModelInput),
   }),
   defineTool({
     name: "CreateRealtimeEndpoint",
@@ -448,7 +466,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("CreateRealtimeEndpoint"),
     inputSchema: z.object({ MLModelId: entityIdSchema.describe("ID of the model.") }),
-    handler: (input, client) => client.createRealtimeEndpoint(input as CreateRealtimeEndpointInput),
+    handler: (input, client): Promise<unknown> =>
+      client.createRealtimeEndpoint(input as CreateRealtimeEndpointInput),
   }),
   defineTool({
     name: "DeleteBatchPrediction",
@@ -456,7 +475,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteBatchPrediction"),
     inputSchema: z.object({ BatchPredictionId: entityIdSchema.describe("ID of the batch prediction.") }),
-    handler: (input, client) => client.deleteBatchPrediction(input as DeleteBatchPredictionInput),
+    handler: (input, client): Promise<unknown> =>
+      client.deleteBatchPrediction(input as DeleteBatchPredictionInput),
   }),
   defineTool({
     name: "DeleteDataSource",
@@ -464,7 +484,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteDataSource"),
     inputSchema: z.object({ DataSourceId: entityIdSchema.describe("ID of the data source.") }),
-    handler: (input, client) => client.deleteDataSource(input as DeleteDataSourceInput),
+    handler: (input, client): Promise<unknown> => client.deleteDataSource(input as DeleteDataSourceInput),
   }),
   defineTool({
     name: "DeleteEvaluation",
@@ -472,7 +492,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteEvaluation"),
     inputSchema: z.object({ EvaluationId: entityIdSchema.describe("ID of the evaluation.") }),
-    handler: (input, client) => client.deleteEvaluation(input as DeleteEvaluationInput),
+    handler: (input, client): Promise<unknown> => client.deleteEvaluation(input as DeleteEvaluationInput),
   }),
   defineTool({
     name: "DeleteMLModel",
@@ -480,7 +500,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteMLModel"),
     inputSchema: z.object({ MLModelId: entityIdSchema.describe("ID of the model.") }),
-    handler: (input, client) => client.deleteMLModel(input as DeleteMLModelInput),
+    handler: (input, client): Promise<unknown> => client.deleteMLModel(input as DeleteMLModelInput),
   }),
   defineTool({
     name: "DeleteRealtimeEndpoint",
@@ -488,7 +508,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteRealtimeEndpoint"),
     inputSchema: z.object({ MLModelId: entityIdSchema.describe("ID of the model.") }),
-    handler: (input, client) => client.deleteRealtimeEndpoint(input as DeleteRealtimeEndpointInput),
+    handler: (input, client): Promise<unknown> =>
+      client.deleteRealtimeEndpoint(input as DeleteRealtimeEndpointInput),
   }),
   defineTool({
     name: "DeleteTags",
@@ -500,7 +521,7 @@ export const MCP_TOOLS: McpTool[] = [
       ResourceId: entityIdSchema.describe("ID of the tagged ML object."),
       ResourceType: taggableResourceTypeSchema,
     }),
-    handler: (input, client) => client.deleteTags(input as DeleteTagsInput),
+    handler: (input, client): Promise<unknown> => client.deleteTags(input as DeleteTagsInput),
   }),
   defineTool({
     name: "DescribeBatchPredictions",
@@ -520,7 +541,8 @@ export const MCP_TOOLS: McpTool[] = [
       NextToken: nextTokenSchema.optional(),
       Limit: pageLimitSchema.optional(),
     }),
-    handler: (input, client) => client.describeBatchPredictions(input as DescribeBatchPredictionsInput),
+    handler: (input, client): Promise<unknown> =>
+      client.describeBatchPredictions(input as DescribeBatchPredictionsInput),
   }),
   defineTool({
     name: "DescribeDataSources",
@@ -540,7 +562,8 @@ export const MCP_TOOLS: McpTool[] = [
       NextToken: nextTokenSchema.optional(),
       Limit: pageLimitSchema.optional(),
     }),
-    handler: (input, client) => client.describeDataSources(input as DescribeDataSourcesInput),
+    handler: (input, client): Promise<unknown> =>
+      client.describeDataSources(input as DescribeDataSourcesInput),
   }),
   defineTool({
     name: "DescribeEvaluations",
@@ -560,7 +583,8 @@ export const MCP_TOOLS: McpTool[] = [
       NextToken: nextTokenSchema.optional(),
       Limit: pageLimitSchema.optional(),
     }),
-    handler: (input, client) => client.describeEvaluations(input as DescribeEvaluationsInput),
+    handler: (input, client): Promise<unknown> =>
+      client.describeEvaluations(input as DescribeEvaluationsInput),
   }),
   defineTool({
     name: "DescribeMLModels",
@@ -580,7 +604,7 @@ export const MCP_TOOLS: McpTool[] = [
       NextToken: nextTokenSchema.optional(),
       Limit: pageLimitSchema.optional(),
     }),
-    handler: (input, client) => client.describeMLModels(input as DescribeMLModelsInput),
+    handler: (input, client): Promise<unknown> => client.describeMLModels(input as DescribeMLModelsInput),
   }),
   defineTool({
     name: "DescribeTags",
@@ -591,7 +615,7 @@ export const MCP_TOOLS: McpTool[] = [
       ResourceId: entityIdSchema.describe("ID of the ML object."),
       ResourceType: taggableResourceTypeSchema,
     }),
-    handler: (input, client) => client.describeTags(input as DescribeTagsInput),
+    handler: (input, client): Promise<unknown> => client.describeTags(input as DescribeTagsInput),
   }),
   defineTool({
     name: "GetBatchPrediction",
@@ -599,7 +623,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("GetBatchPrediction"),
     inputSchema: z.object({ BatchPredictionId: entityIdSchema.describe("ID of the batch prediction.") }),
-    handler: (input, client) => client.getBatchPrediction(input as GetBatchPredictionInput),
+    handler: (input, client): Promise<unknown> =>
+      client.getBatchPrediction(input as GetBatchPredictionInput),
   }),
   defineTool({
     name: "GetDataSource",
@@ -610,7 +635,7 @@ export const MCP_TOOLS: McpTool[] = [
       DataSourceId: entityIdSchema.describe("ID of the data source."),
       Verbose: verboseSchema.optional(),
     }),
-    handler: (input, client) => client.getDataSource(input as GetDataSourceInput),
+    handler: (input, client): Promise<unknown> => client.getDataSource(input as GetDataSourceInput),
   }),
   defineTool({
     name: "GetEvaluation",
@@ -618,7 +643,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("GetEvaluation"),
     inputSchema: z.object({ EvaluationId: entityIdSchema.describe("ID of the evaluation.") }),
-    handler: (input, client) => client.getEvaluation(input as GetEvaluationInput),
+    handler: (input, client): Promise<unknown> => client.getEvaluation(input as GetEvaluationInput),
   }),
   defineTool({
     name: "GetMLModel",
@@ -629,7 +654,7 @@ export const MCP_TOOLS: McpTool[] = [
       MLModelId: entityIdSchema.describe("ID of the model."),
       Verbose: verboseSchema.optional(),
     }),
-    handler: (input, client) => client.getMLModel(input as GetMLModelInput),
+    handler: (input, client): Promise<unknown> => client.getMLModel(input as GetMLModelInput),
   }),
   defineTool({
     name: "Predict",
@@ -645,7 +670,7 @@ export const MCP_TOOLS: McpTool[] = [
         .regex(/^https:\/\/[a-zA-Z0-9-.]*\.amazon(aws)?\.com[/]?$/)
         .describe("Real-time endpoint URL that serves the prediction request."),
     }),
-    handler: (input, client) => client.predict(input as PredictInput),
+    handler: (input, client): Promise<unknown> => client.predict(input as PredictInput),
   }),
   defineTool({
     name: "UpdateBatchPrediction",
@@ -656,7 +681,8 @@ export const MCP_TOOLS: McpTool[] = [
       BatchPredictionId: entityIdSchema.describe("ID of the batch prediction."),
       BatchPredictionName: entityNameSchema.describe("New name or description."),
     }),
-    handler: (input, client) => client.updateBatchPrediction(input as UpdateBatchPredictionInput),
+    handler: (input, client): Promise<unknown> =>
+      client.updateBatchPrediction(input as UpdateBatchPredictionInput),
   }),
   defineTool({
     name: "UpdateDataSource",
@@ -667,7 +693,7 @@ export const MCP_TOOLS: McpTool[] = [
       DataSourceId: entityIdSchema.describe("ID of the data source."),
       DataSourceName: entityNameSchema.describe("New name or description."),
     }),
-    handler: (input, client) => client.updateDataSource(input as UpdateDataSourceInput),
+    handler: (input, client): Promise<unknown> => client.updateDataSource(input as UpdateDataSourceInput),
   }),
   defineTool({
     name: "UpdateEvaluation",
@@ -678,7 +704,7 @@ export const MCP_TOOLS: McpTool[] = [
       EvaluationId: entityIdSchema.describe("ID of the evaluation."),
       EvaluationName: entityNameSchema.describe("New name or description."),
     }),
-    handler: (input, client) => client.updateEvaluation(input as UpdateEvaluationInput),
+    handler: (input, client): Promise<unknown> => client.updateEvaluation(input as UpdateEvaluationInput),
   }),
   defineTool({
     name: "UpdateMLModel",
@@ -690,7 +716,7 @@ export const MCP_TOOLS: McpTool[] = [
       MLModelName: entityNameSchema.optional(),
       ScoreThreshold: scoreThresholdSchema.optional(),
     }),
-    handler: (input, client) => client.updateMLModel(input as UpdateMLModelInput),
+    handler: (input, client): Promise<unknown> => client.updateMLModel(input as UpdateMLModelInput),
   }),
 ];
 

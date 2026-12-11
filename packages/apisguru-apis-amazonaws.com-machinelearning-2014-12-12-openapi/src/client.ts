@@ -5,6 +5,12 @@
  * a POST to the service root carrying an `X-Amz-Target` selector and a JSON body.
  */
 import { appendQuery } from "./query";
+import {
+  SecurityError,
+  assertNoPrototypePollution,
+  assertSafeHeaders,
+  redactSecrets,
+} from "./security";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -44,7 +50,7 @@ export class MachineLearningApiError extends Error {
     readonly body: unknown,
     readonly code?: string
   ) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "MachineLearningApiError";
   }
 }
@@ -812,6 +818,21 @@ const backoffMs = (attempt: number, retryAfter: string | null): number => {
 };
 
 /**
+ * Asserts that `baseUrl` is an absolute http(s) URL with no embedded
+ * credentials, so a hostile configuration cannot downgrade or smuggle an
+ * origin.
+ */
+function assertSafeBaseUrl(baseUrl: string): void {
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new SecurityError("Refusing a base URL that is not http or https");
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new SecurityError("Refusing a base URL that embeds credentials");
+  }
+}
+
+/**
  * Typed surface of {@link MachineLearningClient}: one method per operation.
  * These declarations are erased at runtime; the methods are installed on the
  * prototype from {@link OPERATION_IDS}.
@@ -946,15 +967,18 @@ export class MachineLearningClient {
 
   constructor(config: MachineLearningClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://machinelearning.${region}.amazonaws.com`).replace(
+    const baseUrl = (config.baseUrl ?? `https://machinelearning.${region}.amazonaws.com`).replace(
       /\/+$/,
       ""
     );
+    assertSafeBaseUrl(baseUrl);
+    this.baseUrl = baseUrl;
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
       ...config.headers,
     };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -974,6 +998,8 @@ export class MachineLearningClient {
   /**
    * Sends one operation and returns its parsed JSON response.
    *
+   * The payload and the per-call headers are screened for prototype pollution,
+   * pathological nesting and header injection before anything is serialised.
    * Retries throttling and transient server failures with `Retry-After` aware
    * backoff, honours the configured timeout and any external abort signal, and
    * throws {@link MachineLearningApiError} for non-2xx responses.
@@ -983,6 +1009,11 @@ export class MachineLearningClient {
     body?: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    if (body !== undefined) {
+      assertNoPrototypePollution(body);
+    }
+    const extraHeaders = options?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     const query = PAGED.has(op) ? { Limit: body?.Limit, NextToken: body?.NextToken } : {};
     const url = this.buildUrl(appendQuery(this.operationPath(op), query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -998,7 +1029,7 @@ export class MachineLearningClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${op}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) headers.set(key, value);
+        for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
         const response = await this.fetchImpl(url, {
           method: "POST",
           headers,
@@ -1024,6 +1055,7 @@ export class MachineLearningClient {
       } catch (error) {
         if (
           error instanceof MachineLearningApiError ||
+          error instanceof SecurityError ||
           external?.aborted === true ||
           attempt >= this.maxRetries
         ) {

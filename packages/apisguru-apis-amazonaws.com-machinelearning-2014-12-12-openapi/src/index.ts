@@ -10,6 +10,18 @@ export {
 } from "./client";
 
 export { appendQuery } from "./query";
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_STRING_LENGTH,
+  SecurityError,
+  SingleFlight,
+  assertNoPrototypePollution,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafePath,
+  redactSecrets,
+} from "./security";
 export { resolveSameOrigin } from "./url";
 
 export type {
