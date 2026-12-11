@@ -3,6 +3,8 @@
  * (`apisguru-apis-bkk.hu-1.0.1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one compact row in the table below; the client methods
+ * and the `SDK_ENDPOINTS` manifest are both derived from it.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,44 +14,43 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/{dialect}/api/where/alert-search", operationId: "searchAlerts" },
-  {
-    method: "GET",
-    path: "/{dialect}/api/where/arrivals-and-departures-for-location",
-    operationId: "getArrivalsAndDeparturesForLocation",
-  },
-  {
-    method: "GET",
-    path: "/{dialect}/api/where/arrivals-and-departures-for-stop",
-    operationId: "getArrivalsAndDeparturesForStop",
-  },
-  { method: "GET", path: "/{dialect}/api/where/bicycle-rental", operationId: "getBicycleRentalStations" },
-  { method: "GET", path: "/{dialect}/api/where/booking-redirect", operationId: "bookingRedirect" },
-  { method: "GET", path: "/{dialect}/api/where/metadata", operationId: "getMetadata" },
-  { method: "GET", path: "/{dialect}/api/where/multi-route-details", operationId: "getMultiRouteDetails" },
-  {
-    method: "POST",
-    path: "/{dialect}/api/where/onboard-depart-search",
-    operationId: "searchForOnboardDepartVehicles",
-  },
-  { method: "GET", path: "/{dialect}/api/where/plan-access", operationId: "planAccess" },
-  { method: "GET", path: "/{dialect}/api/where/plan-trip", operationId: "planTrip" },
-  { method: "GET", path: "/{dialect}/api/where/references", operationId: "getReferences" },
-  { method: "GET", path: "/{dialect}/api/where/route-details", operationId: "getRouteDetails" },
-  { method: "GET", path: "/{dialect}/api/where/route-details-for-stop", operationId: "getRouteDetailsForStop" },
-  { method: "GET", path: "/{dialect}/api/where/schedule-for-stop", operationId: "getScheduleForStop" },
-  { method: "GET", path: "/{dialect}/api/where/search", operationId: "search" },
-  { method: "GET", path: "/{dialect}/api/where/statistics", operationId: "getStatistics" },
-  { method: "GET", path: "/{dialect}/api/where/stops-for-location", operationId: "getStopsForLocation" },
-  { method: "GET", path: "/{dialect}/api/where/ticketing-locations", operationId: "getTicketingData" },
-  { method: "GET", path: "/{dialect}/api/where/trip-details", operationId: "getTripDetails" },
-  { method: "GET", path: "/{dialect}/api/where/vehicle-for-trip", operationId: "getVehicleForTrip" },
-  { method: "GET", path: "/{dialect}/api/where/vehicles-for-location", operationId: "getVehiclesForLocation" },
-  { method: "GET", path: "/{dialect}/api/where/vehicles-for-route", operationId: "getVehiclesForRoute" },
-  { method: "GET", path: "/{dialect}/api/where/vehicles-for-stop", operationId: "getVehiclesForStop" },
+const BASE = "/{dialect}/api/where/";
+
+type Row = readonly [method: string, suffix: string, operationId: string];
+
+/** Every operation of the OpenAPI document: method, path suffix, operationId. */
+const ROWS: readonly Row[] = [
+  ["GET", "alert-search", "searchAlerts"],
+  ["GET", "arrivals-and-departures-for-location", "getArrivalsAndDeparturesForLocation"],
+  ["GET", "arrivals-and-departures-for-stop", "getArrivalsAndDeparturesForStop"],
+  ["GET", "bicycle-rental", "getBicycleRentalStations"],
+  ["GET", "booking-redirect", "bookingRedirect"],
+  ["GET", "metadata", "getMetadata"],
+  ["GET", "multi-route-details", "getMultiRouteDetails"],
+  ["POST", "onboard-depart-search", "searchForOnboardDepartVehicles"],
+  ["GET", "plan-access", "planAccess"],
+  ["GET", "plan-trip", "planTrip"],
+  ["GET", "references", "getReferences"],
+  ["GET", "route-details", "getRouteDetails"],
+  ["GET", "route-details-for-stop", "getRouteDetailsForStop"],
+  ["GET", "schedule-for-stop", "getScheduleForStop"],
+  ["GET", "search", "search"],
+  ["GET", "statistics", "getStatistics"],
+  ["GET", "stops-for-location", "getStopsForLocation"],
+  ["GET", "ticketing-locations", "getTicketingData"],
+  ["GET", "trip-details", "getTripDetails"],
+  ["GET", "vehicle-for-trip", "getVehicleForTrip"],
+  ["GET", "vehicles-for-location", "getVehiclesForLocation"],
+  ["GET", "vehicles-for-route", "getVehiclesForRoute"],
+  ["GET", "vehicles-for-stop", "getVehiclesForStop"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, suffix, operationId]) => ({
+  method,
+  path: BASE + suffix,
+  operationId,
+}));
 
 /** Reference dialect segment used in every path. */
 export type Dialect = "otp" | "mobile";
@@ -356,6 +357,60 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Typed surface of the client, one method per OpenAPI operation. */
+export interface ClientMethods {
+  searchAlerts(params: SearchAlertsParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getArrivalsAndDeparturesForLocation(
+    params: ArrivalsForLocationParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getArrivalsAndDeparturesForStop(
+    params: ArrivalsForStopParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getBicycleRentalStations(
+    params: BicycleRentalParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  bookingRedirect(params: BookingRedirectParams, options?: RequestOptions): Promise<RedirectResult>;
+  getMetadata(params: MetadataParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getMultiRouteDetails(
+    params: MultiRouteDetailsParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  searchForOnboardDepartVehicles(
+    params: OnboardDepartSearchParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  planAccess(params: PlanAccessParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  planTrip(params: PlanTripParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getReferences(params: ReferencesParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getRouteDetails(params: RouteDetailsParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getRouteDetailsForStop(
+    params: RouteDetailsForStopParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getScheduleForStop(params: ScheduleForStopParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  search(params: SearchParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getStatistics(params: StatisticsParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getStopsForLocation(
+    params: StopsForLocationParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getTicketingData(params: TicketingParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getTripDetails(params: TripDetailsParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getVehicleForTrip(params: VehicleForTripParams, options?: RequestOptions): Promise<ApiEnvelope>;
+  getVehiclesForLocation(
+    params: VehiclesForLocationParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getVehiclesForRoute(
+    params: VehiclesForRouteParams,
+    options?: RequestOptions
+  ): Promise<ApiEnvelope>;
+  getVehiclesForStop(params: VehiclesForStopParams, options?: RequestOptions): Promise<ApiEnvelope>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -383,6 +438,92 @@ const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SAFE_PATH_SEGMENT = /^[A-Za-z0-9._~:-]+$/;
 const MAX_PATH_DECODE_PASSES = 3;
+/** Query keys sent on every operation, in wire order. */
+const COMMON_KEYS = ["appVersion", "version", "includeReferences", "key"] as const;
+/** Keys read from the params of the conditional endpoints. */
+const CONDITIONAL_KEYS = ["ifModifiedSince", "ifModifiedSinceHeader"] as const;
+const PLAN_KEYS: readonly string[] = [
+  "date",
+  "time",
+  "fromPlace",
+  "toPlace",
+  "mode",
+  "shouldBuyTickets",
+  "showIntermediateStops",
+  "arriveBy",
+  "wheelchair",
+  "triangleSafetyFactor",
+  "triangleSlopeFactor",
+  "triangleTimeFactor",
+  "optimize",
+  "walkProfile",
+  "numItineraries",
+];
+const LOCATION_KEYS: readonly string[] = [
+  "lat",
+  "lon",
+  "latSpan",
+  "lonSpan",
+  "radius",
+  "query",
+  "minResult",
+];
+const ARRIVALS_KEYS: readonly string[] = [
+  ...LOCATION_KEYS,
+  "minutesBefore",
+  "minutesAfter",
+  "stopId",
+  "includeRouteId",
+  "time",
+  "onlyDepartures",
+  "limit",
+];
+
+/** Query keys of each operation, appended after the common ones. */
+const EXTRA_KEYS: Readonly<Record<string, readonly string[]>> = {
+  searchAlerts: ["query", "start", "end", "minResult"],
+  getArrivalsAndDeparturesForLocation: [
+    ...LOCATION_KEYS,
+    "groupLimit",
+    "clientLon",
+    "clientLat",
+    "minutesBefore",
+    "minutesAfter",
+    "stopId",
+    "includeRouteId",
+    "time",
+    "onlyDepartures",
+    "limit",
+  ],
+  getArrivalsAndDeparturesForStop: ARRIVALS_KEYS,
+  bookingRedirect: [
+    "routeId",
+    "directionId",
+    "tripId",
+    "serviceDate",
+    "boardStopId",
+    "alightStopId",
+    "version",
+    "appVersion",
+    "key",
+  ],
+  getMetadata: ["time"],
+  getMultiRouteDetails: ["routeId", "date", "related"],
+  planAccess: PLAN_KEYS,
+  planTrip: PLAN_KEYS,
+  getReferences: ["agencyId", "alertId", "routeId", "stopId"],
+  getRouteDetails: ["routeId", "date", "related"],
+  getRouteDetailsForStop: ["stopId"],
+  getScheduleForStop: ["stopId", "date", "onlyDepartures"],
+  search: ["query", "lat", "lon", "minResult"],
+  getStopsForLocation: LOCATION_KEYS,
+  getTicketingData: ["ifModifiedSince", "full"],
+  getTripDetails: ["vehicleId", "tripId", "date", "ifModifiedSince"],
+  getVehicleForTrip: ["tripId", "date", "ifModifiedSince"],
+  getVehiclesForLocation: [...LOCATION_KEYS, "ifModifiedSince"],
+  getVehiclesForRoute: ["routeId", "related", "ifModifiedSince"],
+  getVehiclesForStop: ["stopId", "ifModifiedSince"],
+};
 
 function isForbiddenKey(key: string): boolean {
   return FORBIDDEN_KEYS.has(key.toLowerCase());
@@ -514,6 +655,26 @@ function retryDelay(response: Response, attempt: number, baseDelayMs: number): n
   return baseDelayMs * (attempt + 1);
 }
 
+/** Assemble the query of one operation from its table of keys. */
+function buildQuery(
+  apiKey: string | undefined,
+  params: Record<string, unknown>,
+  extra: readonly string[]
+): Record<string, QueryValue> {
+  const source: Record<string, unknown> = { ...params };
+  if (!("key" in params)) {
+    source.key = apiKey;
+  }
+  const query: Record<string, QueryValue> = {};
+  for (const key of [...COMMON_KEYS, ...extra]) {
+    const value = source[key];
+    if (value !== undefined) {
+      query[key] = value as QueryValue;
+    }
+  }
+  return query;
+}
+
 /**
  * Typed client for the BKK FUTAR realCity Query Server API.
  *
@@ -543,6 +704,45 @@ export class OrchidClient {
     this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.refreshApiKey = options.refreshApiKey;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const self = this as unknown as Record<string, unknown>;
+    for (const [method, suffix, operationId] of ROWS) {
+      self[operationId] = (params: Record<string, unknown>, options?: RequestOptions) =>
+        this.call(operationId, method, BASE + suffix, params, options);
+    }
+  }
+
+  /** Run one operation of the table against the API. */
+  private call(
+    operationId: string,
+    method: string,
+    template: string,
+    params: Record<string, unknown>,
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    const extra = EXTRA_KEYS[operationId] ?? [];
+    const dialect = params.dialect;
+    const send: SendOptions = {
+      pathParams: dialect === undefined ? undefined : { dialect: String(dialect) },
+      query: buildQuery(this.apiKey, params, extra),
+      signal: options.signal,
+    };
+    if (params.positions !== undefined) {
+      send.body = params.positions;
+    } else if (method === "POST") {
+      send.body = [];
+    }
+    for (const key of CONDITIONAL_KEYS) {
+      const value = params[key];
+      if (value === undefined) {
+        continue;
+      }
+      if (key === "ifModifiedSinceHeader") {
+        send.ifModifiedSince = String(value);
+      } else if (!extra.includes(key)) {
+        send.query = { ...send.query, ifModifiedSince: value as QueryValue };
+      }
+    }
+    return this.send(method, template, send);
   }
 
   /** Build a same-origin URL for an endpoint path template. */
@@ -573,353 +773,6 @@ export class OrchidClient {
     }
     setQuery(url, query);
     return url;
-  }
-
-  /** `GET /{dialect}/api/where/alert-search` - search alerts by header, description or id. */
-  searchAlerts(params: SearchAlertsParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/alert-search", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        query: params.query,
-        start: params.start,
-        end: params.end,
-        minResult: params.minResult,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/arrivals-and-departures-for-location` - arrivals and departures for an area. */
-  getArrivalsAndDeparturesForLocation(
-    params: ArrivalsForLocationParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/arrivals-and-departures-for-location", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        ...locationQuery(params),
-        groupLimit: params.groupLimit,
-        clientLon: params.clientLon,
-        clientLat: params.clientLat,
-        minutesBefore: params.minutesBefore,
-        minutesAfter: params.minutesAfter,
-        stopId: params.stopId,
-        includeRouteId: params.includeRouteId,
-        time: params.time,
-        onlyDepartures: params.onlyDepartures,
-        limit: params.limit,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/arrivals-and-departures-for-stop` - arrivals and departures for stops. */
-  getArrivalsAndDeparturesForStop(
-    params: ArrivalsForStopParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/arrivals-and-departures-for-stop", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        ...locationQuery(params),
-        minutesBefore: params.minutesBefore,
-        minutesAfter: params.minutesAfter,
-        stopId: params.stopId,
-        includeRouteId: params.includeRouteId,
-        time: params.time,
-        onlyDepartures: params.onlyDepartures,
-        limit: params.limit,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/bicycle-rental` - every bicycle rental station. */
-  getBicycleRentalStations(
-    params: BicycleRentalParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/bicycle-rental", {
-      pathParams: { dialect: params.dialect },
-      query: commonQuery(this.apiKey, params),
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/booking-redirect` - redirect to the booking page. */
-  bookingRedirect(
-    params: BookingRedirectParams,
-    options: RequestOptions = {}
-  ): Promise<RedirectResult> {
-    return this.send<RedirectResult>("GET", "/{dialect}/api/where/booking-redirect", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        routeId: params.routeId,
-        directionId: params.directionId,
-        tripId: params.tripId,
-        serviceDate: params.serviceDate,
-        boardStopId: params.boardStopId,
-        alightStopId: params.alightStopId,
-        version: params.version,
-        appVersion: params.appVersion,
-        key: params.apiKey ?? this.apiKey,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/metadata` - server metadata. */
-  getMetadata(params: MetadataParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/metadata", {
-      pathParams: { dialect: params.dialect },
-      query: { ...commonQuery(this.apiKey, params), time: params.time },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/multi-route-details` - details for several routes. */
-  getMultiRouteDetails(
-    params: MultiRouteDetailsParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/multi-route-details", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        routeId: params.routeId,
-        date: params.date,
-        related: params.related,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /{dialect}/api/where/onboard-depart-search` - vehicles matching an onboard route. */
-  searchForOnboardDepartVehicles(
-    params: OnboardDepartSearchParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("POST", "/{dialect}/api/where/onboard-depart-search", {
-      pathParams: { dialect: params.dialect },
-      query: commonQuery(this.apiKey, params),
-      body: params.positions ?? [],
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/plan-access` - plan an accessible trip. */
-  planAccess(params: PlanAccessParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/plan-access", {
-      pathParams: { dialect: params.dialect },
-      query: { ...commonQuery(this.apiKey, params), ...planQuery(params) },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/plan-trip` - plan a trip. */
-  planTrip(params: PlanTripParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/plan-trip", {
-      pathParams: { dialect: params.dialect },
-      query: { ...commonQuery(this.apiKey, params), ...planQuery(params) },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/references` - resolve ids to references. */
-  getReferences(params: ReferencesParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/references", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        agencyId: params.agencyId,
-        alertId: params.alertId,
-        routeId: params.routeId,
-        stopId: params.stopId,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/route-details` - details of one route. */
-  getRouteDetails(params: RouteDetailsParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/route-details", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        routeId: params.routeId,
-        date: params.date,
-        related: params.related,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/route-details-for-stop` - routes serving a stop. */
-  getRouteDetailsForStop(
-    params: RouteDetailsForStopParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/route-details-for-stop", {
-      pathParams: { dialect: params.dialect },
-      query: { ...commonQuery(this.apiKey, params), stopId: params.stopId },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/schedule-for-stop` - schedule of a stop. */
-  getScheduleForStop(
-    params: ScheduleForStopParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/schedule-for-stop", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        stopId: params.stopId,
-        date: params.date,
-        onlyDepartures: params.onlyDepartures,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/search` - search alerts, stops and routes. */
-  search(params: SearchParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/search", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        query: params.query,
-        lat: params.lat,
-        lon: params.lon,
-        minResult: params.minResult,
-      },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/statistics` - health probe answering "OK". */
-  getStatistics(params: StatisticsParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/statistics", {
-      pathParams: { dialect: params.dialect },
-      query: commonQuery(this.apiKey, params),
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/stops-for-location` - stops around a point. */
-  getStopsForLocation(
-    params: StopsForLocationParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/stops-for-location", {
-      pathParams: { dialect: params.dialect },
-      query: { ...commonQuery(this.apiKey, params), ...locationQuery(params) },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/ticketing-locations` - ticketing points and products. */
-  getTicketingData(params: TicketingParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/ticketing-locations", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        ifModifiedSince: params.ifModifiedSince,
-        full: params.full,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/trip-details` - details of one trip. */
-  getTripDetails(params: TripDetailsParams, options: RequestOptions = {}): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/trip-details", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        vehicleId: params.vehicleId,
-        tripId: params.tripId,
-        date: params.date,
-        ifModifiedSince: params.ifModifiedSince,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/vehicle-for-trip` - vehicles for trips. */
-  getVehicleForTrip(
-    params: VehicleForTripParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/vehicle-for-trip", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        tripId: params.tripId,
-        date: params.date,
-        ifModifiedSince: params.ifModifiedSince,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/vehicles-for-location` - vehicles around a point. */
-  getVehiclesForLocation(
-    params: VehiclesForLocationParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/vehicles-for-location", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        ...locationQuery(params),
-        ifModifiedSince: params.ifModifiedSince,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/vehicles-for-route` - vehicles of the given routes. */
-  getVehiclesForRoute(
-    params: VehiclesForRouteParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/vehicles-for-route", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        routeId: params.routeId,
-        related: params.related,
-        ifModifiedSince: params.ifModifiedSince,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /{dialect}/api/where/vehicles-for-stop` - vehicles serving a stop. */
-  getVehiclesForStop(
-    params: VehiclesForStopParams,
-    options: RequestOptions = {}
-  ): Promise<ApiEnvelope> {
-    return this.send("GET", "/{dialect}/api/where/vehicles-for-stop", {
-      pathParams: { dialect: params.dialect },
-      query: {
-        ...commonQuery(this.apiKey, params),
-        stopId: params.stopId,
-        ifModifiedSince: params.ifModifiedSince,
-      },
-      ifModifiedSince: params.ifModifiedSinceHeader,
-      signal: options.signal,
-    });
   }
 
   /** Rotate the API key once, sharing the in-flight promise with every caller. */
@@ -1038,46 +891,8 @@ export class OrchidClient {
   }
 }
 
-function commonQuery(apiKey: string | undefined, params: CommonParams): Record<string, QueryValue> {
-  return {
-    appVersion: params.appVersion,
-    version: params.version,
-    includeReferences: params.includeReferences,
-    key: params.apiKey ?? apiKey,
-  };
-}
-
-function locationQuery(params: LocationParams): Record<string, QueryValue> {
-  return {
-    lat: params.lat,
-    lon: params.lon,
-    latSpan: params.latSpan,
-    lonSpan: params.lonSpan,
-    radius: params.radius,
-    query: params.query,
-    minResult: params.minResult,
-  };
-}
-
-function planQuery(params: PlanParams): Record<string, QueryValue> {
-  return {
-    date: params.date,
-    time: params.time,
-    fromPlace: params.fromPlace,
-    toPlace: params.toPlace,
-    mode: params.mode,
-    shouldBuyTickets: params.shouldBuyTickets,
-    showIntermediateStops: params.showIntermediateStops,
-    arriveBy: params.arriveBy,
-    wheelchair: params.wheelchair,
-    triangleSafetyFactor: params.triangleSafetyFactor,
-    triangleSlopeFactor: params.triangleSlopeFactor,
-    triangleTimeFactor: params.triangleTimeFactor,
-    optimize: params.optimize,
-    walkProfile: params.walkProfile,
-    numItineraries: params.numItineraries,
-  };
-}
+/** The client exposes every operation of the table as a typed method. */
+export interface OrchidClient extends ClientMethods {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
