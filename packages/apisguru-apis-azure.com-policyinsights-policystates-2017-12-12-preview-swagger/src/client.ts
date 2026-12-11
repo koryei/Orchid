@@ -12,94 +12,70 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const OPS = "/providers/Microsoft.PolicyInsights/operations";
+const QS = "/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults";
+const SS = "/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize";
+const MG = "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}";
+const SUB = "/subscriptions/{subscriptionId}";
+const AUTH = "/providers/{authorizationNamespace}";
+const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}";
+const RGB = "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}";
+const RES = "/{resourceId}";
+const SCOPE = "/{scope}";
+const META = "/providers/Microsoft.PolicyInsights/policyStates/$metadata";
+
 /** 100% of the operations defined in the Policy States OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.PolicyInsights/operations", operationId: "Operations_List" },
+  { method: "GET", path: OPS, operationId: "Operations_List" },
+  { method: "POST", path: `${MG}${QS}`, operationId: "PolicyStates_ListQueryResultsForManagementGroup" },
+  { method: "POST", path: `${MG}${SS}`, operationId: "PolicyStates_SummarizeForManagementGroup" },
+  { method: "POST", path: `${SUB}${QS}`, operationId: "PolicyStates_ListQueryResultsForSubscription" },
+  { method: "POST", path: `${SUB}${SS}`, operationId: "PolicyStates_SummarizeForSubscription" },
   {
     method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
+    path: `${SUB}${AUTH}/policyAssignments/{policyAssignmentName}${QS}`,
     operationId: "PolicyStates_ListQueryResultsForSubscriptionLevelPolicyAssignment",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
+    path: `${SUB}${AUTH}/policyAssignments/{policyAssignmentName}${SS}`,
     operationId: "PolicyStates_SummarizeForSubscriptionLevelPolicyAssignment",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
+    path: `${SUB}${AUTH}/policyDefinitions/{policyDefinitionName}${QS}`,
     operationId: "PolicyStates_ListQueryResultsForPolicyDefinition",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
+    path: `${SUB}${AUTH}/policyDefinitions/{policyDefinitionName}${SS}`,
     operationId: "PolicyStates_SummarizeForPolicyDefinition",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
+    path: `${SUB}${AUTH}/policySetDefinitions/{policySetDefinitionName}${QS}`,
     operationId: "PolicyStates_ListQueryResultsForPolicySetDefinition",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
+    path: `${SUB}${AUTH}/policySetDefinitions/{policySetDefinitionName}${SS}`,
     operationId: "PolicyStates_SummarizeForPolicySetDefinition",
   },
+  { method: "POST", path: `${RG}${QS}`, operationId: "PolicyStates_ListQueryResultsForResourceGroup" },
+  { method: "POST", path: `${RG}${SS}`, operationId: "PolicyStates_SummarizeForResourceGroup" },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
+    path: `${RGB}${AUTH}/policyAssignments/{policyAssignmentName}${QS}`,
     operationId: "PolicyStates_ListQueryResultsForResourceGroupLevelPolicyAssignment",
   },
   {
     method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
+    path: `${RGB}${AUTH}/policyAssignments/{policyAssignmentName}${SS}`,
     operationId: "PolicyStates_SummarizeForResourceGroupLevelPolicyAssignment",
   },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-    operationId: "PolicyStates_ListQueryResultsForResource",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-    operationId: "PolicyStates_SummarizeForResource",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata",
-    operationId: "PolicyStates_GetMetadata",
-  },
+  { method: "POST", path: `${RES}${QS}`, operationId: "PolicyStates_ListQueryResultsForResource" },
+  { method: "POST", path: `${RES}${SS}`, operationId: "PolicyStates_SummarizeForResource" },
+  { method: "GET", path: `${SCOPE}${META}`, operationId: "PolicyStates_GetMetadata" },
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -295,10 +271,10 @@ const DEFAULT_API_VERSION = "2017-12-12-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set(["resourceId", "scope"]);
 
+type PathParams = Readonly<Record<string, string | undefined>>;
+
 /** Raw response returned by the internal transport. */
 interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
   readonly data: unknown;
   readonly text: string;
 }
@@ -306,7 +282,6 @@ interface RawResult {
 /** Extra request settings used by the internal transport. */
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
 
@@ -340,10 +315,10 @@ function encodeResourcePath(key: string, value: string): string {
   return segments.join("/");
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
+function fillPath(template: string, params: object): string {
+  const values = params as PathParams;
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
@@ -357,16 +332,15 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
   });
 }
 
-function toQuery(options: QueryOptions | SummarizeOptions): Record<string, QueryValue> {
-  const source = options as QueryOptions;
+function toQuery(options: QueryOptions): Record<string, QueryValue> {
   return {
-    "$top": source.top,
-    "$orderby": source.orderBy,
-    "$select": source.select,
-    "$from": source.from,
-    "$to": source.to,
-    "$filter": source.filter,
-    "$apply": source.apply,
+    "$top": options.top,
+    "$orderby": options.orderBy,
+    "$select": options.select,
+    "$from": options.from,
+    "$to": options.to,
+    "$filter": options.filter,
+    "$apply": options.apply,
   };
 }
 
@@ -418,8 +392,7 @@ export class PolicyStatesClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -436,9 +409,7 @@ export class PolicyStatesClient {
 
   /** `GET /providers/Microsoft.PolicyInsights/operations` - lists available operations. */
   async listOperations(options: RequestOptions = {}): Promise<OperationsListResults> {
-    return this.send<OperationsListResults>("GET", "/providers/Microsoft.PolicyInsights/operations", {
-      signal: options.signal,
-    });
+    return this.call<OperationsListResults>("GET", OPS, {}, undefined, options);
   }
 
   /** `POST .../policyStates/{policyStatesResource}/queryResults` for a management group. */
@@ -450,15 +421,7 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        managementGroupsNamespace: params.managementGroupsNamespace,
-        managementGroupName: params.managementGroupName,
-        policyStatesResource: params.policyStatesResource,
-      }
-    );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<PolicyStatesQueryResults>("POST", `${MG}${QS}`, params, toQuery(params), options);
   }
 
   /** `POST .../policyStates/{policyStatesSummaryResource}/summarize` for a management group. */
@@ -470,15 +433,7 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        managementGroupsNamespace: params.managementGroupsNamespace,
-        managementGroupName: params.managementGroupName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
-    );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<SummarizeResults>("POST", `${MG}${SS}`, params, toQuery(params), options);
   }
 
   /** `POST .../policyStates/{policyStatesResource}/queryResults` for a subscription. */
@@ -486,11 +441,7 @@ export class PolicyStatesClient {
     params: { readonly subscriptionId: string; readonly policyStatesResource: string } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      { subscriptionId: params.subscriptionId, policyStatesResource: params.policyStatesResource }
-    );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<PolicyStatesQueryResults>("POST", `${SUB}${QS}`, params, toQuery(params), options);
   }
 
   /** `POST .../policyStates/{policyStatesSummaryResource}/summarize` for a subscription. */
@@ -498,11 +449,7 @@ export class PolicyStatesClient {
     params: { readonly subscriptionId: string; readonly policyStatesSummaryResource: string } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      { subscriptionId: params.subscriptionId, policyStatesSummaryResource: params.policyStatesSummaryResource }
-    );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<SummarizeResults>("POST", `${SUB}${SS}`, params, toQuery(params), options);
   }
 
   /** `POST .../policyAssignments/{policyAssignmentName}/.../queryResults` at subscription scope. */
@@ -515,16 +462,13 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policyAssignmentName: params.policyAssignmentName,
-        policyStatesResource: params.policyStatesResource,
-      }
+    return this.call<PolicyStatesQueryResults>(
+      "POST",
+      `${SUB}${AUTH}/policyAssignments/{policyAssignmentName}${QS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../policyAssignments/{policyAssignmentName}/.../summarize` at subscription scope. */
@@ -537,16 +481,13 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policyAssignmentName: params.policyAssignmentName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
+    return this.call<SummarizeResults>(
+      "POST",
+      `${SUB}${AUTH}/policyAssignments/{policyAssignmentName}${SS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../policyDefinitions/{policyDefinitionName}/.../queryResults`. */
@@ -559,16 +500,13 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policyDefinitionName: params.policyDefinitionName,
-        policyStatesResource: params.policyStatesResource,
-      }
+    return this.call<PolicyStatesQueryResults>(
+      "POST",
+      `${SUB}${AUTH}/policyDefinitions/{policyDefinitionName}${QS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../policyDefinitions/{policyDefinitionName}/.../summarize`. */
@@ -581,16 +519,13 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policyDefinitions/{policyDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policyDefinitionName: params.policyDefinitionName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
+    return this.call<SummarizeResults>(
+      "POST",
+      `${SUB}${AUTH}/policyDefinitions/{policyDefinitionName}${SS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../policySetDefinitions/{policySetDefinitionName}/.../queryResults`. */
@@ -603,16 +538,13 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policySetDefinitionName: params.policySetDefinitionName,
-        policyStatesResource: params.policyStatesResource,
-      }
+    return this.call<PolicyStatesQueryResults>(
+      "POST",
+      `${SUB}${AUTH}/policySetDefinitions/{policySetDefinitionName}${QS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../policySetDefinitions/{policySetDefinitionName}/.../summarize`. */
@@ -625,16 +557,13 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/{authorizationNamespace}/policySetDefinitions/{policySetDefinitionName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        subscriptionId: params.subscriptionId,
-        authorizationNamespace: params.authorizationNamespace,
-        policySetDefinitionName: params.policySetDefinitionName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
+    return this.call<SummarizeResults>(
+      "POST",
+      `${SUB}${AUTH}/policySetDefinitions/{policySetDefinitionName}${SS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../resourceGroups/{resourceGroupName}/.../queryResults`. */
@@ -646,15 +575,7 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        policyStatesResource: params.policyStatesResource,
-      }
-    );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<PolicyStatesQueryResults>("POST", `${RG}${QS}`, params, toQuery(params), options);
   }
 
   /** `POST .../resourceGroups/{resourceGroupName}/.../summarize`. */
@@ -666,15 +587,7 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
-    );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<SummarizeResults>("POST", `${RG}${SS}`, params, toQuery(params), options);
   }
 
   /** `POST .../resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/.../queryResults`. */
@@ -688,17 +601,13 @@ export class PolicyStatesClient {
     } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        authorizationNamespace: params.authorizationNamespace,
-        policyAssignmentName: params.policyAssignmentName,
-        policyStatesResource: params.policyStatesResource,
-      }
+    return this.call<PolicyStatesQueryResults>(
+      "POST",
+      `${RGB}${AUTH}/policyAssignments/{policyAssignmentName}${QS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST .../resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/.../summarize`. */
@@ -712,17 +621,13 @@ export class PolicyStatesClient {
     } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{authorizationNamespace}/policyAssignments/{policyAssignmentName}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      {
-        subscriptionId: params.subscriptionId,
-        resourceGroupName: params.resourceGroupName,
-        authorizationNamespace: params.authorizationNamespace,
-        policyAssignmentName: params.policyAssignmentName,
-        policyStatesSummaryResource: params.policyStatesSummaryResource,
-      }
+    return this.call<SummarizeResults>(
+      "POST",
+      `${RGB}${AUTH}/policyAssignments/{policyAssignmentName}${SS}`,
+      params,
+      toQuery(params),
+      options
     );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
   }
 
   /** `POST /{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults`. */
@@ -730,11 +635,7 @@ export class PolicyStatesClient {
     params: { readonly resourceId: string; readonly policyStatesResource: string } & QueryOptions,
     options: RequestOptions = {}
   ): Promise<PolicyStatesQueryResults> {
-    const path = fillPath(
-      "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesResource}/queryResults",
-      { resourceId: params.resourceId, policyStatesResource: params.policyStatesResource }
-    );
-    return this.send<PolicyStatesQueryResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<PolicyStatesQueryResults>("POST", `${RES}${QS}`, params, toQuery(params), options);
   }
 
   /** `POST /{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize`. */
@@ -742,30 +643,28 @@ export class PolicyStatesClient {
     params: { readonly resourceId: string; readonly policyStatesSummaryResource: string } & SummarizeOptions,
     options: RequestOptions = {}
   ): Promise<SummarizeResults> {
-    const path = fillPath(
-      "/{resourceId}/providers/Microsoft.PolicyInsights/policyStates/{policyStatesSummaryResource}/summarize",
-      { resourceId: params.resourceId, policyStatesSummaryResource: params.policyStatesSummaryResource }
-    );
-    return this.send<SummarizeResults>("POST", path, { query: toQuery(params), signal: options.signal });
+    return this.call<SummarizeResults>("POST", `${RES}${SS}`, params, toQuery(params), options);
   }
 
   /** `GET /{scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata` - OData metadata XML. */
   async getMetadata(params: { readonly scope: string }, options: RequestOptions = {}): Promise<string> {
-    const path = fillPath("/{scope}/providers/Microsoft.PolicyInsights/policyStates/$metadata", {
-      scope: params.scope,
-    });
-    const result = await this.sendRaw("GET", path, { signal: options.signal });
+    const result = await this.sendRaw("GET", fillPath(`${SCOPE}${META}`, params), { signal: options.signal });
     return result.text;
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
+  private async call<T>(
+    method: string,
+    template: string,
+    params: object,
+    query: Record<string, QueryValue> | undefined,
+    options: RequestOptions
+  ): Promise<T> {
+    const result = await this.sendRaw(method, fillPath(template, params), { query, signal: options.signal });
     return result.data as T;
   }
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -779,25 +678,16 @@ export class PolicyStatesClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
         if (this.token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
         const text = await response.text();
-        const contentType = response.headers.get("Content-Type") ?? "";
-        const parsed = parseBody(text, response.ok, contentType);
+        const parsed = parseBody(text, response.ok, response.headers.get("Content-Type") ?? "");
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed, text };
+          return { data: parsed, text };
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
