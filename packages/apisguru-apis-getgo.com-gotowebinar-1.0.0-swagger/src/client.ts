@@ -748,7 +748,13 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal !== undefined) {
+        if (options.signal.aborted) {
+          controller.abort();
+        } else {
+          options.signal.addEventListener("abort", forwardAbort, { once: true });
+        }
+      }
       try {
         const headers = new Headers();
         const setAll = (source: Readonly<Record<string, string>>): void => {
@@ -778,27 +784,27 @@ export class OrchidClient {
           signal: controller.signal,
         });
         const text = await response.text();
+        const status = response.status;
+        const ok = status >= 200 && status < 300;
 
-        if (response.status === 401 && !refreshed && this.refreshHook !== undefined) {
+        if (status === 401 && !refreshed && this.refreshHook !== undefined) {
           refreshed = true;
           await this.refreshToken();
+          attempt -= 1;
           continue;
         }
 
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
+        if (ok) {
+          return parseBody(text, true) as T;
         }
-        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+
+        const parsed = parseBody(text, false);
+
+        if (RETRYABLE_STATUS.includes(status) && attempt < this.maxRetries) {
           await sleep(retryDelayMs(response.headers, attempt, this.baseDelayMs));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
-          response.status,
-          redactUnknown(parsed, this.accessToken)
-        );
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, redactUnknown(parsed, this.accessToken));
       } catch (error) {
         if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
