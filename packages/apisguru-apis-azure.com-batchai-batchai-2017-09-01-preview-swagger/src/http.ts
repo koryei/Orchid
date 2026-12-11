@@ -1,7 +1,23 @@
 /**
  * Shared HTTP primitives of the Batch AI SDK: URL building, sanitisation,
  * retry/backoff, timeouts and single-flight bearer-token refresh.
+ *
+ * Every hostile input (path parameter, query key, header name/value, bearer
+ * token, request body, error detail) is routed through `./security` so the
+ * SDK never builds an off-origin URL, never smuggles a CRLF sequence and
+ * never echoes a credential.
  */
+import {
+  SecurityError,
+  assertBoundedString,
+  assertHttpUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeKey,
+  assertSafePathParam,
+  redactSecrets,
+  safeJsonStringify,
+} from "./security";
 
 /** Query-string value accepted by the request builder. */
 export type QueryValue = string | number | boolean | null | undefined;
@@ -34,21 +50,10 @@ class AbortSignalError extends Error {
 }
 
 /** Header values must never smuggle CR/LF sequences. */
-export const sanitizeHeaderValue = (value: string): string => {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-};
+export const sanitizeHeaderValue = (value: string): string => assertSafeHeaderValue(value);
 
 /** Path parameters must not escape their segment. */
-export const sanitizePathParam = (value: PathValue): string => {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-};
+export const sanitizePathParam = (value: PathValue): string => assertSafePathParam(value);
 
 /** Resolve a templated path against the configured base origin. */
 export function resolveUrl(
@@ -57,10 +62,7 @@ export function resolveUrl(
   pathParams: object = {},
   query: Record<string, QueryValue> = {}
 ): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = assertHttpUrl(baseUrl);
   const params = pathParams as Record<string, PathValue | undefined>;
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
@@ -71,11 +73,12 @@ export function resolveUrl(
   });
   const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${resolved.replace(/^\//, "")}`);
   if (url.origin !== base.origin) {
-    throw new Error("URL origin mismatch (SSRF blocked)");
+    throw new SecurityError("URL origin mismatch (SSRF blocked)");
   }
   for (const [key, value] of Object.entries(query)) {
+    assertSafeKey(key);
     if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(key, assertBoundedString(String(value), "query value"));
     }
   }
   return url;
@@ -87,6 +90,7 @@ export class TokenSource {
   private cached: string | undefined;
   private inflight: Promise<string | undefined> | undefined;
   private refreshes = 0;
+  private generation = 0;
 
   constructor(source?: string | (() => string | Promise<string>)) {
     this.source = source;
@@ -115,10 +119,15 @@ export class TokenSource {
       return this.inflight;
     }
     this.refreshes += 1;
+    const generation = this.generation;
     const pending = (async (): Promise<string | undefined> => {
       try {
         const value = await source();
-        this.cached = value;
+        // A refresh invalidated while in flight must not resurrect the token
+        // it replaced (concurrent 401 race).
+        if (generation === this.generation) {
+          this.cached = value;
+        }
         return value;
       } finally {
         this.inflight = undefined;
@@ -136,6 +145,7 @@ export class TokenSource {
   invalidate(expected?: string): void {
     if (expected === undefined || this.cached === expected) {
       this.cached = undefined;
+      this.generation += 1;
     }
   }
 }
@@ -150,9 +160,9 @@ const parseBody = (text: string, ok: boolean, status: number): unknown => {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError("Malformed JSON response", status, redactSecrets(text));
     }
-    return text;
+    return redactSecrets(text);
   }
 };
 
@@ -215,13 +225,13 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 export async function requestWithRetry<T>(spec: RequestSpec): Promise<T> {
   const staticHeaders = new Headers();
   for (const [key, value] of Object.entries(spec.headers)) {
-    staticHeaders.set(key, sanitizeHeaderValue(value));
+    staticHeaders.set(assertSafeHeaderName(key), sanitizeHeaderValue(value));
   }
   staticHeaders.set("Accept", "application/json");
   let payload: string | undefined;
   if (spec.body !== undefined) {
     staticHeaders.set("Content-Type", "application/json");
-    payload = JSON.stringify(spec.body);
+    payload = safeJsonStringify(spec.body);
   }
   let reauthenticated = false;
   for (let attempt = 0; ; attempt += 1) {
@@ -236,9 +246,10 @@ export async function requestWithRetry<T>(spec: RequestSpec): Promise<T> {
     }, spec.timeoutMs);
     const forward = (): void => controller.abort();
     spec.signal?.addEventListener("abort", forward, { once: true });
+    let token: string | undefined;
     try {
       const headers = new Headers(staticHeaders);
-      const token = await spec.auth.get();
+      token = await spec.auth.get();
       if (token) {
         headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
       }
@@ -267,7 +278,7 @@ export async function requestWithRetry<T>(spec: RequestSpec): Promise<T> {
         );
         continue;
       }
-      const detail = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? null);
+      const detail = redactSecrets(typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? null), [token]);
       throw new ApiError(`HTTP ${status} for ${spec.method} ${spec.label}: ${detail}`, status, parsed);
     } catch (error) {
       if (timedOut) {
