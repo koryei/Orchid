@@ -1,0 +1,20 @@
+{
+  "name": "@orchid/apisguru-apis-epa.gov-rcra-2019.10.15-swagger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the U.S. EPA ECHO RCRA REST services.",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
