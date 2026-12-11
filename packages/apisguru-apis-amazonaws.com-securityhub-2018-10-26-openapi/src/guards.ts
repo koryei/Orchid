@@ -32,21 +32,17 @@ const MAX_HEADER_VALUE = 8_192;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Path-traversal spellings: dots, encoded dots, encoded slashes, backslashes. */
-const TRAVERSAL = /\.\.|%2e|%2E|%2f|%2F|%5c|%5C|\/\/|\\/;
+const TRAVERSAL = /\.\.|%2[ef]|%5c|\/\/|\\/i;
 
 /** Control characters that must never reach a URL or a header. */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /** Header or body keys whose values are credentials. */
-const SENSITIVE_KEY =
-  /^(?:authorization|proxy-authorization|cookie|set-cookie|x-amz-security-token|x-api-key|password|passphrase|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|credential|credentials|session[_-]?token)$/i;
+const SENSITIVE_KEY = /auth|pass|secret|token|credential|api[_-]?key|cookie|session/i;
 
-/** Auth schemes whose credentials must never be echoed. */
-const AUTH_SCHEME = /\b(Bearer|Basic|Digest|AWS4-HMAC-SHA256)\s+[A-Za-z0-9._~+/=-]+/gi;
-
-/** `token=value` / `"secret": "value"` pairs embedded in free text. */
+/** `key=value` and `key: Bearer value` credential pairs embedded in free text. */
 const SENSITIVE_PAIR =
-  /((?:authorization|password|secret|token|access[_-]?token|refresh[_-]?token|x-amz-security-token|api[_-]?key)["']?\s*[:=]\s*["']?)([^"',;}\s]+)/gi;
+  /((?:auth|password|secret|token|api[_-]?key|x-amz-security-token)[\w-]*["']?\s*[:=]\s*["']?\s*(?:(?:Bearer|Basic|Digest|AWS4-HMAC-SHA256)\s+)?)([^"',;}\s]+)/gi;
 
 /** Maximum depth redacted before the remainder is dropped. */
 const MAX_REDACT_DEPTH = 12;
@@ -78,30 +74,26 @@ export function assertSafeHeader(name: string, value: string): void {
 
 /** Validates every entry of a header map. */
 export function assertSafeHeaders(headers: Record<string, string> | undefined): void {
-  if (headers === undefined) return;
-  for (const [name, value] of Object.entries(headers)) {
+  for (const [name, value] of Object.entries(headers ?? {})) {
     assertSafeHeader(name, String(value));
   }
 }
 
 /** Throws when a path parameter value could escape or smuggle through a path. */
 export function assertSafePathValue(name: string, value: string): void {
-  if (CONTROL_CHARS.test(value) || TRAVERSAL.test(value)) {
-    throw new Error(`unsafe path parameter: ${name}`);
-  }
   let decoded = value;
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; ; round += 1) {
+    if (round > 3 || CONTROL_CHARS.test(decoded) || TRAVERSAL.test(decoded)) {
+      throw new Error(`unsafe path parameter: ${name}`);
+    }
     let next: string;
     try {
       next = decodeURIComponent(decoded);
     } catch {
       throw new Error(`unsafe path parameter: ${name}`);
     }
-    if (next === decoded) break;
+    if (next === decoded) return;
     decoded = next;
-    if (CONTROL_CHARS.test(decoded) || TRAVERSAL.test(decoded)) {
-      throw new Error(`unsafe path parameter: ${name}`);
-    }
   }
 }
 
@@ -159,23 +151,20 @@ export function resolveSameOriginPath(baseUrl: string, path: string): string {
 /**
  * Throws when `value` is too deep, too large or carries prototype-polluting keys.
  *
- * The walk is iterative, tracks only object identities on the current path (so
- * shared sub-objects are allowed but cycles are rejected), and counts every
- * visited value against {@link MAX_PAYLOAD_NODES}.
+ * The walk tracks only object identities on the current path (so shared
+ * sub-objects are allowed but cycles are rejected), and counts every visited
+ * value against {@link MAX_PAYLOAD_NODES}. Depth is bounded before recursing,
+ * so a hostile payload can never exhaust the stack.
  */
 export function assertSafePayload(value: unknown): void {
-  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
   const onPath = new Set<object>();
   let nodes = 0;
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (frame === undefined) break;
-    const { node, depth } = frame;
+  const walk = (node: unknown, depth: number): void => {
     nodes += 1;
     if (nodes > MAX_PAYLOAD_NODES) {
       throw new Error(`payload exceeds ${MAX_PAYLOAD_NODES} values`);
     }
-    if (node === null || typeof node !== "object") continue;
+    if (node === null || typeof node !== "object") return;
     if (depth > MAX_PAYLOAD_DEPTH) {
       throw new Error(`payload nesting exceeds ${MAX_PAYLOAD_DEPTH} levels`);
     }
@@ -184,23 +173,15 @@ export function assertSafePayload(value: unknown): void {
     }
     onPath.add(node);
     if (Array.isArray(node)) {
-      if (node.length > MAX_PAYLOAD_NODES) {
-        throw new Error(`payload exceeds ${MAX_PAYLOAD_NODES} values`);
-      }
-      for (const item of node) {
-        stack.push({ node: item, depth: depth + 1 });
-      }
-      continue;
+      for (const item of node) walk(item, depth + 1);
+      return;
     }
-    const keys = Object.keys(node);
-    if (keys.length > MAX_PAYLOAD_NODES) {
-      throw new Error(`payload exceeds ${MAX_PAYLOAD_NODES} values`);
-    }
-    for (const key of keys) {
+    for (const key of Object.keys(node)) {
       assertSafeKey(key);
-      stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+      walk((node as Record<string, unknown>)[key], depth + 1);
     }
-  }
+  };
+  walk(value, 0);
 }
 
 /**
@@ -218,17 +199,14 @@ export function sanitizeJson<T>(value: T): T {
   const source = value as Record<string, unknown>;
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const key of Object.keys(source)) {
-    if (UNSAFE_KEYS.has(key)) continue;
-    out[key] = sanitizeJson(source[key]);
+    if (!UNSAFE_KEYS.has(key)) out[key] = sanitizeJson(source[key]);
   }
   return out as unknown as T;
 }
 
 /** Removes credentials from a single string. */
 export function redactText(text: string): string {
-  return text
-    .replace(AUTH_SCHEME, (match) => `${match.split(/\s/)[0] ?? "auth"} ${REDACTED}`)
-    .replace(SENSITIVE_PAIR, (_match, prefix: string) => `${prefix}${REDACTED}`);
+  return text.replace(SENSITIVE_PAIR, (_match, prefix: string) => `${prefix}${REDACTED}`);
 }
 
 /**

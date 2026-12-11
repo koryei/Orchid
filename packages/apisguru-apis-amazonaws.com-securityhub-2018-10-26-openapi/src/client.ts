@@ -2,10 +2,11 @@
  * Zero-dependency TypeScript SDK for the AWS Security Hub API (2018-10-26).
  *
  * Only Web Standards are used: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation is addressed by its REST path from the
- * OpenAPI document, with path parameters substituted and query parameters
- * appended. {@link SDK_ENDPOINTS} is the single source of truth for the
- * method/path table and drives {@link SecurityHubClient.call}.
+ * AbortController. Every operation is described by one compact row of the
+ * endpoint table below and addressed by its REST path from the OpenAPI
+ * document, with path parameters substituted and query parameters appended.
+ * {@link SDK_ENDPOINTS} is the single source of truth for the method/path
+ * table and drives {@link SecurityHubClient.call}.
  *
  * Hostile input is funnelled through `./guards`: path parameters cannot escape
  * the path, request paths cannot escape the service origin, headers cannot be
@@ -175,89 +176,92 @@ export interface TagRequest {
 }
 
 /**
- * Every (method, path) pair exposed by this SDK.
+ * One row per operation: `METHOD path operationId`.
  *
  * Path templates use `{Name}` placeholders that mirror the OpenAPI document,
  * including the `#` suffixes the document uses to disambiguate operations that
  * share a path.
  */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/administrator", operationId: "AcceptAdministratorInvitation" },
-  { method: "GET", path: "/administrator", operationId: "GetAdministratorAccount" },
-  { method: "POST", path: "/master", operationId: "AcceptInvitation" },
-  { method: "GET", path: "/master", operationId: "GetMasterAccount" },
-  { method: "POST", path: "/automationrules/delete", operationId: "BatchDeleteAutomationRules" },
-  { method: "POST", path: "/standards/deregister", operationId: "BatchDisableStandards" },
-  { method: "POST", path: "/standards/register", operationId: "BatchEnableStandards" },
-  { method: "POST", path: "/automationrules/get", operationId: "BatchGetAutomationRules" },
-  { method: "POST", path: "/securityControls/batchGet", operationId: "BatchGetSecurityControls" },
-  { method: "POST", path: "/associations/batchGet", operationId: "BatchGetStandardsControlAssociations" },
-  { method: "POST", path: "/findings/import", operationId: "BatchImportFindings" },
-  { method: "PATCH", path: "/automationrules/update", operationId: "BatchUpdateAutomationRules" },
-  { method: "PATCH", path: "/findings/batchupdate", operationId: "BatchUpdateFindings" },
-  { method: "PATCH", path: "/associations", operationId: "BatchUpdateStandardsControlAssociations" },
-  { method: "POST", path: "/actionTargets", operationId: "CreateActionTarget" },
-  { method: "POST", path: "/automationrules/create", operationId: "CreateAutomationRule" },
-  { method: "POST", path: "/findingAggregator/create", operationId: "CreateFindingAggregator" },
-  { method: "POST", path: "/insights", operationId: "CreateInsight" },
-  { method: "POST", path: "/members", operationId: "CreateMembers" },
-  { method: "GET", path: "/members", operationId: "ListMembers" },
-  { method: "POST", path: "/invitations/decline", operationId: "DeclineInvitations" },
-  { method: "DELETE", path: "/actionTargets/{ActionTargetArn}", operationId: "DeleteActionTarget" },
-  { method: "PATCH", path: "/actionTargets/{ActionTargetArn}", operationId: "UpdateActionTarget" },
-  { method: "DELETE", path: "/findingAggregator/delete/{FindingAggregatorArn}", operationId: "DeleteFindingAggregator" },
-  { method: "DELETE", path: "/insights/{InsightArn}", operationId: "DeleteInsight" },
-  { method: "PATCH", path: "/insights/{InsightArn}", operationId: "UpdateInsight" },
-  { method: "POST", path: "/invitations/delete", operationId: "DeleteInvitations" },
-  { method: "POST", path: "/members/delete", operationId: "DeleteMembers" },
-  { method: "POST", path: "/actionTargets/get", operationId: "DescribeActionTargets" },
-  { method: "GET", path: "/accounts", operationId: "DescribeHub" },
-  { method: "DELETE", path: "/accounts", operationId: "DisableSecurityHub" },
-  { method: "POST", path: "/accounts", operationId: "EnableSecurityHub" },
-  { method: "PATCH", path: "/accounts", operationId: "UpdateSecurityHubConfiguration" },
-  { method: "GET", path: "/organization/configuration", operationId: "DescribeOrganizationConfiguration" },
-  { method: "POST", path: "/organization/configuration", operationId: "UpdateOrganizationConfiguration" },
-  { method: "GET", path: "/products", operationId: "DescribeProducts" },
-  { method: "GET", path: "/standards", operationId: "DescribeStandards" },
-  { method: "GET", path: "/standards/controls/{StandardsSubscriptionArn}", operationId: "DescribeStandardsControls" },
-  { method: "DELETE", path: "/productSubscriptions/{ProductSubscriptionArn}", operationId: "DisableImportFindingsForProduct" },
-  { method: "POST", path: "/organization/admin/disable", operationId: "DisableOrganizationAdminAccount" },
-  { method: "POST", path: "/administrator/disassociate", operationId: "DisassociateFromAdministratorAccount" },
-  { method: "POST", path: "/master/disassociate", operationId: "DisassociateFromMasterAccount" },
-  { method: "POST", path: "/members/disassociate", operationId: "DisassociateMembers" },
-  { method: "POST", path: "/productSubscriptions", operationId: "EnableImportFindingsForProduct" },
-  { method: "GET", path: "/productSubscriptions", operationId: "ListEnabledProductsForImport" },
-  { method: "POST", path: "/organization/admin/enable", operationId: "EnableOrganizationAdminAccount" },
-  { method: "POST", path: "/standards/get", operationId: "GetEnabledStandards" },
-  { method: "GET", path: "/findingAggregator/get/{FindingAggregatorArn}", operationId: "GetFindingAggregator" },
-  { method: "POST", path: "/findingHistory/get", operationId: "GetFindingHistory" },
-  { method: "POST", path: "/findings", operationId: "GetFindings" },
-  { method: "PATCH", path: "/findings", operationId: "UpdateFindings" },
-  { method: "GET", path: "/insights/results/{InsightArn}", operationId: "GetInsightResults" },
-  { method: "POST", path: "/insights/get", operationId: "GetInsights" },
-  { method: "GET", path: "/invitations/count", operationId: "GetInvitationsCount" },
-  { method: "POST", path: "/members/get", operationId: "GetMembers" },
-  { method: "POST", path: "/members/invite", operationId: "InviteMembers" },
-  { method: "GET", path: "/automationrules/list", operationId: "ListAutomationRules" },
-  { method: "GET", path: "/findingAggregator/list", operationId: "ListFindingAggregators" },
-  { method: "GET", path: "/invitations", operationId: "ListInvitations" },
-  { method: "GET", path: "/organization/admin", operationId: "ListOrganizationAdminAccounts" },
-  { method: "GET", path: "/securityControls/definitions", operationId: "ListSecurityControlDefinitions" },
-  { method: "GET", path: "/associations#SecurityControlId", operationId: "ListStandardsControlAssociations" },
-  { method: "GET", path: "/tags/{ResourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource" },
-  { method: "DELETE", path: "/tags/{ResourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "PATCH", path: "/findingAggregator/update", operationId: "UpdateFindingAggregator" },
-  { method: "PATCH", path: "/standards/control/{StandardsControlArn}", operationId: "UpdateStandardsControl" },
-];
+const ENDPOINT_ROWS = `POST /administrator AcceptAdministratorInvitation
+GET /administrator GetAdministratorAccount
+POST /master AcceptInvitation
+GET /master GetMasterAccount
+POST /automationrules/delete BatchDeleteAutomationRules
+POST /standards/deregister BatchDisableStandards
+POST /standards/register BatchEnableStandards
+POST /automationrules/get BatchGetAutomationRules
+POST /securityControls/batchGet BatchGetSecurityControls
+POST /associations/batchGet BatchGetStandardsControlAssociations
+POST /findings/import BatchImportFindings
+PATCH /automationrules/update BatchUpdateAutomationRules
+PATCH /findings/batchupdate BatchUpdateFindings
+PATCH /associations BatchUpdateStandardsControlAssociations
+POST /actionTargets CreateActionTarget
+POST /automationrules/create CreateAutomationRule
+POST /findingAggregator/create CreateFindingAggregator
+POST /insights CreateInsight
+POST /members CreateMembers
+GET /members ListMembers
+POST /invitations/decline DeclineInvitations
+DELETE /actionTargets/{ActionTargetArn} DeleteActionTarget
+PATCH /actionTargets/{ActionTargetArn} UpdateActionTarget
+DELETE /findingAggregator/delete/{FindingAggregatorArn} DeleteFindingAggregator
+DELETE /insights/{InsightArn} DeleteInsight
+PATCH /insights/{InsightArn} UpdateInsight
+POST /invitations/delete DeleteInvitations
+POST /members/delete DeleteMembers
+POST /actionTargets/get DescribeActionTargets
+GET /accounts DescribeHub
+DELETE /accounts DisableSecurityHub
+POST /accounts EnableSecurityHub
+PATCH /accounts UpdateSecurityHubConfiguration
+GET /organization/configuration DescribeOrganizationConfiguration
+POST /organization/configuration UpdateOrganizationConfiguration
+GET /products DescribeProducts
+GET /standards DescribeStandards
+GET /standards/controls/{StandardsSubscriptionArn} DescribeStandardsControls
+DELETE /productSubscriptions/{ProductSubscriptionArn} DisableImportFindingsForProduct
+POST /organization/admin/disable DisableOrganizationAdminAccount
+POST /administrator/disassociate DisassociateFromAdministratorAccount
+POST /master/disassociate DisassociateFromMasterAccount
+POST /members/disassociate DisassociateMembers
+POST /productSubscriptions EnableImportFindingsForProduct
+GET /productSubscriptions ListEnabledProductsForImport
+POST /organization/admin/enable EnableOrganizationAdminAccount
+POST /standards/get GetEnabledStandards
+GET /findingAggregator/get/{FindingAggregatorArn} GetFindingAggregator
+POST /findingHistory/get GetFindingHistory
+POST /findings GetFindings
+PATCH /findings UpdateFindings
+GET /insights/results/{InsightArn} GetInsightResults
+POST /insights/get GetInsights
+GET /invitations/count GetInvitationsCount
+POST /members/get GetMembers
+POST /members/invite InviteMembers
+GET /automationrules/list ListAutomationRules
+GET /findingAggregator/list ListFindingAggregators
+GET /invitations ListInvitations
+GET /organization/admin ListOrganizationAdminAccounts
+GET /securityControls/definitions ListSecurityControlDefinitions
+GET /associations#SecurityControlId ListStandardsControlAssociations
+GET /tags/{ResourceArn} ListTagsForResource
+POST /tags/{ResourceArn} TagResource
+DELETE /tags/{ResourceArn}#tagKeys UntagResource
+PATCH /findingAggregator/update UpdateFindingAggregator
+PATCH /standards/control/{StandardsControlArn} UpdateStandardsControl`.split("\n");
 
-const ENDPOINTS_BY_OPERATION: Record<string, EndpointSpec> = (() => {
-  const table: Record<string, EndpointSpec> = {};
-  for (const endpoint of SDK_ENDPOINTS) {
-    table[endpoint.operationId] = endpoint;
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(
+  (row): EndpointSpec => {
+    const [method = "", path = "", operationId = ""] = row.split(" ");
+    return { method, path, operationId };
   }
-  return table;
-})();
+);
+
+const ENDPOINTS_BY_OPERATION: Record<string, EndpointSpec> = {};
+for (const endpoint of SDK_ENDPOINTS) {
+  ENDPOINTS_BY_OPERATION[endpoint.operationId] = endpoint;
+}
 
 /** Returns the endpoint declaration for an operation ID, if any. */
 export function findEndpoint(operationId: string): EndpointSpec | undefined {
