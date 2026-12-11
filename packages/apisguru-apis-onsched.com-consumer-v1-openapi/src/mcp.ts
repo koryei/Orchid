@@ -1,3 +1,10 @@
+/**
+ * Semantic MCP server for the OnSched Consumer API.
+ *
+ * Every tool uses a strict Zod schema with bounded strings, bounded arrays and
+ * strict object shapes so hostile input cannot exhaust memory or smuggle
+ * unexpected keys into the SDK. Errors are redacted before they are surfaced.
+ */
 import { z } from "zod";
 import {
   ApiError,
@@ -8,6 +15,7 @@ import {
   type ClientOptions,
   type CustomerInput,
 } from "./client";
+import { MAX_STRING_LENGTH, redact } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export type McpTextContent = {
@@ -43,23 +51,34 @@ export type McpServer = {
 
 const SERVER_NAME = "apisguru-apis-onsched.com-consumer-v1-openapi";
 const SERVER_VERSION = "0.0.1";
+const MAX_ID_LENGTH = 256;
+const MAX_TEXT_LENGTH = 4096;
+const MAX_ARRAY_ITEMS = 50;
 
-const idString = z.string().min(1);
-const idNumber = z.number().int();
-const page = { offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() };
-const locationId = z.string().min(1).optional();
-const jsonBody = z.record(z.string(), z.unknown());
+const idString = z.string().min(1).max(MAX_ID_LENGTH);
+const idNumber = z.number().int().safe();
+const text = z.string().max(MAX_TEXT_LENGTH);
+const page = {
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+};
+const locationId = z.string().min(1).max(MAX_ID_LENGTH).optional();
+const jsonBody = z.record(z.string().max(MAX_ID_LENGTH), z.unknown());
+const bookingFieldItem = z.object({ name: text.optional(), value: text.optional() }).strict();
+const bookingFields = z.array(bookingFieldItem).max(MAX_ARRAY_ITEMS).optional();
+const customFields = z.record(z.string().max(64), z.string().max(MAX_TEXT_LENGTH).optional()).optional();
 
 function textResult(data: unknown): McpToolResult {
-  const text = data === undefined ? "" : typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  const textValue = data === undefined ? "" : typeof data === "string" ? data : JSON.stringify(data);
+  return { content: [{ type: "text", text: textValue }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -69,6 +88,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (typeof input === "string" && input.length > MAX_STRING_LENGTH) {
+    return errorResult(new Error(`input exceeds the maximum string length (${MAX_STRING_LENGTH})`));
+  }
   const parsed = schema.safeParse(input ?? {});
   if (!parsed.success) {
     const detail = parsed.error.issues
@@ -110,56 +132,52 @@ function tool<Schema extends z.ZodTypeAny>(def: ToolDef<Schema>): ToolFactory {
 const appointmentListSchema = z
   .object({
     locationId,
-    email: z.string().optional(),
-    lastname: z.string().optional(),
-    phone: z.string().optional(),
-    serviceId: z.string().optional(),
-    calendarId: z.string().optional(),
-    resourceId: z.string().optional(),
-    customerId: z.string().optional(),
-    serviceAllocationId: z.string().optional(),
-    startDate: z.string().optional(),
-    endDate: z.string().optional(),
-    status: z.string().optional(),
-    bookedBy: z.string().optional(),
+    email: text.optional(),
+    lastname: text.optional(),
+    phone: text.optional(),
+    serviceId: text.optional(),
+    calendarId: text.optional(),
+    resourceId: text.optional(),
+    customerId: text.optional(),
+    serviceAllocationId: text.optional(),
+    startDate: text.optional(),
+    endDate: text.optional(),
+    status: text.optional(),
+    bookedBy: text.optional(),
     ...page,
   })
   .strict();
 
 const createAppointmentSchema = z
   .object({
-    completeBooking: z.string().optional(),
+    completeBooking: z.enum(["BK", "RS", "IN"]).optional(),
     body: z.object({
-      startDateTime: z.string().min(1),
-      endDateTime: z.string().min(1),
-      serviceId: z.string().min(1),
-      locationId: z.string().optional(),
-      resourceId: z.string().optional(),
-      resourceIds: z.string().optional(),
-      resourceGroupId: z.string().optional(),
-      serviceAllocationId: z.string().optional(),
-      customerId: z.string().optional(),
-      calendarId: z.string().optional(),
-      bookingWindowId: z.string().optional(),
-      travelAppointmentId: z.string().optional(),
+      startDateTime: text.min(1),
+      endDateTime: text.min(1),
+      serviceId: text.min(1),
+      locationId: z.string().max(MAX_ID_LENGTH).optional(),
+      resourceId: text.optional(),
+      resourceIds: text.optional(),
+      resourceGroupId: text.optional(),
+      serviceAllocationId: text.optional(),
+      customerId: text.optional(),
+      calendarId: text.optional(),
+      bookingWindowId: text.optional(),
+      travelAppointmentId: text.optional(),
       travelTimeMins: z.number().int().optional(),
-      bookedBy: z.string().optional(),
-      email: z.string().optional(),
-      name: z.string().optional(),
-      phone: z.string().optional(),
-      phoneType: z.string().optional(),
-      notes: z.string().optional(),
-      customerMessage: z.string().optional(),
+      bookedBy: text.optional(),
+      email: text.optional(),
+      name: text.optional(),
+      phone: text.optional(),
+      phoneType: text.optional(),
+      notes: text.optional(),
+      customerMessage: text.optional(),
       groupSize: z.number().int().optional(),
-      location: z.string().optional(),
-      timezoneName: z.string().optional(),
-      appointmentBookingFields: z
-        .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
-        .optional(),
-      customerBookingFields: z
-        .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
-        .optional(),
-      customFields: z.record(z.string(), z.string().optional()).optional(),
+      location: text.optional(),
+      timezoneName: text.optional(),
+      appointmentBookingFields: bookingFields,
+      customerBookingFields: bookingFields,
+      customFields,
     }),
   })
   .strict();
@@ -171,21 +189,17 @@ const idNumberSchema = z.object({ id: idNumber }).strict();
 
 const bookingBodySchema = z
   .object({
-    email: z.string().optional(),
-    name: z.string().optional(),
-    phone: z.string().optional(),
-    phoneExt: z.string().optional(),
-    phoneType: z.string().optional(),
-    notes: z.string().optional(),
-    customerMessage: z.string().optional(),
+    email: text.optional(),
+    name: text.optional(),
+    phone: text.optional(),
+    phoneExt: text.optional(),
+    phoneType: text.optional(),
+    notes: text.optional(),
+    customerMessage: text.optional(),
     groupSize: z.number().int().optional(),
-    appointmentBookingFields: z
-      .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
-      .optional(),
-    customerBookingFields: z
-      .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
-      .optional(),
-    customFields: z.record(z.string(), z.string().optional()).optional(),
+    appointmentBookingFields: bookingFields,
+    customerBookingFields: bookingFields,
+    customFields,
   })
   .strict();
 
@@ -199,12 +213,12 @@ const rescheduleSchema = z
   .object({
     id: idString,
     body: z.object({
-      startDateTime: z.string().min(1),
-      endDateTime: z.string().min(1),
-      serviceId: z.string().optional(),
-      resourceId: z.string().optional(),
-      resourceIds: z.string().optional(),
-      travelAppointmentId: z.string().optional(),
+      startDateTime: text.min(1),
+      endDateTime: text.min(1),
+      serviceId: text.optional(),
+      resourceId: text.optional(),
+      resourceIds: text.optional(),
+      travelAppointmentId: text.optional(),
       travelTimeMins: z.number().int().optional(),
     }),
   })
@@ -215,9 +229,9 @@ const reserveSchema = z
   .strict();
 
 const availabilityBase = {
-  serviceId: z.string().min(1),
-  startDate: z.string().min(1),
-  endDate: z.string().min(1),
+  serviceId: z.string().min(1).max(MAX_ID_LENGTH),
+  startDate: z.string().min(1).max(64),
+  endDate: z.string().min(1).max(64),
 };
 
 const availabilitySchema = z
@@ -226,16 +240,16 @@ const availabilitySchema = z
     startTime: z.number().int().optional(),
     endTime: z.number().int().optional(),
     locationId,
-    resourceId: z.string().optional(),
-    resourceGroupId: z.string().optional(),
-    resourceIds: z.string().optional(),
-    roundRobin: z.string().optional(),
+    resourceId: text.optional(),
+    resourceGroupId: text.optional(),
+    resourceIds: text.optional(),
+    roundRobin: text.optional(),
     duration: z.number().int().optional(),
     interval: z.number().int().optional(),
-    timezoneName: z.string().optional(),
+    timezoneName: text.optional(),
     tzOffset: z.number().int().optional(),
-    destination: z.string().optional(),
-    dayAvailabilityStartDate: z.string().optional(),
+    destination: text.optional(),
+    dayAvailabilityStartDate: text.optional(),
     dayAvailability: z.number().int().optional(),
     firstDayAvailable: z.boolean().optional(),
   })
@@ -245,7 +259,7 @@ const availabilityDaysSchema = z
   .object({
     ...availabilityBase,
     locationId,
-    resourceId: z.string().optional(),
+    resourceId: text.optional(),
     tzOffset: z.number().int().optional(),
   })
   .strict();
@@ -254,7 +268,7 @@ const unavailableSchema = z
   .object({
     ...availabilityBase,
     locationId,
-    resourceId: z.string().optional(),
+    resourceId: text.optional(),
     duration: z.number().int().optional(),
     tzOffset: z.number().int().optional(),
     skipTimePastUnavailability: z.boolean().optional(),
@@ -264,9 +278,9 @@ const unavailableSchema = z
 const customerListSchema = z
   .object({
     locationId,
-    groupId: z.string().optional(),
-    email: z.string().optional(),
-    lastname: z.string().optional(),
+    groupId: text.optional(),
+    email: text.optional(),
+    lastname: text.optional(),
     deleted: z.boolean().optional(),
     ...page,
   })
@@ -274,39 +288,39 @@ const customerListSchema = z
 
 const customerBodySchema = z
   .object({
-    email: z.string().optional(),
-    name: z.string().optional(),
-    firstname: z.string().optional(),
-    lastname: z.string().optional(),
+    email: text.optional(),
+    name: text.optional(),
+    firstname: text.optional(),
+    lastname: text.optional(),
     locationId,
     type: z.number().int().optional(),
-    notificationType: z.string().optional(),
+    notificationType: text.optional(),
     sendLeadNotification: z.boolean().optional(),
-    stripeCustomerId: z.string().optional(),
+    stripeCustomerId: text.optional(),
     address: z
       .object({
-        addressLine1: z.string().optional(),
-        addressLine2: z.string().optional(),
-        city: z.string().optional(),
-        state: z.string().optional(),
-        postalCode: z.string().optional(),
-        country: z.string().optional(),
+        addressLine1: text.optional(),
+        addressLine2: text.optional(),
+        city: text.optional(),
+        state: text.optional(),
+        postalCode: text.optional(),
+        country: text.optional(),
       })
       .strict()
       .optional(),
     contact: z
       .object({
-        businessPhone: z.string().optional(),
-        businessPhoneExt: z.string().optional(),
-        conferenceInfo: z.string().optional(),
-        homePhone: z.string().optional(),
-        mobilePhone: z.string().optional(),
-        preferredPhoneType: z.string().optional(),
-        skypeUsername: z.string().optional(),
+        businessPhone: text.optional(),
+        businessPhoneExt: text.optional(),
+        conferenceInfo: text.optional(),
+        homePhone: text.optional(),
+        mobilePhone: text.optional(),
+        preferredPhoneType: text.optional(),
+        skypeUsername: text.optional(),
       })
       .strict()
       .optional(),
-    customFields: z.record(z.string(), z.string().optional()).optional(),
+    customFields,
   })
   .strict();
 
@@ -316,17 +330,17 @@ const emptySchema = z.object({}).strict();
 
 const customerCustomFieldsSchema = z.object({ locationId, leadQuestions: z.boolean().optional() }).strict();
 
-const statesSchema = z.object({ country: z.string().optional() }).strict();
+const statesSchema = z.object({ country: text.optional() }).strict();
 
 const locationListSchema = z
   .object({
-    name: z.string().optional(),
-    nearestTo: z.string().optional(),
+    name: text.optional(),
+    nearestTo: text.optional(),
     proximity: z.number().int().optional(),
-    units: z.string().optional(),
-    serviceId: z.string().optional(),
-    friendlyId: z.string().optional(),
-    regionId: z.string().optional(),
+    units: text.optional(),
+    serviceId: text.optional(),
+    friendlyId: text.optional(),
+    regionId: text.optional(),
     ignorePrimary: z.boolean().optional(),
     ...page,
   })
@@ -338,9 +352,9 @@ const resourceListSchema = z
   .object({
     locationId,
     resourceGroupId: z.number().int().optional(),
-    email: z.string().optional(),
-    name: z.string().optional(),
-    sortOrder: z.string().optional(),
+    email: text.optional(),
+    name: text.optional(),
+    sortOrder: text.optional(),
     ...page,
   })
   .strict();
@@ -356,8 +370,8 @@ const serviceListSchema = z
     defaultService: z.boolean().optional(),
     allLocations: z.boolean().optional(),
     scope: z.enum(["company", "location", "all"]).optional(),
-    name: z.string().optional(),
-    serviceId: z.string().optional(),
+    name: text.optional(),
+    serviceId: text.optional(),
     sortOrder: z.enum(["natural", "name"]).optional(),
     sortDescending: z.boolean().optional(),
     ...page,
@@ -366,11 +380,11 @@ const serviceListSchema = z
 
 const serviceAllocationsSchema = z
   .object({
-    id: z.string().min(1),
+    id: z.string().min(1).max(MAX_ID_LENGTH),
     locationId,
-    resourceId: z.string().optional(),
-    startDate: z.string().optional(),
-    endDate: z.string().optional(),
+    resourceId: text.optional(),
+    startDate: text.optional(),
+    endDate: text.optional(),
     ...page,
   })
   .strict();
@@ -770,7 +784,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const entry = tools.find((candidate) => candidate.name === name);
       if (!entry) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(String(name))}` }], isError: true };
       }
       return entry.handler(input);
     },
