@@ -3,20 +3,39 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Hardening: identifiers are charset-restricted (no traversal, no CRLF), query
+ * values are printable-ASCII and length bounded, JSON bodies are depth-limited
+ * and reject prototype-pollution keys, and handler failures are redacted before
+ * they can surface credentials.
  */
 import { z } from "zod";
-import { CloudFrontClient, type JsonObject } from "./client";
+import { CloudFrontClient, checkSafeJson, redactSecrets, type JsonObject } from "./client";
+
+const MAX_ID_LENGTH = 128;
+const MAX_MARKER_LENGTH = 512;
+const MAX_ETAG_LENGTH = 128;
+const MAX_ARN_LENGTH = 2048;
+const MAX_BODY_DEPTH = 6;
+const MAX_BODY_KEYS = 512;
+const MAX_BODY_ARRAY = 256;
+const MAX_BODY_STRING = 65536;
+
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+const SAFE_SEGMENT = /^[A-Za-z0-9_.-]+$/;
 
 const idSchema = z
   .string()
   .min(1)
-  .max(128)
-  .regex(/^[A-Za-z0-9_.-]+$/)
+  .max(MAX_ID_LENGTH)
+  .regex(SAFE_SEGMENT)
+  .refine((value) => value !== "." && value !== "..", "identifier may not be a relative segment")
   .describe("CloudFront resource identifier, e.g. E74FTE3AJFJ256A.");
 
 const markerSchema = z
   .string()
-  .max(512)
+  .max(MAX_MARKER_LENGTH)
+  .regex(PRINTABLE_ASCII)
   .optional()
   .describe("Pagination marker from a previous response's NextMarker.");
 
@@ -29,24 +48,73 @@ const maxItemsSchema = z
 const ifMatchSchema = z
   .string()
   .min(1)
-  .max(128)
+  .max(MAX_ETAG_LENGTH)
+  .regex(PRINTABLE_ASCII)
   .optional()
   .describe("ETag value from a previous GET or PUT request, e.g. E2QWRUHAPOMQZL.");
 
 const resourceArnSchema = z
   .string()
-  .regex(/^arn:aws(-cn)?:cloudfront::[0-9]+:.*$/)
+  .max(MAX_ARN_LENGTH)
+  .regex(/^arn:aws(-cn)?:cloudfront::[0-9]+:[A-Za-z0-9/_.:-]+$/)
   .describe("ARN of a CloudFront resource, e.g. arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5.");
-
-const xmlBodySchema = z
-  .record(z.unknown())
-  .describe("XML-shaped request payload serialized as a JSON object.");
 
 const webAclIdSchema = z
   .string()
   .min(1)
-  .max(128)
+  .max(MAX_ID_LENGTH)
+  .regex(SAFE_SEGMENT)
+  .refine((value) => value !== "." && value !== "..", "web ACL id may not be a relative segment")
   .describe("ID of the AWS WAF web ACL, or 'null' for distributions without one.");
+
+/**
+ * Builds a bounded JSON value schema.
+ *
+ * Depth is fixed at schema construction time so validation always terminates
+ * in bounded time regardless of how deeply a hostile payload nests.
+ */
+function jsonValueAtDepth(depth: number): z.ZodType<unknown> {
+  const scalar = z.union([
+    z.string().max(MAX_BODY_STRING),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+  ]);
+  if (depth <= 0) return scalar;
+  return z.union([
+    scalar,
+    z.array(jsonValueAtDepth(depth - 1)).max(MAX_BODY_ARRAY),
+    z.record(z.string().max(MAX_ID_LENGTH), jsonValueAtDepth(depth - 1)),
+  ]);
+}
+
+const jsonValueSchema = jsonValueAtDepth(MAX_BODY_DEPTH);
+
+/**
+ * Guard that inspects the raw input.
+ *
+ * Object rebuilding inside Zod would turn a `__proto__` key into a prototype
+ * assignment before refinement could see it, so the guard runs on the
+ * untouched input through an intersection with `z.unknown()`.
+ */
+const rawJsonGuard = z.unknown().superRefine((value, ctx) => {
+  const problem = checkSafeJson(value);
+  if (problem !== null) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  }
+});
+
+const bodyShape = z
+  .record(z.string().max(MAX_ID_LENGTH), jsonValueSchema)
+  .superRefine((value, ctx) => {
+    if (Object.keys(value).length > MAX_BODY_KEYS) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "payload has too many top-level keys" });
+    }
+  });
+
+const xmlBodySchema = bodyShape
+  .and(rawJsonGuard)
+  .describe("XML-shaped request payload serialized as a JSON object.");
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -84,9 +152,14 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     method: spec.method,
     path: spec.path,
     inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: CloudFrontClient): Promise<unknown> => {
+    handler: async (input: unknown, client?: CloudFrontClient): Promise<unknown> => {
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
+      try {
+        return await spec.handler(parsed, client ?? getSharedClient());
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`${spec.name} failed: ${detail}`));
+      }
     },
   };
 }

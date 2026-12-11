@@ -4,6 +4,12 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation is addressed by its REST path, with path
  * parameters substituted and optional query parameters appended.
+ *
+ * Hardening: paths are pinned to the configured origin, path parameters are
+ * traversal-checked, headers are CRLF-checked, JSON payloads are scanned for
+ * prototype-pollution keys and unbounded nesting, response bodies are size
+ * capped, and error messages are redacted. Concurrent token refreshes are
+ * single-flighted so a burst of requests never races on the refresh endpoint.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -24,6 +30,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Supplies and refreshes the bearer token used for authorization. */
+export interface TokenProvider {
+  /** Returns the currently cached token, or undefined when none is cached. */
+  getToken(): string | undefined;
+  /** Fetches a fresh token. Never called concurrently by one client. */
+  refresh(): Promise<string>;
+}
+
 /** Configuration for {@link CloudFrontClient}. */
 export interface CloudFrontClientConfig {
   baseUrl?: string;
@@ -31,6 +45,8 @@ export interface CloudFrontClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  maxBodyBytes?: number;
+  tokenProvider?: TokenProvider;
   signal?: AbortSignal;
 }
 
@@ -38,12 +54,14 @@ export interface CloudFrontClientConfig {
 export class CloudFrontApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly operationId: string;
 
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
+  constructor(message: string, status: number, body: unknown, operationId = "") {
+    super(redactSecrets(message));
     this.name = "CloudFrontApiError";
     this.status = status;
     this.body = body;
+    this.operationId = operationId;
   }
 }
 
@@ -293,6 +311,121 @@ export const SDK_ENDPOINTS = [
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const FORBIDDEN_HEADERS = new Set([
+  "connection",
+  "content-length",
+  "host",
+  "keep-alive",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE_UNSAFE = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+const QUERY_KEY_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const MAX_JSON_DEPTH = 12;
+const MAX_JSON_NODES = 50_000;
+const MAX_JSON_STRING = 4 * 1024 * 1024;
+const MAX_JSON_KEY = 256;
+
+const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]"],
+  [/(signature=)[A-Fa-f0-9]+/gi, "$1[REDACTED]"],
+  [/(AWS4-HMAC-SHA256[^,\n]*?)Credential=[^,\s]+/g, "$1Credential=[REDACTED]"],
+  [
+    /("?(?:authorization|x-amz-security-token|access_token|refresh_token|id_token|sessiontoken|password|secret|secret_access_key)"?\s*[:=]\s*"?)[^"\s,&}]+/gi,
+    "$1[REDACTED]",
+  ],
+];
+
+/** Masks credentials that could otherwise leak into logs or error messages. */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+/** Validates one header name/value pair against CRLF and host-override abuse. */
+export function assertSafeHeader(name: string, value: string): void {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`invalid header name: ${JSON.stringify(name.slice(0, 64))}`);
+  }
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`header "${name}" may not be overridden`);
+  }
+  if (HEADER_VALUE_UNSAFE.test(value)) {
+    throw new Error(`header "${name}" contains control characters`);
+  }
+}
+
+/** Returns a problem description when a JSON-like value is unsafe, else null. */
+export function checkSafeJson(value: unknown): string | null {
+  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
+  const seen = new Set<object>();
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) break;
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) return "payload exceeds the maximum node count";
+    if (entry.depth > MAX_JSON_DEPTH) return "payload exceeds the maximum nesting depth";
+    const node = entry.node;
+    if (typeof node === "string") {
+      if (node.length > MAX_JSON_STRING) return "payload contains an oversized string";
+      continue;
+    }
+    if (node === null || typeof node !== "object") continue;
+    if (seen.has(node)) return "payload contains a repeated or cyclic reference";
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push({ node: item, depth: entry.depth + 1 });
+      continue;
+    }
+    for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) return `payload contains a forbidden key: ${key}`;
+      if (key.length > MAX_JSON_KEY) return "payload contains an oversized key";
+      stack.push({ node: child, depth: entry.depth + 1 });
+    }
+  }
+  return null;
+}
+
+/** Throws when a JSON-like value carries prototype-pollution or DoS shapes. */
+export function assertSafeJson(value: unknown, label = "payload"): void {
+  const problem = checkSafeJson(value);
+  if (problem !== null) throw new Error(`${label} rejected: ${problem}`);
+}
+
+/** Rejects path parameter values that could escape their path segment. */
+export function assertSafePathValue(name: string, value: string): void {
+  let decoded = value;
+  for (let round = 0; round < 4; round += 1) {
+    if (/[/\\]/.test(decoded) || /[\u0000-\u001f\u007f]/.test(decoded)) {
+      throw new Error(`unsafe path parameter: ${name}`);
+    }
+    if (decoded === "." || decoded === "..") {
+      throw new Error(`unsafe path parameter: ${name}`);
+    }
+    let next = decoded;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      next = decoded;
+    }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  if (/[/\\]/.test(decoded) || decoded === "." || decoded === "..") {
+    throw new Error(`unsafe path parameter: ${name}`);
+  }
+}
+
 /** Query entries with `undefined` values are dropped. */
 export function appendQuery(
   path: string,
@@ -304,6 +437,9 @@ export function appendQuery(
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined) continue;
+    if (!QUERY_KEY_PATTERN.test(key) || FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`invalid query parameter name: ${key}`);
+    }
     params.append(key, String(value));
   }
   const qs = params.toString();
@@ -319,12 +455,16 @@ export function expandPath(template: string, values: Record<string, string>): st
     if (value === undefined || value.length === 0) {
       throw new Error(`missing path parameter: ${name}`);
     }
+    assertSafePathValue(name, value);
     return encodeURIComponent(value);
   });
 }
 
 /** Resolves a relative path against the base URL without escaping its origin. */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(path)) {
+    throw new Error("refusing to resolve a path containing control characters");
+  }
   const base = new URL(baseUrl);
   const normalized = path.replace(/\\/g, "/");
   if (normalized.startsWith("//") || normalized.startsWith("/\\")) {
@@ -333,6 +473,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const resolved = new URL(normalized, base);
   if (resolved.origin !== base.origin) {
     throw new Error(`refusing to resolve a foreign origin path: ${path}`);
+  }
+  if (resolved.protocol !== base.protocol) {
+    throw new Error(`refusing to resolve a foreign protocol path: ${path}`);
   }
   return resolved.toString();
 }
@@ -377,20 +520,68 @@ export class CloudFrontClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxBodyBytes: number;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly signal: AbortSignal | undefined;
+  private tokenRequest: Promise<string> | null = null;
 
   constructor(config: CloudFrontClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.maxBodyBytes = config.maxBodyBytes ?? 8 * 1024 * 1024;
+    this.tokenProvider = config.tokenProvider;
     this.signal = config.signal;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
+  }
+
+  /**
+   * Single-flight bearer token acquisition.
+   *
+   * Concurrent callers share one refresh promise, so a burst of requests can
+   * never race the refresh endpoint or double-spend a rotating token.
+   */
+  private async authHeader(): Promise<string | undefined> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) return undefined;
+    const cached = provider.getToken();
+    if (cached !== undefined && cached.length > 0) return `Bearer ${cached}`;
+    if (this.tokenRequest === null) {
+      const pending = provider.refresh();
+      this.tokenRequest = pending;
+      try {
+        await pending;
+      } finally {
+        this.tokenRequest = null;
+      }
+    }
+    const shared = this.tokenRequest;
+    const token = shared === null ? provider.getToken() : await shared;
+    if (token === undefined || token.length === 0) {
+      throw new Error("token refresh returned an empty token");
+    }
+    return `Bearer ${token}`;
+  }
+
+  private async readBody(response: Response): Promise<string> {
+    const declared = response.headers.get("content-length");
+    if (declared !== null && Number(declared) > this.maxBodyBytes) {
+      throw new Error(`response body exceeds ${this.maxBodyBytes} bytes`);
+    }
+    const text = await response.text();
+    if (text.length > this.maxBodyBytes) {
+      throw new Error(`response body exceeds ${this.maxBodyBytes} bytes`);
+    }
+    return text;
   }
 
   private async request<T>(
@@ -401,12 +592,19 @@ export class CloudFrontClient {
   ): Promise<T> {
     const url = this.buildUrl(path);
     const external = options.signal ?? this.signal;
+    if (options.body !== undefined && typeof options.body !== "string") {
+      assertSafeJson(options.body, "request body");
+    }
     const payload =
       options.body === undefined
         ? undefined
         : typeof options.body === "string"
           ? options.body
           : JSON.stringify(options.body);
+    const extraHeaders = options.headers ?? {};
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      assertSafeHeader(name, value);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -416,8 +614,10 @@ export class CloudFrontClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
+        const authorization = await this.authHeader();
+        if (authorization !== undefined) headers.set("Authorization", authorization);
         if (payload !== undefined) headers.set("Content-Type", "application/json");
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -426,7 +626,7 @@ export class CloudFrontClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
+        const text = await this.readBody(response);
         const parsed = parseBody(text);
         if (response.ok) {
           return parsed as T;
@@ -435,7 +635,12 @@ export class CloudFrontClient {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
-        throw new CloudFrontApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
+        throw new CloudFrontApiError(
+          `HTTP ${response.status} for ${operationId}`,
+          response.status,
+          parsed,
+          operationId
+        );
       } catch (error) {
         lastError = error;
         if (error instanceof CloudFrontApiError) throw error;
@@ -443,7 +648,8 @@ export class CloudFrontClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`request ${operationId} failed: ${detail}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -917,7 +1123,9 @@ export class CloudFrontClient {
 
 function ifMatchHeader(params: IfMatchParams): Record<string, string> {
   const etag = params["If-Match"];
-  return etag === undefined ? {} : { "If-Match": etag };
+  if (etag === undefined) return {};
+  assertSafeHeader("If-Match", etag);
+  return { "If-Match": etag };
 }
 
 /** Creates a client with the given configuration. */

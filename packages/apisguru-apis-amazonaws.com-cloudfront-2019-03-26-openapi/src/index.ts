@@ -8,8 +8,13 @@ export {
   DEFAULT_BASE_URL,
   SDK_ENDPOINTS,
   appendQuery,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathValue,
+  checkSafeJson,
   createClient,
   expandPath,
+  redactSecrets,
   resolveSameOrigin,
 } from "./client";
 export type {
@@ -23,6 +28,7 @@ export type {
   OriginAccessIdentityParams,
   RequestOptions,
   SdkEndpoint,
+  TokenProvider,
 } from "./client";
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 export type { McpTool } from "./mcp";
