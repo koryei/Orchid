@@ -16,6 +16,12 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Fresh credentials produced by {@link ProxyClientConfig.refreshCredentials}. */
+export interface Credentials {
+  accountSid: string;
+  authToken: string;
+}
+
 /** Configuration for the Proxy client. */
 export interface ProxyClientConfig {
   baseUrl?: string;
@@ -26,6 +32,11 @@ export interface ProxyClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /**
+   * Called once per client when the API answers 401. Concurrent callers share
+   * a single in-flight refresh, so a token race never duplicates work.
+   */
+  refreshCredentials?: () => Promise<Credentials>;
 }
 
 export type GeoMatchLevel = "area-code" | "overlay" | "radius" | "country";

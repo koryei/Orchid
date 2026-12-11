@@ -7,12 +7,26 @@
  * minified bundle small.
  */
 import type { ProxyClientConfig, RequestOptions } from "./types";
+import {
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePath,
+  assertSafePathValue,
+  assertSafePayload,
+  assertSafeText,
+  redactError,
+  redactSecrets,
+  MAX_TEXT_LENGTH,
+} from "./security";
 
 export * from "./types";
+export * from "./security";
 
 export const DEFAULT_BASE_URL = "https://proxy.twilio.com";
 
 const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE_KEY = /^(?:__proto__|constructor|prototype)$/;
 
 /**
  * One row per OpenAPI operation: `"METHOD /path operationId"`.
@@ -120,15 +134,36 @@ function backoff(attempt: number, retryAfter: string | null): number {
   return 50 * 2 ** attempt;
 }
 
-/** Replaces `{Name}` placeholders with URL-encoded values. */
+/** Replaces `{Name}` placeholders with validated, URL-encoded values. */
 export function fillPath(template: string, values: Record<string, string> | undefined): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+  const filled = template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
     const value = values === undefined ? undefined : values[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathValue(name, value));
   });
+  return assertSafePath(filled);
+}
+
+/** Validates a custom header map before it can reach the transport. */
+export function assertSafeHeaders(headers: Record<string, string> | undefined): void {
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    assertSafeHeaderName(name);
+    assertSafeHeaderValue(name, String(value));
+  }
+}
+
+/** Validates every own key of an argument object (query, form or transport). */
+export function assertSafeKeys(value: unknown): void {
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEY.test(key)) {
+      throw new Error(`Refusing prototype-polluting key: ${key}`);
+    }
+  }
 }
 
 function encodeEntries(params: Record<string, unknown> | undefined): URLSearchParams {
@@ -157,17 +192,35 @@ function toQueryString(params: QueryParams | undefined): string {
     if (value === undefined || value === null) {
       continue;
     }
-    search.append(key, String(value));
+    search.append(key, assertSafeText(`Query ${key}`, String(value), MAX_TEXT_LENGTH));
   }
   const encoded = search.toString();
   return encoded.length === 0 ? "" : `?${encoded}`;
 }
 
+function redactBody(body: unknown, secrets: readonly string[]): unknown {
+  if (secrets.length === 0) {
+    return body;
+  }
+  if (typeof body === "string") {
+    return redactSecrets(body, secrets);
+  }
+  if (body !== null && typeof body === "object") {
+    try {
+      return JSON.parse(redactSecrets(JSON.stringify(body), secrets)) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  return body;
+}
+
 /**
  * Client for the Twilio Proxy API v1.
  *
- * Transport concerns (timeouts, abort signals, retry with exponential backoff)
- * live in {@link ProxyClient.request}; endpoint calls only map arguments.
+ * Transport concerns (timeouts, abort signals, retry with exponential backoff,
+ * single-flight credential refresh, error redaction) live in
+ * {@link ProxyClient.request}; endpoint calls only map arguments.
  */
 export class ProxyClient {
   private readonly baseUrl: string;
@@ -176,12 +229,15 @@ export class ProxyClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
-  private readonly accountSid: string | undefined;
-  private readonly authToken: string | undefined;
+  private accountSid: string | undefined;
+  private authToken: string | undefined;
+  private readonly refreshHook: ProxyClientConfig["refreshCredentials"];
+  private refreshInFlight: Promise<void> | null = null;
   private readonly compiled = new Map<string, (...args: unknown[]) => Promise<unknown>>();
 
   constructor(config: ProxyClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    assertSafeHeaders(config.headers);
     this.headers = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15000;
@@ -189,12 +245,66 @@ export class ProxyClient {
     this.signal = config.signal;
     this.accountSid = config.accountSid;
     this.authToken = config.authToken;
+    this.refreshHook = config.refreshCredentials;
+    if (this.accountSid !== undefined) {
+      assertSafeText("Account SID", this.accountSid, 256);
+    }
+    if (this.authToken !== undefined) {
+      assertSafeText("Auth token", this.authToken, 4096);
+    }
+  }
+
+  /** Secrets that must never appear in an error message or a logged body. */
+  private secrets(): string[] {
+    const out: string[] = [];
+    if (this.authToken !== undefined && this.authToken.length > 0) {
+      out.push(this.authToken);
+      if (this.accountSid !== undefined) {
+        try {
+          out.push(btoa(`${this.accountSid}:${this.authToken}`));
+        } catch {
+          // Non-latin1 credentials cannot be base64 encoded; the raw token is
+          // already covered above.
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Refreshes credentials at most once at a time: concurrent callers share the
+   * same in-flight promise, so a token race never issues duplicate refreshes.
+   */
+  refreshCredentials(): Promise<void> {
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const hook = this.refreshHook;
+    if (hook === undefined) {
+      return Promise.resolve();
+    }
+    const run = async (): Promise<void> => {
+      try {
+        const next = await hook();
+        assertSafeText("Account SID", next.accountSid, 256);
+        assertSafeText("Auth token", next.authToken, 4096);
+        this.accountSid = next.accountSid;
+        this.authToken = next.authToken;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    };
+    this.refreshInFlight = run();
+    return this.refreshInFlight;
   }
 
   /** Resolves an endpoint path (plus optional query) against the base URL. */
   buildUrl(path: string, query?: QueryParams): string {
     const base = new URL(this.baseUrl);
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    if (path.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(path)) {
+      throw new Error("Refusing absolute request path");
+    }
+    const relative = assertSafePath(path.startsWith("/") ? path : `/${path}`);
     const url = new URL(`${base.origin}${relative}${toQueryString(query)}`);
     if (url.origin !== base.origin) {
       throw new Error("Refusing to send a request to a foreign origin");
@@ -204,13 +314,21 @@ export class ProxyClient {
 
   /** Executes one HTTP call with timeout, retry and error mapping. */
   async request<T>(method: string, template: string, params: CallParams = {}): Promise<T> {
+    assertSafeHeaders(params.headers);
+    assertSafeKeys(params.form);
+    assertSafeKeys(params.query);
+    if (params.form !== undefined) {
+      assertSafePayload(params.form);
+    }
     const path = fillPath(template, params.path);
     const url = this.buildUrl(path, params.query);
     const body = params.form === undefined ? undefined : encodeEntries(params.form).toString();
     const external = params.signal ?? this.signal;
-    let lastError: unknown = new Error(`Request failed: ${method} ${path}`);
+    const secrets = this.secrets();
+    let refreshed = false;
+    let retries = 0;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -236,31 +354,36 @@ export class ProxyClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(backoff(attempt, response.headers.get("Retry-After")));
+        if (response.status === 401 && this.refreshHook !== undefined && !refreshed) {
+          refreshed = true;
+          await this.refreshCredentials();
+          continue;
+        }
+        if (RETRYABLE.includes(response.status) && retries < this.maxRetries) {
+          await sleep(backoff(retries, response.headers.get("Retry-After")));
+          retries += 1;
           continue;
         }
         throw new ProxyApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets),
           response.status,
-          parsed
+          redactBody(parsed, secrets)
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof ProxyApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoff(attempt, null));
+        if (retries < this.maxRetries) {
+          await sleep(backoff(retries, null));
+          retries += 1;
           continue;
         }
-        throw error;
+        throw redactError(error, secrets);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 
   /**
@@ -292,7 +415,7 @@ export class ProxyClient {
   private compile(endpoint: EndpointSpec): (...args: unknown[]) => Promise<unknown> {
     const names = [...endpoint.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
     const { method, path } = endpoint;
-    return (...args: unknown[]): Promise<unknown> => {
+    return async (...args: unknown[]): Promise<unknown> => {
       const pathValues: Record<string, string> = {};
       const query: QueryParams = {};
       const form: Record<string, unknown> = {};
@@ -303,6 +426,8 @@ export class ProxyClient {
         if (index < names.length) {
           pathValues[names[index] ?? ""] = String(value);
         } else if (value !== null && typeof value === "object") {
+          assertSafeKeys(value);
+          assertSafePayload(value);
           const fields = value as Record<string, unknown>;
           for (const key of Object.keys(fields)) {
             const item = fields[key];

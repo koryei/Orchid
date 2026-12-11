@@ -5,52 +5,102 @@
  * single route table in `./client`; each tool's Zod input schema is generated
  * from the row's path placeholders plus a small per-kind field map, so no
  * schema is written out by hand.
+ *
+ * Hostile input is bounded before it reaches Zod: path parameters are shape
+ * and length checked plus traversal-checked, string fields are capped, object
+ * shapes are strict, and validation issues are returned without echoing the
+ * rejected value (no token leakage).
  */
 import { z } from "zod";
 import { ProxyClient, SDK_ENDPOINTS, type EndpointSpec } from "./client";
+import {
+  MAX_DEPTH,
+  MAX_TEXT_LENGTH,
+  assertSafeKey,
+  assertSafePathValue,
+  redactSecrets,
+} from "./security";
 
-const sid = z.string().min(34).max(34).describe("Twilio resource SID.");
+const MAX_SID = 64;
+const NO_CONTROL = /^[^\u0000-\u001f\u007f]*$/;
+const SID_PATTERN = /^[A-Z]{2}[0-9A-Za-z]{32}$/;
+
+/** Bounded string: the length cap is what defeats oversized payloads. */
+function text(description: string): z.ZodString {
+  return z.string().max(MAX_TEXT_LENGTH).describe(description);
+}
+
+/** Bounded string that also refuses CR/LF/NUL characters. */
+function safeString(description: string): z.ZodString {
+  return text(description).regex(NO_CONTROL, "contains control characters");
+}
+
+/**
+ * Bounded path placeholder: shape pattern (when given), no control characters
+ * and no traversal segment.
+ */
+function pathString(name: string, pattern?: RegExp): z.ZodTypeAny {
+  const base = z
+    .string()
+    .max(MAX_SID)
+    .regex(NO_CONTROL, "contains control characters");
+  const shaped = pattern === undefined ? base : base.regex(pattern, `invalid ${name}`);
+  return shaped
+    .refine((value) => {
+      try {
+        assertSafePathValue(name, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, `unsafe path parameter ${name}`)
+    .describe(`Path parameter ${name}.`);
+}
+
+const sid = pathString("Sid", SID_PATTERN);
 
 const PATH_FIELDS: Record<string, z.ZodTypeAny> = {
-  ServiceSid: z.string().min(34).max(34).describe("SID of the parent Proxy Service (KS-prefixed)."),
-  SessionSid: z.string().min(34).max(34).describe("SID of the parent Proxy Session (KC-prefixed)."),
-  ParticipantSid: z
-    .string()
-    .min(34)
-    .max(34)
-    .describe("SID of the Proxy Participant (KP-prefixed)."),
+  ServiceSid: pathString("ServiceSid", SID_PATTERN),
+  SessionSid: pathString("SessionSid", SID_PATTERN),
+  ParticipantSid: pathString("ParticipantSid", SID_PATTERN),
   Sid: sid,
 };
 
 const PAGE_FIELDS = {
   pageSize: z.number().int().min(1).max(1000).describe("Records per page (default 50)."),
   page: z.number().int().min(0).describe("Page index, for client state."),
-  pageToken: z.string().describe("Page token provided by the API."),
+  pageToken: safeString("Page token provided by the API.").max(4096),
 };
 
 const BODY_FIELDS: Record<string, z.ZodTypeAny> = {
-  UniqueName: z.string().max(191).describe("Unique, PII-free name."),
-  CallbackUrl: z.string().describe("URL called when the interaction status changes."),
-  ChatInstanceSid: z.string().describe("Chat Service Instance SID managed by Proxy."),
-  DefaultTtl: z.number().int().describe("Default Session TTL in seconds."),
+  UniqueName: safeString("Unique, PII-free name.").max(191),
+  CallbackUrl: safeString("URL called when the interaction status changes.").max(2048),
+  ChatInstanceSid: safeString("Chat Service Instance SID managed by Proxy.").max(MAX_SID),
+  DefaultTtl: z.number().int().min(0).max(1_000_000).describe("Default Session TTL in seconds."),
   GeoMatchLevel: z.enum(["area-code", "overlay", "radius", "country"]),
-  InterceptCallbackUrl: z.string().describe("URL called on each interaction."),
+  InterceptCallbackUrl: safeString("URL called on each interaction.").max(2048),
   NumberSelectionBehavior: z.enum(["avoid-sticky", "prefer-sticky"]),
-  OutOfSessionCallbackUrl: z.string().describe("URL called out of session."),
-  DateExpiry: z.string().describe("ISO 8601 date when the Session expires."),
+  OutOfSessionCallbackUrl: safeString("URL called out of session.").max(2048),
+  DateExpiry: safeString("ISO 8601 date when the Session expires.").max(64),
   Mode: z.enum(["message-only", "voice-only", "voice-and-message"]),
-  Participants: z.array(z.unknown()).describe("Participant objects to include."),
+  Participants: z
+    .array(z.record(z.string(), z.unknown()))
+    .max(100)
+    .describe("Participant objects to include."),
   Status: z.enum(["open", "in-progress", "closed", "failed", "unknown"]),
-  Ttl: z.number().int().describe("Session TTL in seconds."),
+  Ttl: z.number().int().min(0).max(1_000_000).describe("Session TTL in seconds."),
   IsReserved: z.boolean().describe("Whether the number stays reserved."),
-  PhoneNumber: z.string().describe("Phone number in E.164 format."),
-  Sid: z.string().describe("SID of the Twilio resource to assign."),
-  Identifier: z.string().min(1).describe("Phone number or channel identifier."),
-  FriendlyName: z.string().max(255),
-  ProxyIdentifier: z.string(),
-  ProxyIdentifierSid: z.string(),
-  Body: z.string().describe("The message to send to the participant."),
-  MediaUrl: z.array(z.string()).describe("Reserved; not currently supported."),
+  PhoneNumber: safeString("Phone number in E.164 format.").max(32),
+  Sid: safeString("SID of the Twilio resource to assign.").max(MAX_SID),
+  Identifier: safeString("Phone number or channel identifier.").min(1).max(256),
+  FriendlyName: safeString("Human readable name.").max(255),
+  ProxyIdentifier: safeString("Proxy identifier to use.").max(64),
+  ProxyIdentifierSid: safeString("Proxy identifier SID.").max(MAX_SID),
+  Body: safeString("The message to send to the participant."),
+  MediaUrl: z
+    .array(safeString("Media URL.").max(2048))
+    .max(20)
+    .describe("Reserved; not currently supported."),
 };
 
 /** Body fields allowed for each operation id, in declaration order. */
@@ -117,7 +167,7 @@ function shapeOf(row: EndpointSpec): Record<string, z.ZodTypeAny> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const match of row.path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1] ?? "";
-    shape[name] = PATH_FIELDS[name] ?? sid;
+    shape[name] = PATH_FIELDS[name] ?? pathString(name);
   }
   if (row.operationId.startsWith("List")) {
     for (const [key, schema] of Object.entries(PAGE_FIELDS)) {
@@ -141,6 +191,7 @@ function handlerOf(
     const args: unknown[] = pathNames.map((name) => input[name]);
     const rest: Record<string, unknown> = {};
     for (const key of shapeKeys) {
+      assertSafeKey(key);
       if (!pathNames.includes(key) && input[key] !== undefined) {
         rest[key] = input[key];
       }
@@ -155,7 +206,7 @@ function handlerOf(
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((row) => {
   const shape = shapeOf(row);
-  const inputSchema = z.object(shape);
+  const inputSchema = z.object(shape).strict();
   const keys = Object.keys(shape);
   return {
     name: row.operationId,
@@ -179,13 +230,28 @@ export function findTool(name: string): McpTool | undefined {
 export async function callTool(
   name: string,
   input: Record<string, unknown>,
-  client?: ProxyClient
+  client?: ProxyClient,
+  secrets: readonly string[] = []
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
     throw new Error(`Unknown MCP tool: ${name}`);
   }
-  return tool.handler(input, client);
+  try {
+    return await tool.handler(input, client);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const issues = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+      throw new Error(redactSecrets(`Invalid input for ${name}: ${issues.join("; ")}`, secrets));
+    }
+    if (error instanceof Error && secrets.length > 0) {
+      const safe = redactSecrets(error.message, secrets);
+      if (safe !== error.message) {
+        throw new Error(safe);
+      }
+    }
+    throw error;
+  }
 }
 
 /** Lists the tools in MCP `tools/list` shape. */
@@ -196,3 +262,12 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+/** The nesting bound applied to free-form inputs. */
+export const MAX_INPUT_DEPTH = MAX_DEPTH;
+
+/** The SID length ceiling enforced by the generated schemas. */
+export const MAX_SID_LENGTH = MAX_SID;
+
+/** The Twilio SID shape enforced on path placeholders. */
+export const SID_SHAPE = SID_PATTERN;

@@ -4,11 +4,31 @@ export {
   ROUTES,
   SDK_ENDPOINTS,
   DEFAULT_BASE_URL,
+  assertSafeHeaders,
+  assertSafeKeys,
   createClient,
   fillPath,
 } from "./client";
 
-export type { CallParams, EndpointSpec, RequestOptions, SdkEndpoint } from "./client";
+export type { CallParams, Credentials, EndpointSpec, RequestOptions, SdkEndpoint } from "./client";
+
+export {
+  MAX_DEPTH,
+  MAX_HEADER_LENGTH,
+  MAX_KEYS,
+  MAX_PATH_LENGTH,
+  MAX_TEXT_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeKey,
+  assertSafePath,
+  assertSafePathValue,
+  assertSafePayload,
+  assertSafeText,
+  redactError,
+  redactSecrets,
+} from "./security";
 
 export type {
   CreateMessageInteractionRequest,
@@ -48,6 +68,15 @@ export type {
   UpdateShortCodeRequest,
 } from "./types";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MAX_INPUT_DEPTH,
+  MAX_SID_LENGTH,
+  MCP_TOOLS,
+  SID_SHAPE,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
