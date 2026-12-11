@@ -19,6 +19,7 @@ import {
   type VerificationCodeRequest,
   type VerificationCodeResponse,
 } from "./client";
+import { redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,22 +60,45 @@ const SERVICE_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/provisioningServices/{provisioningServiceName}";
 const CERTIFICATE_PATH = `${SERVICE_PATH}/certificates/{certificateName}`;
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Bounded, control-character-free string: the base of every schema field. */
+function safeText(label: string, max: number): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "Control characters are not allowed" })
+    .describe(label);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/, "Expected a yyyy-mm-dd api version")
   .optional()
   .describe("Client API version query parameter, defaults to 2017-11-15");
 
+const identifier = (label: string): z.ZodType<string> => safeText(label, 256);
+
 const serviceFields = {
-  subscriptionId: z.string().min(1).describe("Subscription identifier that owns the provisioning service"),
-  resourceGroupName: z.string().min(1).describe("Resource group identifier"),
-  provisioningServiceName: z.string().min(1).describe("Name of the provisioning service"),
+  subscriptionId: identifier("Subscription identifier that owns the provisioning service"),
+  resourceGroupName: identifier("Resource group identifier"),
+  provisioningServiceName: identifier("Name of the provisioning service"),
   apiVersion: apiVersionSchema,
 };
 
 const serviceSchema = z.object(serviceFields).strict();
 
-const tagsSchema = z.record(z.string(), z.string()).describe("Resource tags as a string map");
+const tagsSchema = z
+  .record(z.string().max(64), z.string().max(1024))
+  .refine((tags) => Object.keys(tags).every((key) => !RESERVED_KEYS.has(key)), {
+    message: "Prototype-polluting tag keys are not allowed",
+  })
+  .refine((tags) => Object.keys(tags).length <= 128, { message: "Too many tags" })
+  .describe("Resource tags as a string map");
 
 const accessRightsSchema = z
   .enum([
@@ -89,9 +113,9 @@ const accessRightsSchema = z
 
 const sasRuleSchema = z
   .object({
-    keyName: z.string().min(1).describe("Name of the key"),
-    primaryKey: z.string().optional().describe("Primary SAS key value"),
-    secondaryKey: z.string().optional().describe("Secondary SAS key value"),
+    keyName: safeText("Name of the key", 128),
+    primaryKey: z.string().max(512).optional().describe("Primary SAS key value"),
+    secondaryKey: z.string().max(512).optional().describe("Secondary SAS key value"),
     rights: accessRightsSchema,
   })
   .strict();
@@ -100,21 +124,21 @@ const iotHubDefinitionSchema = z
   .object({
     allocationWeight: z.number().int().optional().describe("Weight to apply for this IoT hub"),
     applyAllocationPolicy: z.boolean().optional().describe("Apply the allocation policy to this IoT hub"),
-    connectionString: z.string().min(1).describe("Connection string of the IoT hub"),
-    location: z.string().min(1).describe("ARM region of the IoT hub"),
-    name: z.string().optional().describe("Host name of the IoT hub"),
+    connectionString: safeText("Connection string of the IoT hub", 2048),
+    location: safeText("ARM region of the IoT hub", 64),
+    name: z.string().max(256).optional().describe("Host name of the IoT hub"),
   })
   .strict();
 
 const iotDpsPropertiesSchema = z
   .object({
     allocationPolicy: z.enum(["Hashed", "GeoLatency", "Static"]).optional(),
-    authorizationPolicies: z.array(sasRuleSchema).optional(),
-    deviceProvisioningHostName: z.string().optional(),
-    idScope: z.string().optional(),
-    iotHubs: z.array(iotHubDefinitionSchema).optional(),
-    provisioningState: z.string().optional(),
-    serviceOperationsHostName: z.string().optional(),
+    authorizationPolicies: z.array(sasRuleSchema).max(64).optional(),
+    deviceProvisioningHostName: z.string().max(256).optional(),
+    idScope: z.string().max(64).optional(),
+    iotHubs: z.array(iotHubDefinitionSchema).max(64).optional(),
+    provisioningState: z.string().max(64).optional(),
+    serviceOperationsHostName: z.string().max(256).optional(),
     state: z
       .enum([
         "Activating",
@@ -139,17 +163,17 @@ const iotDpsSkuSchema = z
   .object({
     capacity: z.number().int().optional().describe("The number of units to provision"),
     name: z.literal("S1").optional().describe("SKU name"),
-    tier: z.string().optional().describe("Pricing tier name"),
+    tier: z.string().max(32).optional().describe("Pricing tier name"),
   })
   .strict();
 
 const provisioningServiceBodySchema = z
   .object({
-    location: z.string().min(1).describe("The resource location"),
-    etag: z.string().optional().describe("The Etag of the resource"),
-    id: z.string().optional().describe("The resource identifier"),
-    name: z.string().optional().describe("The resource name"),
-    type: z.string().optional().describe("The resource type"),
+    location: safeText("The resource location", 64),
+    etag: z.string().max(128).optional().describe("The Etag of the resource"),
+    id: z.string().max(1024).optional().describe("The resource identifier"),
+    name: z.string().max(256).optional().describe("The resource name"),
+    type: z.string().max(128).optional().describe("The resource type"),
     tags: tagsSchema.optional(),
     sku: iotDpsSkuSchema.optional(),
     properties: iotDpsPropertiesSchema.optional(),
@@ -159,25 +183,25 @@ const provisioningServiceBodySchema = z
 
 const certificateQuerySchema = z
   .object({
-    name: z.string().optional().describe("Common name of the certificate"),
-    rawBytes: z.string().optional().describe("Raw data within the certificate"),
+    name: z.string().max(256).optional().describe("Common name of the certificate"),
+    rawBytes: z.string().max(4096).optional().describe("Raw data within the certificate"),
     isVerified: z.boolean().optional().describe("Whether the certificate is verified by the private key owner"),
     purpose: z
       .enum(["clientAuthentication", "serverAuthentication"])
       .optional()
       .describe("Purpose of the certificate"),
-    created: z.string().optional().describe("Time the certificate was created"),
-    lastUpdated: z.string().optional().describe("Time the certificate was last updated"),
+    created: z.string().max(64).optional().describe("Time the certificate was created"),
+    lastUpdated: z.string().max(64).optional().describe("Time the certificate was last updated"),
     hasPrivateKey: z.boolean().optional().describe("Whether the certificate contains a private key"),
-    nonce: z.string().optional().describe("Random number proving possession of the private key"),
+    nonce: z.string().max(256).optional().describe("Random number proving possession of the private key"),
   })
   .strict()
   .describe("Certificate metadata forwarded as certificate.* query parameters");
 
 const certificateFields = {
   ...serviceFields,
-  certificateName: z.string().min(1).max(256).describe("Logical name of the certificate"),
-  ifMatch: z.string().min(1).optional().describe("ETag of the certificate, sent as the If-Match header"),
+  certificateName: safeText("Logical name of the certificate", 256),
+  ifMatch: z.string().min(1).max(256).optional().describe("ETag of the certificate, sent as the If-Match header"),
   certificate: certificateQuerySchema.optional(),
 };
 
@@ -187,6 +211,7 @@ const certificateBodySchema = z
   .object({
     certificate: z
       .string()
+      .max(20_000)
       .optional()
       .describe("Base-64 representation of the X509 leaf certificate .cer file or .pem file content"),
   })
@@ -197,6 +222,7 @@ const verificationCodeBodySchema = z
   .object({
     certificate: z
       .string()
+      .max(20_000)
       .optional()
       .describe("Base-64 representation of the X509 certificate .cer file or .pem file content"),
   })
@@ -220,7 +246,7 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -255,10 +281,12 @@ interface ToolMeta<Schema extends z.ZodTypeAny> {
   readonly inputSchema: Schema;
 }
 
+type ToolFactory = (client: IotDpsClient) => McpTool;
+
 function makeTool<Schema extends z.ZodTypeAny>(
   meta: ToolMeta<Schema>,
   execute: (client: IotDpsClient, parsed: z.infer<Schema>) => Promise<unknown>
-): (client: IotDpsClient) => McpTool {
+): ToolFactory {
   return (client) => ({
     name: meta.name,
     description: meta.description,
@@ -270,7 +298,7 @@ function makeTool<Schema extends z.ZodTypeAny>(
   });
 }
 
-const TOOL_FACTORIES: readonly ((client: IotDpsClient) => McpTool)[] = [
+const TOOL_FACTORIES: readonly ToolFactory[] = [
   makeTool(
     {
       name: "operations_list",
@@ -295,7 +323,7 @@ const TOOL_FACTORIES: readonly ((client: IotDpsClient) => McpTool)[] = [
       inputSchema: z
         .object({
           subscriptionId: serviceFields.subscriptionId,
-          name: z.string().min(1).describe("The provisioning service name to check"),
+          name: safeText("The provisioning service name to check", 256),
           apiVersion: apiVersionSchema,
         })
         .strict(),
@@ -316,9 +344,7 @@ const TOOL_FACTORIES: readonly ((client: IotDpsClient) => McpTool)[] = [
       method: "GET",
       path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/provisioningServices",
       operationId: "IotDpsResource_ListBySubscription",
-      inputSchema: z
-        .object({ subscriptionId: serviceFields.subscriptionId, apiVersion: apiVersionSchema })
-        .strict(),
+      inputSchema: z.object({ subscriptionId: serviceFields.subscriptionId, apiVersion: apiVersionSchema }).strict(),
     },
     async (client, p): Promise<ProvisioningServiceDescriptionListResult> =>
       client.listBySubscription({ subscriptionId: p.subscriptionId, apiVersion: p.apiVersion })
@@ -567,7 +593,10 @@ const TOOL_FACTORIES: readonly ((client: IotDpsClient) => McpTool)[] = [
       path: `${SERVICE_PATH}/keys/{keyName}/listkeys`,
       operationId: "IotDpsResource_ListKeysForKeyName",
       inputSchema: z
-        .object({ ...serviceFields, keyName: z.string().min(1).describe("Logical key name to get key-values for") })
+        .object({
+          ...serviceFields,
+          keyName: safeText("Logical key name to get key-values for", 128),
+        })
         .strict(),
     },
     async (client, p): Promise<SharedAccessSignatureAuthorizationRule> =>
@@ -589,8 +618,8 @@ const TOOL_FACTORIES: readonly ((client: IotDpsClient) => McpTool)[] = [
       inputSchema: z
         .object({
           ...serviceFields,
-          operationId: z.string().min(1).describe("Operation id of the long running operation"),
-          asyncinfo: z.string().min(1).describe("Async header obtained while creating the operation"),
+          operationId: safeText("Operation id of the long running operation", 128),
+          asyncinfo: safeText("Async header obtained while creating the operation", 512),
         })
         .strict(),
     },
@@ -644,7 +673,7 @@ export function createMcpServer(client: IotDpsClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

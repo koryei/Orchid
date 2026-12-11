@@ -3,7 +3,21 @@
  * Service (iotDps) resource provider, API version 2017-11-15.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound request is hardened: origin-locked URLs, strict path-segment
+ * encoding, header/query sanitising, prototype-pollution and denial-of-service
+ * guards for JSON payloads, single-flight credential refresh, and secret
+ * redaction in error messages.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeHeaderName,
+  assertSafeJson,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  encodePathSegment,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -304,6 +318,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Rotating credential source; refreshed once for concurrent callers. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -378,20 +394,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-11-15";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
+const MAX_RETRY_DELAY_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -399,18 +402,39 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Deep-copy a parsed JSON response, dropping prototype-polluting keys. */
+function sanitizeJson(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeJson(item));
+  }
+  const record = value as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(record)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
+    out[key] = sanitizeJson(record[key]);
+  }
+  return out;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redactSecrets(text));
     }
     return text;
   }
+  return sanitizeJson(parsed);
 }
 
 function certificateQuery(certificate: CertificateQuery | undefined): Record<string, QueryValue> {
@@ -439,17 +463,20 @@ function certificateQuery(certificate: CertificateQuery | undefined): Record<str
 export class IotDpsClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private accessToken: string | undefined;
+  private refreshing: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -459,18 +486,22 @@ export class IotDpsClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = assertSafeBaseUrl(this.baseUrl);
+    const basePath = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base.origin}${basePath}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryKey(key);
+        assertSafeQueryValue(text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -497,7 +528,7 @@ export class IotDpsClient {
   ): Promise<NameAvailabilityInfo> {
     return this.request<NameAvailabilityInfo>(
       "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
         "/providers/Microsoft.Devices/checkProvisioningServiceNameAvailability",
       { "api-version": params.apiVersion ?? this.apiVersion },
       params.body,
@@ -512,7 +543,7 @@ export class IotDpsClient {
   ): Promise<ProvisioningServiceDescriptionListResult> {
     return this.request<ProvisioningServiceDescriptionListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Devices/provisioningServices`,
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Devices/provisioningServices`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -526,8 +557,8 @@ export class IotDpsClient {
   ): Promise<ProvisioningServiceDescriptionListResult> {
     return this.request<ProvisioningServiceDescriptionListResult>(
       "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+        `/resourceGroups/${encodePathSegment(params.resourceGroupName, "resourceGroupName")}` +
         "/providers/Microsoft.Devices/provisioningServices",
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
@@ -692,7 +723,7 @@ export class IotDpsClient {
   ): Promise<SharedAccessSignatureAuthorizationRule> {
     return this.request<SharedAccessSignatureAuthorizationRule>(
       "POST",
-      `${this.servicePath(params)}/keys/${encodeSegment(params.keyName, "keyName")}/listkeys`,
+      `${this.servicePath(params)}/keys/${encodePathSegment(params.keyName, "keyName")}/listkeys`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -706,7 +737,7 @@ export class IotDpsClient {
   ): Promise<AsyncOperationResult> {
     return this.request<AsyncOperationResult>(
       "GET",
-      `${this.servicePath(params)}/operationresults/${encodeSegment(params.operationId, "operationId")}`,
+      `${this.servicePath(params)}/operationresults/${encodePathSegment(params.operationId, "operationId")}`,
       { asyncinfo: params.asyncinfo, "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -729,9 +760,9 @@ export class IotDpsClient {
 
   private servicePath(params: ServiceParams): string {
     return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      `/providers/Microsoft.Devices/provisioningServices/${encodeSegment(
+      `/subscriptions/${encodePathSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${encodePathSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/providers/Microsoft.Devices/provisioningServices/${encodePathSegment(
         params.provisioningServiceName,
         "provisioningServiceName"
       )}`
@@ -739,7 +770,31 @@ export class IotDpsClient {
   }
 
   private certificatePath(params: CertificateParams): string {
-    return `${this.servicePath(params)}/certificates/${encodeSegment(params.certificateName, "certificateName")}`;
+    return `${this.servicePath(params)}/certificates/${encodePathSegment(
+      params.certificateName,
+      "certificateName"
+    )}`;
+  }
+
+  /** Single-flight credential acquisition: concurrent callers share one refresh. */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.accessToken;
+    }
+    if (this.refreshing === null) {
+      this.refreshing = this.tokenProvider().then(
+        (token) => {
+          this.accessToken = token;
+          this.refreshing = null;
+          return token;
+        },
+        (error: unknown) => {
+          this.refreshing = null;
+          throw error;
+        }
+      );
+    }
+    return this.refreshing;
   }
 
   private async request<T>(
@@ -750,8 +805,10 @@ export class IotDpsClient {
     options: RequestOptions,
     ifMatch?: string
   ): Promise<T> {
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -759,13 +816,15 @@ export class IotDpsClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const token = await this.currentToken();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          assertSafeHeaderName(key);
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         if (ifMatch !== undefined) {
           headers.set("If-Match", sanitizeHeaderValue(ifMatch));
@@ -787,33 +846,38 @@ export class IotDpsClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, [token]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.redactError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private redactError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : "Request failed";
+    return new Error(redactSecrets(message, [this.accessToken]));
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
