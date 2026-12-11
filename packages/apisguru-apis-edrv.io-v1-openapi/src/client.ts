@@ -7,9 +7,13 @@
  * {@link SDK_ENDPOINTS} declares 100% of the operations in
  * `specs/valid/apisguru-apis-edrv.io-v1-openapi.json`.
  *
- * Every operation is driven by one compact route table: the table generates
- * both the typed client methods and the endpoint manifest, so a path or method
- * name is stored exactly once.
+ * Every operation is driven by one compact route table: `METHOD path
+ * operationId` per entry, with the shared `/v1` prefix stored once. The table
+ * generates both the typed client methods and the endpoint manifest, so a path
+ * or method name is stored exactly once.
+ *
+ * Argument roles are inferred instead of stored: a string argument is the path
+ * id, an object argument is the query bag on `GET` and the JSON body otherwise.
  *
  * Resilience model:
  * - `429` honours `Retry-After` (delta seconds or HTTP-date) and falls back to
@@ -70,7 +74,7 @@ export interface ChargeStationQuery extends Query {
   include_organization?: boolean;
 }
 
-/** Query parameters for `GET /v1/chargestations/{id}/connectors`. */
+/** Query parameters for connector listings. */
 export interface ConnectorListQuery extends CommonListQuery {
   include_evse?: boolean;
   include_rate?: boolean;
@@ -388,76 +392,61 @@ export interface RequestOptions {
 
 /** Error thrown for any non-2xx response or transport failure. */
 export class EdrvApiError extends Error {
-  readonly status: number;
-  readonly body: JsonValue;
   retryAfterMs?: number;
 
-  constructor(message: string, status: number, body: JsonValue) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: JsonValue
+  ) {
     super(message);
-    this.name = "EdrvApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 /** Error thrown when a single attempt exceeds the configured timeout. */
 export class EdrvTimeoutError extends Error {
-  readonly timeoutMs: number;
-
-  constructor(timeoutMs: number) {
+  constructor(readonly timeoutMs: number) {
     super(`Request timed out after ${timeoutMs}ms`);
-    this.name = "EdrvTimeoutError";
-    this.timeoutMs = timeoutMs;
   }
 }
 
 /** Error thrown when the caller aborts a request. */
-export class EdrvAbortError extends Error {
-  constructor(message = "Request aborted") {
-    super(message);
-    this.name = "EdrvAbortError";
-  }
-}
+export class EdrvAbortError extends Error {}
 
 /** Error thrown when the transport itself fails (DNS, socket reset, offline). */
 export class EdrvNetworkError extends Error {
   constructor(message: string, cause?: unknown) {
     super(message, cause === undefined ? undefined : { cause });
-    this.name = "EdrvNetworkError";
   }
 }
 
 /** Error thrown when a successful response body is not valid JSON. */
 export class EdrvParseError extends Error {
-  readonly status: number;
-  readonly body: string;
-
-  constructor(status: number, body: string) {
+  constructor(
+    readonly status: number,
+    readonly body: string
+  ) {
     super(`Malformed JSON response body (HTTP ${status})`);
-    this.name = "EdrvParseError";
-    this.status = status;
-    this.body = body;
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
-const DEFAULT_BASE_URL = "https://api.edrv.io";
+const RETRYABLE = [429, 502, 503, 504];
+const BASE_URL = "https://api.edrv.io";
 
-function rejectHeaderInjection(value: string): string {
+/** Rejects header values that could smuggle a second header (CRLF injection). */
+function header(name: string, value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
+    throw new Error(`Refusing to send ${name} containing CR or LF`);
   }
   return value;
 }
 
-function encodePathValue(raw: string): string {
+/** Encodes one path segment, rejecting traversal and separator characters. */
+function segment(raw: string): string {
   if (raw.length === 0) {
     throw new Error("Path parameter must not be empty");
   }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  if (/[\r\n]/.test(raw) || raw.includes("..") || /[/\\]/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -472,57 +461,39 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Req
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+  const relative = pathTemplate.replace(/\{(\w+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodePathValue(String(value));
+    return segment(String(value));
   });
-  const basePath = base.pathname.replace(/\/+$/, "");
-  const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${basePath}${relative}`);
+  const prefix = base.pathname.replace(/\/+$/, "");
+  const url = new URL(`${base.origin}${prefix}${relative.startsWith("/") ? relative : `/${relative}`}`);
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
-      }
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined) {
+      url.searchParams.set(key, String(value));
     }
   }
   return url.toString();
 }
 
-function tryParseJson(text: string): JsonValue | undefined {
+/** Parses a JSON body, falling back to raw text for non-JSON content types. */
+function parseBody(text: string, status: number, contentType: string, ok: boolean): JsonValue {
+  if (text.trim().length === 0) {
+    return null;
+  }
   try {
     return JSON.parse(text) as JsonValue;
   } catch {
-    return undefined;
+    if (ok && (contentType === "" || contentType.includes("json"))) {
+      throw new EdrvParseError(status, text);
+    }
+    return text;
   }
-}
-
-function parseSuccessBody(text: string, status: number, contentType: string): JsonValue {
-  if (text.trim().length === 0) {
-    return null;
-  }
-  const parsed = tryParseJson(text);
-  if (parsed !== undefined) {
-    return parsed;
-  }
-  if (contentType === "" || contentType.includes("json")) {
-    throw new EdrvParseError(status, text);
-  }
-  return text;
-}
-
-function parseErrorBody(text: string): JsonValue {
-  if (text.trim().length === 0) {
-    return null;
-  }
-  const parsed = tryParseJson(text);
-  return parsed === undefined ? text : parsed;
 }
 
 /**
@@ -534,132 +505,114 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
     return undefined;
   }
   const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
   const seconds = Number(trimmed);
-  if (Number.isFinite(seconds)) {
+  if (trimmed.length > 0 && Number.isFinite(seconds)) {
     return seconds > 0 ? seconds * 1000 : undefined;
   }
   const timestamp = Date.parse(trimmed);
-  if (Number.isNaN(timestamp)) {
-    return undefined;
-  }
-  const delta = timestamp - now;
-  return delta > 0 ? delta : undefined;
+  return Number.isNaN(timestamp) || timestamp <= now ? undefined : timestamp - now;
 }
 
-function isRetryable(err: unknown): boolean {
-  if (err instanceof EdrvApiError) {
-    return RETRYABLE_STATUS.has(err.status);
-  }
-  return err instanceof EdrvTimeoutError || err instanceof EdrvNetworkError;
-}
-
+/** Abortable sleep used between retry attempts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (!signal) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-  if (signal.aborted) {
-    return Promise.resolve();
-  }
   return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout>;
-    const onAbort = (): void => {
-      clearTimeout(timer);
+    if (signal?.aborted) {
       resolve();
-    };
-    timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      signal?.removeEventListener("abort", done);
       resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
+    }
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true }
+    );
   });
 }
 
-/**
- * One row of the route table: the HTTP method, the templated path, the
- * positional argument shape and the exported operation id.
- */
+/** One row of the route table. */
 export interface Route {
   readonly method: string;
   readonly path: string;
-  readonly kind: string;
   readonly operationId: string;
 }
 
-/**
- * Compact route table, `METHOD path argKind operationId` per entry separated by
- * `;`. `argKind` lists the positional arguments in order: `i` path id,
- * `q` query object, `b` JSON body, `h` header value.
- */
-const ROUTE_TABLE = `
-GET /v1/chargestations q getChargeStations;
-POST /v1/chargestations b postChargeStations;
-DELETE /v1/chargestations/{id} i deleteChargeStation;
-GET /v1/chargestations/{id} iq getChargeStation;
-PATCH /v1/chargestations/{id} ib patchChargeStation;
-GET /v1/chargestations/{id}/connectors iq getChargeStationConnectors;
-GET /v1/commands q getCommands;
-POST /v1/commands/cancelreservation b cancelreservation;
-DELETE /v1/commands/chargingschedule b deletechargingschedule;
-POST /v1/commands/chargingschedule b setchargingschedule;
-POST /v1/commands/remotestart b remotestart;
-POST /v1/commands/remotestop b remotestop;
-POST /v1/commands/reserve b reserve;
-POST /v1/commands/reset b reset;
-POST /v1/commands/unlockconnector b unlockconnector;
-GET /v1/commands/{id}/variables i getVariables;
-PATCH /v1/commands/{id}/variables ib patchChargeStationVariable;
-GET /v1/configurations q getConfigurations;
-POST /v1/configurations b postConfigurations;
-GET /v1/configurations/{id} i getConfiguration;
-GET /v1/connectors q getConnectors;
-POST /v1/connectors b postConnectors;
-DELETE /v1/connectors/{id} i deleteConnector;
-GET /v1/connectors/{id} iq getConnector;
-PATCH /v1/connectors/{id} ib patchConnector;
-GET /v1/drivers q getDrivers;
-POST /v1/drivers b postDrivers;
-DELETE /v1/drivers/{id} i deleteDriver;
-GET /v1/drivers/{id} iq getDriver;
-PATCH /v1/drivers/{id} ib patchDriver;
-DELETE /v1/location/{id} i deleteLocation;
-GET /v1/location/{id} iq getLocation;
-PATCH /v1/location/{id} ib patchLocation;
-GET /v1/locations q getLocations;
-POST /v1/locations b postLocations;
-GET /v1/organizations q getOrganizations;
-GET /v1/organizations/{id} iq getOrganization;
-PATCH /v1/organizations/{id} ib patchOrganization;
-GET /v1/realtime h getRealtime;
-GET /v1/reservations q getReservations;
-GET /v1/reservations/{id} iq getReservation;
-PATCH /v1/reservations/{id} ib updatereservation;
-GET /v1/tokens q getTokens;
-POST /v1/tokens b postTokens;
-DELETE /v1/tokens/{id} i deleteToken;
-GET /v1/tokens/{id} iq getToken;
-PATCH /v1/tokens/{id} ib patchToken;
-GET /v1/transactions q getTransactions;
-GET /v1/transactions/{id} iq getTransaction;
-GET /v1/transactions/{id}/cost i getTransactionCost;
-GET /v1/vehicles q getVehicles;
-GET /v1/vehicles/{id} iq getVehicle;
-GET /v1/vehicles/{id}/battery i getVehicleBattery;
-GET /v1/vehicles/{id}/charge i getVehicleCharge;
-POST /v1/vehicles/{id}/charge ib postCharge;
-GET /v1/vehicles/{id}/location i getVehicleLocation;
-GET /v1/vehicles/{id}/odometer i getVehicleOdometer;
+const PREFIX = "/v1";
+
+/** Compact route table, `METHOD path operationId` per entry separated by `;`. */
+const TABLE = `
+GET /chargestations getChargeStations;
+POST /chargestations postChargeStations;
+DELETE /chargestations/{id} deleteChargeStation;
+GET /chargestations/{id} getChargeStation;
+PATCH /chargestations/{id} patchChargeStation;
+GET /chargestations/{id}/connectors getChargeStationConnectors;
+GET /commands getCommands;
+POST /commands/cancelreservation cancelreservation;
+DELETE /commands/chargingschedule deletechargingschedule;
+POST /commands/chargingschedule setchargingschedule;
+POST /commands/remotestart remotestart;
+POST /commands/remotestop remotestop;
+POST /commands/reserve reserve;
+POST /commands/reset reset;
+POST /commands/unlockconnector unlockconnector;
+GET /commands/{id}/variables getVariables;
+PATCH /commands/{id}/variables patchChargeStationVariable;
+GET /configurations getConfigurations;
+POST /configurations postConfigurations;
+GET /configurations/{id} getConfiguration;
+GET /connectors getConnectors;
+POST /connectors postConnectors;
+DELETE /connectors/{id} deleteConnector;
+GET /connectors/{id} getConnector;
+PATCH /connectors/{id} patchConnector;
+GET /drivers getDrivers;
+POST /drivers postDrivers;
+DELETE /drivers/{id} deleteDriver;
+GET /drivers/{id} getDriver;
+PATCH /drivers/{id} patchDriver;
+DELETE /location/{id} deleteLocation;
+GET /location/{id} getLocation;
+PATCH /location/{id} patchLocation;
+GET /locations getLocations;
+POST /locations postLocations;
+GET /organizations getOrganizations;
+GET /organizations/{id} getOrganization;
+PATCH /organizations/{id} patchOrganization;
+GET /realtime getRealtime;
+GET /reservations getReservations;
+GET /reservations/{id} getReservation;
+PATCH /reservations/{id} updatereservation;
+GET /tokens getTokens;
+POST /tokens postTokens;
+DELETE /tokens/{id} deleteToken;
+GET /tokens/{id} getToken;
+PATCH /tokens/{id} patchToken;
+GET /transactions getTransactions;
+GET /transactions/{id} getTransaction;
+GET /transactions/{id}/cost getTransactionCost;
+GET /vehicles getVehicles;
+GET /vehicles/{id} getVehicle;
+GET /vehicles/{id}/battery getVehicleBattery;
+GET /vehicles/{id}/charge getVehicleCharge;
+POST /vehicles/{id}/charge postCharge;
+GET /vehicles/{id}/location getVehicleLocation;
+GET /vehicles/{id}/odometer getVehicleOdometer;
 `;
 
 /** Parsed route table backing both the client methods and {@link SDK_ENDPOINTS}. */
-export const ROUTES: readonly Route[] = ROUTE_TABLE.split(";")
+export const ROUTES: readonly Route[] = TABLE.split(";")
   .map((entry) => entry.trim())
   .filter((entry) => entry.length > 0)
   .map((entry) => {
-    const [method, path, kind, operationId] = entry.split(" ") as [string, string, string, string];
-    return { method, path, kind, operationId };
+    const [method = "", tail = "", operationId = ""] = entry.split(" ");
+    return { method, path: PREFIX + tail, operationId };
   });
 
 /** Typed operation surface generated from the route table. */
@@ -727,7 +680,7 @@ export interface EdrvApi {
 export class EdrvClient {
   readonly baseUrl: string;
   private readonly token?: string;
-  private readonly tokenSupplier?: () => Promise<string | undefined> | string | undefined;
+  private readonly supplier?: () => Promise<string | undefined> | string | undefined;
   private readonly headers: Record<string, string>;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
@@ -735,12 +688,12 @@ export class EdrvClient {
   private readonly maxDelayMs: number;
   private readonly maxRetryAfterMs: number;
   private readonly timeoutMs: number;
-  private tokenFlight: Promise<string | undefined> | null = null;
+  private flight: Promise<string | undefined> | null = null;
 
   constructor(options: EdrvClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.token = options.token;
-    this.tokenSupplier = options.getToken;
+    this.supplier = options.getToken;
     this.headers = options.headers ?? {};
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
@@ -756,27 +709,21 @@ export class EdrvClient {
    * settles so the next request refreshes again.
    */
   private resolveToken(force = false): Promise<string | undefined> | string | undefined {
-    if (this.token !== undefined) {
+    if (this.token !== undefined || !this.supplier) {
       return this.token;
     }
-    const supplier = this.tokenSupplier;
-    if (!supplier) {
-      return undefined;
-    }
     if (force) {
-      this.tokenFlight = null;
+      this.flight = null;
     }
-    if (this.tokenFlight) {
-      return this.tokenFlight;
+    if (this.flight) {
+      return this.flight;
     }
-    const flight = Promise.resolve()
-      .then(() => supplier())
-      .finally(() => {
-        if (this.tokenFlight === flight) {
-          this.tokenFlight = null;
-        }
-      });
-    this.tokenFlight = flight;
+    const flight = Promise.resolve(this.supplier()).finally(() => {
+      if (this.flight === flight) {
+        this.flight = null;
+      }
+    });
+    this.flight = flight;
     return flight;
   }
 
@@ -787,45 +734,48 @@ export class EdrvClient {
       try {
         return await this.attempt<T>(method, url, opts);
       } catch (err) {
-        if (opts.signal?.aborted) {
+        const api = err instanceof EdrvApiError;
+        const retryable = api ? RETRYABLE.includes(err.status) : err instanceof EdrvTimeoutError || err instanceof EdrvNetworkError;
+        const reauth = api && err.status === 401 && this.token === undefined && this.supplier !== undefined;
+        if (opts.signal?.aborted || attempt >= this.maxRetries || !(retryable || reauth)) {
           throw err;
         }
-        const canReauth = err instanceof EdrvApiError && err.status === 401 && this.token === undefined && this.tokenSupplier !== undefined;
-        if (canReauth && attempt < this.maxRetries) {
+        if (reauth) {
           this.resolveToken(true);
           continue;
         }
-        if (attempt >= this.maxRetries || !isRetryable(err)) {
-          throw err;
-        }
-        const hinted = err instanceof EdrvApiError && err.retryAfterMs !== undefined ? err.retryAfterMs : this.backoffMs(attempt);
+        const hinted = api && err.retryAfterMs !== undefined ? err.retryAfterMs : Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
         await sleep(hinted, opts.signal);
       }
     }
   }
 
-  /** Exponential backoff with a hard ceiling; deterministic so tests can assert it. */
-  private backoffMs(attempt: number): number {
-    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
-  }
-
   /**
-   * Maps positional arguments onto {@link RequestOptions} according to the
-   * route's argument shape and dispatches the request.
+   * Maps positional arguments onto {@link RequestOptions} and dispatches.
+   * A string argument is the path id (or the realtime subprotocol header), a
+   * trailing object is the query bag on `GET` and the JSON body otherwise.
    */
   dispatch(route: Route, args: readonly unknown[]): Promise<JsonValue> {
     const opts: RequestOptions = {};
-    for (let index = 0; index < route.kind.length; index++) {
-      const role = route.kind[index];
-      const value = args[index];
-      if (role === "i") {
-        opts.pathParams = { id: String(value) };
-      } else if (role === "q") {
-        opts.query = value as Query | undefined;
-      } else if (role === "b") {
-        opts.body = value;
+    const [first, second] = args;
+    if (typeof first === "string") {
+      if (route.path.includes("{")) {
+        opts.pathParams = { id: first };
       } else {
-        opts.headers = { "sec-websocket-protocol": String(value) };
+        opts.headers = { "sec-websocket-protocol": first };
+      }
+    } else if (first !== undefined) {
+      if (route.method === "GET") {
+        opts.query = first as Query;
+      } else {
+        opts.body = first;
+      }
+    }
+    if (typeof second === "object" && second !== null) {
+      if (route.method === "GET") {
+        opts.query = second as Query;
+      } else {
+        opts.body = second;
       }
     }
     return this.request(route.method, route.path, opts);
@@ -833,36 +783,28 @@ export class EdrvClient {
 
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
-    }
-    if (opts.headers) {
-      for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
-      }
+    for (const [key, value] of [...Object.entries(this.headers), ...Object.entries(opts.headers ?? {})]) {
+      headers.set(key, header(key, value));
     }
     const bearer = await this.resolveToken();
     if (bearer) {
-      headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
+      headers.set("Authorization", header("Authorization", `Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
-    if (opts.body !== undefined) {
-      if (typeof opts.body === "string") {
-        payload = opts.body;
-      } else {
-        headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(opts.body);
-      }
+    if (typeof opts.body === "string") {
+      payload = opts.body;
+    } else if (opts.body !== undefined) {
+      headers.set("Content-Type", "application/json");
+      payload = JSON.stringify(opts.body);
+    }
+    const signal = opts.signal;
+    if (signal?.aborted) {
+      throw new EdrvAbortError("Request aborted before it was sent");
     }
     const controller = new AbortController();
+    const forward = (): void => controller.abort();
+    signal?.addEventListener("abort", forward, { once: true });
     let timedOut = false;
-    const onExternalAbort = (): void => controller.abort();
-    if (opts.signal) {
-      if (opts.signal.aborted) {
-        throw new EdrvAbortError("Request aborted before it was sent");
-      }
-      opts.signal.addEventListener("abort", onExternalAbort, { once: true });
-    }
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
@@ -870,21 +812,20 @@ export class EdrvClient {
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       const text = await response.text();
-      const contentType = response.headers.get("content-type") ?? "";
       if (response.ok) {
-        return parseSuccessBody(text, response.status, contentType) as T;
+        return parseBody(text, response.status, response.headers.get("content-type") ?? "", true) as T;
       }
-      const error = new EdrvApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parseErrorBody(text));
-      const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-      if (RETRYABLE_STATUS.has(response.status) && retryAfter !== undefined) {
-        error.retryAfterMs = Math.min(retryAfter, this.maxRetryAfterMs);
+      const error = new EdrvApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parseBody(text, response.status, "", false));
+      const hint = parseRetryAfter(response.headers.get("Retry-After"));
+      if (RETRYABLE.includes(response.status) && hint !== undefined) {
+        error.retryAfterMs = Math.min(hint, this.maxRetryAfterMs);
       }
       throw error;
     } catch (err) {
       if (timedOut) {
         throw new EdrvTimeoutError(this.timeoutMs);
       }
-      if (opts.signal?.aborted) {
+      if (signal?.aborted) {
         throw new EdrvAbortError("Request aborted by caller");
       }
       if (err instanceof EdrvApiError || err instanceof EdrvParseError) {
@@ -896,9 +837,7 @@ export class EdrvClient {
       throw new EdrvNetworkError(`Network request failed: ${method} ${url}`, err);
     } finally {
       clearTimeout(timer);
-      if (opts.signal) {
-        opts.signal.removeEventListener("abort", onExternalAbort);
-      }
+      signal?.removeEventListener("abort", forward);
     }
   }
 }
@@ -910,15 +849,11 @@ export interface EdrvClient extends EdrvApi {}
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ROUTES.map((route) => ({
-  method: route.method,
-  path: route.path,
-  operationId: route.operationId,
-}));
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ROUTES.map(({ method, path, operationId }) => ({ method, path, operationId }));
 
-const instanceMethods = EdrvClient.prototype as unknown as Record<string, (this: EdrvClient, ...args: unknown[]) => Promise<JsonValue>>;
+const methods = EdrvClient.prototype as unknown as Record<string, (this: EdrvClient, ...args: unknown[]) => Promise<JsonValue>>;
 for (const route of ROUTES) {
-  instanceMethods[route.operationId] = function (this: EdrvClient, ...args: unknown[]): Promise<JsonValue> {
+  methods[route.operationId] = function (this: EdrvClient, ...args: unknown[]): Promise<JsonValue> {
     return this.dispatch(route, args);
   };
 }
