@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, NaviPlanClient, type ClientOptions } from "./client";
+import { assertSafePayload, redactSecrets } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -424,6 +425,8 @@ const OPS: readonly OpDef[] = [
 ];
 
 const PATH_PARAM_RE = /\{([^}]+)\}/g;
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const MAX_PARAM_LENGTH = 2048;
 
 function snakeCase(value: string): string {
   return value
@@ -443,8 +446,31 @@ function pathParamNames(template: string): string[] {
   return names;
 }
 
-const pathValue = z.union([z.string().min(1), z.number().int()]);
-const queryValue = z.union([z.string().min(1), z.number(), z.boolean()]);
+function isBoundedText(value: string): boolean {
+  return value.length > 0 && value.length <= MAX_PARAM_LENGTH && !CONTROL_RE.test(value);
+}
+
+const pathValue = z
+  .union([z.string().max(MAX_PARAM_LENGTH), z.number().int()])
+  .refine((value) => (typeof value === "number" ? Number.isFinite(value) : isBoundedText(value)), {
+    message: "path values must be finite numbers or bounded text without control characters",
+  });
+const queryValue = z
+  .union([z.string().max(MAX_PARAM_LENGTH), z.number(), z.boolean()])
+  .refine((value) => (typeof value === "string" ? !CONTROL_RE.test(value) : true), {
+    message: "query values must not contain control characters",
+  });
+
+const bodySchema = z.record(z.unknown()).superRefine((value, ctx) => {
+  try {
+    assertSafePayload(value);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : "unsafe payload",
+    });
+  }
+});
 
 function buildSchema(def: OpDef): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
@@ -469,7 +495,7 @@ function buildSchema(def: OpDef): z.ZodTypeAny {
     shape.query = z.object(queryShape).strict();
   }
   if (def.b) {
-    shape.body = z.record(z.unknown()).describe("JSON request body for this operation.");
+    shape.body = bodySchema.describe("JSON request body for this operation.");
   }
   return z.object(shape).strict();
 }
@@ -487,7 +513,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -508,7 +534,8 @@ function buildTool(client: NaviPlanClient, def: OpDef): McpTool {
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
+        const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
+        return errorResult(new Error(issues));
       }
       const value = parsed.data as {
         path?: Record<string, string | number>;
@@ -546,7 +573,7 @@ export function createMcpServer(client: NaviPlanClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

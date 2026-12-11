@@ -52,7 +52,7 @@ describe("NaviPlanClient", () => {
   test("substitutes path params and forwards query params", async () => {
     const { fetch, calls } = mockFetch(() => json({ goals: [] }));
     const client = new NaviPlanClient({ fetch });
-    const result = await client.goalsGetByIdPlanid({ path: { id: 7 }, query: { planId: "1001-11-3" } });
+    const result = await client.call("GET", "/api/Goals/{id}", { path: { id: 7 }, query: { planId: "1001-11-3" } });
     expect(result).toEqual({ goals: [] });
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe("/plan/api/Goals/7");
@@ -64,19 +64,24 @@ describe("NaviPlanClient", () => {
   test("serialises JSON bodies for POST operations", async () => {
     const { fetch, calls } = mockFetch(() => json({ userId: "u1", userName: "advisor" }));
     const client = createClient({ fetch });
-    const session = await client.authLoginByModel({ body: { username: "advisor", password: "secret" } });
+    const session = await client.call("POST", "/api/auth/Login", {
+      body: { username: "advisor", password: "secret" },
+    });
     expect(session).toEqual({ userId: "u1", userName: "advisor" });
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ username: "advisor", password: "secret" });
   });
 
-  test("encodes path values so traversal payloads stay inside the segment", async () => {
+  test("encodes benign path values and refuses traversal payloads", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new NaviPlanClient({ fetch });
-    await client.lifestyleAssetsGetByIdPlanid({ path: { id: "../secret" }, query: { planId: "p" } });
+    await client.call("GET", "/api/LifestyleAssets/{id}", { path: { id: "a b" }, query: { planId: "p" } });
     const url = new URL(calls[0]?.url ?? "");
-    expect(url.pathname).toBe("/plan/api/LifestyleAssets/..%2Fsecret");
+    expect(url.pathname).toBe("/plan/api/LifestyleAssets/a%20b");
+    expect(() => NaviPlanClient.fillPath("/api/LifestyleAssets/{id}", { id: "../secret" })).toThrow(
+      "Path traversal blocked"
+    );
   });
 
   test("retries 429 honouring Retry-After then succeeds", async () => {
@@ -84,14 +89,16 @@ describe("NaviPlanClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ ok: true })
     );
     const client = new NaviPlanClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.serviceInformationStatistics()).resolves.toEqual({ ok: true });
+    await expect(client.call("GET", "/api/ServiceInformation/Statistics")).resolves.toEqual({ ok: true });
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new NaviPlanClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.netWorthGetByPlanid({ query: { planId: "p" } }).catch((err: unknown) => err);
+    const error = await client
+      .call("GET", "/api/NetWorth", { query: { planId: "p" } })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -103,14 +110,16 @@ describe("NaviPlanClient", () => {
   test("does not retry 401 responses", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "unauthorized" }, 401));
     const client = new NaviPlanClient({ fetch, maxRetries: 3 });
-    await expect(client.assumptionsGetByPlanid({ query: { planId: "p" } })).rejects.toThrow("HTTP 401");
+    await expect(client.call("GET", "/api/Assumptions", { query: { planId: "p" } })).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new NaviPlanClient({ fetch, maxRetries: 0 });
-    await expect(client.familyGetByPlanid({ query: { planId: "p" } })).rejects.toThrow("Malformed JSON response");
+    await expect(client.call("GET", "/api/Family", { query: { planId: "p" } })).rejects.toThrow(
+      "Malformed JSON response"
+    );
   });
 
   test("aborts via caller signal", async () => {
@@ -121,7 +130,7 @@ describe("NaviPlanClient", () => {
         controller.abort();
       });
     const client = new NaviPlanClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.eulaAccept({ signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.call("POST", "/api/Eula/Accept", { signal: controller.signal })).rejects.toThrow("aborted");
   });
 
   test("rejects cross-origin and non-HTTP base URLs", () => {
