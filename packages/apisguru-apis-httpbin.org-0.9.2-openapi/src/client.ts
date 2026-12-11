@@ -57,6 +57,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for exponential backoff in milliseconds (default 2000). */
+  maxDelayMs?: number;
+  /** Upper bound for a server supplied `Retry-After` in milliseconds (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
   /** Maximum accepted JSON payload size in bytes (default 1 MiB). */
@@ -81,6 +85,36 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when a response body is malformed, oversized or too deeply nested. */
+export class DecodeError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 0) {
+    super(message);
+    this.name = "DecodeError";
+    this.status = status;
+  }
+}
+
+/** Error thrown when a request attempt exceeds its configured timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller aborted the request. */
+export class AbortError extends Error {
+  constructor() {
+    super("Request aborted by caller");
+    this.name = "AbortError";
   }
 }
 
@@ -277,9 +311,41 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function assertBoundedJson(text: string, maxBytes: number, maxDepth: number): unknown {
+/**
+ * Parse a `Retry-After` header into milliseconds.
+ *
+ * Accepts delta-seconds (`"2"`, `"0"`) and HTTP-dates only. Signed numbers,
+ * negative values, empty strings and unparseable text are ignored, and the
+ * result is capped so a hostile server cannot stall a request indefinitely.
+ */
+export function parseRetryAfter(value: string | null, capMs: number): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  const deltaSeconds = /^(\d+(?:\.\d+)?)$/.exec(trimmed);
+  if (deltaSeconds !== null) {
+    const seconds = Number(deltaSeconds[1]);
+    if (!Number.isFinite(seconds) || seconds < 0) return null;
+    return Math.min(seconds * 1000, capMs);
+  }
+  if (/^[+-]?\d/.test(trimmed) || !/[A-Za-z]/.test(trimmed)) return null;
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return null;
+  const delta = date - Date.now();
+  if (delta <= 0) return 0;
+  return Math.min(delta, capMs);
+}
+
+/** Exponential backoff, doubled per attempt and capped at `maxDelayMs`. */
+export function backoffDelay(baseDelayMs: number, attempt: number, maxDelayMs: number): number {
+  const exponential = baseDelayMs * 2 ** attempt;
+  return Math.min(Math.max(exponential, baseDelayMs), maxDelayMs);
+}
+
+/** Validate JSON text against size and nesting caps before parsing. */
+export function assertBoundedJson(text: string, maxBytes: number, maxDepth: number): unknown {
   if (text.length > maxBytes) {
-    throw new Error(`Response payload exceeds ${maxBytes} bytes`);
+    throw new DecodeError(`Response payload exceeds ${maxBytes} bytes`);
   }
   let depth = 0;
   let inString = false;
@@ -300,25 +366,61 @@ function assertBoundedJson(text: string, maxBytes: number, maxDepth: number): un
     } else if (char === "{" || char === "[") {
       depth += 1;
       if (depth > maxDepth) {
-        throw new Error(`Response payload nesting exceeds ${maxDepth}`);
+        throw new DecodeError(`Response payload nesting exceeds ${maxDepth}`);
       }
     } else if (char === "}" || char === "]") {
       depth -= 1;
     }
   }
-  return JSON.parse(text);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new DecodeError("Malformed JSON response body");
+  }
 }
 
-async function decode(response: Response, as: ResponseKind, maxBytes: number, maxDepth: number): Promise<unknown> {
-  if (as === "blob") return response.blob();
-  if (as === "arrayBuffer") return response.arrayBuffer();
-  if (as === "text") return response.text();
-  if (as === "json") return assertBoundedJson(await response.text(), maxBytes, maxDepth);
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("json")) {
-    return assertBoundedJson(await response.text(), maxBytes, maxDepth);
+/** True for statuses that carry no representation at all. */
+function isNoContent(status: number): boolean {
+  return status === 204 || status === 205 || status === 304;
+}
+
+/** Read a response body as text, tolerating an already consumed stream. */
+async function readText(response: Response): Promise<string> {
+  if (response.bodyUsed) return "";
+  try {
+    return await response.text();
+  } catch {
+    throw new DecodeError("Truncated or unreadable response body", response.status);
   }
-  return response.text();
+}
+
+/**
+ * Decode a response body.
+ *
+ * `204`, `205` and `304` responses carry no representation: they decode to
+ * `null` (or `""` when text was explicitly requested) instead of throwing, and
+ * an empty body with a JSON content type decodes to `null` rather than a parse
+ * error.
+ */
+export async function decodeBody(
+  response: Response,
+  as: ResponseKind,
+  maxBytes: number,
+  maxDepth: number
+): Promise<unknown> {
+  if (as === "blob" || as === "arrayBuffer") {
+    if (response.bodyUsed) return as === "blob" ? new Blob([]) : new ArrayBuffer(0);
+    return as === "blob" ? await response.blob() : await response.arrayBuffer();
+  }
+  const noContent = isNoContent(response.status);
+  const text = noContent ? "" : await readText(response);
+  if (as === "text") return text;
+  if (noContent) return null;
+  const contentType = response.headers.get("content-type") ?? "";
+  const wantsJson = as === "json" || (as === "auto" && contentType.includes("json"));
+  if (!wantsJson) return text;
+  if (text.trim() === "") return null;
+  return assertBoundedJson(text, maxBytes, maxDepth);
 }
 
 function formBody(body: RedirectToBody): string {
@@ -353,24 +455,31 @@ export class TokenRefresher {
     return this.started;
   }
 
+  /** True while a refresh is in flight. */
+  get pendingRefresh(): boolean {
+    return this.pending !== null;
+  }
+
   /** Get a token, joining any in-flight refresh instead of starting another. */
   async get(): Promise<string> {
     if (this.token !== null) return this.token;
     if (this.pending !== null) return this.pending;
     this.started += 1;
-    const pending = this.refresh()
-      .then((token) => {
-        if (typeof token !== "string" || !/^[A-Za-z0-9._~+/=-]+$/.test(token) || token.length === 0) {
+    const pending: Promise<string> = this.refresh().then(
+      (token) => {
+        if (typeof token !== "string" || token.length === 0 || !/^[A-Za-z0-9._~+/=-]+$/.test(token)) {
+          this.pending = null;
           throw new Error("Invalid token format received from refresh endpoint");
         }
         this.token = token;
         this.pending = null;
         return token;
-      })
-      .catch((error: unknown) => {
+      },
+      (error: unknown) => {
         this.pending = null;
         throw new Error(`Token refresh failed: ${redact(error instanceof Error ? error.message : error)}`);
-      });
+      }
+    );
     this.pending = pending;
     return pending;
   }
@@ -389,6 +498,8 @@ export class HttpbinClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
   private readonly maxBodyBytes: number;
   private readonly maxDepth: number;
@@ -409,6 +520,8 @@ export class HttpbinClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxBodyBytes = options.maxBodyBytes ?? 1_048_576;
     this.maxDepth = options.maxDepth ?? 64;
@@ -437,6 +550,40 @@ export class HttpbinClient {
     return url;
   }
 
+  /** Delay before retry `attempt` for a response, honouring a bounded `Retry-After`. */
+  private retryDelay(response: Response | null, attempt: number): number {
+    if (response !== null) {
+      const retryAfter = parseRetryAfter(response.headers.get("Retry-After"), this.maxRetryAfterMs);
+      if (retryAfter !== null) return retryAfter;
+    }
+    return backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs);
+  }
+
+  /** One network attempt bounded by the per-attempt timeout and caller signal. */
+  private async attempt(url: URL, init: RequestInit, signal: AbortSignal | undefined): Promise<Response> {
+    if (signal?.aborted === true) throw new AbortError();
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    if (signal !== undefined) {
+      signal.addEventListener("abort", forwardAbort, { once: true });
+    }
+    try {
+      return await this.fetchFn(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      if (timedOut) throw new TimeoutError(this.timeoutMs);
+      if (controller.signal.aborted) throw new AbortError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
   /** Low-level request helper shared by every endpoint method. */
   async request<T = Json>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, options.query);
@@ -456,52 +603,41 @@ export class HttpbinClient {
         payload = JSON.stringify(options.body);
       }
     }
+    const init: RequestInit = {
+      method,
+      headers,
+      body: payload,
+      redirect: options.redirect ?? "follow",
+    };
 
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      let response: Response;
       try {
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          redirect: options.redirect ?? "follow",
-          signal: controller.signal,
-        });
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
-          continue;
-        }
-        const observedRedirect =
-          options.redirect === "manual" && response.status >= 300 && response.status < 400;
-        if (!response.ok && !observedRedirect) {
-          throw new ApiError(
-            `HTTP ${response.status} for ${method} ${path}`,
-            response.status,
-            redact(await response.text())
-          );
-        }
-        return (await decode(response, options.as ?? "auto", this.maxBodyBytes, this.maxDepth)) as T;
+        response = await this.attempt(url, init, options.signal);
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (attempt >= this.maxRetries) {
-          throw new Error(redact(error instanceof Error ? error.message : error));
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        lastError = error instanceof Error ? error : new Error(String(error));
+        const retryable = lastError instanceof TimeoutError || !(lastError instanceof AbortError);
+        if (!retryable || attempt >= this.maxRetries) throw lastError;
+        await sleep(this.retryDelay(null, attempt));
+        continue;
       }
+
+      if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        if (response.body !== null) await response.body.cancel().catch(() => undefined);
+        await sleep(this.retryDelay(response, attempt));
+        continue;
+      }
+
+      const observedRedirect = options.redirect === "manual" && response.status >= 300 && response.status < 400;
+      if (!response.ok && !observedRedirect) {
+        const body = redact(await readText(response));
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
+      }
+
+      return (await decodeBody(response, options.as ?? "auto", this.maxBodyBytes, this.maxDepth)) as T;
     }
+    throw lastError ?? new Error(`Request failed for ${method} ${path}`);
   }
 
   /** `GET /absolute-redirect/{n}` — absolutely 302 Redirects n times. */
