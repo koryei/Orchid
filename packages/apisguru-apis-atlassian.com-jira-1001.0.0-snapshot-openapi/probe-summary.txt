@@ -1,0 +1,499 @@
+GET | /rest/api/3/announcementBanner | getBanner | Get announcement banner configuration |  |  | -
+PUT | /rest/api/3/announcementBanner | setBanner | Update announcement banner configuration |  |  | B
+POST | /rest/api/3/app/field/value | updateMultipleCustomFieldValues | Update custom fields |  | generateChangelog | B
+GET | /rest/api/3/app/field/{fieldIdOrKey}/context/configuration | getCustomFieldConfiguration | Get custom field configurations | fieldIdOrKey | id,fieldContextId,issueId,projectKeyOrId,issueTypeId,startAt,maxResults | -
+PUT | /rest/api/3/app/field/{fieldIdOrKey}/context/configuration | updateCustomFieldConfiguration | Update custom field configurations | fieldIdOrKey |  | B
+PUT | /rest/api/3/app/field/{fieldIdOrKey}/value | updateCustomFieldValue | Update custom field value | fieldIdOrKey | generateChangelog | B
+GET | /rest/api/3/application-properties | getApplicationProperty | Get application property |  | key,permissionLevel,keyFilter | -
+GET | /rest/api/3/application-properties/advanced-settings | getAdvancedSettings | Get advanced settings |  |  | -
+PUT | /rest/api/3/application-properties/{id} | setApplicationProperty | Set application property | id |  | B
+GET | /rest/api/3/applicationrole | getAllApplicationRoles | Get all application roles |  |  | -
+GET | /rest/api/3/applicationrole/{key} | getApplicationRole | Get application role | key |  | -
+GET | /rest/api/3/attachment/content/{id} | getAttachmentContent | Get attachment content | id | redirect | -
+GET | /rest/api/3/attachment/meta | getAttachmentMeta | Get Jira attachment settings |  |  | -
+GET | /rest/api/3/attachment/thumbnail/{id} | getAttachmentThumbnail | Get attachment thumbnail | id | redirect,fallbackToDefault,width,height | -
+GET | /rest/api/3/attachment/{id} | getAttachment | Get attachment metadata | id |  | -
+DELETE | /rest/api/3/attachment/{id} | removeAttachment | Delete attachment | id |  | -
+GET | /rest/api/3/attachment/{id}/expand/human | expandAttachmentForHumans | Get all metadata for an expanded attachment | id |  | -
+GET | /rest/api/3/attachment/{id}/expand/raw | expandAttachmentForMachines | Get contents metadata for an expanded attachment | id |  | -
+GET | /rest/api/3/auditing/record | getAuditRecords | Get audit records |  | offset,limit,filter,from,to | -
+GET | /rest/api/3/avatar/{type}/system | getAllSystemAvatars | Get system avatars by type | type |  | -
+POST | /rest/api/3/comment/list | getCommentsByIds | Get comments by IDs |  | expand | B
+GET | /rest/api/3/comment/{commentId}/properties | getCommentPropertyKeys | Get comment property keys | commentId |  | -
+GET | /rest/api/3/comment/{commentId}/properties/{propertyKey} | getCommentProperty | Get comment property | commentId,propertyKey |  | -
+PUT | /rest/api/3/comment/{commentId}/properties/{propertyKey} | setCommentProperty | Set comment property | commentId,propertyKey |  | B
+DELETE | /rest/api/3/comment/{commentId}/properties/{propertyKey} | deleteCommentProperty | Delete comment property | commentId,propertyKey |  | -
+POST | /rest/api/3/component | createComponent | Create component |  |  | B
+GET | /rest/api/3/component/{id} | getComponent | Get component | id |  | -
+PUT | /rest/api/3/component/{id} | updateComponent | Update component | id |  | B
+DELETE | /rest/api/3/component/{id} | deleteComponent | Delete component | id | moveIssuesTo | -
+GET | /rest/api/3/component/{id}/relatedIssueCounts | getComponentRelatedIssues | Get component issues count | id |  | -
+GET | /rest/api/3/configuration | getConfiguration | Get global settings |  |  | -
+GET | /rest/api/3/configuration/timetracking | getSelectedTimeTrackingImplementation | Get selected time tracking provider |  |  | -
+PUT | /rest/api/3/configuration/timetracking | selectTimeTrackingImplementation | Select time tracking provider |  |  | B
+GET | /rest/api/3/configuration/timetracking/list | getAvailableTimeTrackingImplementations | Get all time tracking providers |  |  | -
+GET | /rest/api/3/configuration/timetracking/options | getSharedTimeTrackingConfiguration | Get time tracking settings |  |  | -
+PUT | /rest/api/3/configuration/timetracking/options | setSharedTimeTrackingConfiguration | Set time tracking settings |  |  | B
+GET | /rest/api/3/customFieldOption/{id} | getCustomFieldOption | Get custom field option | id |  | -
+GET | /rest/api/3/dashboard | getAllDashboards | Get all dashboards |  | filter,startAt,maxResults | -
+POST | /rest/api/3/dashboard | createDashboard | Create dashboard |  |  | B
+GET | /rest/api/3/dashboard/gadgets | getAllAvailableDashboardGadgets | Get available gadgets |  |  | -
+GET | /rest/api/3/dashboard/search | getDashboardsPaginated | Search for dashboards |  | dashboardName,accountId,owner,groupname,groupId,projectId,orderBy,startAt,maxResults,status,expand | -
+GET | /rest/api/3/dashboard/{dashboardId}/gadget | getAllGadgets | Get gadgets | dashboardId | moduleKey,uri,gadgetId | -
+POST | /rest/api/3/dashboard/{dashboardId}/gadget | addGadget | Add gadget to dashboard | dashboardId |  | B
+PUT | /rest/api/3/dashboard/{dashboardId}/gadget/{gadgetId} | updateGadget | Update gadget on dashboard | dashboardId,gadgetId |  | B
+DELETE | /rest/api/3/dashboard/{dashboardId}/gadget/{gadgetId} | removeGadget | Remove gadget from dashboard | dashboardId,gadgetId |  | -
+GET | /rest/api/3/dashboard/{dashboardId}/items/{itemId}/properties | getDashboardItemPropertyKeys | Get dashboard item property keys | dashboardId,itemId |  | -
+GET | /rest/api/3/dashboard/{dashboardId}/items/{itemId}/properties/{propertyKey} | getDashboardItemProperty | Get dashboard item property | dashboardId,itemId,propertyKey |  | -
+PUT | /rest/api/3/dashboard/{dashboardId}/items/{itemId}/properties/{propertyKey} | setDashboardItemProperty | Set dashboard item property | dashboardId,itemId,propertyKey |  | B
+DELETE | /rest/api/3/dashboard/{dashboardId}/items/{itemId}/properties/{propertyKey} | deleteDashboardItemProperty | Delete dashboard item property | dashboardId,itemId,propertyKey |  | -
+GET | /rest/api/3/dashboard/{id} | getDashboard | Get dashboard | id |  | -
+PUT | /rest/api/3/dashboard/{id} | updateDashboard | Update dashboard | id |  | B
+DELETE | /rest/api/3/dashboard/{id} | deleteDashboard | Delete dashboard | id |  | -
+POST | /rest/api/3/dashboard/{id}/copy | copyDashboard | Copy dashboard | id |  | B
+GET | /rest/api/3/events | getEvents | Get events |  |  | -
+POST | /rest/api/3/expression/analyse | analyseExpression | Analyse Jira expression |  | check | B
+POST | /rest/api/3/expression/eval | evaluateJiraExpression | Evaluate Jira expression |  | expand | B
+GET | /rest/api/3/field | getFields | Get fields |  |  | -
+POST | /rest/api/3/field | createCustomField | Create custom field |  |  | B
+GET | /rest/api/3/field/search | getFieldsPaginated | Get fields paginated |  | startAt,maxResults,type,id,query,orderBy,expand | -
+GET | /rest/api/3/field/search/trashed | getTrashedFieldsPaginated | Get fields in trash paginated |  | startAt,maxResults,id,query,expand,orderBy | -
+PUT | /rest/api/3/field/{fieldId} | updateCustomField | Update custom field | fieldId |  | B
+GET | /rest/api/3/field/{fieldId}/context | getContextsForField | Get custom field contexts | fieldId | isAnyIssueType,isGlobalContext,contextId,startAt,maxResults | -
+POST | /rest/api/3/field/{fieldId}/context | createCustomFieldContext | Create custom field context | fieldId |  | B
+GET | /rest/api/3/field/{fieldId}/context/defaultValue | getDefaultValues | Get custom field contexts default values | fieldId | contextId,startAt,maxResults | -
+PUT | /rest/api/3/field/{fieldId}/context/defaultValue | setDefaultValues | Set custom field contexts default values | fieldId |  | B
+GET | /rest/api/3/field/{fieldId}/context/issuetypemapping | getIssueTypeMappingsForContexts | Get issue types for custom field context | fieldId | contextId,startAt,maxResults | -
+POST | /rest/api/3/field/{fieldId}/context/mapping | getCustomFieldContextsForProjectsAndIssueTypes | Get custom field contexts for projects and issue types | fieldId | startAt,maxResults | B
+GET | /rest/api/3/field/{fieldId}/context/projectmapping | getProjectContextMapping | Get project mappings for custom field context | fieldId | contextId,startAt,maxResults | -
+PUT | /rest/api/3/field/{fieldId}/context/{contextId} | updateCustomFieldContext | Update custom field context | fieldId,contextId |  | B
+DELETE | /rest/api/3/field/{fieldId}/context/{contextId} | deleteCustomFieldContext | Delete custom field context | fieldId,contextId |  | -
+PUT | /rest/api/3/field/{fieldId}/context/{contextId}/issuetype | addIssueTypesToContext | Add issue types to context | fieldId,contextId |  | B
+POST | /rest/api/3/field/{fieldId}/context/{contextId}/issuetype/remove | removeIssueTypesFromContext | Remove issue types from context | fieldId,contextId |  | B
+GET | /rest/api/3/field/{fieldId}/context/{contextId}/option | getOptionsForContext | Get custom field options (context) | fieldId,contextId | optionId,onlyOptions,startAt,maxResults | -
+POST | /rest/api/3/field/{fieldId}/context/{contextId}/option | createCustomFieldOption | Create custom field options (context) | fieldId,contextId |  | B
+PUT | /rest/api/3/field/{fieldId}/context/{contextId}/option | updateCustomFieldOption | Update custom field options (context) | fieldId,contextId |  | B
+PUT | /rest/api/3/field/{fieldId}/context/{contextId}/option/move | reorderCustomFieldOptions | Reorder custom field options (context) | fieldId,contextId |  | B
+DELETE | /rest/api/3/field/{fieldId}/context/{contextId}/option/{optionId} | deleteCustomFieldOption | Delete custom field options (context) | fieldId,contextId,optionId |  | -
+PUT | /rest/api/3/field/{fieldId}/context/{contextId}/project | assignProjectsToCustomFieldContext | Assign custom field context to projects | fieldId,contextId |  | B
+POST | /rest/api/3/field/{fieldId}/context/{contextId}/project/remove | removeCustomFieldContextFromProjects | Remove custom field context from projects | fieldId,contextId |  | B
+GET | /rest/api/3/field/{fieldId}/contexts | getContextsForFieldDeprecated | Get contexts for a field | fieldId | startAt,maxResults | -
+GET | /rest/api/3/field/{fieldId}/screens | getScreensForField | Get screens for a field | fieldId | startAt,maxResults,expand | -
+GET | /rest/api/3/field/{fieldKey}/option | getAllIssueFieldOptions | Get all issue field options | fieldKey | startAt,maxResults | -
+POST | /rest/api/3/field/{fieldKey}/option | createIssueFieldOption | Create issue field option | fieldKey |  | B
+GET | /rest/api/3/field/{fieldKey}/option/suggestions/edit | getSelectableIssueFieldOptions | Get selectable issue field options | fieldKey | startAt,maxResults,projectId | -
+GET | /rest/api/3/field/{fieldKey}/option/suggestions/search | getVisibleIssueFieldOptions | Get visible issue field options | fieldKey | startAt,maxResults,projectId | -
+GET | /rest/api/3/field/{fieldKey}/option/{optionId} | getIssueFieldOption | Get issue field option | fieldKey,optionId |  | -
+PUT | /rest/api/3/field/{fieldKey}/option/{optionId} | updateIssueFieldOption | Update issue field option | fieldKey,optionId |  | B
+DELETE | /rest/api/3/field/{fieldKey}/option/{optionId} | deleteIssueFieldOption | Delete issue field option | fieldKey,optionId |  | -
+DELETE | /rest/api/3/field/{fieldKey}/option/{optionId}/issue | replaceIssueFieldOption | Replace issue field option | fieldKey,optionId | replaceWith,jql,overrideScreenSecurity,overrideEditableFlag | -
+DELETE | /rest/api/3/field/{id} | deleteCustomField | Delete custom field | id |  | -
+POST | /rest/api/3/field/{id}/restore | restoreCustomField | Restore custom field from trash | id |  | -
+POST | /rest/api/3/field/{id}/trash | trashCustomField | Move custom field to trash | id |  | -
+GET | /rest/api/3/fieldconfiguration | getAllFieldConfigurations | Get all field configurations |  | startAt,maxResults,id,isDefault,query | -
+POST | /rest/api/3/fieldconfiguration | createFieldConfiguration | Create field configuration |  |  | B
+PUT | /rest/api/3/fieldconfiguration/{id} | updateFieldConfiguration | Update field configuration | id |  | B
+DELETE | /rest/api/3/fieldconfiguration/{id} | deleteFieldConfiguration | Delete field configuration | id |  | -
+GET | /rest/api/3/fieldconfiguration/{id}/fields | getFieldConfigurationItems | Get field configuration items | id | startAt,maxResults | -
+PUT | /rest/api/3/fieldconfiguration/{id}/fields | updateFieldConfigurationItems | Update field configuration items | id |  | B
+GET | /rest/api/3/fieldconfigurationscheme | getAllFieldConfigurationSchemes | Get all field configuration schemes |  | startAt,maxResults,id | -
+POST | /rest/api/3/fieldconfigurationscheme | createFieldConfigurationScheme | Create field configuration scheme |  |  | B
+GET | /rest/api/3/fieldconfigurationscheme/mapping | getFieldConfigurationSchemeMappings | Get field configuration issue type items |  | startAt,maxResults,fieldConfigurationSchemeId | -
+GET | /rest/api/3/fieldconfigurationscheme/project | getFieldConfigurationSchemeProjectMapping | Get field configuration schemes for projects |  | startAt,maxResults,projectId | -
+PUT | /rest/api/3/fieldconfigurationscheme/project | assignFieldConfigurationSchemeToProject | Assign field configuration scheme to project |  |  | B
+PUT | /rest/api/3/fieldconfigurationscheme/{id} | updateFieldConfigurationScheme | Update field configuration scheme | id |  | B
+DELETE | /rest/api/3/fieldconfigurationscheme/{id} | deleteFieldConfigurationScheme | Delete field configuration scheme | id |  | -
+PUT | /rest/api/3/fieldconfigurationscheme/{id}/mapping | setFieldConfigurationSchemeMapping | Assign issue types to field configurations | id |  | B
+POST | /rest/api/3/fieldconfigurationscheme/{id}/mapping/delete | removeIssueTypesFromGlobalFieldConfigurationScheme | Remove issue types from field configuration scheme | id |  | B
+POST | /rest/api/3/filter | createFilter | Create filter |  | expand,overrideSharePermissions | B
+GET | /rest/api/3/filter/defaultShareScope | getDefaultShareScope | Get default share scope |  |  | -
+PUT | /rest/api/3/filter/defaultShareScope | setDefaultShareScope | Set default share scope |  |  | B
+GET | /rest/api/3/filter/favourite | getFavouriteFilters | Get favorite filters |  | expand | -
+GET | /rest/api/3/filter/my | getMyFilters | Get my filters |  | expand,includeFavourites | -
+GET | /rest/api/3/filter/search | getFiltersPaginated | Search for filters |  | filterName,accountId,owner,groupname,groupId,projectId,id,orderBy,startAt,maxResults,expand,overrideSharePermissions | -
+GET | /rest/api/3/filter/{id} | getFilter | Get filter | id | expand,overrideSharePermissions | -
+PUT | /rest/api/3/filter/{id} | updateFilter | Update filter | id | expand,overrideSharePermissions | B
+DELETE | /rest/api/3/filter/{id} | deleteFilter | Delete filter | id |  | -
+GET | /rest/api/3/filter/{id}/columns | getColumns | Get columns | id |  | -
+PUT | /rest/api/3/filter/{id}/columns | setColumns | Set columns | id |  | B
+DELETE | /rest/api/3/filter/{id}/columns | resetColumns | Reset columns | id |  | -
+PUT | /rest/api/3/filter/{id}/favourite | setFavouriteForFilter | Add filter as favorite | id | expand | -
+DELETE | /rest/api/3/filter/{id}/favourite | deleteFavouriteForFilter | Remove filter as favorite | id | expand | -
+PUT | /rest/api/3/filter/{id}/owner | changeFilterOwner | Change filter owner | id |  | B
+GET | /rest/api/3/filter/{id}/permission | getSharePermissions | Get share permissions | id |  | -
+POST | /rest/api/3/filter/{id}/permission | addSharePermission | Add share permission | id |  | B
+GET | /rest/api/3/filter/{id}/permission/{permissionId} | getSharePermission | Get share permission | id,permissionId |  | -
+DELETE | /rest/api/3/filter/{id}/permission/{permissionId} | deleteSharePermission | Delete share permission | id,permissionId |  | -
+GET | /rest/api/3/group | getGroup | Get group |  | groupname,groupId,expand | -
+POST | /rest/api/3/group | createGroup | Create group |  |  | B
+DELETE | /rest/api/3/group | removeGroup | Remove group |  | groupname,groupId,swapGroup,swapGroupId | -
+GET | /rest/api/3/group/bulk | bulkGetGroups | Bulk get groups |  | startAt,maxResults,groupId,groupName,accessType,applicationKey | -
+GET | /rest/api/3/group/member | getUsersFromGroup | Get users from group |  | groupname,groupId,includeInactiveUsers,startAt,maxResults | -
+POST | /rest/api/3/group/user | addUserToGroup | Add user to group |  | groupname,groupId | B
+DELETE | /rest/api/3/group/user | removeUserFromGroup | Remove user from group |  | groupname,groupId,username,accountId | -
+GET | /rest/api/3/groups/picker | findGroups | Find groups |  | accountId,query,exclude,excludeId,maxResults,caseInsensitive,userName | -
+GET | /rest/api/3/groupuserpicker | findUsersAndGroups | Find users and groups |  | query,maxResults,showAvatar,fieldId,projectId,issueTypeId,avatarSize,caseInsensitive,excludeConnectAddons | -
+GET | /rest/api/3/instance/license | getLicense | Get license |  |  | -
+POST | /rest/api/3/issue | createIssue | Create issue |  | updateHistory | B
+POST | /rest/api/3/issue/bulk | createIssues | Bulk create issue |  |  | B
+GET | /rest/api/3/issue/createmeta | getCreateIssueMeta | Get create issue metadata |  | projectIds,projectKeys,issuetypeIds,issuetypeNames,expand | -
+GET | /rest/api/3/issue/picker | getIssuePickerResource | Get issue picker suggestions |  | query,currentJQL,currentIssueKey,currentProjectId,showSubTasks,showSubTaskParent | -
+POST | /rest/api/3/issue/properties | bulkSetIssuesPropertiesList | Bulk set issues properties by list |  |  | B
+POST | /rest/api/3/issue/properties/multi | bulkSetIssuePropertiesByIssue | Bulk set issue properties by issue |  |  | B
+PUT | /rest/api/3/issue/properties/{propertyKey} | bulkSetIssueProperty | Bulk set issue property | propertyKey |  | B
+DELETE | /rest/api/3/issue/properties/{propertyKey} | bulkDeleteIssueProperty | Bulk delete issue property | propertyKey |  | B
+POST | /rest/api/3/issue/watching | getIsWatchingIssueBulk | Get is watching issue bulk |  |  | B
+GET | /rest/api/3/issue/{issueIdOrKey} | getIssue | Get issue | issueIdOrKey | fields,fieldsByKeys,expand,properties,updateHistory | -
+PUT | /rest/api/3/issue/{issueIdOrKey} | editIssue | Edit issue | issueIdOrKey | notifyUsers,overrideScreenSecurity,overrideEditableFlag | B
+DELETE | /rest/api/3/issue/{issueIdOrKey} | deleteIssue | Delete issue | issueIdOrKey | deleteSubtasks | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/assignee | assignIssue | Assign issue | issueIdOrKey |  | B
+POST | /rest/api/3/issue/{issueIdOrKey}/attachments | addAttachment | Add attachment | issueIdOrKey |  | B
+GET | /rest/api/3/issue/{issueIdOrKey}/changelog | getChangeLogs | Get changelogs | issueIdOrKey | startAt,maxResults | -
+POST | /rest/api/3/issue/{issueIdOrKey}/changelog/list | getChangeLogsByIds | Get changelogs by IDs | issueIdOrKey |  | B
+GET | /rest/api/3/issue/{issueIdOrKey}/comment | getComments | Get comments | issueIdOrKey | startAt,maxResults,orderBy,expand | -
+POST | /rest/api/3/issue/{issueIdOrKey}/comment | addComment | Add comment | issueIdOrKey | expand | B
+GET | /rest/api/3/issue/{issueIdOrKey}/comment/{id} | getComment | Get comment | issueIdOrKey,id | expand | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/comment/{id} | updateComment | Update comment | issueIdOrKey,id | notifyUsers,overrideEditableFlag,expand | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/comment/{id} | deleteComment | Delete comment | issueIdOrKey,id |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/editmeta | getEditIssueMeta | Get edit issue metadata | issueIdOrKey | overrideScreenSecurity,overrideEditableFlag | -
+POST | /rest/api/3/issue/{issueIdOrKey}/notify | notify | Send notification for issue | issueIdOrKey |  | B
+GET | /rest/api/3/issue/{issueIdOrKey}/properties | getIssuePropertyKeys | Get issue property keys | issueIdOrKey |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/properties/{propertyKey} | getIssueProperty | Get issue property | issueIdOrKey,propertyKey |  | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/properties/{propertyKey} | setIssueProperty | Set issue property | issueIdOrKey,propertyKey |  | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/properties/{propertyKey} | deleteIssueProperty | Delete issue property | issueIdOrKey,propertyKey |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/remotelink | getRemoteIssueLinks | Get remote issue links | issueIdOrKey | globalId | -
+POST | /rest/api/3/issue/{issueIdOrKey}/remotelink | createOrUpdateRemoteIssueLink | Create or update remote issue link | issueIdOrKey |  | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/remotelink | deleteRemoteIssueLinkByGlobalId | Delete remote issue link by global ID | issueIdOrKey | globalId | -
+GET | /rest/api/3/issue/{issueIdOrKey}/remotelink/{linkId} | getRemoteIssueLinkById | Get remote issue link by ID | issueIdOrKey,linkId |  | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/remotelink/{linkId} | updateRemoteIssueLink | Update remote issue link by ID | issueIdOrKey,linkId |  | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/remotelink/{linkId} | deleteRemoteIssueLinkById | Delete remote issue link by ID | issueIdOrKey,linkId |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/transitions | getTransitions | Get transitions | issueIdOrKey | expand,transitionId,skipRemoteOnlyCondition,includeUnavailableTransitions,sortByOpsBarAndStatus | -
+POST | /rest/api/3/issue/{issueIdOrKey}/transitions | doTransition | Transition issue | issueIdOrKey |  | B
+GET | /rest/api/3/issue/{issueIdOrKey}/votes | getVotes | Get votes | issueIdOrKey |  | -
+POST | /rest/api/3/issue/{issueIdOrKey}/votes | addVote | Add vote | issueIdOrKey |  | -
+DELETE | /rest/api/3/issue/{issueIdOrKey}/votes | removeVote | Delete vote | issueIdOrKey |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/watchers | getIssueWatchers | Get issue watchers | issueIdOrKey |  | -
+POST | /rest/api/3/issue/{issueIdOrKey}/watchers | addWatcher | Add watcher | issueIdOrKey |  | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/watchers | removeWatcher | Delete watcher | issueIdOrKey | username,accountId | -
+GET | /rest/api/3/issue/{issueIdOrKey}/worklog | getIssueWorklog | Get issue worklogs | issueIdOrKey | startAt,maxResults,startedAfter,startedBefore,expand | -
+POST | /rest/api/3/issue/{issueIdOrKey}/worklog | addWorklog | Add worklog | issueIdOrKey | notifyUsers,adjustEstimate,newEstimate,reduceBy,expand,overrideEditableFlag | B
+GET | /rest/api/3/issue/{issueIdOrKey}/worklog/{id} | getWorklog | Get worklog | issueIdOrKey,id | expand | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/worklog/{id} | updateWorklog | Update worklog | issueIdOrKey,id | notifyUsers,adjustEstimate,newEstimate,expand,overrideEditableFlag | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/worklog/{id} | deleteWorklog | Delete worklog | issueIdOrKey,id | notifyUsers,adjustEstimate,newEstimate,increaseBy,overrideEditableFlag | -
+GET | /rest/api/3/issue/{issueIdOrKey}/worklog/{worklogId}/properties | getWorklogPropertyKeys | Get worklog property keys | issueIdOrKey,worklogId |  | -
+GET | /rest/api/3/issue/{issueIdOrKey}/worklog/{worklogId}/properties/{propertyKey} | getWorklogProperty | Get worklog property | issueIdOrKey,worklogId,propertyKey |  | -
+PUT | /rest/api/3/issue/{issueIdOrKey}/worklog/{worklogId}/properties/{propertyKey} | setWorklogProperty | Set worklog property | issueIdOrKey,worklogId,propertyKey |  | B
+DELETE | /rest/api/3/issue/{issueIdOrKey}/worklog/{worklogId}/properties/{propertyKey} | deleteWorklogProperty | Delete worklog property | issueIdOrKey,worklogId,propertyKey |  | -
+POST | /rest/api/3/issueLink | linkIssues | Create issue link |  |  | B
+GET | /rest/api/3/issueLink/{linkId} | getIssueLink | Get issue link | linkId |  | -
+DELETE | /rest/api/3/issueLink/{linkId} | deleteIssueLink | Delete issue link | linkId |  | -
+GET | /rest/api/3/issueLinkType | getIssueLinkTypes | Get issue link types |  |  | -
+POST | /rest/api/3/issueLinkType | createIssueLinkType | Create issue link type |  |  | B
+GET | /rest/api/3/issueLinkType/{issueLinkTypeId} | getIssueLinkType | Get issue link type | issueLinkTypeId |  | -
+PUT | /rest/api/3/issueLinkType/{issueLinkTypeId} | updateIssueLinkType | Update issue link type | issueLinkTypeId |  | B
+DELETE | /rest/api/3/issueLinkType/{issueLinkTypeId} | deleteIssueLinkType | Delete issue link type | issueLinkTypeId |  | -
+GET | /rest/api/3/issuesecurityschemes | getIssueSecuritySchemes | Get issue security schemes |  |  | -
+POST | /rest/api/3/issuesecurityschemes | createIssueSecurityScheme | Create issue security scheme |  |  | B
+GET | /rest/api/3/issuesecurityschemes/level | getSecurityLevels | Get issue security levels |  | startAt,maxResults,id,schemeId,onlyDefault | -
+PUT | /rest/api/3/issuesecurityschemes/level/default | setDefaultLevels | Set default issue security levels |  |  | B
+GET | /rest/api/3/issuesecurityschemes/level/member | getSecurityLevelMembers | Get issue security level members |  | startAt,maxResults,id,schemeId,levelId,expand | -
+GET | /rest/api/3/issuesecurityschemes/project | searchProjectsUsingSecuritySchemes | Get projects using issue security schemes |  | startAt,maxResults,issueSecuritySchemeId,projectId | -
+GET | /rest/api/3/issuesecurityschemes/search | searchSecuritySchemes | Search issue security schemes |  | startAt,maxResults,id,projectId | -
+GET | /rest/api/3/issuesecurityschemes/{id} | getIssueSecurityScheme | Get issue security scheme | id |  | -
+PUT | /rest/api/3/issuesecurityschemes/{id} | updateIssueSecurityScheme | Update issue security scheme | id |  | B
+GET | /rest/api/3/issuesecurityschemes/{issueSecuritySchemeId}/members | getIssueSecurityLevelMembers | Get issue security level members | issueSecuritySchemeId | startAt,maxResults,issueSecurityLevelId,expand | -
+DELETE | /rest/api/3/issuesecurityschemes/{schemeId} | deleteSecurityScheme | Delete issue security scheme | schemeId |  | -
+PUT | /rest/api/3/issuesecurityschemes/{schemeId}/level | addSecurityLevel | Add issue security levels | schemeId |  | B
+PUT | /rest/api/3/issuesecurityschemes/{schemeId}/level/{levelId} | updateSecurityLevel | Update issue security level | schemeId,levelId |  | B
+DELETE | /rest/api/3/issuesecurityschemes/{schemeId}/level/{levelId} | removeLevel | Remove issue security level | schemeId,levelId | replaceWith | -
+PUT | /rest/api/3/issuesecurityschemes/{schemeId}/level/{levelId}/member | addSecurityLevelMembers | Add issue security level members | schemeId,levelId |  | B
+DELETE | /rest/api/3/issuesecurityschemes/{schemeId}/level/{levelId}/member/{memberId} | removeMemberFromSecurityLevel | Remove member from issue security level | schemeId,levelId,memberId |  | -
+GET | /rest/api/3/issuetype | getIssueAllTypes | Get all issue types for user |  |  | -
+POST | /rest/api/3/issuetype | createIssueType | Create issue type |  |  | B
+GET | /rest/api/3/issuetype/project | getIssueTypesForProject | Get issue types for project |  | projectId,level | -
+GET | /rest/api/3/issuetype/{id} | getIssueType | Get issue type | id |  | -
+PUT | /rest/api/3/issuetype/{id} | updateIssueType | Update issue type | id |  | B
+DELETE | /rest/api/3/issuetype/{id} | deleteIssueType | Delete issue type | id | alternativeIssueTypeId | -
+GET | /rest/api/3/issuetype/{id}/alternatives | getAlternativeIssueTypes | Get alternative issue types | id |  | -
+POST | /rest/api/3/issuetype/{id}/avatar2 | createIssueTypeAvatar | Load issue type avatar | id | x,y,size | B
+GET | /rest/api/3/issuetype/{issueTypeId}/properties | getIssueTypePropertyKeys | Get issue type property keys | issueTypeId |  | -
+GET | /rest/api/3/issuetype/{issueTypeId}/properties/{propertyKey} | getIssueTypeProperty | Get issue type property | issueTypeId,propertyKey |  | -
+PUT | /rest/api/3/issuetype/{issueTypeId}/properties/{propertyKey} | setIssueTypeProperty | Set issue type property | issueTypeId,propertyKey |  | B
+DELETE | /rest/api/3/issuetype/{issueTypeId}/properties/{propertyKey} | deleteIssueTypeProperty | Delete issue type property | issueTypeId,propertyKey |  | -
+GET | /rest/api/3/issuetypescheme | getAllIssueTypeSchemes | Get all issue type schemes |  | startAt,maxResults,id,orderBy,expand,queryString | -
+POST | /rest/api/3/issuetypescheme | createIssueTypeScheme | Create issue type scheme |  |  | B
+GET | /rest/api/3/issuetypescheme/mapping | getIssueTypeSchemesMapping | Get issue type scheme items |  | startAt,maxResults,issueTypeSchemeId | -
+GET | /rest/api/3/issuetypescheme/project | getIssueTypeSchemeForProjects | Get issue type schemes for projects |  | startAt,maxResults,projectId | -
+PUT | /rest/api/3/issuetypescheme/project | assignIssueTypeSchemeToProject | Assign issue type scheme to project |  |  | B
+PUT | /rest/api/3/issuetypescheme/{issueTypeSchemeId} | updateIssueTypeScheme | Update issue type scheme | issueTypeSchemeId |  | B
+DELETE | /rest/api/3/issuetypescheme/{issueTypeSchemeId} | deleteIssueTypeScheme | Delete issue type scheme | issueTypeSchemeId |  | -
+PUT | /rest/api/3/issuetypescheme/{issueTypeSchemeId}/issuetype | addIssueTypesToIssueTypeScheme | Add issue types to issue type scheme | issueTypeSchemeId |  | B
+PUT | /rest/api/3/issuetypescheme/{issueTypeSchemeId}/issuetype/move | reorderIssueTypesInIssueTypeScheme | Change order of issue types | issueTypeSchemeId |  | B
+DELETE | /rest/api/3/issuetypescheme/{issueTypeSchemeId}/issuetype/{issueTypeId} | removeIssueTypeFromIssueTypeScheme | Remove issue type from issue type scheme | issueTypeSchemeId,issueTypeId |  | -
+GET | /rest/api/3/issuetypescreenscheme | getIssueTypeScreenSchemes | Get issue type screen schemes |  | startAt,maxResults,id,queryString,orderBy,expand | -
+POST | /rest/api/3/issuetypescreenscheme | createIssueTypeScreenScheme | Create issue type screen scheme |  |  | B
+GET | /rest/api/3/issuetypescreenscheme/mapping | getIssueTypeScreenSchemeMappings | Get issue type screen scheme items |  | startAt,maxResults,issueTypeScreenSchemeId | -
+GET | /rest/api/3/issuetypescreenscheme/project | getIssueTypeScreenSchemeProjectAssociations | Get issue type screen schemes for projects |  | startAt,maxResults,projectId | -
+PUT | /rest/api/3/issuetypescreenscheme/project | assignIssueTypeScreenSchemeToProject | Assign issue type screen scheme to project |  |  | B
+PUT | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId} | updateIssueTypeScreenScheme | Update issue type screen scheme | issueTypeScreenSchemeId |  | B
+DELETE | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId} | deleteIssueTypeScreenScheme | Delete issue type screen scheme | issueTypeScreenSchemeId |  | -
+PUT | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId}/mapping | appendMappingsForIssueTypeScreenScheme | Append mappings to issue type screen scheme | issueTypeScreenSchemeId |  | B
+PUT | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId}/mapping/default | updateDefaultScreenScheme | Update issue type screen scheme default screen scheme | issueTypeScreenSchemeId |  | B
+POST | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId}/mapping/remove | removeMappingsFromIssueTypeScreenScheme | Remove mappings from issue type screen scheme | issueTypeScreenSchemeId |  | B
+GET | /rest/api/3/issuetypescreenscheme/{issueTypeScreenSchemeId}/project | getProjectsForIssueTypeScreenScheme | Get issue type screen scheme projects | issueTypeScreenSchemeId | startAt,maxResults,query | -
+GET | /rest/api/3/jql/autocompletedata | getAutoComplete | Get field reference data (GET) |  |  | -
+POST | /rest/api/3/jql/autocompletedata | getAutoCompletePost | Get field reference data (POST) |  |  | B
+GET | /rest/api/3/jql/autocompletedata/suggestions | getFieldAutoCompleteForQueryString | Get field auto complete suggestions |  | fieldName,fieldValue,predicateName,predicateValue | -
+GET | /rest/api/3/jql/function/computation | getPrecomputations | Get precomputations (apps) |  | functionKey,startAt,maxResults,orderBy,filter | -
+POST | /rest/api/3/jql/function/computation | updatePrecomputations | Update precomputations (apps) |  |  | B
+POST | /rest/api/3/jql/match | matchIssues | Check issues against JQL |  |  | B
+POST | /rest/api/3/jql/parse | parseJqlQueries | Parse JQL query |  | validation | B
+POST | /rest/api/3/jql/pdcleaner | migrateQueries | Convert user identifiers to account IDs in JQL queries |  |  | B
+POST | /rest/api/3/jql/sanitize | sanitiseJqlQueries | Sanitize JQL queries |  |  | B
+GET | /rest/api/3/label | getAllLabels | Get all labels |  | startAt,maxResults | -
+GET | /rest/api/3/license/approximateLicenseCount | getApproximateLicenseCount | Get approximate license count |  |  | -
+GET | /rest/api/3/license/approximateLicenseCount/product/{applicationKey} | getApproximateApplicationLicenseCount | Get approximate application license count | applicationKey |  | -
+GET | /rest/api/3/mypermissions | getMyPermissions | Get my permissions |  | projectKey,projectId,issueKey,issueId,permissions,projectUuid,projectConfigurationUuid,commentId | -
+GET | /rest/api/3/mypreferences | getPreference | Get preference |  | key | -
+PUT | /rest/api/3/mypreferences | setPreference | Set preference |  | key | B
+DELETE | /rest/api/3/mypreferences | removePreference | Delete preference |  | key | -
+GET | /rest/api/3/mypreferences/locale | getLocale | Get locale |  |  | -
+PUT | /rest/api/3/mypreferences/locale | setLocale | Set locale |  |  | B
+DELETE | /rest/api/3/mypreferences/locale | deleteLocale | Delete locale |  |  | -
+GET | /rest/api/3/myself | getCurrentUser | Get current user |  | expand | -
+GET | /rest/api/3/notificationscheme | getNotificationSchemes | Get notification schemes paginated |  | startAt,maxResults,id,projectId,onlyDefault,expand | -
+POST | /rest/api/3/notificationscheme | createNotificationScheme | Create notification scheme |  |  | B
+GET | /rest/api/3/notificationscheme/project | getNotificationSchemeToProjectMappings | Get projects using notification schemes paginated |  | startAt,maxResults,notificationSchemeId,projectId | -
+GET | /rest/api/3/notificationscheme/{id} | getNotificationScheme | Get notification scheme | id | expand | -
+PUT | /rest/api/3/notificationscheme/{id} | updateNotificationScheme | Update notification scheme | id |  | B
+PUT | /rest/api/3/notificationscheme/{id}/notification | addNotifications | Add notifications to notification scheme | id |  | B
+DELETE | /rest/api/3/notificationscheme/{notificationSchemeId} | deleteNotificationScheme | Delete notification scheme | notificationSchemeId |  | -
+DELETE | /rest/api/3/notificationscheme/{notificationSchemeId}/notification/{notificationId} | removeNotificationFromNotificationScheme | Remove notification from notification scheme | notificationSchemeId,notificationId |  | -
+GET | /rest/api/3/permissions | getAllPermissions | Get all permissions |  |  | -
+POST | /rest/api/3/permissions/check | getBulkPermissions | Get bulk permissions |  |  | B
+POST | /rest/api/3/permissions/project | getPermittedProjects | Get permitted projects |  |  | B
+GET | /rest/api/3/permissionscheme | getAllPermissionSchemes | Get all permission schemes |  | expand | -
+POST | /rest/api/3/permissionscheme | createPermissionScheme | Create permission scheme |  | expand | B
+GET | /rest/api/3/permissionscheme/{schemeId} | getPermissionScheme | Get permission scheme | schemeId | expand | -
+PUT | /rest/api/3/permissionscheme/{schemeId} | updatePermissionScheme | Update permission scheme | schemeId | expand | B
+DELETE | /rest/api/3/permissionscheme/{schemeId} | deletePermissionScheme | Delete permission scheme | schemeId |  | -
+GET | /rest/api/3/permissionscheme/{schemeId}/permission | getPermissionSchemeGrants | Get permission scheme grants | schemeId | expand | -
+POST | /rest/api/3/permissionscheme/{schemeId}/permission | createPermissionGrant | Create permission grant | schemeId | expand | B
+GET | /rest/api/3/permissionscheme/{schemeId}/permission/{permissionId} | getPermissionSchemeGrant | Get permission scheme grant | schemeId,permissionId | expand | -
+DELETE | /rest/api/3/permissionscheme/{schemeId}/permission/{permissionId} | deletePermissionSchemeEntity | Delete permission scheme grant | schemeId,permissionId |  | -
+GET | /rest/api/3/priority | getPriorities | Get priorities |  |  | -
+POST | /rest/api/3/priority | createPriority | Create priority |  |  | B
+PUT | /rest/api/3/priority/default | setDefaultPriority | Set default priority |  |  | B
+PUT | /rest/api/3/priority/move | movePriorities | Move priorities |  |  | B
+GET | /rest/api/3/priority/search | searchPriorities | Search priorities |  | startAt,maxResults,id,onlyDefault | -
+GET | /rest/api/3/priority/{id} | getPriority | Get priority | id |  | -
+PUT | /rest/api/3/priority/{id} | updatePriority | Update priority | id |  | B
+DELETE | /rest/api/3/priority/{id} | deletePriority | Delete priority | id | replaceWith | -
+GET | /rest/api/3/project | getAllProjects | Get all projects |  | expand,recent,properties | -
+POST | /rest/api/3/project | createProject | Create project |  |  | B
+GET | /rest/api/3/project/recent | getRecent | Get recent projects |  | expand,properties | -
+GET | /rest/api/3/project/search | searchProjects | Get projects paginated |  | startAt,maxResults,orderBy,id,keys,query,typeKey,categoryId,action,expand,status,properties,propertyQuery | -
+GET | /rest/api/3/project/type | getAllProjectTypes | Get all project types |  |  | -
+GET | /rest/api/3/project/type/accessible | getAllAccessibleProjectTypes | Get licensed project types |  |  | -
+GET | /rest/api/3/project/type/{projectTypeKey} | getProjectTypeByKey | Get project type by key | projectTypeKey |  | -
+GET | /rest/api/3/project/type/{projectTypeKey}/accessible | getAccessibleProjectTypeByKey | Get accessible project type by key | projectTypeKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey} | getProject | Get project | projectIdOrKey | expand,properties | -
+PUT | /rest/api/3/project/{projectIdOrKey} | updateProject | Update project | projectIdOrKey | expand | B
+DELETE | /rest/api/3/project/{projectIdOrKey} | deleteProject | Delete project | projectIdOrKey | enableUndo | -
+POST | /rest/api/3/project/{projectIdOrKey}/archive | archiveProject | Archive project | projectIdOrKey |  | -
+PUT | /rest/api/3/project/{projectIdOrKey}/avatar | updateProjectAvatar | Set project avatar | projectIdOrKey |  | B
+DELETE | /rest/api/3/project/{projectIdOrKey}/avatar/{id} | deleteProjectAvatar | Delete project avatar | projectIdOrKey,id |  | -
+POST | /rest/api/3/project/{projectIdOrKey}/avatar2 | createProjectAvatar | Load project avatar | projectIdOrKey | x,y,size | B
+GET | /rest/api/3/project/{projectIdOrKey}/avatars | getAllProjectAvatars | Get all project avatars | projectIdOrKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/component | getProjectComponentsPaginated | Get project components paginated | projectIdOrKey | startAt,maxResults,orderBy,query | -
+GET | /rest/api/3/project/{projectIdOrKey}/components | getProjectComponents | Get project components | projectIdOrKey |  | -
+POST | /rest/api/3/project/{projectIdOrKey}/delete | deleteProjectAsynchronously | Delete project asynchronously | projectIdOrKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/features | getFeaturesForProject | Get project features | projectIdOrKey |  | -
+PUT | /rest/api/3/project/{projectIdOrKey}/features/{featureKey} | toggleFeatureForProject | Set project feature state | projectIdOrKey,featureKey |  | B
+GET | /rest/api/3/project/{projectIdOrKey}/properties | getProjectPropertyKeys | Get project property keys | projectIdOrKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/properties/{propertyKey} | getProjectProperty | Get project property | projectIdOrKey,propertyKey |  | -
+PUT | /rest/api/3/project/{projectIdOrKey}/properties/{propertyKey} | setProjectProperty | Set project property | projectIdOrKey,propertyKey |  | B
+DELETE | /rest/api/3/project/{projectIdOrKey}/properties/{propertyKey} | deleteProjectProperty | Delete project property | projectIdOrKey,propertyKey |  | -
+POST | /rest/api/3/project/{projectIdOrKey}/restore | restore | Restore deleted or archived project | projectIdOrKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/role | getProjectRoles | Get project roles for project | projectIdOrKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/role/{id} | getProjectRole | Get project role for project | projectIdOrKey,id | excludeInactiveUsers | -
+POST | /rest/api/3/project/{projectIdOrKey}/role/{id} | addActorUsers | Add actors to project role | projectIdOrKey,id |  | B
+PUT | /rest/api/3/project/{projectIdOrKey}/role/{id} | setActors | Set actors for project role | projectIdOrKey,id |  | B
+DELETE | /rest/api/3/project/{projectIdOrKey}/role/{id} | deleteActor | Delete actors from project role | projectIdOrKey,id | user,group,groupId | -
+GET | /rest/api/3/project/{projectIdOrKey}/roledetails | getProjectRoleDetails | Get project role details | projectIdOrKey | currentMember,excludeConnectAddons | -
+GET | /rest/api/3/project/{projectIdOrKey}/statuses | getAllStatuses | Get all statuses for project | projectIdOrKey |  | -
+PUT | /rest/api/3/project/{projectIdOrKey}/type/{newProjectTypeKey} | updateProjectType | Update project type | projectIdOrKey,newProjectTypeKey |  | -
+GET | /rest/api/3/project/{projectIdOrKey}/version | getProjectVersionsPaginated | Get project versions paginated | projectIdOrKey | startAt,maxResults,orderBy,query,status,expand | -
+GET | /rest/api/3/project/{projectIdOrKey}/versions | getProjectVersions | Get project versions | projectIdOrKey | expand | -
+GET | /rest/api/3/project/{projectId}/email | getProjectEmail | Get project's sender email | projectId |  | -
+PUT | /rest/api/3/project/{projectId}/email | updateProjectEmail | Set project's sender email | projectId |  | B
+GET | /rest/api/3/project/{projectId}/hierarchy | getHierarchy | Get project issue type hierarchy | projectId |  | -
+GET | /rest/api/3/project/{projectKeyOrId}/issuesecuritylevelscheme | getProjectIssueSecurityScheme | Get project issue security scheme | projectKeyOrId |  | -
+GET | /rest/api/3/project/{projectKeyOrId}/notificationscheme | getNotificationSchemeForProject | Get project notification scheme | projectKeyOrId | expand | -
+GET | /rest/api/3/project/{projectKeyOrId}/permissionscheme | getAssignedPermissionScheme | Get assigned permission scheme | projectKeyOrId | expand | -
+PUT | /rest/api/3/project/{projectKeyOrId}/permissionscheme | assignPermissionScheme | Assign permission scheme | projectKeyOrId | expand | B
+GET | /rest/api/3/project/{projectKeyOrId}/securitylevel | getSecurityLevelsForProject | Get project issue security levels | projectKeyOrId |  | -
+GET | /rest/api/3/projectCategory | getAllProjectCategories | Get all project categories |  |  | -
+POST | /rest/api/3/projectCategory | createProjectCategory | Create project category |  |  | B
+GET | /rest/api/3/projectCategory/{id} | getProjectCategoryById | Get project category by ID | id |  | -
+PUT | /rest/api/3/projectCategory/{id} | updateProjectCategory | Update project category | id |  | B
+DELETE | /rest/api/3/projectCategory/{id} | removeProjectCategory | Delete project category | id |  | -
+GET | /rest/api/3/projectvalidate/key | validateProjectKey | Validate project key |  | key | -
+GET | /rest/api/3/projectvalidate/validProjectKey | getValidProjectKey | Get valid project key |  | key | -
+GET | /rest/api/3/projectvalidate/validProjectName | getValidProjectName | Get valid project name |  | name | -
+GET | /rest/api/3/resolution | getResolutions | Get resolutions |  |  | -
+POST | /rest/api/3/resolution | createResolution | Create resolution |  |  | B
+PUT | /rest/api/3/resolution/default | setDefaultResolution | Set default resolution |  |  | B
+PUT | /rest/api/3/resolution/move | moveResolutions | Move resolutions |  |  | B
+GET | /rest/api/3/resolution/search | searchResolutions | Search resolutions |  | startAt,maxResults,id,onlyDefault | -
+GET | /rest/api/3/resolution/{id} | getResolution | Get resolution | id |  | -
+PUT | /rest/api/3/resolution/{id} | updateResolution | Update resolution | id |  | B
+DELETE | /rest/api/3/resolution/{id} | deleteResolution | Delete resolution | id | replaceWith | -
+GET | /rest/api/3/role | getAllProjectRoles | Get all project roles |  |  | -
+POST | /rest/api/3/role | createProjectRole | Create project role |  |  | B
+GET | /rest/api/3/role/{id} | getProjectRoleById | Get project role by ID | id |  | -
+POST | /rest/api/3/role/{id} | partialUpdateProjectRole | Partial update project role | id |  | B
+PUT | /rest/api/3/role/{id} | fullyUpdateProjectRole | Fully update project role | id |  | B
+DELETE | /rest/api/3/role/{id} | deleteProjectRole | Delete project role | id | swap | -
+GET | /rest/api/3/role/{id}/actors | getProjectRoleActorsForRole | Get default actors for project role | id |  | -
+POST | /rest/api/3/role/{id}/actors | addProjectRoleActorsToRole | Add default actors to project role | id |  | B
+DELETE | /rest/api/3/role/{id}/actors | deleteProjectRoleActorsFromRole | Delete default actors from project role | id | user,groupId,group | -
+GET | /rest/api/3/screens | getScreens | Get screens |  | startAt,maxResults,id,queryString,scope,orderBy | -
+POST | /rest/api/3/screens | createScreen | Create screen |  |  | B
+POST | /rest/api/3/screens/addToDefault/{fieldId} | addFieldToDefaultScreen | Add field to default screen | fieldId |  | -
+PUT | /rest/api/3/screens/{screenId} | updateScreen | Update screen | screenId |  | B
+DELETE | /rest/api/3/screens/{screenId} | deleteScreen | Delete screen | screenId |  | -
+GET | /rest/api/3/screens/{screenId}/availableFields | getAvailableScreenFields | Get available screen fields | screenId |  | -
+GET | /rest/api/3/screens/{screenId}/tabs | getAllScreenTabs | Get all screen tabs | screenId | projectKey | -
+POST | /rest/api/3/screens/{screenId}/tabs | addScreenTab | Create screen tab | screenId |  | B
+PUT | /rest/api/3/screens/{screenId}/tabs/{tabId} | renameScreenTab | Update screen tab | screenId,tabId |  | B
+DELETE | /rest/api/3/screens/{screenId}/tabs/{tabId} | deleteScreenTab | Delete screen tab | screenId,tabId |  | -
+GET | /rest/api/3/screens/{screenId}/tabs/{tabId}/fields | getAllScreenTabFields | Get all screen tab fields | screenId,tabId | projectKey | -
+POST | /rest/api/3/screens/{screenId}/tabs/{tabId}/fields | addScreenTabField | Add screen tab field | screenId,tabId |  | B
+DELETE | /rest/api/3/screens/{screenId}/tabs/{tabId}/fields/{id} | removeScreenTabField | Remove screen tab field | screenId,tabId,id |  | -
+POST | /rest/api/3/screens/{screenId}/tabs/{tabId}/fields/{id}/move | moveScreenTabField | Move screen tab field | screenId,tabId,id |  | B
+POST | /rest/api/3/screens/{screenId}/tabs/{tabId}/move/{pos} | moveScreenTab | Move screen tab | screenId,tabId,pos |  | -
+GET | /rest/api/3/screenscheme | getScreenSchemes | Get screen schemes |  | startAt,maxResults,id,expand,queryString,orderBy | -
+POST | /rest/api/3/screenscheme | createScreenScheme | Create screen scheme |  |  | B
+PUT | /rest/api/3/screenscheme/{screenSchemeId} | updateScreenScheme | Update screen scheme | screenSchemeId |  | B
+DELETE | /rest/api/3/screenscheme/{screenSchemeId} | deleteScreenScheme | Delete screen scheme | screenSchemeId |  | -
+GET | /rest/api/3/search | searchForIssuesUsingJql | Search for issues using JQL (GET) |  | jql,startAt,maxResults,validateQuery,fields,expand,properties,fieldsByKeys | -
+POST | /rest/api/3/search | searchForIssuesUsingJqlPost | Search for issues using JQL (POST) |  |  | B
+GET | /rest/api/3/securitylevel/{id} | getIssueSecurityLevel | Get issue security level | id |  | -
+GET | /rest/api/3/serverInfo | getServerInfo | Get Jira instance info |  |  | -
+GET | /rest/api/3/settings/columns | getIssueNavigatorDefaultColumns | Get issue navigator default columns |  |  | -
+PUT | /rest/api/3/settings/columns | setIssueNavigatorDefaultColumns | Set issue navigator default columns |  |  | B
+GET | /rest/api/3/status | getStatuses | Get all statuses |  |  | -
+GET | /rest/api/3/status/{idOrName} | getStatus | Get status | idOrName |  | -
+GET | /rest/api/3/statuscategory | getStatusCategories | Get all status categories |  |  | -
+GET | /rest/api/3/statuscategory/{idOrKey} | getStatusCategory | Get status category | idOrKey |  | -
+GET | /rest/api/3/statuses | getStatusesById | Bulk get statuses |  | expand,id | -
+POST | /rest/api/3/statuses | createStatuses | Bulk create statuses |  |  | B
+PUT | /rest/api/3/statuses | updateStatuses | Bulk update statuses |  |  | B
+DELETE | /rest/api/3/statuses | deleteStatusesById | Bulk delete Statuses |  | id | -
+GET | /rest/api/3/statuses/search | search | Search statuses paginated |  | expand,projectId,startAt,maxResults,searchString,statusCategory | -
+GET | /rest/api/3/task/{taskId} | getTask | Get task | taskId |  | -
+POST | /rest/api/3/task/{taskId}/cancel | cancelTask | Cancel task | taskId |  | -
+GET | /rest/api/3/uiModifications | getUiModifications | Get UI modifications |  | startAt,maxResults,expand | -
+POST | /rest/api/3/uiModifications | createUiModification | Create UI modification |  |  | B
+PUT | /rest/api/3/uiModifications/{uiModificationId} | updateUiModification | Update UI modification | uiModificationId |  | B
+DELETE | /rest/api/3/uiModifications/{uiModificationId} | deleteUiModification | Delete UI modification | uiModificationId |  | -
+GET | /rest/api/3/universal_avatar/type/{type}/owner/{entityId} | getAvatars | Get avatars | type,entityId |  | -
+POST | /rest/api/3/universal_avatar/type/{type}/owner/{entityId} | storeAvatar | Load avatar | type,entityId | x,y,size | B
+DELETE | /rest/api/3/universal_avatar/type/{type}/owner/{owningObjectId}/avatar/{id} | deleteAvatar | Delete avatar | type,owningObjectId,id |  | -
+GET | /rest/api/3/universal_avatar/view/type/{type} | getAvatarImageByType | Get avatar image by type | type | size,format | -
+GET | /rest/api/3/universal_avatar/view/type/{type}/avatar/{id} | getAvatarImageByID | Get avatar image by ID | type,id | size,format | -
+GET | /rest/api/3/universal_avatar/view/type/{type}/owner/{entityId} | getAvatarImageByOwner | Get avatar image by owner | type,entityId | size,format | -
+GET | /rest/api/3/user | getUser | Get user |  | accountId,username,key,expand | -
+POST | /rest/api/3/user | createUser | Create user |  |  | B
+DELETE | /rest/api/3/user | removeUser | Delete user |  | accountId,username,key | -
+GET | /rest/api/3/user/assignable/multiProjectSearch | findBulkAssignableUsers | Find users assignable to projects |  | query,username,accountId,projectKeys,startAt,maxResults | -
+GET | /rest/api/3/user/assignable/search | findAssignableUsers | Find users assignable to issues |  | query,sessionId,username,accountId,project,issueKey,startAt,maxResults,actionDescriptorId,recommend | -
+GET | /rest/api/3/user/bulk | bulkGetUsers | Bulk get users |  | startAt,maxResults,username,key,accountId | -
+GET | /rest/api/3/user/bulk/migration | bulkGetUsersMigration | Get account IDs for users |  | startAt,maxResults,username,key | -
+GET | /rest/api/3/user/columns | getUserDefaultColumns | Get user default columns |  | accountId,username | -
+PUT | /rest/api/3/user/columns | setUserColumns | Set user default columns |  | accountId | B
+DELETE | /rest/api/3/user/columns | resetUserColumns | Reset user default columns |  | accountId,username | -
+GET | /rest/api/3/user/email | getUserEmail | Get user email |  | accountId | -
+GET | /rest/api/3/user/email/bulk | getUserEmailBulk | Get user email bulk |  | accountId | -
+GET | /rest/api/3/user/groups | getUserGroups | Get user groups |  | accountId,username,key | -
+GET | /rest/api/3/user/permission/search | findUsersWithAllPermissions | Find users with permissions |  | query,username,accountId,permissions,issueKey,projectKey,startAt,maxResults | -
+GET | /rest/api/3/user/picker | findUsersForPicker | Find users for picker |  | query,maxResults,showAvatar,exclude,excludeAccountIds,avatarSize,excludeConnectUsers | -
+GET | /rest/api/3/user/properties | getUserPropertyKeys | Get user property keys |  | accountId,userKey,username | -
+GET | /rest/api/3/user/properties/{propertyKey} | getUserProperty | Get user property | propertyKey | accountId,userKey,username | -
+PUT | /rest/api/3/user/properties/{propertyKey} | setUserProperty | Set user property | propertyKey | accountId,userKey,username | B
+DELETE | /rest/api/3/user/properties/{propertyKey} | deleteUserProperty | Delete user property | propertyKey | accountId,userKey,username | -
+GET | /rest/api/3/user/search | findUsers | Find users |  | query,username,accountId,startAt,maxResults,property | -
+GET | /rest/api/3/user/search/query | findUsersByQuery | Find users by query |  | query,startAt,maxResults | -
+GET | /rest/api/3/user/search/query/key | findUserKeysByQuery | Find user keys by query |  | query,startAt,maxResults | -
+GET | /rest/api/3/user/viewissue/search | findUsersWithBrowsePermission | Find users with browse permission |  | query,username,accountId,issueKey,projectKey,startAt,maxResults | -
+GET | /rest/api/3/users | getAllUsersDefault | Get all users default |  | startAt,maxResults | -
+GET | /rest/api/3/users/search | getAllUsers | Get all users |  | startAt,maxResults | -
+POST | /rest/api/3/version | createVersion | Create version |  |  | B
+GET | /rest/api/3/version/{id} | getVersion | Get version | id | expand | -
+PUT | /rest/api/3/version/{id} | updateVersion | Update version | id |  | B
+DELETE | /rest/api/3/version/{id} | deleteVersion | Delete version | id | moveFixIssuesTo,moveAffectedIssuesTo | -
+PUT | /rest/api/3/version/{id}/mergeto/{moveIssuesTo} | mergeVersions | Merge versions | id,moveIssuesTo |  | -
+POST | /rest/api/3/version/{id}/move | moveVersion | Move version | id |  | B
+GET | /rest/api/3/version/{id}/relatedIssueCounts | getVersionRelatedIssues | Get version's related issues count | id |  | -
+POST | /rest/api/3/version/{id}/removeAndSwap | deleteAndReplaceVersion | Delete and replace version | id |  | B
+GET | /rest/api/3/version/{id}/unresolvedIssueCount | getVersionUnresolvedIssues | Get version's unresolved issues count | id |  | -
+GET | /rest/api/3/webhook | getDynamicWebhooksForApp | Get dynamic webhooks for app |  | startAt,maxResults | -
+POST | /rest/api/3/webhook | registerDynamicWebhooks | Register dynamic webhooks |  |  | B
+DELETE | /rest/api/3/webhook | deleteWebhookById | Delete webhooks by ID |  |  | B
+GET | /rest/api/3/webhook/failed | getFailedWebhooks | Get failed webhooks |  | maxResults,after | -
+PUT | /rest/api/3/webhook/refresh | refreshWebhooks | Extend webhook life |  |  | B
+GET | /rest/api/3/workflow | getAllWorkflows | Get all workflows |  | workflowName | -
+POST | /rest/api/3/workflow | createWorkflow | Create workflow |  |  | B
+GET | /rest/api/3/workflow/rule/config | getWorkflowTransitionRuleConfigurations | Get workflow transition rule configurations |  | startAt,maxResults,types,keys,workflowNames,withTags,draft,expand | -
+PUT | /rest/api/3/workflow/rule/config | updateWorkflowTransitionRuleConfigurations | Update workflow transition rule configurations |  |  | B
+PUT | /rest/api/3/workflow/rule/config/delete | deleteWorkflowTransitionRuleConfigurations | Delete workflow transition rule configurations |  |  | B
+GET | /rest/api/3/workflow/search | getWorkflowsPaginated | Get workflows paginated |  | startAt,maxResults,workflowName,expand,queryString,orderBy,isActive | -
+GET | /rest/api/3/workflow/transitions/{transitionId}/properties | getWorkflowTransitionProperties | Get workflow transition properties | transitionId | includeReservedKeys,key,workflowName,workflowMode | -
+POST | /rest/api/3/workflow/transitions/{transitionId}/properties | createWorkflowTransitionProperty | Create workflow transition property | transitionId | key,workflowName,workflowMode | B
+PUT | /rest/api/3/workflow/transitions/{transitionId}/properties | updateWorkflowTransitionProperty | Update workflow transition property | transitionId | key,workflowName,workflowMode | B
+DELETE | /rest/api/3/workflow/transitions/{transitionId}/properties | deleteWorkflowTransitionProperty | Delete workflow transition property | transitionId | key,workflowName,workflowMode | -
+DELETE | /rest/api/3/workflow/{entityId} | deleteInactiveWorkflow | Delete inactive workflow | entityId |  | -
+GET | /rest/api/3/workflowscheme | getAllWorkflowSchemes | Get all workflow schemes |  | startAt,maxResults | -
+POST | /rest/api/3/workflowscheme | createWorkflowScheme | Create workflow scheme |  |  | B
+GET | /rest/api/3/workflowscheme/project | getWorkflowSchemeProjectAssociations | Get workflow scheme project associations |  | projectId | -
+PUT | /rest/api/3/workflowscheme/project | assignSchemeToProject | Assign workflow scheme to project |  |  | B
+GET | /rest/api/3/workflowscheme/{id} | getWorkflowScheme | Get workflow scheme | id | returnDraftIfExists | -
+PUT | /rest/api/3/workflowscheme/{id} | updateWorkflowScheme | Update workflow scheme | id |  | B
+DELETE | /rest/api/3/workflowscheme/{id} | deleteWorkflowScheme | Delete workflow scheme | id |  | -
+POST | /rest/api/3/workflowscheme/{id}/createdraft | createWorkflowSchemeDraftFromParent | Create draft workflow scheme | id |  | -
+GET | /rest/api/3/workflowscheme/{id}/default | getDefaultWorkflow | Get default workflow | id | returnDraftIfExists | -
+PUT | /rest/api/3/workflowscheme/{id}/default | updateDefaultWorkflow | Update default workflow | id |  | B
+DELETE | /rest/api/3/workflowscheme/{id}/default | deleteDefaultWorkflow | Delete default workflow | id | updateDraftIfNeeded | -
+GET | /rest/api/3/workflowscheme/{id}/draft | getWorkflowSchemeDraft | Get draft workflow scheme | id |  | -
+PUT | /rest/api/3/workflowscheme/{id}/draft | updateWorkflowSchemeDraft | Update draft workflow scheme | id |  | B
+DELETE | /rest/api/3/workflowscheme/{id}/draft | deleteWorkflowSchemeDraft | Delete draft workflow scheme | id |  | -
+GET | /rest/api/3/workflowscheme/{id}/draft/default | getDraftDefaultWorkflow | Get draft default workflow | id |  | -
+PUT | /rest/api/3/workflowscheme/{id}/draft/default | updateDraftDefaultWorkflow | Update draft default workflow | id |  | B
+DELETE | /rest/api/3/workflowscheme/{id}/draft/default | deleteDraftDefaultWorkflow | Delete draft default workflow | id |  | -
+GET | /rest/api/3/workflowscheme/{id}/draft/issuetype/{issueType} | getWorkflowSchemeDraftIssueType | Get workflow for issue type in draft workflow scheme | id,issueType |  | -
+PUT | /rest/api/3/workflowscheme/{id}/draft/issuetype/{issueType} | setWorkflowSchemeDraftIssueType | Set workflow for issue type in draft workflow scheme | id,issueType |  | B
+DELETE | /rest/api/3/workflowscheme/{id}/draft/issuetype/{issueType} | deleteWorkflowSchemeDraftIssueType | Delete workflow for issue type in draft workflow scheme | id,issueType |  | -
+POST | /rest/api/3/workflowscheme/{id}/draft/publish | publishDraftWorkflowScheme | Publish draft workflow scheme | id | validateOnly | B
+GET | /rest/api/3/workflowscheme/{id}/draft/workflow | getDraftWorkflow | Get issue types for workflows in draft workflow scheme | id | workflowName | -
+PUT | /rest/api/3/workflowscheme/{id}/draft/workflow | updateDraftWorkflowMapping | Set issue types for workflow in workflow scheme | id | workflowName | B
+DELETE | /rest/api/3/workflowscheme/{id}/draft/workflow | deleteDraftWorkflowMapping | Delete issue types for workflow in draft workflow scheme | id | workflowName | -
+GET | /rest/api/3/workflowscheme/{id}/issuetype/{issueType} | getWorkflowSchemeIssueType | Get workflow for issue type in workflow scheme | id,issueType | returnDraftIfExists | -
+PUT | /rest/api/3/workflowscheme/{id}/issuetype/{issueType} | setWorkflowSchemeIssueType | Set workflow for issue type in workflow scheme | id,issueType |  | B
+DELETE | /rest/api/3/workflowscheme/{id}/issuetype/{issueType} | deleteWorkflowSchemeIssueType | Delete workflow for issue type in workflow scheme | id,issueType | updateDraftIfNeeded | -
+GET | /rest/api/3/workflowscheme/{id}/workflow | getWorkflow | Get issue types for workflows in workflow scheme | id | workflowName,returnDraftIfExists | -
+PUT | /rest/api/3/workflowscheme/{id}/workflow | updateWorkflowMapping | Set issue types for workflow in workflow scheme | id | workflowName | B
+DELETE | /rest/api/3/workflowscheme/{id}/workflow | deleteWorkflowMapping | Delete issue types for workflow in workflow scheme | id | workflowName,updateDraftIfNeeded | -
+GET | /rest/api/3/worklog/deleted | getIdsOfWorklogsDeletedSince | Get IDs of deleted worklogs |  | since | -
+POST | /rest/api/3/worklog/list | getWorklogsForIds | Get worklogs |  | expand | B
+GET | /rest/api/3/worklog/updated | getIdsOfWorklogsModifiedSince | Get IDs of updated worklogs |  | since,expand | -
+GET | /rest/atlassian-connect/1/addons/{addonKey}/properties | AddonPropertiesResource.getAddonProperties_get | Get app properties | addonKey |  | -
+GET | /rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey} | AddonPropertiesResource.getAddonProperty_get | Get app property | addonKey,propertyKey |  | -
+PUT | /rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey} | AddonPropertiesResource.putAddonProperty_put | Set app property | addonKey,propertyKey |  | B
+DELETE | /rest/atlassian-connect/1/addons/{addonKey}/properties/{propertyKey} | AddonPropertiesResource.deleteAddonProperty_delete | Delete app property | addonKey,propertyKey |  | -
+GET | /rest/atlassian-connect/1/app/module/dynamic | DynamicModulesResource.getModules_get | Get modules |  |  | -
+POST | /rest/atlassian-connect/1/app/module/dynamic | DynamicModulesResource.registerModules_post | Register modules |  |  | B
+DELETE | /rest/atlassian-connect/1/app/module/dynamic | DynamicModulesResource.removeModules_delete | Remove modules |  | moduleKey | -
+PUT | /rest/atlassian-connect/1/migration/field | AppIssueFieldValueUpdateResource.updateIssueFields_put | Bulk update custom field value |  |  | B
+PUT | /rest/atlassian-connect/1/migration/properties/{entityType} | MigrationResource.updateEntityPropertiesValue_put | Bulk update entity properties | entityType |  | B
+POST | /rest/atlassian-connect/1/migration/workflow/rule/search | MigrationResource.workflowRuleSearch_post | Get workflow transition rule configurations |  |  | B
