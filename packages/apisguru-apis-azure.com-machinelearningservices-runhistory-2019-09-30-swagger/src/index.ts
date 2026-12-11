@@ -71,3 +71,15 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  assertSafeJson,
+  redactSecrets,
+  safeHeader,
+  safeHeaderName,
+  safeQueryKey,
+  safeQueryValue,
+  safeSegment,
+} from "./client";
+
+export { MCP_ZOD } from "./mcp";

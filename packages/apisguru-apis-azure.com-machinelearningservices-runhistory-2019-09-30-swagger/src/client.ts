@@ -183,7 +183,6 @@ export interface DataPath {
 export interface DeleteTagsCommand {
   tags?: string[];
 }
-
 /** The error details. */
 export interface ErrorDetails {
   code?: string;
@@ -479,18 +478,121 @@ export class ApiError extends Error {
 
 const BASE_URL = "https://azure.local";
 const RETRYABLE = [429, 502, 503, 504];
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 50_000;
+const MAX_STRING_LENGTH = 1_000_000;
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const PATH_PARAM_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const REDACTED = "[REDACTED]";
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function safeHeader(value: string): string {
+function hasControlChars(value: string): boolean {
+  return /[\r\n\0]/.test(value);
+}
+
+/** Reject CRLF and NUL sequences that would split a header or a request line. */
+export function safeHeader(value: string): string {
   if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
+  if (value.includes("\0")) throw new Error("Invalid NUL byte in header value");
   return value;
 }
 
-function safeSegment(value: PathValue): string {
+/** Reject header names that are not RFC 7230 tokens (blocks header smuggling). */
+export function safeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) throw new Error(`Invalid header name: ${name}`);
+  return name;
+}
+
+/**
+ * Validate and percent-encode one path parameter.
+ *
+ * The raw value is inspected together with its repeatedly percent-decoded form,
+ * so `../`, `..%2f`, `%2e%2e%2f` and double-encoded variants are all refused
+ * before they can escape their path segment.
+ */
+export function safeSegment(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || /[/\\]/.test(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
+  if (hasControlChars(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
+  let probe = raw;
+  for (let round = 0; round < 3; round += 1) {
+    if (probe.includes("..") || /[/\\]/.test(probe)) throw new Error(`Unsafe path parameter: ${raw}`);
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(probe);
+    } catch {
+      break;
+    }
+    if (decoded === probe) break;
+    probe = decoded;
+  }
   return encodeURIComponent(raw);
+}
+
+/** Validate a query-string key (no control characters, no prototype keys). */
+export function safeQueryKey(key: string): string {
+  if (hasControlChars(key)) throw new Error(`Unsafe query parameter name: ${key}`);
+  if (FORBIDDEN_KEYS.has(key)) throw new Error(`Unsafe query parameter name: ${key}`);
+  return key;
+}
+
+/** Validate a query-string value. */
+export function safeQueryValue(value: string): string {
+  if (hasControlChars(value)) throw new Error("Unsafe query parameter value");
+  return value;
+}
+
+/**
+ * Walk a JSON-bound payload and refuse values that enable denial of service or
+ * prototype pollution: excessive nesting, oversized strings, cycles and
+ * `__proto__` / `constructor` / `prototype` keys.
+ */
+export function assertSafeJson(value: unknown): void {
+  const seen = new WeakSet<object>();
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) throw new Error("Unsafe JSON payload: too many values");
+    if (depth > MAX_JSON_DEPTH) throw new Error("Unsafe JSON payload: nesting too deep");
+    if (typeof node === "string") {
+      if (node.length > MAX_STRING_LENGTH) throw new Error("Unsafe JSON payload: string too long");
+      return;
+    }
+    if (node === null || typeof node === "number" || typeof node === "boolean" || node === undefined) return;
+    if (typeof node !== "object") throw new Error("Unsafe JSON payload: unsupported value");
+    if (seen.has(node)) throw new Error("Unsafe JSON payload: circular reference");
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (FORBIDDEN_KEYS.has(key)) throw new Error(`Unsafe JSON payload: forbidden key ${key}`);
+      walk(record[key], depth + 1);
+    }
+  };
+  walk(value, 0);
+}
+
+/** Remove every occurrence of a secret from a message before it is surfaced. */
+export function redactSecrets(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret.length < 3) continue;
+    out = out.split(secret).join(REDACTED);
+  }
+  return out;
+}
+
+function redactError(error: unknown, secret: string): unknown {
+  if (secret.length === 0 || !(error instanceof Error)) return error;
+  const message = redactSecrets(error.message, [secret]);
+  if (message === error.message) return error;
+  const replacement = new Error(message);
+  replacement.name = error.name;
+  return replacement;
 }
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
@@ -519,6 +621,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -531,17 +634,47 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /**
+   * Resolve the bearer token at most once for concurrent callers, so parallel
+   * requests cannot race an OAuth refresh and mint several tokens.
+   */
+  private async resolveToken(): Promise<string> {
+    const auth = this.auth;
+    if (auth === undefined) return "";
+    if (typeof auth === "string") return safeHeader(auth);
+    const inFlight = this.pendingToken;
+    if (inFlight !== null) return inFlight;
+    const pending: Promise<string> = (async (): Promise<string> => {
+      const value = await auth();
+      return safeHeader(value);
+    })();
+    this.pendingToken = pending;
+    const clear = (): void => {
+      if (this.pendingToken === pending) this.pendingToken = null;
+    };
+    pending.then(clear, clear);
+    return pending;
+  }
+
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(template: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Base URL must not contain credentials");
+    }
+    if (hasControlChars(template)) throw new Error("Unsafe path template");
     const params = pathParams as Record<string, PathValue | undefined>;
     const resolved = (template.startsWith("/") ? template : `/${template}`).replace(
       /\{([^}]+)\}/g,
       (_match, key: string) => {
-        const value = key === "subscriptionId" ? (params[key] ?? this.subscriptionId) : params[key];
+        if (!PATH_PARAM_NAME.test(key) || FORBIDDEN_KEYS.has(key)) {
+          throw new Error(`Unsafe path parameter name: ${key}`);
+        }
+        const own = Object.hasOwn(params, key) ? params[key] : undefined;
+        const value = key === "subscriptionId" ? (own ?? this.subscriptionId) : own;
         if (value === undefined || value === "") throw new Error(`Missing required path parameter: ${key}`);
         return safeSegment(value);
       }
@@ -549,10 +682,11 @@ export class OrchidClient {
     const url = new URL(base.origin + base.pathname.replace(/\/+$/, "") + resolved);
     if (url.origin !== base.origin) throw new Error("URL origin mismatch");
     for (const [key, value] of Object.entries(query)) {
+      const name = safeQueryKey(key);
       if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+        for (const item of value) url.searchParams.append(name, safeQueryValue(String(item)));
       } else if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(name, safeQueryValue(String(value)));
       }
     }
     return url;
@@ -777,8 +911,10 @@ export class OrchidClient {
     query: Record<string, QueryValue> = {}
   ): Promise<T> {
     const url = this.buildUrl(template, params, query);
+    if (body !== undefined) assertSafeJson(body);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const { signal } = options;
+    const secret = await this.resolveToken();
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -786,11 +922,12 @@ export class OrchidClient {
       signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headerMap)) headers.set(key, safeHeader(value));
+        for (const [key, value] of Object.entries(this.headerMap)) {
+          headers.set(safeHeaderName(key), safeHeader(value));
+        }
         headers.set("Accept", "application/json");
         if (payload !== undefined) headers.set("Content-Type", "application/json");
-        const token = typeof this.auth === "function" ? await this.auth() : this.auth;
-        if (token) headers.set("Authorization", safeHeader(`Bearer ${token}`));
+        if (secret) headers.set("Authorization", `Bearer ${secret}`);
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok, response.status);
         if (response.ok) return parsed as T;
@@ -801,7 +938,8 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) throw error;
+        const safe = redactError(error, secret);
+        if (safe instanceof ApiError || attempt >= this.maxRetries) throw safe;
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
