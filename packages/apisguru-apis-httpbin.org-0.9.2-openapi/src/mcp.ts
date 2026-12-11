@@ -2,15 +2,65 @@
  * Semantic MCP server for the httpbin.org HTTP testing service.
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
- * schema and an executable handler wired to {@link HttpbinClient}.
+ * schema and an executable handler wired to {@link HttpbinClient}. Schemas are
+ * bounded (length, item count, key count, nesting depth) so hostile inputs
+ * cannot trigger ReDoS or memory exhaustion, and every key is screened against
+ * prototype pollution.
  */
 import { z } from "zod";
-import { ApiError, HttpbinClient, type Query, type QueryValue, type ResponseKind } from "./client";
+import {
+  ApiError,
+  HttpbinClient,
+  assertSafeSegment,
+  isDangerousKey,
+  redact,
+  safeEntries,
+  type Query,
+  type QueryValue,
+  type ResponseKind,
+} from "./client";
+
+/** Longest accepted string in any MCP input. */
+const MAX_STRING = 4096;
+/** Maximum entries in any accepted array or record. */
+const MAX_ITEMS = 256;
+/** Maximum keys in any accepted record. */
+const MAX_KEYS = 128;
+/** Maximum JSON nesting depth accepted in tool payloads. */
+const MAX_DEPTH = 8;
+/** Maximum length of a path parameter. */
+const MAX_SEGMENT = 2048;
+
+/** A record key that cannot pollute an object prototype. */
+const safeKey = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((key) => !isDangerousKey(key), { message: "Prototype-polluting key rejected" });
+
+/** A bounded record whose keys are pollution-safe. */
+function safeRecord<T extends z.ZodTypeAny>(value: T): z.ZodType<Record<string, z.output<T>>> {
+  return z
+    .record(safeKey, value)
+    .refine((record) => Object.keys(record).length <= MAX_KEYS, {
+      message: `Too many keys (max ${MAX_KEYS})`,
+    }) as z.ZodType<Record<string, z.output<T>>>;
+}
+
+/** Bounded JSON value schema; depth is capped so recursive inputs terminate. */
+function jsonValueAt(depth: number): z.ZodType<unknown> {
+  const scalar = z.union([z.string().max(MAX_STRING), z.number(), z.boolean(), z.null()]);
+  if (depth <= 0) {
+    return scalar;
+  }
+  return z.union([scalar, z.array(jsonValueAt(depth - 1)).max(MAX_ITEMS), safeRecord(jsonValueAt(depth - 1))]);
+}
 
 /** JSON value accepted in request bodies and echoed responses. */
-const jsonValue: z.ZodType<unknown> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(jsonValue)])
-);
+const jsonValue: z.ZodType<unknown> = jsonValueAt(MAX_DEPTH);
+
+/** A bounded, non-empty path parameter. */
+const segment = () => z.string().min(1).max(MAX_SEGMENT);
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -58,7 +108,7 @@ function fill(template: string, params: Record<string, string | number>): string
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertSafeSegment(key, String(value)));
   });
 }
 
@@ -77,8 +127,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = redact(message).slice(0, 512);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -113,9 +164,18 @@ function makeTool<Shape extends z.ZodRawShape>(config: ToolConfig<Shape>): McpTo
       if (!validated.success) {
         return errorResult(validated.error);
       }
-      const rest: Record<string, unknown> = { ...validated.data };
-      const query: Query = { ...((rest.query as Query | undefined) ?? {}) };
-      const headers: Record<string, string> = { ...((rest.headers as Record<string, string> | undefined) ?? {}) };
+      const rest: Record<string, unknown> = {};
+      for (const [key, value] of safeEntries(validated.data as Record<string, unknown>)) {
+        rest[key] = value;
+      }
+      const query: Query = {};
+      for (const [key, value] of safeEntries(rest.query as Record<string, unknown> | undefined)) {
+        query[key] = value as QueryValue;
+      }
+      const headers: Record<string, string> = {};
+      for (const [key, value] of safeEntries(rest.headers as Record<string, unknown> | undefined)) {
+        headers[key] = String(value);
+      }
       const body = rest.body;
       delete rest.query;
       delete rest.headers;
@@ -142,7 +202,7 @@ function makeTool<Shape extends z.ZodRawShape>(config: ToolConfig<Shape>): McpTo
       let payload: unknown = body;
       if (config.form) {
         const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(rest)) {
+        for (const [key, value] of safeEntries(rest)) {
           if (value !== undefined && value !== null) {
             params.set(key, String(value));
           }
@@ -169,17 +229,19 @@ function makeTool<Shape extends z.ZodRawShape>(config: ToolConfig<Shape>): McpTo
 
 const anythingShape = {
   body: jsonValue.optional().describe("Arbitrary request payload echoed back by httpbin."),
-  headers: z.record(z.string()).optional().describe("Extra request headers."),
-  query: z.record(z.string()).optional().describe("Extra query-string parameters."),
+  headers: safeRecord(z.string().max(MAX_STRING)).optional().describe("Extra request headers."),
+  query: safeRecord(z.string().max(MAX_STRING)).optional().describe("Extra query-string parameters."),
 };
 
 const credentialsShape = {
-  user: z.string().min(1).describe("Username expected by the auth challenge."),
-  passwd: z.string().min(1).describe("Password expected by the auth challenge."),
+  user: segment().describe("Username expected by the auth challenge."),
+  passwd: segment().describe("Password expected by the auth challenge."),
 };
 
 const freeformShape = {
-  query: z.record(z.string()).optional().describe("Free-form query-string parameters (cookies/headers to set)."),
+  query: safeRecord(z.string().max(MAX_STRING))
+    .optional()
+    .describe("Free-form query-string parameters (cookies/headers to set)."),
 };
 
 const delayShape = {
@@ -190,6 +252,7 @@ const statusShape = {
   codes: z
     .string()
     .min(1)
+    .max(MAX_STRING)
     .describe("Status code(s) to return, e.g. '418', or a comma separated list to pick one at random."),
 };
 
@@ -198,7 +261,7 @@ const redirectShape = {
 };
 
 const redirectToShape = {
-  url: z.string().min(1).describe("Absolute or relative URL to redirect to."),
+  url: z.string().min(1).max(MAX_STRING).describe("Absolute or relative URL to redirect to."),
   status_code: z.number().int().optional().describe("Redirect status code, defaults to 302."),
 };
 
@@ -269,7 +332,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/anything/{anything}",
     operationId: "deleteAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_getAnythingParam",
@@ -277,7 +340,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/anything/{anything}",
     operationId: "getAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_patchAnythingParam",
@@ -285,7 +348,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PATCH",
     path: "/anything/{anything}",
     operationId: "patchAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_postAnythingParam",
@@ -293,7 +356,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/anything/{anything}",
     operationId: "postAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_putAnythingParam",
@@ -301,7 +364,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PUT",
     path: "/anything/{anything}",
     operationId: "putAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_traceAnythingParam",
@@ -309,7 +372,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "TRACE",
     path: "/anything/{anything}",
     operationId: "traceAnythingParam",
-    shape: { anything: z.string().min(1).describe("Arbitrary path segment echoed back."), ...anythingShape },
+    shape: { anything: segment().describe("Arbitrary path segment echoed back."), ...anythingShape },
   }),
   makeTool({
     name: "httpbin_base64",
@@ -318,7 +381,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/base64/{value}",
     operationId: "base64",
     shape: {
-      value: z.string().describe("Base64url-encoded value, e.g. 'SFRUUEJJTiBpcyBhd2Vzb21l'."),
+      value: segment().describe("Base64url-encoded value, e.g. 'SFRUUEJJTiBpcyBhd2Vzb21l'."),
     },
     as: "text",
   }),
@@ -337,7 +400,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/bearer",
     operationId: "bearer",
     shape: {
-      Authorization: z.string().min(1).optional().describe("Bearer token, e.g. 'Bearer my-token'."),
+      Authorization: z
+        .string()
+        .min(1)
+        .max(MAX_STRING)
+        .optional()
+        .describe("Bearer token, e.g. 'Bearer my-token'."),
     },
     headerKeys: ["Authorization"],
   }),
@@ -366,8 +434,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/cache",
     operationId: "cache",
     shape: {
-      "If-Modified-Since": z.string().optional().describe("Conditional date header."),
-      "If-None-Match": z.string().optional().describe("Conditional ETag header."),
+      "If-Modified-Since": z.string().max(MAX_STRING).optional().describe("Conditional date header."),
+      "If-None-Match": z.string().max(MAX_STRING).optional().describe("Conditional ETag header."),
     },
     headerKeys: ["If-Modified-Since", "If-None-Match"],
   }),
@@ -412,8 +480,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/cookies/set/{name}/{value}",
     operationId: "setNamedCookie",
     shape: {
-      name: z.string().min(1).describe("Cookie name."),
-      value: z.string().min(1).describe("Cookie value."),
+      name: segment().describe("Cookie name."),
+      value: segment().describe("Cookie value."),
     },
     redirect: "manual",
   }),
@@ -524,7 +592,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       qop: z.enum(["auth", "auth-int"]).describe("Quality of protection: 'auth' or 'auth-int'."),
       ...credentialsShape,
       algorithm: z.enum(["MD5", "SHA-256", "SHA-512"]).describe("Digest algorithm."),
-      stale_after: z.string().min(1).describe("Stale-after window, e.g. 'never' or a number of seconds."),
+      stale_after: segment().describe("Stale-after window, e.g. 'never' or a number of seconds."),
     },
   }),
   makeTool({
@@ -558,9 +626,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/etag/{etag}",
     operationId: "etag",
     shape: {
-      etag: z.string().min(1).describe("ETag the resource is assumed to have."),
-      "If-None-Match": z.string().optional().describe("Conditional ETag header."),
-      "If-Match": z.string().optional().describe("Conditional ETag header."),
+      etag: segment().describe("ETag the resource is assumed to have."),
+      "If-None-Match": z.string().max(MAX_STRING).optional().describe("Conditional ETag header."),
+      "If-Match": z.string().max(MAX_STRING).optional().describe("Conditional ETag header."),
     },
     headerKeys: ["If-None-Match", "If-Match"],
   }),
@@ -570,7 +638,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/get",
     operationId: "getRequest",
-    shape: { query: z.record(z.string()).optional().describe("Query-string parameters echoed back.") },
+    shape: {
+      query: safeRecord(z.string().max(MAX_STRING)).optional().describe("Query-string parameters echoed back."),
+    },
   }),
   makeTool({
     name: "httpbin_gzip",
@@ -587,7 +657,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/headers",
     operationId: "headers",
-    shape: { headers: z.record(z.string()).optional().describe("Extra headers echoed back.") },
+    shape: {
+      headers: safeRecord(z.string().max(MAX_STRING)).optional().describe("Extra headers echoed back."),
+    },
   }),
   makeTool({
     name: "httpbin_hiddenBasicAuth",
@@ -884,7 +956,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/user-agent",
     operationId: "userAgent",
-    shape: { headers: z.record(z.string()).optional().describe("Extra headers, e.g. a custom User-Agent.") },
+    shape: {
+      headers: safeRecord(z.string().max(MAX_STRING))
+        .optional()
+        .describe("Extra headers, e.g. a custom User-Agent."),
+    },
   }),
   makeTool({
     name: "httpbin_uuid",
@@ -929,7 +1005,7 @@ export function createMcpServer(client: HttpbinClient = new HttpbinClient()): Mc
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

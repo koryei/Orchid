@@ -3,6 +3,8 @@
  * (`apisguru-apis-httpbin.org-0.9.2-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every request path is hardened against SSRF, path traversal, prototype
+ * pollution, header injection and credential leakage.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -57,6 +59,10 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Maximum accepted JSON payload size in bytes (default 1 MiB). */
+  maxBodyBytes?: number;
+  /** Maximum accepted JSON nesting depth (default 64). */
+  maxDepth?: number;
 }
 
 /** Body of the `POST`/`PUT` `/redirect-to` operations. */
@@ -80,6 +86,9 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://httpbin.org";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const SECRET_ASSIGNMENT =
+  /((?:^|[?&\s"'[,{])(?:token|api_key|apikey|password|passwd|secret|authorization|access_token|refresh_token)["']?\s*[:=]\s*["']?)[^&\s"',}]+/gi;
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -167,21 +176,99 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/xml", operationId: "xml" },
 ];
 
+/** True when a decoded path contains a `.` or `..` segment. */
+function hasTraversal(value: string): boolean {
+  return value.split(/[\\/]/).some((segment) => segment === "." || segment === "..");
+}
+
+/** Fully decode (up to 3 layers) and reject any traversal segment. */
+function assertNoTraversal(value: string, message = "Path traversal blocked"): void {
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    if (hasTraversal(current)) {
+      throw new Error(message);
+    }
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return;
+    }
+    if (next === current) {
+      return;
+    }
+    current = next;
+  }
+  if (hasTraversal(current)) {
+    throw new Error(message);
+  }
+}
+
+/** Validate one path parameter before it is encoded into the URL. */
+export function assertSafeSegment(name: string, raw: string): string {
+  const value = String(raw);
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value)) {
+    throw new Error(`Unsafe path parameter: ${name}`);
+  }
+  assertNoTraversal(value, `Path traversal blocked: ${name}`);
+  return value;
+}
+
 function fill(template: string, params: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_match: string, key: string): string => {
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertSafeSegment(key, String(value)));
   });
 }
 
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Reject CRLF / control characters in header names and values. */
+export function assertSafeHeader(name: string, value: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header value for ${name}`);
   }
   return value;
+}
+
+/** True when a key could pollute an object prototype. */
+export function isDangerousKey(key: string): boolean {
+  return DANGEROUS_KEYS.has(key);
+}
+
+/** Object.entries that skips prototype-polluting keys. */
+export function safeEntries(record: Record<string, unknown> | undefined): [string, unknown][] {
+  const source = record ?? {};
+  const out: [string, unknown][] = [];
+  for (const key of Object.keys(source)) {
+    if (isDangerousKey(key)) continue;
+    out.push([key, source[key]]);
+  }
+  return out;
+}
+
+/** Redact credentials from an arbitrary value so they never reach logs or errors. */
+export function redact(value: unknown): string {
+  let text: string;
+  if (typeof value === "string") {
+    text = value;
+  } else {
+    try {
+      text = JSON.stringify(value) ?? String(value);
+    } catch {
+      text = String(value);
+    }
+  }
+  return text
+    .replace(/(Basic|Bearer|Digest|Token)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]")
+    .replace(SECRET_ASSIGNMENT, "$1[REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -190,13 +277,48 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-async function decode(response: Response, as: ResponseKind): Promise<unknown> {
+function assertBoundedJson(text: string, maxBytes: number, maxDepth: number): unknown {
+  if (text.length > maxBytes) {
+    throw new Error(`Response payload exceeds ${maxBytes} bytes`);
+  }
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (const char of text) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+      if (depth > maxDepth) {
+        throw new Error(`Response payload nesting exceeds ${maxDepth}`);
+      }
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  return JSON.parse(text);
+}
+
+async function decode(response: Response, as: ResponseKind, maxBytes: number, maxDepth: number): Promise<unknown> {
   if (as === "blob") return response.blob();
   if (as === "arrayBuffer") return response.arrayBuffer();
   if (as === "text") return response.text();
-  if (as === "json") return response.json();
+  if (as === "json") return assertBoundedJson(await response.text(), maxBytes, maxDepth);
   const contentType = response.headers.get("content-type") ?? "";
-  return contentType.includes("json") ? response.json() : response.text();
+  if (contentType.includes("json")) {
+    return assertBoundedJson(await response.text(), maxBytes, maxDepth);
+  }
+  return response.text();
 }
 
 function formBody(body: RedirectToBody): string {
@@ -207,35 +329,107 @@ function formBody(body: RedirectToBody): string {
   return params.toString();
 }
 
+/**
+ * Single-flight OAuth-style token refresher: concurrent callers share exactly
+ * one in-flight refresh, and a failed refresh never leaks the token.
+ */
+export class TokenRefresher {
+  private token: string | null = null;
+  private pending: Promise<string> | null = null;
+  private started = 0;
+  private readonly refresh: () => Promise<string>;
+
+  constructor(refresh: () => Promise<string>) {
+    this.refresh = refresh;
+  }
+
+  /** Current token, if one has been obtained. */
+  peek(): string | null {
+    return this.token;
+  }
+
+  /** Number of refresh operations started so far. */
+  get refreshes(): number {
+    return this.started;
+  }
+
+  /** Get a token, joining any in-flight refresh instead of starting another. */
+  async get(): Promise<string> {
+    if (this.token !== null) return this.token;
+    if (this.pending !== null) return this.pending;
+    this.started += 1;
+    const pending = this.refresh()
+      .then((token) => {
+        if (typeof token !== "string" || !/^[A-Za-z0-9._~+/=-]+$/.test(token) || token.length === 0) {
+          throw new Error("Invalid token format received from refresh endpoint");
+        }
+        this.token = token;
+        this.pending = null;
+        return token;
+      })
+      .catch((error: unknown) => {
+        this.pending = null;
+        throw new Error(`Token refresh failed: ${redact(error instanceof Error ? error.message : error)}`);
+      });
+    this.pending = pending;
+    return pending;
+  }
+
+  /** Drop the cached token, forcing the next caller to refresh. */
+  invalidate(): void {
+    this.token = null;
+  }
+}
+
 /** Typed client for the httpbin.org HTTP testing service. */
 export class HttpbinClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly defaultHeaders: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly maxBodyBytes: number;
+  private readonly maxDepth: number;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    let origin = "";
+    try {
+      const parsed = new URL(this.baseUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        origin = parsed.origin;
+      }
+    } catch {
+      origin = "";
+    }
+    this.origin = origin;
     this.defaultHeaders = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.maxBodyBytes = options.maxBodyBytes ?? 1_048_576;
+    this.maxDepth = options.maxDepth ?? 64;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Build a same-origin URL for a known endpoint path, blocking SSRF escapes. */
   buildUrl(path: string, query?: Query): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertNoTraversal(path);
+    const base = this.baseUrl.replace(/\/+$/, "");
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL blocked");
+    }
+    if (this.origin === "" || url.origin !== this.origin || url.host !== new URL(base).host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    assertNoTraversal(url.pathname);
+    for (const [key, value] of safeEntries(query as Record<string, unknown> | undefined)) {
       if (value !== undefined && value !== null) {
         url.searchParams.append(key, String(value));
       }
@@ -247,11 +441,11 @@ export class HttpbinClient {
   async request<T = Json>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, options.query);
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.defaultHeaders)) {
-      headers.set(key, headerValue(value));
+    for (const [key, value] of safeEntries(this.defaultHeaders as Record<string, unknown>)) {
+      headers.set(key, assertSafeHeader(key, String(value)));
     }
-    for (const [key, value] of Object.entries(options.headers ?? {})) {
-      headers.set(key, headerValue(value));
+    for (const [key, value] of safeEntries(options.headers as Record<string, unknown> | undefined)) {
+      headers.set(key, assertSafeHeader(key, String(value)));
     }
     let payload: string | undefined;
     if (options.body !== undefined) {
@@ -288,12 +482,19 @@ export class HttpbinClient {
         const observedRedirect =
           options.redirect === "manual" && response.status >= 300 && response.status < 400;
         if (!response.ok && !observedRedirect) {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, await response.text());
+          throw new ApiError(
+            `HTTP ${response.status} for ${method} ${path}`,
+            response.status,
+            redact(await response.text())
+          );
         }
-        return (await decode(response, options.as ?? "auto")) as T;
+        return (await decode(response, options.as ?? "auto", this.maxBodyBytes, this.maxDepth)) as T;
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        if (attempt >= this.maxRetries) {
+          throw new Error(redact(error instanceof Error ? error.message : error));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
