@@ -66,6 +66,9 @@ export const SERVICE_TARGET_PREFIX = "Route53Domains_v20140515";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
+/** Longest backoff a single retry may wait, in milliseconds. */
+const MAX_BACKOFF_MS = 2000;
+
 /** A domain name, at most 255 characters. */
 export type DomainName = string;
 /** Identifier returned by Route 53 for a long-running operation. */
@@ -633,18 +636,61 @@ function errorCode(body: unknown): string | undefined {
   return undefined;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Sleeps for `ms`, rejecting immediately when `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("The operation was aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("The operation was aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/**
+ * Converts a `Retry-After` header to milliseconds.
+ *
+ * Accepts both documented forms: delay-seconds (`"1"`) and an HTTP-date
+ * (`"Wed, 21 Oct 2015 07:28:00 GMT"`). Anything unparsable or negative yields
+ * `null`, and everything is clamped to {@link MAX_BACKOFF_MS} so a hostile
+ * header cannot stall a caller.
+ */
+export function parseRetryAfter(raw: string | null, nowMs: number = Date.now()): number | null {
+  if (raw === null) {
+    return null;
   }
-  return baseDelayMs * (attempt + 1);
+  const text = raw.trim();
+  if (text.length === 0) {
+    return null;
+  }
+  const seconds = Number(text);
+  if (Number.isFinite(seconds)) {
+    if (seconds < 0) {
+      return null;
+    }
+    return Math.min(seconds * 1000, MAX_BACKOFF_MS);
+  }
+  const at = Date.parse(text);
+  if (Number.isNaN(at)) {
+    return null;
+  }
+  return Math.min(Math.max(at - nowMs, 0), MAX_BACKOFF_MS);
+}
+
+function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const hinted = parseRetryAfter(retryAfter);
+  if (hinted !== null) {
+    return hinted;
+  }
+  return Math.min(baseDelayMs * (attempt + 1), MAX_BACKOFF_MS);
 }
 
 /**
@@ -707,7 +753,7 @@ export class Route53DomainsClient {
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetries = Math.max(0, Math.trunc(config.maxRetries ?? 2));
     this.signal = config.signal;
   }
 
@@ -765,7 +811,7 @@ export class Route53DomainsClient {
           RETRYABLE_STATUS.has(response.status) &&
           attempt < this.maxRetries
         ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")), controller.signal);
           continue;
         }
         const details = safeErrorDetails(
@@ -786,7 +832,7 @@ export class Route53DomainsClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, 50, null), external);
           continue;
         }
         throw error;
