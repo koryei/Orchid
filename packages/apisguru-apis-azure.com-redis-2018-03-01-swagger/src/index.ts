@@ -49,13 +49,19 @@ export {
   type UpgradeNotification,
 } from "./client";
 
+export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools } from "./mcp";
+
+export type { McpServer, McpTextContent, McpTool, McpToolResult } from "./mcp.types";
+
 export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
+  assertBaseUrl,
+  assertPathValue,
+  boundedInput,
+  cleanPayload,
+  headerName,
+  headerValue,
+  redact,
+  sanitizeError,
+  scrub,
+  unsafeKey,
+} from "./security";

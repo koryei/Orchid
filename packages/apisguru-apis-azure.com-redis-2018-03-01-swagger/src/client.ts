@@ -5,7 +5,19 @@
  * `AbortController`. Every operation is described exactly once, in the compact
  * `ROUTES` table below, from which both the public endpoint manifest and the
  * typed client methods are derived.
+ *
+ * All untrusted input (base URL, path parameters, headers, request bodies and
+ * server responses) is validated by the helpers in `./security`.
  */
+import {
+  assertBaseUrl,
+  assertPathValue,
+  cleanPayload,
+  headerName,
+  headerValue,
+  sanitizeError,
+  unsafeKey,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -364,13 +376,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => {
 
 const RETRYABLE = [429, 502, 503, 504];
 
-function header(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -393,6 +398,12 @@ function decode(text: string, ok: boolean, status: number): unknown {
 
 /**
  * Typed client for the Azure Redis Cache management API.
+ *
+ * All request material is validated before it reaches the network: the base
+ * URL must be http(s) without embedded credentials, path parameters may not
+ * escape their segment, header names/values are grammar-checked (no CRLF), and
+ * request bodies are scrubbed of prototype-poisoning keys. Secrets are stripped
+ * from every error message and error body.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token, subscriptionId });
@@ -425,18 +436,14 @@ export class OrchidClient {
   buildUrl(template: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const params = pathParams as Record<string, PathValue>;
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    assertBaseUrl(base);
     const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = key === "subscriptionId" && params[key] === undefined ? this.subscriptionId : params[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       const raw = String(value);
-      if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-        throw new Error(`Unsafe path parameter: ${raw}`);
-      }
+      assertPathValue(key, raw);
       return encodeURIComponent(raw);
     });
     const root = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
@@ -445,6 +452,9 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (unsafeKey(key)) {
+        throw new Error("Unsafe query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -609,24 +619,26 @@ export class OrchidClient {
   }
 
   private async send<T>(method: string, url: URL, body: unknown, o: RequestOptions = {}, label: string): Promise<T> {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(cleanPayload(body));
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.to);
       const forward = (): void => controller.abort();
       o.signal?.addEventListener("abort", forward, { once: true });
+      let token: string | undefined;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.h)) {
-          headers.set(key, header(value));
+          headers.set(headerName(key), headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = typeof this.t === "function" ? await this.t() : this.t;
-        if (token) {
-          headers.set("Authorization", header(`Bearer ${token}`));
+        const resolved = typeof this.t === "function" ? await this.t() : this.t;
+        token = resolved;
+        if (resolved) {
+          headers.set("Authorization", headerValue(`Bearer ${resolved}`));
         }
         const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
         const data = decode(await response.text(), response.ok, response.status);
@@ -640,8 +652,9 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${label}`, response.status, data);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.r) {
-          throw error;
+        const safe = sanitizeError(error, token);
+        if (safe instanceof ApiError || attempt >= this.r) {
+          throw safe;
         }
         await wait(this.d * (attempt + 1));
       } finally {

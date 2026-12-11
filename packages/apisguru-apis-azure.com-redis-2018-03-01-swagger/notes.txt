@@ -1,0 +1,2 @@
+packages/apisguru-apis-azure.com-redis-2018-03-01-swagger/src/mcp.head.ts
+packages/apisguru-apis-azure.com-redis-2018-03-01-swagger/src/mcp.types.ts
