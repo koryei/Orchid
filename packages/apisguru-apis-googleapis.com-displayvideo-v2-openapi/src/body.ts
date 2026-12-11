@@ -1,4 +1,5 @@
 import type { BodyValue } from "./client";
+import { stringifySafely } from "./security";
 
 /** Encoded request payload plus the content type it should be sent with. */
 export interface EncodedBody {
@@ -9,6 +10,7 @@ export interface EncodedBody {
 /**
  * Encode a request body into a Web-Standard `BodyInit`.
  * Binary views are copied and wrapped in a `Blob` so `fetch` streams them unchanged.
+ * JSON payloads are neutralised (prototype-pollution keys removed, depth bounded).
  */
 export function encodeBody(body: BodyValue): EncodedBody {
   if (typeof FormData !== "undefined" && body instanceof FormData) {
@@ -27,5 +29,5 @@ export function encodeBody(body: BodyValue): EncodedBody {
       contentType: "application/octet-stream",
     };
   }
-  return { payload: JSON.stringify(body), contentType: "application/json" };
+  return { payload: stringifySafely(body), contentType: "application/json" };
 }

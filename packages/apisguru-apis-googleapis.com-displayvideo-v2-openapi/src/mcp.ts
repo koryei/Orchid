@@ -10,6 +10,7 @@ import {
   type PathValue,
   type QueryValue,
 } from "./client";
+import { MAX_DEPTH, isPlainObject, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,13 +47,29 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-displayvideo-v2-openapi";
 const SERVER_VERSION = "v2";
 
+/** Maximum length of a single query value accepted by the MCP schemas. */
+const MAX_QUERY_VALUE_LENGTH = 2048;
+/** Maximum number of query entries accepted by the MCP schemas. */
+const MAX_QUERY_KEYS = 100;
+/** Maximum number of values in one repeated query parameter. */
+const MAX_QUERY_LIST = 100;
+
 /** Query parameter values supported by Google APIs: scalars or repeated lists. */
 const queryValueSchema = z.union([
-  z.string().max(2048),
+  z.string().max(MAX_QUERY_VALUE_LENGTH),
   z.number(),
   z.boolean(),
-  z.array(z.union([z.string().max(2048), z.number()])).max(500),
+  z.array(z.union([z.string().max(MAX_QUERY_VALUE_LENGTH), z.number()])).max(MAX_QUERY_LIST),
 ]);
+
+const querySchema = z
+  .record(queryValueSchema)
+  .refine((value) => Object.keys(value).length <= MAX_QUERY_KEYS, {
+    message: `At most ${MAX_QUERY_KEYS} query parameters are allowed`,
+  })
+  .refine((value) => !Object.hasOwn(value, "__proto__"), {
+    message: "Illegal query parameter name",
+  });
 
 /** Real JSON payloads accepted as request bodies. */
 const bodySchema = z.union([
@@ -85,7 +102,8 @@ function textResult(data: Json): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -93,7 +111,25 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-function buildInputSchema(spec: EndpointSpec): z.ZodObject<z.ZodRawShape> {
+/** Maximum nesting depth of a parsed input, measured iteratively (no recursion). */
+function depthOf(value: unknown): number {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  let max = 1;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) break;
+    max = Math.max(max, current.depth);
+    const node = current.node;
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push({ node: item, depth: current.depth + 1 });
+    } else if (isPlainObject(node)) {
+      for (const key of Object.keys(node)) stack.push({ node: node[key], depth: current.depth + 1 });
+    }
+  }
+  return max;
+}
+
+function buildInputSchema(spec: EndpointSpec): z.ZodType<Record<string, unknown>> {
   const shape: z.ZodRawShape = {};
   for (const name of pathParamNames(spec.path)) {
     shape[name] = z
@@ -102,8 +138,7 @@ function buildInputSchema(spec: EndpointSpec): z.ZodObject<z.ZodRawShape> {
       .max(1024)
       .describe(`Path parameter \`${name}\` of ${spec.path}`);
   }
-  shape.query = z
-    .record(queryValueSchema)
+  shape.query = querySchema
     .optional()
     .describe(
       "Query parameters such as filter, orderBy, pageSize, pageToken, updateMask, partnerId or advertiserId"
@@ -111,7 +146,12 @@ function buildInputSchema(spec: EndpointSpec): z.ZodObject<z.ZodRawShape> {
   if (spec.method !== "GET" && spec.method !== "DELETE") {
     shape.body = bodySchema.optional().describe("JSON request body of the operation");
   }
-  return z.object(shape).strict();
+  return z
+    .object(shape)
+    .strict()
+    .refine((input) => depthOf(input) <= MAX_DEPTH, {
+      message: `Input nesting deeper than ${MAX_DEPTH} levels is rejected`,
+    });
 }
 
 interface ParsedInput {
@@ -120,13 +160,9 @@ interface ParsedInput {
   readonly body: BodyValue | undefined;
 }
 
-function readInput(input: unknown): ParsedInput {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new Error("Tool input must be an object");
-  }
-  const record = input as Record<string, unknown>;
+function readInput(input: Record<string, unknown>): ParsedInput {
   const pathParams: Record<string, PathValue> = {};
-  for (const [key, value] of Object.entries(record)) {
+  for (const [key, value] of Object.entries(input)) {
     if (key === "query" || key === "body") {
       continue;
     }
@@ -134,8 +170,16 @@ function readInput(input: unknown): ParsedInput {
       pathParams[key] = value;
     }
   }
-  const query = record.query as Record<string, QueryValue> | undefined;
-  const body = record.body as BodyValue | undefined;
+  const rawQuery = input.query;
+  const query: Record<string, QueryValue> | undefined = isPlainObject(rawQuery)
+    ? (Object.fromEntries(
+        Object.entries(rawQuery).filter(
+          ([key]) => key !== "__proto__" && key !== "constructor" && key !== "prototype"
+        )
+      ) as Record<string, QueryValue>)
+    : undefined;
+  const rawBody = input.body;
+  const body = rawBody === undefined || rawBody === null ? undefined : (rawBody as BodyValue);
   return { pathParams, query, body };
 }
 
@@ -151,7 +195,7 @@ export function createMcpTools(client: DisplayVideoClient): readonly McpTool[] {
       operationId: spec.operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
-        let parsed: z.infer<typeof inputSchema>;
+        let parsed: Record<string, unknown>;
         try {
           parsed = inputSchema.parse(input);
         } catch (error) {
@@ -176,6 +220,7 @@ export function createMcpTools(client: DisplayVideoClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: DisplayVideoClient): McpServer {
   const tools = createMcpTools(client);
+  const index = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -187,7 +232,7 @@ export function createMcpServer(client: DisplayVideoClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = index.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
