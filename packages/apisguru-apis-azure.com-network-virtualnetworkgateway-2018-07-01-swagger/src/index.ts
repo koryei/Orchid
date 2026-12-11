@@ -46,3 +46,31 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  DEFAULT_BASE_URL,
+  HardenedClient,
+  assertSafePath,
+  createTokenSource,
+  guardTool,
+  guardTools,
+  hardenBody,
+  hardenFetch,
+  hardenHeaders,
+  type TokenSource,
+} from "./hardened";
+
+export {
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_STRING,
+  MAX_TOTAL_CHARS,
+  assertHeaderName,
+  assertNoControlChars,
+  assertNoTraversal,
+  assertSameOrigin,
+  checkBoundedInput,
+  isUnsafeKey,
+  redact,
+  sanitizeJson,
+} from "./security";

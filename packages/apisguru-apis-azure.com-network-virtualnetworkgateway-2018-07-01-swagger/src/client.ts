@@ -390,6 +390,9 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL are not allowed");
+    }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -427,6 +430,24 @@ export class OrchidClient {
     return `${this.scope(params)}/virtualNetworkGateways/${name}`;
   }
 
+  /**
+   * Single transport seam for every request: subclasses may narrow it (for
+   * example to refuse hostile paths) without duplicating the retry loop.
+   */
+  protected send(
+    method: string,
+    url: URL,
+    headers: Headers,
+    body: string | undefined,
+    signal: AbortSignal
+  ): Promise<Response> {
+    const init: RequestInit = { method, headers, signal };
+    if (body !== undefined) {
+      init.body = body;
+    }
+    return this.fetchFn(url, init);
+  }
+
   private async request<T>(
     method: HttpMethod,
     path: string,
@@ -452,13 +473,13 @@ export class OrchidClient {
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          payload = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.send(method, url, headers, payload, controller.signal);
         const parsed = parseBody(await response.text());
 
         if (response.ok) {
