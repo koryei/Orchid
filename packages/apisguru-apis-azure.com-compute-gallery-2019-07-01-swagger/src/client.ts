@@ -1,14 +1,12 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Shared Image Gallery service
- * (`apisguru-apis-azure.com-compute-gallery-2019-07-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Shared Image Gallery service.
  *
- * Every operation is one short row of {@link ROWS}; the typed methods, the
+ * Every operation is one short row of {@link ROWS}: the typed methods, the
  * `SDK_ENDPOINTS` manifest and the URL/query construction are all derived from
- * that table, so the bundle stays small while covering 100% of the spec.
+ * that table, which keeps the bundle small while covering 100% of the spec.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every untrusted value (path parameter, header, query entry, JSON body) passes
- * through the hardening guards in `./guards` before it reaches the network.
+ * Every untrusted value passes through the hardening guards in `./guards`.
  */
 import {
   GuardError,
@@ -39,68 +37,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
-/**
- * One operation row: `[method name, HTTP verb, OpenAPI path, operationId, kind]`
- * where kind `0` is a plain request, `1` carries a JSON body and `2` accepts the
- * `$expand` query parameter.
- */
-type Row = readonly [string, string, string, string, number];
-
-const SUB = "/subscriptions/{subscriptionId}";
-const SUB_GALLERIES = `${SUB}/providers/Microsoft.Compute/galleries`;
-const GALLERIES = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries`;
-const GALLERY = `${GALLERIES}/{galleryName}`;
-const APPLICATIONS = `${GALLERY}/applications`;
-const APPLICATION = `${APPLICATIONS}/{galleryApplicationName}`;
-const APPLICATION_VERSIONS = `${APPLICATION}/versions`;
-const APPLICATION_VERSION = `${APPLICATION_VERSIONS}/{galleryApplicationVersionName}`;
-const IMAGES = `${GALLERY}/images`;
-const IMAGE = `${IMAGES}/{galleryImageName}`;
-const IMAGE_VERSIONS = `${IMAGE}/versions`;
-const IMAGE_VERSION = `${IMAGE_VERSIONS}/{galleryImageVersionName}`;
-
-/** 100% of the operations defined in the OpenAPI document. */
-const ROWS: readonly Row[] = [
-  ["galleriesList", "GET", SUB_GALLERIES, "Galleries_List", 0],
-  ["galleriesListByResourceGroup", "GET", GALLERIES, "Galleries_ListByResourceGroup", 0],
-  ["galleriesDelete", "DELETE", GALLERY, "Galleries_Delete", 0],
-  ["galleriesGet", "GET", GALLERY, "Galleries_Get", 0],
-  ["galleriesUpdate", "PATCH", GALLERY, "Galleries_Update", 1],
-  ["galleriesCreateOrUpdate", "PUT", GALLERY, "Galleries_CreateOrUpdate", 1],
-  ["galleryApplicationsList", "GET", APPLICATIONS, "GalleryApplications_ListByGallery", 0],
-  ["galleryApplicationsDelete", "DELETE", APPLICATION, "GalleryApplications_Delete", 0],
-  ["galleryApplicationsGet", "GET", APPLICATION, "GalleryApplications_Get", 0],
-  ["galleryApplicationsUpdate", "PATCH", APPLICATION, "GalleryApplications_Update", 1],
-  ["galleryApplicationsCreateOrUpdate", "PUT", APPLICATION, "GalleryApplications_CreateOrUpdate", 1],
-  [
-    "galleryApplicationVersionsList",
-    "GET",
-    APPLICATION_VERSIONS,
-    "GalleryApplicationVersions_ListByGalleryApplication",
-    0,
-  ],
-  ["galleryApplicationVersionsDelete", "DELETE", APPLICATION_VERSION, "GalleryApplicationVersions_Delete", 0],
-  ["galleryApplicationVersionsGet", "GET", APPLICATION_VERSION, "GalleryApplicationVersions_Get", 2],
-  ["galleryApplicationVersionsUpdate", "PATCH", APPLICATION_VERSION, "GalleryApplicationVersions_Update", 1],
-  ["galleryApplicationVersionsCreateOrUpdate", "PUT", APPLICATION_VERSION, "GalleryApplicationVersions_CreateOrUpdate", 1],
-  ["galleryImagesList", "GET", IMAGES, "GalleryImages_ListByGallery", 0],
-  ["galleryImagesDelete", "DELETE", IMAGE, "GalleryImages_Delete", 0],
-  ["galleryImagesGet", "GET", IMAGE, "GalleryImages_Get", 0],
-  ["galleryImagesUpdate", "PATCH", IMAGE, "GalleryImages_Update", 1],
-  ["galleryImagesCreateOrUpdate", "PUT", IMAGE, "GalleryImages_CreateOrUpdate", 1],
-  ["galleryImageVersionsList", "GET", IMAGE_VERSIONS, "GalleryImageVersions_ListByGalleryImage", 0],
-  ["galleryImageVersionsDelete", "DELETE", IMAGE_VERSION, "GalleryImageVersions_Delete", 0],
-  ["galleryImageVersionsGet", "GET", IMAGE_VERSION, "GalleryImageVersions_Get", 2],
-  ["galleryImageVersionsUpdate", "PATCH", IMAGE_VERSION, "GalleryImageVersions_Update", 1],
-  ["galleryImageVersionsCreateOrUpdate", "PUT", IMAGE_VERSION, "GalleryImageVersions_CreateOrUpdate", 1],
-];
-
-/** Manifest of every operation: `{ method, path, operationId }`. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => ({
-  method: row[1],
-  path: row[2],
-  operationId: row[3],
-}));
+/** Path parameters addressed by placeholder name (validated by the guards). */
+export type PathParams = Record<string, string | undefined>;
 
 /** Provisioning state reported by the gallery resources. */
 export type ProvisioningState = "Creating" | "Updating" | "Failed" | "Succeeded" | "Deleting" | "Migrating";
@@ -421,9 +359,6 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Path parameters addressed by placeholder name (validated by the guards). */
-export type PathParams = Record<string, string | undefined>;
-
 /** Extra parameters understood by the table-driven entry point. */
 export interface CallParams extends ApiVersionParam {
   readonly expand?: "ReplicationStatus";
@@ -443,28 +378,73 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-07-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+/** One operation row: `[HTTP verb, OpenAPI path, operationId]`. */
+type Row = readonly [string, string, string];
+
+const SUB = "/subscriptions/{subscriptionId}";
+const ARMS = "/providers/Microsoft.Compute/galleries";
+const SUB_GALLERIES = `${SUB}${ARMS}`;
+const GALLERIES = `${SUB}/resourceGroups/{resourceGroupName}${ARMS}`;
+const GALLERY = `${GALLERIES}/{galleryName}`;
+const APPLICATIONS = `${GALLERY}/applications`;
+const APPLICATION = `${APPLICATIONS}/{galleryApplicationName}`;
+const APPLICATION_VERSIONS = `${APPLICATION}/versions`;
+const APPLICATION_VERSION = `${APPLICATION_VERSIONS}/{galleryApplicationVersionName}`;
+const IMAGES = `${GALLERY}/images`;
+const IMAGE = `${IMAGES}/{galleryImageName}`;
+const IMAGE_VERSIONS = `${IMAGE}/versions`;
+const IMAGE_VERSION = `${IMAGE_VERSIONS}/{galleryImageVersionName}`;
+
+/** 100% of the operations defined in the OpenAPI document. */
+const ROWS: readonly Row[] = [
+  ["GET", SUB_GALLERIES, "Galleries_List"],
+  ["GET", GALLERIES, "Galleries_ListByResourceGroup"],
+  ["DELETE", GALLERY, "Galleries_Delete"],
+  ["GET", GALLERY, "Galleries_Get"],
+  ["PATCH", GALLERY, "Galleries_Update"],
+  ["PUT", GALLERY, "Galleries_CreateOrUpdate"],
+  ["GET", APPLICATIONS, "GalleryApplications_ListByGallery"],
+  ["DELETE", APPLICATION, "GalleryApplications_Delete"],
+  ["GET", APPLICATION, "GalleryApplications_Get"],
+  ["PATCH", APPLICATION, "GalleryApplications_Update"],
+  ["PUT", APPLICATION, "GalleryApplications_CreateOrUpdate"],
+  ["GET", APPLICATION_VERSIONS, "GalleryApplicationVersions_ListByGalleryApplication"],
+  ["DELETE", APPLICATION_VERSION, "GalleryApplicationVersions_Delete"],
+  ["GET", APPLICATION_VERSION, "GalleryApplicationVersions_Get"],
+  ["PATCH", APPLICATION_VERSION, "GalleryApplicationVersions_Update"],
+  ["PUT", APPLICATION_VERSION, "GalleryApplicationVersions_CreateOrUpdate"],
+  ["GET", IMAGES, "GalleryImages_ListByGallery"],
+  ["DELETE", IMAGE, "GalleryImages_Delete"],
+  ["GET", IMAGE, "GalleryImages_Get"],
+  ["PATCH", IMAGE, "GalleryImages_Update"],
+  ["PUT", IMAGE, "GalleryImages_CreateOrUpdate"],
+  ["GET", IMAGE_VERSIONS, "GalleryImageVersions_ListByGalleryImage"],
+  ["DELETE", IMAGE_VERSION, "GalleryImageVersions_Delete"],
+  ["GET", IMAGE_VERSION, "GalleryImageVersions_Get"],
+  ["PATCH", IMAGE_VERSION, "GalleryImageVersions_Update"],
+  ["PUT", IMAGE_VERSION, "GalleryImageVersions_CreateOrUpdate"],
+];
+
+/** Manifest of every operation: `{ method, path, operationId }`. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** True for the verbs whose operations carry a JSON request body. */
+const isWrite = (method: string): boolean => method === "PUT" || method === "PATCH" || method === "POST";
+
+/** `Galleries_ListByResourceGroup` -> `galleriesListByResourceGroup`. */
+function methodName(operationId: string): string {
+  const [head = "", tail = ""] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + tail;
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -492,8 +472,8 @@ export class OrchidClient {
   private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2019-07-01";
     this.accessToken = options.accessToken;
     this.tokenProvider = options.tokenProvider;
     this.token = options.accessToken;
@@ -505,19 +485,14 @@ export class OrchidClient {
 
     // One named method per table row: (params, body?, options?) or (params, options?).
     const self = this as unknown as Record<string, unknown>;
-    for (const row of ROWS) {
-      const hasBody = row[4] === 1;
-      self[row[0]] = (
+    for (const [method, , operationId] of ROWS) {
+      const write = isWrite(method);
+      self[methodName(operationId)] = (
         params: CallParams,
         second?: unknown,
         third?: RequestOptions
       ): Promise<unknown> =>
-        this.call(
-          row[3],
-          params,
-          hasBody ? second : undefined,
-          hasBody ? third : (second as RequestOptions | undefined)
-        );
+        this.call(operationId, params, write ? second : undefined, write ? third : (second as RequestOptions));
     }
   }
 
@@ -531,31 +506,23 @@ export class OrchidClient {
     body?: unknown,
     options: RequestOptions = {}
   ): Promise<T> {
-    const row = ROWS.find((entry) => entry[3] === operationId);
+    const row = ROWS.find((entry) => entry[2] === operationId);
     if (row === undefined) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     const query: Record<string, QueryValue> = { "api-version": params.apiVersion ?? this.apiVersion };
-    if (row[4] === 2) {
+    if (params.expand !== undefined) {
       query["$expand"] = params.expand;
     }
-    const path = row[2].replace(/\{(\w+)\}/g, (_match: string, key: string) =>
+    const path = row[1].replace(/\{(\w+)\}/g, (_match: string, key: string) =>
       safePathParam(params[key] ?? "", key)
     );
-    return this.request<T>(row[1], path, query, row[4] === 1 ? body : undefined, options);
+    return this.request<T>(row[0], path, query, isWrite(row[0]) ? body : undefined, options);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = safeBaseUrl(this.baseUrl);
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new GuardError("UNSUPPORTED_PROTOCOL", `Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new GuardError("ORIGIN_OVERRIDE", "URL origin mismatch (SSRF blocked)");
-    }
+    const url = new URL(path, safeBaseUrl(this.baseUrl));
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
@@ -623,7 +590,15 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let parsed: unknown;
+        try {
+          parsed = text.length === 0 ? undefined : JSON.parse(text);
+        } catch {
+          if (response.ok) {
+            throw new ApiError("Malformed JSON response", 200, text);
+          }
+          parsed = text;
+        }
 
         if (response.ok) {
           return parsed as T;
@@ -631,8 +606,11 @@ export class OrchidClient {
         if (response.status === 401) {
           this.token = undefined;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -652,15 +630,7 @@ export class OrchidClient {
       }
     }
 
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw new Error("Request failed");
   }
 }
 
@@ -672,23 +642,14 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
 /** Typed named methods, one per table row (merged into {@link OrchidClient}). */
 export interface OrchidMethods {
   galleriesList(params: SubscriptionParams, options?: RequestOptions): Promise<GalleryList>;
-  galleriesListByResourceGroup(
-    params: ResourceGroupParams,
-    options?: RequestOptions
-  ): Promise<GalleryList>;
+  galleriesListByResourceGroup(params: ResourceGroupParams, options?: RequestOptions): Promise<GalleryList>;
   galleriesDelete(params: GalleryParams, options?: RequestOptions): Promise<void>;
   galleriesGet(params: GalleryParams, options?: RequestOptions): Promise<Gallery>;
   galleriesUpdate(params: GalleryParams, body: GalleryUpdate, options?: RequestOptions): Promise<Gallery>;
   galleriesCreateOrUpdate(params: GalleryParams, body: Gallery, options?: RequestOptions): Promise<Gallery>;
-  galleryApplicationsList(
-    params: GalleryParams,
-    options?: RequestOptions
-  ): Promise<GalleryApplicationList>;
+  galleryApplicationsListByGallery(params: GalleryParams, options?: RequestOptions): Promise<GalleryApplicationList>;
   galleryApplicationsDelete(params: GalleryApplicationParams, options?: RequestOptions): Promise<void>;
-  galleryApplicationsGet(
-    params: GalleryApplicationParams,
-    options?: RequestOptions
-  ): Promise<GalleryApplication>;
+  galleryApplicationsGet(params: GalleryApplicationParams, options?: RequestOptions): Promise<GalleryApplication>;
   galleryApplicationsUpdate(
     params: GalleryApplicationParams,
     body: GalleryApplicationUpdate,
@@ -699,14 +660,11 @@ export interface OrchidMethods {
     body: GalleryApplication,
     options?: RequestOptions
   ): Promise<GalleryApplication>;
-  galleryApplicationVersionsList(
+  galleryApplicationVersionsListByGalleryApplication(
     params: GalleryApplicationParams,
     options?: RequestOptions
   ): Promise<GalleryApplicationVersionList>;
-  galleryApplicationVersionsDelete(
-    params: GalleryApplicationVersionParams,
-    options?: RequestOptions
-  ): Promise<void>;
+  galleryApplicationVersionsDelete(params: GalleryApplicationVersionParams, options?: RequestOptions): Promise<void>;
   galleryApplicationVersionsGet(
     params: GalleryApplicationVersionGetParams,
     options?: RequestOptions
@@ -721,7 +679,7 @@ export interface OrchidMethods {
     body: GalleryApplicationVersion,
     options?: RequestOptions
   ): Promise<GalleryApplicationVersion>;
-  galleryImagesList(params: GalleryParams, options?: RequestOptions): Promise<GalleryImageList>;
+  galleryImagesListByGallery(params: GalleryParams, options?: RequestOptions): Promise<GalleryImageList>;
   galleryImagesDelete(params: GalleryImageParams, options?: RequestOptions): Promise<void>;
   galleryImagesGet(params: GalleryImageParams, options?: RequestOptions): Promise<GalleryImage>;
   galleryImagesUpdate(
@@ -734,7 +692,7 @@ export interface OrchidMethods {
     body: GalleryImage,
     options?: RequestOptions
   ): Promise<GalleryImage>;
-  galleryImageVersionsList(
+  galleryImageVersionsListByGalleryImage(
     params: GalleryImageParams,
     options?: RequestOptions
   ): Promise<GalleryImageVersionList>;

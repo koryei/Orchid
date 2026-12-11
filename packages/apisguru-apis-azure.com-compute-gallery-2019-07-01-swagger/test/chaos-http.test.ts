@@ -123,7 +123,7 @@ describe("chaos: rate limiting", () => {
 describe("chaos: transient outage retries", () => {
   for (const status of ["502", "503", "504"]) {
     test(`${status} recovers after two transient failures`, async () => {
-      const payload = await chaosClient(status).galleryImagesList(GALLERY);
+      const payload = await chaosClient(status).galleryImagesListByGallery(GALLERY);
       expect(payload).toEqual({ value: [] });
       expect(hitsOf(status)).toBe(3);
     });
