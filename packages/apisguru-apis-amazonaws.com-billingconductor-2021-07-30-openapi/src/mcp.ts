@@ -1,57 +1,38 @@
 /**
  * Semantic MCP server for the AWS Billing Conductor API (2021-07-30).
  *
- * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
- * schema and an executable handler wired to the zero-dependency SDK client.
+ * Every OpenAPI operation becomes one MCP tool. Tool rows live in one table and
+ * each tool's Zod schema is assembled from the row's path, body and query
+ * fields, so the surface stays in lockstep with `OPERATIONS`.
  *
- * Input reaching a handler is untrusted: every payload is size limited,
- * depth limited, stripped of prototype-mutating keys and validated by Zod
- * before any network call happens.
+ * Input reaching a handler is untrusted: every payload is size limited, depth
+ * limited, stripped of prototype-mutating keys and validated by Zod before any
+ * network call happens.
  */
 import { z } from "zod";
 import {
   BillingConductorClient,
   MAX_PAYLOAD_DEPTH,
+  OPERATIONS,
   sanitizeJsonValue,
-  type AssociateAccountsRequest,
-  type AssociatePricingRulesRequest,
-  type BatchAssociateResourcesToCustomLineItemRequest,
-  type BatchDisassociateResourcesFromCustomLineItemRequest,
-  type CreateBillingGroupRequest,
-  type CreateCustomLineItemRequest,
-  type CreatePricingPlanRequest,
-  type CreatePricingRuleRequest,
-  type DeleteBillingGroupRequest,
-  type DeleteCustomLineItemRequest,
-  type DeletePricingPlanRequest,
-  type DeletePricingRuleRequest,
-  type DisassociateAccountsRequest,
-  type DisassociatePricingRulesRequest,
   type JsonObject,
-  type ListAccountAssociationsRequest,
-  type ListBillingGroupCostReportsRequest,
-  type ListBillingGroupsRequest,
-  type ListCustomLineItemVersionsRequest,
-  type ListCustomLineItemsRequest,
-  type ListPricingPlansAssociatedWithPricingRuleRequest,
-  type ListPricingPlansRequest,
-  type ListPricingRulesAssociatedToPricingPlanRequest,
-  type ListPricingRulesRequest,
-  type ListResourcesAssociatedToCustomLineItemRequest,
-  type TagResourceRequest,
-  type UpdateBillingGroupRequest,
-  type UpdateCustomLineItemRequest,
-  type UpdatePricingPlanRequest,
-  type UpdatePricingRuleRequest,
+  type QueryValue,
+  type RequestOptions,
 } from "./client";
 
 /** Largest accepted MCP tool input, in characters of JSON. */
 export const MAX_MCP_INPUT_BYTES = 262_144;
 /** Longest accepted pagination token. */
 export const MAX_TOKEN_LENGTH = 512;
+/** Maximum object nesting accepted by any tool input. */
+export const MCP_MAX_DEPTH = MAX_PAYLOAD_DEPTH;
 
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const UNSAFE_SEQUENCE = /\.\.|%2e|%2f|%5c|\\|[\u0000-\u001f\u007f]/i;
+const CLIENT_TOKEN = /^[a-zA-Z0-9-]+$/;
+const ARN = /^(arn:aws(-cn)?:billingconductor::[0-9]{12}:[a-z]+\/)?[a-zA-Z0-9-]+$/;
+const ACCOUNT_ID = /^[0-9]{12}$/;
+const BILLING_PERIOD = /^\d{4}-(0?[1-9]|1[012])$/;
 
 /** Rejects dot segments, encoded slashes and control characters in identifiers. */
 export function isSafeIdentifier(value: string): boolean {
@@ -81,113 +62,6 @@ export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown
   return schema.parse(guarded) as z.infer<S>;
 }
 
-const arnPattern =
-  /^(arn:aws(-cn)?:billingconductor::[0-9]{12}:(billinggroup|pricingplan|pricingrule|customlineitem)\/)?[a-zA-Z0-9-]+$/;
-const safeArnPattern =
-  /^(?!.*(?:\.\.|%2e|%2f|%5c|\\|[\u0000-\u001f\u007f])).*$/i;
-
-function arnSchema(description: string): z.ZodString {
-  return z.string().min(1).max(100).regex(arnPattern).describe(description);
-}
-
-const billingGroupArnSchema = arnSchema(
-  "Billing group ARN or 12 digit account ID identifying the billing group."
-);
-
-const pricingPlanArnSchema = arnSchema(
-  "Pricing plan ARN or 10 character pricing plan identifier."
-);
-
-const pricingRuleArnSchema = arnSchema(
-  "Pricing rule ARN or 10 character pricing rule identifier."
-);
-
-const customLineItemArnSchema = arnSchema(
-  "Custom line item ARN or 10 character custom line item identifier."
-);
-
-const resourceArnSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(safeArnPattern)
-  .describe("ARN of the tagged resource (billing group, pricing plan, pricing rule or custom line item).");
-
-const accountIdSchema = z
-  .string()
-  .regex(/^[0-9]{12}$/)
-  .describe("12 digit Amazon Web Services account ID.");
-
-const accountIdListSchema = z
-  .array(accountIdSchema)
-  .min(1)
-  .max(30)
-  .describe("Between 1 and 30 account IDs.");
-
-const billingPeriodSchema = z
-  .string()
-  .regex(/^\d{4}-(0?[1-9]|1[012])$/)
-  .describe("Billing period in YYYY-MM form, for example 2024-01.");
-
-const nextTokenSchema = z
-  .string()
-  .max(MAX_TOKEN_LENGTH)
-  .describe("Opaque pagination token returned by a previous call.");
-
-const maxResultsSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(100)
-  .describe("Maximum number of results to return, between 1 and 100.");
-
-const tagMapSchema = z
-  .record(z.string().min(1).max(128), z.string().max(256))
-  .refine((tags) => Object.keys(tags).every((key) => !RESERVED_KEYS.has(key)), {
-    message: "Reserved tag key",
-  })
-  .describe("Map of tag keys to tag values.");
-
-const billingPeriodRangeSchema = z
-  .object({
-    InclusiveStartBillingPeriod: billingPeriodSchema,
-    ExclusiveEndBillingPeriod: billingPeriodSchema.optional(),
-  })
-  .describe("Billing period range the request applies to.");
-
-const billingGroupStatusSchema = z
-  .enum(["ACTIVE", "PRIMARY_ACCOUNT_MISSING"])
-  .describe("Status of a billing group.");
-
-const pricingRuleScopeSchema = z
-  .enum(["GLOBAL", "SERVICE", "BILLING_ENTITY", "SKU"])
-  .describe("Scope a pricing rule applies to.");
-
-const pricingRuleTypeSchema = z
-  .enum(["MARKUP", "DISCOUNT", "TIERING"])
-  .describe("Kind of modifier a pricing rule applies.");
-
-const customLineItemTypeSchema = z
-  .enum(["CREDIT", "FEE"])
-  .describe("Whether the custom line item is a credit or a fee.");
-
-const computationPreferenceSchema = z
-  .object({ PricingPlanArn: pricingPlanArnSchema })
-  .describe("Pricing plan used to compute charges for the billing group.");
-
-const paginationQuerySchema = {
-  MaxResults: z
-    .string()
-    .max(64)
-    .optional()
-    .describe("Query-string pagination limit forwarded to the service."),
-  NextToken: z
-    .string()
-    .max(MAX_TOKEN_LENGTH)
-    .optional()
-    .describe("Query-string pagination token forwarded to the service."),
-};
-
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
   readonly client: BillingConductorClient;
@@ -203,23 +77,55 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: BillingConductorClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (
-    input: z.infer<S>,
-    client: BillingConductorClient,
-    ctx: McpToolContext
-  ) => Promise<unknown>;
+const arnSchema = z.string().min(1).max(100).regex(ARN, "Invalid ARN");
+const accountIdSchema = z.string().regex(ACCOUNT_ID);
+const accountIdListSchema = z.array(accountIdSchema).min(1).max(30);
+const billingPeriodSchema = z.string().regex(BILLING_PERIOD);
+const nextTokenSchema = z.string().max(MAX_TOKEN_LENGTH);
+const maxResultsSchema = z.number().int().min(1).max(100);
+const pricingRuleArnListSchema = z.array(arnSchema).min(1).max(30);
+const resourceArnListSchema = z.array(z.string().min(1).max(100)).min(1).max(30);
+const clientTokenSchema = z.string().min(1).max(64).regex(CLIENT_TOKEN).optional();
+const billingGroupStatusSchema = z.enum(["ACTIVE", "PRIMARY_ACCOUNT_MISSING"]);
+const pricingRuleScopeSchema = z.enum(["GLOBAL", "SERVICE", "BILLING_ENTITY", "SKU"]);
+const pricingRuleTypeSchema = z.enum(["MARKUP", "DISCOUNT", "TIERING"]);
+const customLineItemTypeSchema = z.enum(["CREDIT", "FEE"]);
+const tieringSchema = z.object({ FreeTier: z.object({ Activated: z.boolean() }) });
+const billingPeriodRangeSchema = z.object({
+  InclusiveStartBillingPeriod: billingPeriodSchema,
+  ExclusiveEndBillingPeriod: billingPeriodSchema.optional(),
+});
+const tagMapSchema = z
+  .record(z.string().min(1).max(128), z.string().max(256))
+  .refine((tags) => Object.keys(tags).every((key) => !RESERVED_KEYS.has(key)), {
+    message: "Reserved tag key",
+  });
+const computationPreferenceSchema = z.object({ PricingPlanArn: arnSchema });
+const associationSchema = z.object({
+  Association: z.string().max(100).optional(),
+  AccountId: accountIdSchema.optional(),
+  AccountIds: accountIdListSchema.optional(),
+});
+const arnListSchema = z.array(arnSchema).min(1).max(100);
+const pagingQueryShape = {
+  QueryMaxResults: z.string().max(64).optional(),
+  QueryNextToken: z.string().max(MAX_TOKEN_LENGTH).optional(),
+};
+const pagingBodyShape = {
+  BillingPeriod: billingPeriodSchema.optional(),
+  MaxResults: maxResultsSchema.optional(),
+  NextToken: nextTokenSchema.optional(),
+};
+
+/** One row of the MCP tool table. */
+interface ToolRow {
+  readonly id: string;
+  readonly path?: z.ZodRawShape;
+  readonly body?: z.ZodRawShape;
+  readonly query?: z.ZodRawShape;
 }
 
 let sharedClient: BillingConductorClient | null = null;
-
-/** Maximum object nesting accepted by any tool input. */
-export const MCP_MAX_DEPTH = MAX_PAYLOAD_DEPTH;
 
 /** Lazily created default client used when a handler gets no explicit one. */
 export function getSharedClient(): BillingConductorClient {
@@ -229,130 +135,128 @@ export function getSharedClient(): BillingConductorClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+/** Builds one MCP tool from its table row. */
+function buildTool(row: ToolRow): McpTool {
+  const operation = OPERATIONS.find((entry) => entry[2] === row.id);
+  if (operation === undefined) {
+    throw new Error(`Unknown operation: ${row.id}`);
+  }
+  const [method, path] = operation;
+  const schema = z.object({ ...row.path, ...row.body, ...row.query });
+  const pathKeys = Object.keys(row.path ?? {});
+  const queryKeys = Object.keys(row.query ?? {});
+
   return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
+    name: row.id,
+    description: DESCRIPTIONS[row.id] ?? row.id,
+    method,
+    path,
+    inputSchema: schema,
     handler: (input: unknown, client?: BillingConductorClient): Promise<unknown> => {
-      const parsed = parseToolInput(spec.inputSchema, input);
-      const active = client ?? getSharedClient();
-      return spec.handler(parsed, active, { client: active });
+      const parsed = parseToolInput(schema, input) as Record<string, unknown>;
+      const pathParams: Record<string, string> = {};
+      const query: Record<string, QueryValue> = {};
+      const body: JsonObject = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (value === undefined) {
+          continue;
+        }
+        if (pathKeys.includes(key)) {
+          pathParams[key] = String(value);
+        } else if (queryKeys.includes(key)) {
+          query[key.startsWith("Query") ? key.slice(5) : key] = value as QueryValue;
+        } else {
+          body[key] = value;
+        }
+      }
+      const clientToken = body.ClientToken;
+      delete body.ClientToken;
+      let options: RequestOptions | undefined;
+      if (clientToken !== undefined) {
+        if (typeof clientToken !== "string" || !CLIENT_TOKEN.test(clientToken)) {
+          throw new Error("Invalid client token");
+        }
+        options = { headers: { "X-Amzn-Client-Token": clientToken } };
+      }
+      const payload = Object.keys(body).length === 0 ? undefined : body;
+      return (client ?? getSharedClient()).dispatch(row.id, payload, query, pathParams, options);
     },
   };
 }
 
-/** Builds the idempotency header options, or undefined when no token was given. */
-function clientTokenOptions(token: string | undefined): { headers: Record<string, string> } | undefined {
-  if (token === undefined) {
-    return undefined;
-  }
-  if (!/^[a-zA-Z0-9-]+$/.test(token)) {
-    throw new Error("Invalid client token");
-  }
-  return { headers: { "X-Amzn-Client-Token": token } };
-}
+/** Description of every operation exposed as an MCP tool. */
+const DESCRIPTIONS: Record<string, string> = {
+  AssociateAccounts: "Connects an array of account IDs in a consolidated billing family to a billing group.",
+  AssociatePricingRules: "Connects pricing rule ARNs to a defined pricing plan.",
+  BatchAssociateResourcesToCustomLineItem: "Associates a batch of resources to a percentage custom line item.",
+  BatchDisassociateResourcesFromCustomLineItem: "Disassociates a batch of resources from a percentage custom line item.",
+  CreateBillingGroup: "Creates a billing group that resembles a consolidated billing family.",
+  CreateCustomLineItem: "Creates a one-time fixed charge or discount applied to a single billing group.",
+  CreatePricingPlan: "Creates a pricing plan used for computing charges for billing groups.",
+  CreatePricingRule: "Creates a pricing rule that can be associated to pricing plans.",
+  DeleteBillingGroup: "Deletes a billing group.",
+  DeleteCustomLineItem: "Deletes the custom line item identified by the given ARN.",
+  DeletePricingPlan: "Deletes a pricing plan that is not associated with any billing group.",
+  DeletePricingRule: "Deletes the pricing rule identified by the input ARN.",
+  DisassociateAccounts: "Removes the specified list of account IDs from the given billing group.",
+  DisassociatePricingRules: "Disassociates a list of pricing rules from a pricing plan.",
+  ListAccountAssociations: "Lists linked accounts that are linked to the payer account for a time period.",
+  ListBillingGroupCostReports: "Summarises actual and computed charges for each billing group.",
+  ListBillingGroups: "Lists billing groups for the given billing period.",
+  ListCustomLineItemVersions: "Lists all custom line item versions.",
+  ListCustomLineItems: "Lists all custom line items for the given billing period.",
+  ListPricingPlans: "Lists pricing plans for the given billing period.",
+  ListPricingPlansAssociatedWithPricingRule: "Lists the pricing plans associated with a pricing rule.",
+  ListPricingRules: "Describes pricing rules that can be associated to pricing plans.",
+  ListPricingRulesAssociatedToPricingPlan: "Lists the pricing rules associated with a pricing plan.",
+  ListResourcesAssociatedToCustomLineItem: "Lists the resources associated with a custom line item.",
+  ListTagsForResource: "Lists the tags for a resource.",
+  TagResource: "Associates the specified tags with a resource.",
+  UntagResource: "Deletes specified tags from a resource.",
+  UpdateBillingGroup: "Updates an existing billing group.",
+  UpdateCustomLineItem: "Updates an existing custom line item in the current or previous billing period.",
+  UpdatePricingPlan: "Updates an existing pricing plan.",
+  UpdatePricingRule: "Updates an existing pricing rule.",
+};
 
-const clientTokenSchema = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[a-zA-Z0-9-]+$/)
-  .optional()
-  .describe("Idempotency token sent as the X-Amzn-Client-Token header.");
-
-/** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "AssociateAccounts",
-    description: "Connects an array of account IDs in a consolidated billing family to a billing group.",
-    method: "POST",
-    path: "/associate-accounts",
-    inputSchema: z.object({
-      Arn: billingGroupArnSchema,
-      AccountIds: accountIdListSchema,
-    }),
-    handler: (input, client) => client.associateAccounts(input as AssociateAccountsRequest),
-  }),
-  defineTool({
-    name: "AssociatePricingRules",
-    description: "Connects an array of pricing rule ARNs to a defined pricing plan.",
-    method: "PUT",
-    path: "/associate-pricing-rules",
-    inputSchema: z.object({
-      Arn: pricingPlanArnSchema,
-      PricingRuleArns: z.array(pricingRuleArnSchema).min(1).max(30),
-    }),
-    handler: (input, client) => client.associatePricingRules(input as AssociatePricingRulesRequest),
-  }),
-  defineTool({
-    name: "BatchAssociateResourcesToCustomLineItem",
-    description: "Associates a batch of resources to a percentage custom line item.",
-    method: "PUT",
-    path: "/batch-associate-resources-to-custom-line-item",
-    inputSchema: z.object({
-      TargetArn: customLineItemArnSchema,
-      ResourceArns: z.array(z.string().min(1).max(100)).min(1).max(30),
+/** One row per operation: the fields its MCP tool accepts. */
+const TOOL_ROWS: readonly ToolRow[] = [
+  { id: "AssociateAccounts", body: { Arn: arnSchema, AccountIds: accountIdListSchema } },
+  { id: "AssociatePricingRules", body: { Arn: arnSchema, PricingRuleArns: pricingRuleArnListSchema } },
+  {
+    id: "BatchAssociateResourcesToCustomLineItem",
+    body: {
+      TargetArn: arnSchema,
+      ResourceArns: resourceArnListSchema,
       BillingPeriodRange: billingPeriodRangeSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.batchAssociateResourcesToCustomLineItem(
-        input as BatchAssociateResourcesToCustomLineItemRequest
-      ),
-  }),
-  defineTool({
-    name: "BatchDisassociateResourcesFromCustomLineItem",
-    description: "Disassociates a batch of resources from a percentage custom line item.",
-    method: "PUT",
-    path: "/batch-disassociate-resources-from-custom-line-item",
-    inputSchema: z.object({
-      TargetArn: customLineItemArnSchema,
-      ResourceArns: z.array(z.string().min(1).max(100)).min(1).max(30),
+    },
+  },
+  {
+    id: "BatchDisassociateResourcesFromCustomLineItem",
+    body: {
+      TargetArn: arnSchema,
+      ResourceArns: resourceArnListSchema,
       BillingPeriodRange: billingPeriodRangeSchema.optional(),
-    }),
-    handler: (input, client) =>
-      client.batchDisassociateResourcesFromCustomLineItem(
-        input as BatchDisassociateResourcesFromCustomLineItemRequest
-      ),
-  }),
-  defineTool({
-    name: "CreateBillingGroup",
-    description: "Creates a billing group that resembles a consolidated billing family.",
-    method: "POST",
-    path: "/create-billing-group",
-    inputSchema: z.object({
-      Name: z.string().min(1).max(128).describe("Unique billing group name."),
-      AccountGrouping: z
-        .object({
-          LinkedAccountIds: accountIdListSchema,
-          AutoAssociate: z.boolean().optional(),
-        })
-        .describe("Accounts that make up the billing group."),
+    },
+  },
+  {
+    id: "CreateBillingGroup",
+    body: {
+      Name: z.string().min(1).max(128),
+      AccountGrouping: z.object({ LinkedAccountIds: accountIdListSchema, AutoAssociate: z.boolean().optional() }),
       ComputationPreference: computationPreferenceSchema,
       PrimaryAccountId: accountIdSchema.optional(),
       Description: z.string().max(1024).optional(),
       Tags: tagMapSchema.optional(),
       ClientToken: clientTokenSchema,
-    }),
-    handler: (input, client) => {
-      const { ClientToken, ...body } = input;
-      return client.createBillingGroup(
-        body as CreateBillingGroupRequest,
-        clientTokenOptions(ClientToken)
-      );
     },
-  }),
-  defineTool({
-    name: "CreateCustomLineItem",
-    description: "Creates a one-time fixed charge or discount applied to a single billing group.",
-    method: "POST",
-    path: "/create-custom-line-item",
-    inputSchema: z.object({
+  },
+  {
+    id: "CreateCustomLineItem",
+    body: {
       Name: z.string().min(1).max(128),
       Description: z.string().min(1).max(255),
-      BillingGroupArn: billingGroupArnSchema,
+      BillingGroupArn: arnSchema,
       ChargeDetails: z.object({
         Flat: z.object({ ChargeValue: z.number().min(0).max(1_000_000) }).optional(),
         Percentage: z
@@ -366,41 +270,21 @@ export const MCP_TOOLS: McpTool[] = [
       BillingPeriodRange: billingPeriodRangeSchema.optional(),
       Tags: tagMapSchema.optional(),
       ClientToken: clientTokenSchema,
-    }),
-    handler: (input, client) => {
-      const { ClientToken, ...body } = input;
-      return client.createCustomLineItem(
-        body as CreateCustomLineItemRequest,
-        clientTokenOptions(ClientToken)
-      );
     },
-  }),
-  defineTool({
-    name: "CreatePricingPlan",
-    description: "Creates a pricing plan used for computing charges for billing groups.",
-    method: "POST",
-    path: "/create-pricing-plan",
-    inputSchema: z.object({
+  },
+  {
+    id: "CreatePricingPlan",
+    body: {
       Name: z.string().min(1).max(128),
       Description: z.string().max(1024).optional(),
-      PricingRuleArns: z.array(pricingRuleArnSchema).max(30).optional(),
+      PricingRuleArns: z.array(arnSchema).max(30).optional(),
       Tags: tagMapSchema.optional(),
       ClientToken: clientTokenSchema,
-    }),
-    handler: (input, client) => {
-      const { ClientToken, ...body } = input;
-      return client.createPricingPlan(
-        body as CreatePricingPlanRequest,
-        clientTokenOptions(ClientToken)
-      );
     },
-  }),
-  defineTool({
-    name: "CreatePricingRule",
-    description: "Creates a pricing rule that can be associated to pricing plans.",
-    method: "POST",
-    path: "/create-pricing-rule",
-    inputSchema: z.object({
+  },
+  {
+    id: "CreatePricingRule",
+    body: {
       Name: z.string().min(1).max(128),
       Scope: pricingRuleScopeSchema,
       Type: pricingRuleTypeSchema,
@@ -409,157 +293,51 @@ export const MCP_TOOLS: McpTool[] = [
       Service: z.string().min(1).max(128).optional(),
       Tags: tagMapSchema.optional(),
       BillingEntity: z.string().min(1).max(128).optional(),
-      Tiering: z.object({ FreeTier: z.object({ Activated: z.boolean() }) }).optional(),
+      Tiering: tieringSchema.optional(),
       UsageType: z.string().min(1).max(256).optional(),
       Operation: z.string().min(1).max(256).optional(),
       ClientToken: clientTokenSchema,
-    }),
-    handler: (input, client) => {
-      const { ClientToken, ...body } = input;
-      return client.createPricingRule(
-        body as CreatePricingRuleRequest,
-        clientTokenOptions(ClientToken)
-      );
     },
-  }),
-  defineTool({
-    name: "DeleteBillingGroup",
-    description: "Deletes a billing group.",
-    method: "POST",
-    path: "/delete-billing-group",
-    inputSchema: z.object({ Arn: billingGroupArnSchema }),
-    handler: (input, client) => client.deleteBillingGroup(input as DeleteBillingGroupRequest),
-  }),
-  defineTool({
-    name: "DeleteCustomLineItem",
-    description: "Deletes the custom line item identified by the given ARN.",
-    method: "POST",
-    path: "/delete-custom-line-item",
-    inputSchema: z.object({
-      Arn: customLineItemArnSchema,
-      BillingPeriodRange: billingPeriodRangeSchema.optional(),
-    }),
-    handler: (input, client) => client.deleteCustomLineItem(input as DeleteCustomLineItemRequest),
-  }),
-  defineTool({
-    name: "DeletePricingPlan",
-    description: "Deletes a pricing plan that is not associated with any billing group.",
-    method: "POST",
-    path: "/delete-pricing-plan",
-    inputSchema: z.object({ Arn: pricingPlanArnSchema }),
-    handler: (input, client) => client.deletePricingPlan(input as DeletePricingPlanRequest),
-  }),
-  defineTool({
-    name: "DeletePricingRule",
-    description: "Deletes the pricing rule identified by the input ARN.",
-    method: "POST",
-    path: "/delete-pricing-rule",
-    inputSchema: z.object({ Arn: pricingRuleArnSchema }),
-    handler: (input, client) => client.deletePricingRule(input as DeletePricingRuleRequest),
-  }),
-  defineTool({
-    name: "DisassociateAccounts",
-    description: "Removes the specified list of account IDs from the given billing group.",
-    method: "POST",
-    path: "/disassociate-accounts",
-    inputSchema: z.object({
-      Arn: billingGroupArnSchema,
-      AccountIds: accountIdListSchema,
-    }),
-    handler: (input, client) => client.disassociateAccounts(input as DisassociateAccountsRequest),
-  }),
-  defineTool({
-    name: "DisassociatePricingRules",
-    description: "Disassociates a list of pricing rules from a pricing plan.",
-    method: "PUT",
-    path: "/disassociate-pricing-rules",
-    inputSchema: z.object({
-      Arn: pricingPlanArnSchema,
-      PricingRuleArns: z.array(pricingRuleArnSchema).min(1).max(30),
-    }),
-    handler: (input, client) =>
-      client.disassociatePricingRules(input as DisassociatePricingRulesRequest),
-  }),
-  defineTool({
-    name: "ListAccountAssociations",
-    description: "Lists linked accounts that are linked to the payer account for a time period.",
-    method: "POST",
-    path: "/list-account-associations",
-    inputSchema: z.object({
+  },
+  { id: "DeleteBillingGroup", body: { Arn: arnSchema } },
+  { id: "DeleteCustomLineItem", body: { Arn: arnSchema, BillingPeriodRange: billingPeriodRangeSchema.optional() } },
+  { id: "DeletePricingPlan", body: { Arn: arnSchema } },
+  { id: "DeletePricingRule", body: { Arn: arnSchema } },
+  { id: "DisassociateAccounts", body: { Arn: arnSchema, AccountIds: accountIdListSchema } },
+  { id: "DisassociatePricingRules", body: { Arn: arnSchema, PricingRuleArns: pricingRuleArnListSchema } },
+  {
+    id: "ListAccountAssociations",
+    body: {
       BillingPeriod: billingPeriodSchema.optional(),
+      Filters: associationSchema.optional(),
+      NextToken: nextTokenSchema.optional(),
+    },
+    query: { QueryNextToken: pagingQueryShape.QueryNextToken },
+  },
+  {
+    id: "ListBillingGroupCostReports",
+    body: { ...pagingBodyShape, Filters: z.object({ BillingGroupArns: arnListSchema }).optional() },
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListBillingGroups",
+    body: {
+      ...pagingBodyShape,
       Filters: z
         .object({
-          Association: z.string().max(100).optional(),
-          AccountId: accountIdSchema.optional(),
-          AccountIds: accountIdListSchema.optional(),
-        })
-        .optional(),
-      NextToken: nextTokenSchema.optional(),
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryNextToken, ...body } = input;
-      return client.listAccountAssociations(body as ListAccountAssociationsRequest, {
-        NextToken: QueryNextToken,
-      });
-    },
-  }),
-  defineTool({
-    name: "ListBillingGroupCostReports",
-    description: "Summarises actual and computed charges for each billing group.",
-    method: "POST",
-    path: "/list-billing-group-cost-reports",
-    inputSchema: z.object({
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      Filters: z.object({ BillingGroupArns: z.array(billingGroupArnSchema).min(1).max(100) }).optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listBillingGroupCostReports(body as ListBillingGroupCostReportsRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
-    },
-  }),
-  defineTool({
-    name: "ListBillingGroups",
-    description: "Lists billing groups for the given billing period.",
-    method: "POST",
-    path: "/list-billing-groups",
-    inputSchema: z.object({
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      Filters: z
-        .object({
-          Arns: z.array(billingGroupArnSchema).min(1).max(100).optional(),
-          PricingPlan: pricingPlanArnSchema.optional(),
+          Arns: arnListSchema.optional(),
+          PricingPlan: arnSchema.optional(),
           Statuses: z.array(billingGroupStatusSchema).min(1).max(2).optional(),
           AutoAssociate: z.boolean().optional(),
         })
         .optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listBillingGroups(body as ListBillingGroupsRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
     },
-  }),
-  defineTool({
-    name: "ListCustomLineItemVersions",
-    description: "Lists all custom line item versions.",
-    method: "POST",
-    path: "/list-custom-line-item-versions",
-    inputSchema: z.object({
-      Arn: customLineItemArnSchema,
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListCustomLineItemVersions",
+    body: {
+      Arn: arnSchema,
       MaxResults: maxResultsSchema.optional(),
       NextToken: nextTokenSchema.optional(),
       Filters: z
@@ -572,200 +350,74 @@ export const MCP_TOOLS: McpTool[] = [
             .optional(),
         })
         .optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listCustomLineItemVersions(body as ListCustomLineItemVersionsRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
     },
-  }),
-  defineTool({
-    name: "ListCustomLineItems",
-    description: "Lists all custom line items for the given billing period.",
-    method: "POST",
-    path: "/list-custom-line-items",
-    inputSchema: z.object({
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListCustomLineItems",
+    body: {
+      ...pagingBodyShape,
       Filters: z
         .object({
           Names: z.array(z.string().min(1).max(128)).min(1).max(100).optional(),
-          BillingGroups: z.array(billingGroupArnSchema).min(1).max(100).optional(),
-          Arns: z.array(customLineItemArnSchema).min(1).max(100).optional(),
+          BillingGroups: arnListSchema.optional(),
+          Arns: arnListSchema.optional(),
         })
         .optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listCustomLineItems(body as ListCustomLineItemsRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
     },
-  }),
-  defineTool({
-    name: "ListPricingPlans",
-    description: "Lists pricing plans for the given billing period.",
-    method: "POST",
-    path: "/list-pricing-plans",
-    inputSchema: z.object({
-      BillingPeriod: billingPeriodSchema.optional(),
-      Filters: z.object({ Arns: z.array(pricingPlanArnSchema).min(1).max(100) }).optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listPricingPlans(body as ListPricingPlansRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
-    },
-  }),
-  defineTool({
-    name: "ListPricingPlansAssociatedWithPricingRule",
-    description: "Lists the pricing plans associated with a pricing rule.",
-    method: "POST",
-    path: "/list-pricing-plans-associated-with-pricing-rule",
-    inputSchema: z.object({
-      PricingRuleArn: pricingRuleArnSchema,
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listPricingPlansAssociatedWithPricingRule(
-        body as ListPricingPlansAssociatedWithPricingRuleRequest,
-        { MaxResults: QueryMaxResults, NextToken: QueryNextToken }
-      );
-    },
-  }),
-  defineTool({
-    name: "ListPricingRules",
-    description: "Describes pricing rules that can be associated to pricing plans.",
-    method: "POST",
-    path: "/list-pricing-rules",
-    inputSchema: z.object({
-      BillingPeriod: billingPeriodSchema.optional(),
-      Filters: z.object({ Arns: z.array(pricingRuleArnSchema).min(1).max(100) }).optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listPricingRules(body as ListPricingRulesRequest, {
-        MaxResults: QueryMaxResults,
-        NextToken: QueryNextToken,
-      });
-    },
-  }),
-  defineTool({
-    name: "ListPricingRulesAssociatedToPricingPlan",
-    description: "Lists the pricing rules associated with a pricing plan.",
-    method: "POST",
-    path: "/list-pricing-rules-associated-to-pricing-plan",
-    inputSchema: z.object({
-      PricingPlanArn: pricingPlanArnSchema,
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listPricingRulesAssociatedToPricingPlan(
-        body as ListPricingRulesAssociatedToPricingPlanRequest,
-        { MaxResults: QueryMaxResults, NextToken: QueryNextToken }
-      );
-    },
-  }),
-  defineTool({
-    name: "ListResourcesAssociatedToCustomLineItem",
-    description: "Lists the resources associated with a custom line item.",
-    method: "POST",
-    path: "/list-resources-associated-to-custom-line-item",
-    inputSchema: z.object({
-      Arn: customLineItemArnSchema,
-      BillingPeriod: billingPeriodSchema.optional(),
-      MaxResults: maxResultsSchema.optional(),
-      NextToken: nextTokenSchema.optional(),
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListPricingPlans",
+    body: { ...pagingBodyShape, Filters: z.object({ Arns: arnListSchema }).optional() },
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListPricingPlansAssociatedWithPricingRule",
+    body: { PricingRuleArn: arnSchema, ...pagingBodyShape },
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListPricingRules",
+    body: { ...pagingBodyShape, Filters: z.object({ Arns: arnListSchema }).optional() },
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListPricingRulesAssociatedToPricingPlan",
+    body: { PricingPlanArn: arnSchema, ...pagingBodyShape },
+    query: pagingQueryShape,
+  },
+  {
+    id: "ListResourcesAssociatedToCustomLineItem",
+    body: {
+      Arn: arnSchema,
+      ...pagingBodyShape,
       Filters: z.object({ Relationship: z.enum(["PARENT", "CHILD"]).optional() }).optional(),
-      QueryMaxResults: paginationQuerySchema.MaxResults,
-      QueryNextToken: paginationQuerySchema.NextToken,
-    }),
-    handler: (input, client) => {
-      const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listResourcesAssociatedToCustomLineItem(
-        body as ListResourcesAssociatedToCustomLineItemRequest,
-        { MaxResults: QueryMaxResults, NextToken: QueryNextToken }
-      );
     },
-  }),
-  defineTool({
-    name: "ListTagsForResource",
-    description: "Lists the tags for a resource.",
-    method: "GET",
-    path: "/tags/{ResourceArn}",
-    inputSchema: z.object({ ResourceArn: resourceArnSchema }),
-    handler: (input, client) => client.listTagsForResource(input.ResourceArn),
-  }),
-  defineTool({
-    name: "TagResource",
-    description: "Associates the specified tags with a resource.",
-    method: "POST",
-    path: "/tags/{ResourceArn}",
-    inputSchema: z.object({ ResourceArn: resourceArnSchema, Tags: tagMapSchema }),
-    handler: (input, client) =>
-      client.tagResource(input.ResourceArn, { Tags: input.Tags } as TagResourceRequest),
-  }),
-  defineTool({
-    name: "UntagResource",
-    description: "Deletes specified tags from a resource.",
-    method: "DELETE",
-    path: "/tags/{ResourceArn}#tagKeys",
-    inputSchema: z.object({
-      ResourceArn: resourceArnSchema,
-      tagKeys: z.array(z.string().min(1).max(128)).min(1).max(200),
-    }),
-    handler: (input, client) => client.untagResource(input.ResourceArn, input.tagKeys),
-  }),
-  defineTool({
-    name: "UpdateBillingGroup",
-    description: "Updates an existing billing group.",
-    method: "POST",
-    path: "/update-billing-group",
-    inputSchema: z.object({
-      Arn: billingGroupArnSchema,
+    query: pagingQueryShape,
+  },
+  { id: "ListTagsForResource", path: { ResourceArn: arnSchema } },
+  { id: "TagResource", path: { ResourceArn: arnSchema }, body: { Tags: tagMapSchema } },
+  {
+    id: "UntagResource",
+    path: { ResourceArn: arnSchema },
+    query: { tagKeys: z.array(z.string().min(1).max(128)).min(1).max(200) },
+  },
+  {
+    id: "UpdateBillingGroup",
+    body: {
+      Arn: arnSchema,
       Name: z.string().min(1).max(128).optional(),
       Status: billingGroupStatusSchema.optional(),
       ComputationPreference: computationPreferenceSchema.optional(),
       Description: z.string().max(1024).optional(),
       AccountGrouping: z.object({ AutoAssociate: z.boolean().optional() }).optional(),
-    }),
-    handler: (input, client) => client.updateBillingGroup(input as UpdateBillingGroupRequest),
-  }),
-  defineTool({
-    name: "UpdateCustomLineItem",
-    description: "Updates an existing custom line item in the current or previous billing period.",
-    method: "POST",
-    path: "/update-custom-line-item",
-    inputSchema: z.object({
-      Arn: customLineItemArnSchema,
+    },
+  },
+  {
+    id: "UpdateCustomLineItem",
+    body: {
+      Arn: arnSchema,
       Name: z.string().min(1).max(128).optional(),
       Description: z.string().min(1).max(255).optional(),
       ChargeDetails: z
@@ -775,37 +427,31 @@ export const MCP_TOOLS: McpTool[] = [
         })
         .optional(),
       BillingPeriodRange: billingPeriodRangeSchema.optional(),
-    }),
-    handler: (input, client) => client.updateCustomLineItem(input as UpdateCustomLineItemRequest),
-  }),
-  defineTool({
-    name: "UpdatePricingPlan",
-    description: "Updates an existing pricing plan.",
-    method: "PUT",
-    path: "/update-pricing-plan",
-    inputSchema: z.object({
-      Arn: pricingPlanArnSchema,
+    },
+  },
+  {
+    id: "UpdatePricingPlan",
+    body: {
+      Arn: arnSchema,
       Name: z.string().min(1).max(128).optional(),
       Description: z.string().max(1024).optional(),
-    }),
-    handler: (input, client) => client.updatePricingPlan(input as UpdatePricingPlanRequest),
-  }),
-  defineTool({
-    name: "UpdatePricingRule",
-    description: "Updates an existing pricing rule.",
-    method: "PUT",
-    path: "/update-pricing-rule",
-    inputSchema: z.object({
-      Arn: pricingRuleArnSchema,
+    },
+  },
+  {
+    id: "UpdatePricingRule",
+    body: {
+      Arn: arnSchema,
       Name: z.string().min(1).max(128).optional(),
       Description: z.string().max(1024).optional(),
       Type: pricingRuleTypeSchema.optional(),
       ModifierPercentage: z.number().min(0).optional(),
-      Tiering: z.object({ FreeTier: z.object({ Activated: z.boolean() }) }).optional(),
-    }),
-    handler: (input, client) => client.updatePricingRule(input as UpdatePricingRuleRequest),
-  }),
+      Tiering: tieringSchema.optional(),
+    },
+  },
 ];
+
+/** Every MCP tool exposed by this server, one per OpenAPI operation. */
+export const MCP_TOOLS: McpTool[] = TOOL_ROWS.map(buildTool);
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
