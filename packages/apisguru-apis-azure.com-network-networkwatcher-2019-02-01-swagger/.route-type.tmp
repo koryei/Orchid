@@ -1,0 +1,1 @@
+type Route = readonly [method: string, path: string, operationId: string, methodName: string];
