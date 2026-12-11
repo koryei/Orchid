@@ -4,6 +4,7 @@ export {
   SDK_ENDPOINTS,
   basicAuthHeader,
   createClient,
+  redactSecrets,
   type ClientOptions,
   type CombinedSubmission,
   type EndpointSpec,
@@ -21,6 +22,7 @@ export {
   type Submission,
   type SubmissionDataRequest,
   type Template,
+  type TokenProvider,
 } from "./client";
 
 export {

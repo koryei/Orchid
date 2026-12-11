@@ -4,6 +4,10 @@
  *
  * Fills, signs, merges and manages PDF templates and submissions. Uses only Web
  * Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Every request funnels through a single hardened choke point that refuses
+ * SSRF origin overrides, path traversal, prototype-pollution keys, CRLF header
+ * injection, oversized/deeply nested payloads and credential leakage.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -167,6 +171,17 @@ export interface StatusResponse {
 /** Shape of the backoff applied by {@link DocspringClient}. */
 export type RetryStrategy = "fixed" | "exponential";
 
+/**
+ * Single-flight credential source.
+ *
+ * `getToken` may be called concurrently; implementations must collapse
+ * overlapping refreshes into one in-flight request so a burst of parallel
+ * calls can never race to mint (or leak) several tokens.
+ */
+export interface TokenProvider {
+  getToken(): Promise<string>;
+}
+
 /** Constructor options for {@link DocspringClient}. */
 export interface ClientOptions {
   /** API root, defaults to the server of the OpenAPI document. */
@@ -175,6 +190,8 @@ export interface ClientOptions {
   apiTokenId?: string;
   /** Password for HTTP Basic auth (API token secret). */
   apiTokenSecret?: string;
+  /** Single-flight bearer token source (takes precedence over Basic auth). */
+  authProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 20000). */
@@ -210,6 +227,26 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.docspring.com/api/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_BACKOFF_MS = 2000;
+const MAX_PATH_PARAM_LENGTH = 512;
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 20_000;
+const MAX_PAYLOAD_BYTES = 1_000_000;
+const MAX_RESPONSE_BYTES = 8_000_000;
+
+/** Keys that can mutate an object's prototype chain when merged blindly. */
+const DANGEROUS_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "prototype",
+  "constructor",
+  "toString",
+  "valueOf",
+]);
+
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\bBasic\s+[A-Za-z0-9+/=._-]{4,}/gi,
+  /\bBearer\s+[A-Za-z0-9+/=._-]{4,}/gi,
+  /\b(api[_-]?token|token|secret|password|authorization)\b\s*[:=]\s*"?[^"\s,&}]+/gi,
+];
 
 function toBase64(input: string): string {
   const bytes = new TextEncoder().encode(input);
@@ -220,22 +257,91 @@ function toBase64(input: string): string {
   return btoa(binary);
 }
 
+/** Strip credentials from any text that may reach a log or an error message. */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  return out;
+}
+
+/** Refuse header values that could smuggle a second header or a body. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Refuse header names that are not plain RFC 7230 tokens. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Refuse traversal, encoded traversal, separators and control characters. */
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter too long");
+  }
+  if (/[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error("Control character in path parameter");
+  }
+  if (
+    raw.includes("..") ||
+    raw.includes("/") ||
+    raw.includes("\\") ||
+    /%2e|%2f|%5c|%00/i.test(raw) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(raw) ||
+    raw.startsWith("//")
+  ) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+function assertSafeKey(key: string): void {
+  if (DANGEROUS_KEYS.has(key)) {
+    throw new Error(`Unsafe object key: ${key}`);
+  }
+}
+
+/**
+ * Walk a JSON-like value and refuse prototype-polluting keys, cycles, excessive
+ * depth and excessive node counts (denial-of-service guard).
+ */
+function assertSafeJson(value: unknown, depth = 0, budget = { nodes: 0 }): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_JSON_NODES) {
+    throw new Error("Payload too large");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeJson(item, depth + 1, budget);
+    }
+    return;
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("Payload must contain plain objects only");
+  }
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    assertSafeKey(key);
+    assertSafeJson(child, depth + 1, budget);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -252,10 +358,18 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 500));
     }
     return text;
   }
+}
+
+async function readBounded(response: Response): Promise<string> {
+  const text = await response.text();
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new Error("Response body too large");
+  }
+  return text;
 }
 
 /**
@@ -269,11 +383,13 @@ export class DocspringClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly authorization: string | undefined;
+  private readonly authProvider: TokenProvider | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly retryStrategy: RetryStrategy;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -283,15 +399,21 @@ export class DocspringClient {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.retryStrategy = options.retryStrategy ?? "exponential";
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.authProvider = options.authProvider;
     const id = options.apiTokenId;
     const secret = options.apiTokenSecret;
     this.authorization =
       id !== undefined && id.length > 0 && secret !== undefined && secret.length > 0
-        ? `Basic ${toBase64(`${id}:${secret}`)}`
+        ? basicAuthHeader(id, secret)
         : undefined;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The origin always comes from the configured `baseUrl`: path parameters,
+   * query values and the path template itself can never change it.
+   */
   buildUrl(
     path: string,
     pathParams: Record<string, PathValue> = {},
@@ -301,8 +423,12 @@ export class DocspringClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Credentials in baseUrl are not allowed");
+    }
     const [rawPath, rawSearch] = path.split("?");
     const resolved = (rawPath ?? "").replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      assertSafeKey(key);
       const value = pathParams[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
@@ -312,20 +438,48 @@ export class DocspringClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials in URL are not allowed");
     }
     if (rawSearch) {
       for (const [key, value] of new URLSearchParams(rawSearch)) {
+        assertSafeKey(key);
         url.searchParams.set(key, value);
       }
     }
     for (const [key, value] of Object.entries(query)) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  /** Resolve the current `Authorization` header, refreshing single-flight. */
+  private async authorizationHeader(): Promise<string | undefined> {
+    const provider = this.authProvider;
+    if (provider === undefined) {
+      return this.authorization;
+    }
+    const inFlight = this.refreshInFlight;
+    if (inFlight !== null) {
+      return `Bearer ${await inFlight}`;
+    }
+    const next = Promise.resolve().then(() => provider.getToken());
+    this.refreshInFlight = next;
+    try {
+      const token = await next;
+      if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
+        throw new Error("Token provider returned an invalid token");
+      }
+      return `Bearer ${token}`;
+    } finally {
+      this.refreshInFlight = null;
+    }
   }
 
   /** `GET /authentication` — test that the API token is valid. */
@@ -877,6 +1031,13 @@ export class DocspringClient {
     contentType?: string
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
+    let payload = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
+    if (payload !== undefined && payload.length > MAX_PAYLOAD_BYTES) {
+      throw new Error("Payload too large");
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -887,13 +1048,14 @@ export class DocspringClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.authorization !== undefined) {
-          headers.set("Authorization", this.authorization);
+        const authorization = await this.authorizationHeader();
+        if (authorization !== undefined) {
+          headers.set("Authorization", sanitizeHeaderValue(authorization));
         }
-        const payload = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
+        payload ??= undefined;
         if (payload !== undefined) {
           headers.set("Content-Type", contentType ?? "application/json");
         }
@@ -904,7 +1066,7 @@ export class DocspringClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
+        const text = await readBounded(response);
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -914,7 +1076,11 @@ export class DocspringClient {
           await sleep(this.backoffDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -924,7 +1090,8 @@ export class DocspringClient {
           await sleep(this.backoffDelay(null, attempt));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? redactSecrets(error.message) : "Request failed";
+        throw new Error(message);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -932,9 +1099,9 @@ export class DocspringClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redactSecrets(`Request failed: ${method} ${path}`));
   }
 }
 
@@ -948,5 +1115,16 @@ export function basicAuthHeader(apiTokenId: string, apiTokenSecret: string): str
   if (apiTokenId.length === 0 || apiTokenSecret.length === 0) {
     throw new Error("apiTokenId and apiTokenSecret must be non-empty");
   }
+  if (/[\r\n\u0000]/.test(apiTokenId) || /[\r\n\u0000]/.test(apiTokenSecret)) {
+    throw new Error("Invalid CRLF sequence in credentials");
+  }
   return `Basic ${toBase64(`${apiTokenId}:${apiTokenSecret}`)}`;
+}
+
+/**
+ * Public guard for caller-supplied JSON: refuses prototype-polluting keys,
+ * cycles, excessive depth and excessive node counts.
+ */
+export function assertSafePayload(value: unknown): void {
+  assertSafeJson(value);
 }

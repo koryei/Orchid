@@ -3,9 +3,10 @@
  *
  * Every OpenAPI operation is exposed as an MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Raw tool input is guarded against prototype pollution before Zod parses it.
  */
 import { z } from "zod";
-import { ApiError, DocspringClient, type JsonObject } from "./client";
+import { ApiError, DocspringClient, assertSafePayload, type JsonObject } from "./client";
 
 /** A free-form JSON object payload; keys are strings, values are caller-supplied. */
 const jsonObjectSchema = z.record(z.string(), z.unknown()) as unknown as z.ZodType<JsonObject>;
@@ -215,11 +216,29 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Guard raw tool input before Zod parses it: Zod object parsing silently drops
+ * `__proto__` keys, so a pollution attempt must be refused up front instead of
+ * being quietly discarded.
+ */
+export function guardToolInput(input: unknown): McpToolResult | null {
+  try {
+    assertSafePayload(input);
+    return null;
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const guarded = guardToolInput(input);
+  if (guarded !== null) {
+    return guarded;
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -233,7 +252,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-/** Build the MCP tool catalogue bound to a specific SDK client. */
+/** Tool catalogue bound to a specific SDK client (100% of OpenAPI operations). */
 export function createMcpTools(client: DocspringClient): readonly McpTool[] {
   return [
     {
@@ -918,7 +937,7 @@ export function createMcpTools(client: DocspringClient): readonly McpTool[] {
   ];
 }
 
-/** Build a semantic MCP server over an SDK client. */
+/** Build a semantic MCP server over an SDK client (raw inputs are guarded). */
 export function createMcpServer(client: DocspringClient): McpServer {
   const tools = createMcpTools(client);
   return {
@@ -932,6 +951,10 @@ export function createMcpServer(client: DocspringClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
+      const guarded = guardToolInput(input);
+      if (guarded !== null) {
+        return guarded;
+      }
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
