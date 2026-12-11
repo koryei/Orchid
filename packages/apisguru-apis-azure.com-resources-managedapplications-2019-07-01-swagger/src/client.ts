@@ -1,9 +1,18 @@
-/**
- * Zero-dependency TypeScript SDK for the Azure Managed Applications Resource
- * Provider (`apisguru-apis-azure.com-resources-managedapplications-2019-07-01-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+/*
+ * Hardened SDK entry point: every untrusted value (path parameters, headers,
+ * request bodies, tokens) passes through the guards in ./guards before it can
+ * reach the network, and every error message is redacted before it escapes.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafePayload,
+  createSingleFlight,
+  encodePathSegment,
+  normalizeResourceId,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -387,6 +396,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Lazily resolves a bearer token. Concurrent calls share a single in-flight
+   * resolution, so a burst of requests performs exactly one OAuth refresh.
+   */
+  getAccessToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -458,20 +472,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -492,6 +492,26 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function redactError(error: unknown, token: string | undefined): unknown {
+  if (error instanceof Error) {
+    const message = redactSecrets(error.message, token);
+    if (message !== error.message) {
+      const redacted = new Error(message);
+      redacted.name = error.name;
+      return redacted;
+    }
+  }
+  return error;
+}
+
+function subPath(subscriptionId: string): string {
+  return `/subscriptions/${encodePathSegment(subscriptionId, "subscriptionId")}`;
+}
+
+function rgPath(resourceGroupName: string, subscriptionId: string): string {
+  return `${subPath(subscriptionId)}/resourceGroups/${encodePathSegment(resourceGroupName, "resourceGroupName")}`;
+}
+
 /**
  * Typed client for the Azure Managed Applications Resource Provider.
  *
@@ -503,17 +523,29 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly origin: string;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const parsed = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    const root = parsed.toString();
+    this.baseUrl = root.endsWith("/") ? root.slice(0, -1) : root;
+    this.origin = parsed.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    const getter = options.getAccessToken;
+    this.refreshToken = getter === undefined ? undefined : createSingleFlight(getter);
+    const headers = options.headers ?? {};
+    for (const [name, value] of Object.entries(headers)) {
+      sanitizeHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
+    this.headers = headers;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -522,13 +554,12 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${this.baseUrl}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -605,7 +636,7 @@ export class OrchidClient {
   ): Promise<unknown> {
     return this.request<unknown>(
       "DELETE",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodeSegment(params.applicationDefinitionName, "applicationDefinitionName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodePathSegment(params.applicationDefinitionName, "applicationDefinitionName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -619,7 +650,7 @@ export class OrchidClient {
   ): Promise<ApplicationDefinition> {
     return this.request<ApplicationDefinition>(
       "GET",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodeSegment(params.applicationDefinitionName, "applicationDefinitionName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodePathSegment(params.applicationDefinitionName, "applicationDefinitionName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -634,7 +665,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<ApplicationDefinition>(
       "PUT",
-      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodeSegment(rest.applicationDefinitionName, "applicationDefinitionName")}`,
+      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applicationDefinitions/${encodePathSegment(rest.applicationDefinitionName, "applicationDefinitionName")}`,
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -659,7 +690,7 @@ export class OrchidClient {
   async applicationsDelete(params: ApplicationParams, options: RequestOptions = {}): Promise<unknown> {
     return this.request<unknown>(
       "DELETE",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodeSegment(params.applicationName, "applicationName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodePathSegment(params.applicationName, "applicationName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -670,7 +701,7 @@ export class OrchidClient {
   async applicationsGet(params: ApplicationParams, options: RequestOptions = {}): Promise<Application> {
     return this.request<Application>(
       "GET",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodeSegment(params.applicationName, "applicationName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodePathSegment(params.applicationName, "applicationName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -685,7 +716,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<Application>(
       "PATCH",
-      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodeSegment(rest.applicationName, "applicationName")}`,
+      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodePathSegment(rest.applicationName, "applicationName")}`,
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -700,7 +731,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<Application>(
       "PUT",
-      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodeSegment(rest.applicationName, "applicationName")}`,
+      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodePathSegment(rest.applicationName, "applicationName")}`,
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -714,7 +745,7 @@ export class OrchidClient {
   ): Promise<unknown> {
     return this.request<unknown>(
       "POST",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodeSegment(params.applicationName, "applicationName")}/refreshPermissions`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/applications/${encodePathSegment(params.applicationName, "applicationName")}/refreshPermissions`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -739,7 +770,7 @@ export class OrchidClient {
   async jitRequestsDelete(params: JitRequestParams, options: RequestOptions = {}): Promise<unknown> {
     return this.request<unknown>(
       "DELETE",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodeSegment(params.jitRequestName, "jitRequestName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodePathSegment(params.jitRequestName, "jitRequestName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -753,7 +784,7 @@ export class OrchidClient {
   ): Promise<JitRequestDefinition> {
     return this.request<JitRequestDefinition>(
       "GET",
-      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodeSegment(params.jitRequestName, "jitRequestName")}`,
+      `${rgPath(params.resourceGroupName, params.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodePathSegment(params.jitRequestName, "jitRequestName")}`,
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -768,7 +799,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<JitRequestDefinition>(
       "PATCH",
-      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodeSegment(rest.jitRequestName, "jitRequestName")}`,
+      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodePathSegment(rest.jitRequestName, "jitRequestName")}`,
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -783,7 +814,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<JitRequestDefinition>(
       "PUT",
-      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodeSegment(rest.jitRequestName, "jitRequestName")}`,
+      `${rgPath(rest.resourceGroupName, rest.subscriptionId)}/providers/Microsoft.Solutions/jitRequests/${encodePathSegment(rest.jitRequestName, "jitRequestName")}`,
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -794,7 +825,7 @@ export class OrchidClient {
   async applicationsDeleteById(params: ApplicationIdParams, options: RequestOptions = {}): Promise<unknown> {
     return this.request<unknown>(
       "DELETE",
-      idPath(params.applicationId),
+      normalizeResourceId(params.applicationId),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -805,7 +836,7 @@ export class OrchidClient {
   async applicationsGetById(params: ApplicationIdParams, options: RequestOptions = {}): Promise<Application> {
     return this.request<Application>(
       "GET",
-      idPath(params.applicationId),
+      normalizeResourceId(params.applicationId),
       { "api-version": params.apiVersion ?? this.apiVersion },
       undefined,
       options
@@ -820,7 +851,7 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<Application>(
       "PATCH",
-      idPath(rest.applicationId),
+      normalizeResourceId(rest.applicationId),
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
@@ -835,11 +866,22 @@ export class OrchidClient {
     const { body, ...rest } = params;
     return this.request<Application>(
       "PUT",
-      idPath(rest.applicationId),
+      normalizeResourceId(rest.applicationId),
       { "api-version": rest.apiVersion ?? this.apiVersion },
       body,
       options
     );
+  }
+
+  /** Resolve the bearer token, coalescing concurrent refreshes into one call. */
+  private async token(): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return this.accessToken;
+    }
+    if (this.refreshToken !== undefined) {
+      return this.refreshToken();
+    }
+    return undefined;
   }
 
   private async request<T>(
@@ -850,6 +892,10 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -857,19 +903,21 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let token: string | undefined;
       try {
+        token = await this.token();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -883,7 +931,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -893,7 +945,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, token);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -901,7 +953,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError, undefined);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -913,21 +965,6 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
-}
-
-function subPath(subscriptionId: string): string {
-  return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
-}
-
-function rgPath(resourceGroupName: string, subscriptionId: string): string {
-  return `${subPath(subscriptionId)}/resourceGroups/${encodeSegment(resourceGroupName, "resourceGroupName")}`;
-}
-
-function idPath(applicationId: string): string {
-  if (applicationId.length === 0) {
-    throw new Error("Missing required path parameter: applicationId");
-  }
-  return applicationId.startsWith("/") ? applicationId : `/${applicationId}`;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */

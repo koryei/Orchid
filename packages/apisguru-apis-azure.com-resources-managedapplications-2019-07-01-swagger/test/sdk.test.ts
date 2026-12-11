@@ -198,8 +198,8 @@ describe("OrchidClient", () => {
   });
 
   test("rejects missing path parameters and unsupported protocols", () => {
-    const client = new OrchidClient({ baseUrl: "ftp://example.test" });
-    expect(() => client.buildUrl("/providers/Microsoft.Solutions/operations")).toThrow("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" })).toThrow("Unsupported protocol");
+    const client = new OrchidClient({});
     expect(() => client.applicationsListBySubscription({ subscriptionId: "" })).toThrow(
       "Missing required path parameter"
     );
@@ -208,10 +208,11 @@ describe("OrchidClient", () => {
     );
   });
 
-  test("rejects CRLF injection in configured header values", async () => {
-    const { fetch } = mockFetch(() => json(OPERATIONS));
-    const client = new OrchidClient({ fetch, headers: { "X-Test": "value\r\nInjected: 1" } });
-    await expect(client.listOperations()).rejects.toThrow("Invalid CRLF sequence in header value");
+  test("rejects CRLF injection in configured header values", () => {
+    expect(() => new OrchidClient({ headers: { "X-Test": "value\r\nInjected: 1" } })).toThrow(
+      "Invalid CRLF sequence in header value"
+    );
+    expect(() => new OrchidClient({ headers: { "Bad Name": "value" } })).toThrow("Invalid header name");
   });
 
   test("aborts via the caller signal", async () => {

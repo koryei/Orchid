@@ -16,6 +16,7 @@ import {
   type JitRequestProperties,
   type OperationListResult,
 } from "./client";
+import { assertSafePayload, containsTraversal, hasControlChars, isUnsafeKey, redactSecrets } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -59,51 +60,111 @@ const APPLICATIONS = `${RESOURCE_GROUP}/providers/Microsoft.Solutions/applicatio
 const APPLICATION_DEFINITIONS = `${RESOURCE_GROUP}/providers/Microsoft.Solutions/applicationDefinitions`;
 const JIT_REQUESTS = `${RESOURCE_GROUP}/providers/Microsoft.Solutions/jitRequests`;
 
+const MAX_BODY_LENGTH = 65_536;
+const MAX_JSON_DEPTH = 24;
+const MAX_JSON_NODES = 2048;
+const RAW_INPUT_LIMITS = { maxDepth: MAX_JSON_DEPTH, maxNodes: MAX_JSON_NODES };
+
+/**
+ * Scan raw tool input once, before Zod, so prototype-polluting keys and
+ * pathological nesting are rejected in linear time without deep recursion.
+ */
+export function assertSafeToolInput(input: unknown): void {
+  assertSafePayload(input, RAW_INPUT_LIMITS);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/, "api-version must look like 2019-07-01")
   .optional()
   .describe("The API version to use for this operation, e.g. 2019-07-01");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(128)
+  .refine((value) => !hasControlChars(value) && !containsTraversal(value), "invalid subscriptionId")
   .describe("The ID of the target subscription");
 
 const resourceGroupNameSchema = z
   .string()
   .min(1)
   .max(90)
+  .regex(/^[A-Za-z0-9._()-]+$/, "resource group names allow letters, digits, '.', '_', '(' and ')'")
   .describe("The name of the resource group. The name is case insensitive");
 
 const applicationDefinitionNameSchema = z
   .string()
   .min(3)
   .max(64)
+  .refine((value) => !hasControlChars(value) && !containsTraversal(value), "invalid applicationDefinitionName")
   .describe("The name of the managed application definition");
 
 const applicationNameSchema = z
   .string()
   .min(3)
   .max(64)
+  .refine((value) => !hasControlChars(value) && !containsTraversal(value), "invalid applicationName")
   .describe("The name of the managed application");
 
-const jitRequestNameSchema = z.string().min(1).describe("The name of the JIT request");
+const jitRequestNameSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine((value) => !hasControlChars(value) && !containsTraversal(value), "invalid jitRequestName")
+  .describe("The name of the JIT request");
 
 const applicationIdSchema = z
   .string()
   .min(1)
+  .max(4096)
+  .refine((value) => !hasControlChars(value) && !containsTraversal(value), "invalid applicationId")
   .describe(
     "The fully qualified ID of the managed application, e.g. /subscriptions/{guid}/resourceGroups/{resource-group-name}/Microsoft.Solutions/applications/{application-name}"
   );
 
-const jsonObjectSchema = z.record(z.string(), z.unknown());
+function depthOf(value: unknown, depth: number, budget: { nodes: number }): number {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_JSON_NODES) {
+    return MAX_JSON_DEPTH + 1;
+  }
+  if (depth > MAX_JSON_DEPTH) {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const item of value) {
+      max = Math.max(max, depthOf(item, depth + 1, budget));
+    }
+    return max;
+  }
+  if (value !== null && typeof value === "object") {
+    let max = depth;
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (isUnsafeKey(key)) {
+        return MAX_JSON_DEPTH + 1;
+      }
+      max = Math.max(max, depthOf(entry, depth + 1, budget));
+    }
+    return max;
+  }
+  return depth;
+}
 
-const tagsSchema = z.record(z.string(), z.string());
+const jsonObjectSchema = z
+  .record(z.string(), z.unknown())
+  .refine((value) => depthOf(value, 0, { nodes: 0 }) <= MAX_JSON_DEPTH, "payload nesting too deep")
+  .refine((value) => JSON.stringify(value).length <= MAX_BODY_LENGTH, "payload too large");
+
+const tagsSchema = z
+  .record(z.string(), z.string().max(256))
+  .refine((value) => Object.keys(value).length <= 64, "too many tags");
 
 const resourceBodySchema = z
   .object({
-    location: z.string().optional(),
+    location: z.string().max(128).optional(),
     tags: tagsSchema.optional(),
   })
   .passthrough();
@@ -125,10 +186,14 @@ const provisioningStateSchema = z.enum([
 
 const managementModeSchema = z.enum(["NotSpecified", "Unmanaged", "Managed"]);
 
+const principalRoleSchema = z
+  .object({ principalId: z.string().max(128), roleDefinitionId: z.string().max(512) })
+  .passthrough();
+
 const applicationPropertiesSchema = z
   .object({
-    applicationDefinitionId: z.string().optional(),
-    managedResourceGroupId: z.string().optional(),
+    applicationDefinitionId: z.string().max(1024).optional(),
+    managedResourceGroupId: z.string().max(1024).optional(),
     parameters: jsonObjectSchema.optional(),
     outputs: jsonObjectSchema.optional(),
     jitAccessPolicy: z.record(z.string(), z.unknown()).optional(),
@@ -139,11 +204,11 @@ const applicationPropertiesSchema = z
 
 const planSchema = z
   .object({
-    name: z.string().optional(),
-    product: z.string().optional(),
-    promotionCode: z.string().optional(),
-    publisher: z.string().optional(),
-    version: z.string().optional(),
+    name: z.string().max(256).optional(),
+    product: z.string().max(256).optional(),
+    promotionCode: z.string().max(256).optional(),
+    publisher: z.string().max(256).optional(),
+    version: z.string().max(64).optional(),
   })
   .passthrough();
 
@@ -154,7 +219,7 @@ const identitySchema = z
   .passthrough();
 
 const applicationBodySchema = resourceBodySchema.extend({
-  kind: z.string().optional(),
+  kind: z.string().max(64).optional(),
   identity: identitySchema.optional(),
   plan: planSchema.optional(),
   properties: applicationPropertiesSchema.optional(),
@@ -163,33 +228,32 @@ const applicationBodySchema = resourceBodySchema.extend({
 const applicationDefinitionPropertiesSchema = z
   .object({
     lockLevel: z.enum(["CanNotDelete", "ReadOnly", "None"]).optional(),
-    description: z.string().optional(),
-    displayName: z.string().optional(),
+    description: z.string().max(2048).optional(),
+    displayName: z.string().max(256).optional(),
     isEnabled: z.boolean().optional(),
-    packageFileUri: z.string().optional(),
+    packageFileUri: z.string().max(2048).optional(),
     createUiDefinition: jsonObjectSchema.optional(),
     mainTemplate: jsonObjectSchema.optional(),
     deploymentPolicy: z
       .object({ deploymentMode: z.enum(["NotSpecified", "Incremental", "Complete"]) })
       .optional(),
     managementPolicy: z.object({ mode: managementModeSchema.optional() }).optional(),
-    lockingPolicy: z.object({ allowedActions: z.array(z.string()).optional() }).optional(),
+    lockingPolicy: z.object({ allowedActions: z.array(z.string().max(256)).max(64).optional() }).optional(),
     notificationPolicy: z
-      .object({ notificationEndpoints: z.array(z.object({ uri: z.string() }).passthrough()) })
+      .object({ notificationEndpoints: z.array(z.object({ uri: z.string().max(2048) }).passthrough()).max(16) })
       .optional(),
-    authorizations: z
-      .array(z.object({ principalId: z.string(), roleDefinitionId: z.string() }).passthrough())
-      .optional(),
+    authorizations: z.array(principalRoleSchema).max(16).optional(),
     policies: z
       .array(
         z
           .object({
-            name: z.string().optional(),
-            parameters: z.string().optional(),
-            policyDefinitionId: z.string().optional(),
+            name: z.string().max(256).optional(),
+            parameters: z.string().max(4096).optional(),
+            policyDefinitionId: z.string().max(1024).optional(),
           })
           .passthrough()
       )
+      .max(16)
       .optional(),
   })
   .passthrough();
@@ -200,15 +264,13 @@ const applicationDefinitionBodySchema = resourceBodySchema.extend({
 
 const jitRequestPropertiesSchema = z
   .object({
-    applicationResourceId: z.string(),
-    jitAuthorizationPolicies: z.array(
-      z.object({ principalId: z.string(), roleDefinitionId: z.string() }).passthrough()
-    ),
+    applicationResourceId: z.string().max(1024),
+    jitAuthorizationPolicies: z.array(principalRoleSchema).max(16),
     jitSchedulingPolicy: z
       .object({
         type: z.enum(["NotSpecified", "Once", "Recurring"]).optional(),
-        duration: z.string(),
-        startTime: z.string(),
+        duration: z.string().max(64),
+        startTime: z.string().max(64),
       })
       .passthrough(),
     provisioningState: provisioningStateSchema.optional(),
@@ -300,7 +362,7 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -313,6 +375,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeToolInput(input);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unsafe payload";
+    return { content: [{ type: "text", text: `Invalid input: ${detail}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
