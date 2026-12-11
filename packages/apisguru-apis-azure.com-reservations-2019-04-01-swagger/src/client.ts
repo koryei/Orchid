@@ -40,42 +40,41 @@ import type {
 
 export type * from "./types";
 
-/** `METHOD path operationId` rows, one per OpenAPI operation. */
-export const ROUTES: readonly string[] = [
-  "POST /providers/Microsoft.Capacity/calculatePrice ReservationOrder_Calculate",
-  "GET /providers/Microsoft.Capacity/operations Operation_List",
-  "GET /providers/Microsoft.Capacity/reservationOrders ReservationOrder_List",
-  "GET /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId} ReservationOrder_Get",
-  "PUT /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId} ReservationOrder_Purchase",
-  "POST /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/merge Reservation_Merge",
-  "GET /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/reservations Reservation_List",
-  "GET /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/reservations/{reservationId} Reservation_Get",
-  "PATCH /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/reservations/{reservationId} Reservation_Update",
-  "POST /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/reservations/{reservationId}/availableScopes Reservation_AvailableScopes",
-  "GET /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/reservations/{reservationId}/revisions Reservation_ListRevisions",
-  "POST /providers/Microsoft.Capacity/reservationOrders/{reservationOrderId}/split Reservation_Split",
-  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Capacity/appliedReservations GetAppliedReservationList",
-  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Capacity/catalogs GetCatalog",
+const P = "/providers/Microsoft.Capacity";
+const S = "/subscriptions/{subscriptionId}";
+const O = `${P}/reservationOrders/{reservationOrderId}`;
+const R = `${O}/reservations/{reservationId}`;
+
+/** One OpenAPI operation as `[method, path, operationId]`. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["POST", `${P}/calculatePrice`, "ReservationOrder_Calculate"],
+  ["GET", `${P}/operations`, "Operation_List"],
+  ["GET", `${P}/reservationOrders`, "ReservationOrder_List"],
+  ["GET", O, "ReservationOrder_Get"],
+  ["PUT", O, "ReservationOrder_Purchase"],
+  ["POST", `${O}/merge`, "Reservation_Merge"],
+  ["GET", `${O}/reservations`, "Reservation_List"],
+  ["GET", R, "Reservation_Get"],
+  ["PATCH", R, "Reservation_Update"],
+  ["POST", `${R}/availableScopes`, "Reservation_AvailableScopes"],
+  ["GET", `${R}/revisions`, "Reservation_ListRevisions"],
+  ["POST", `${O}/split`, "Reservation_Split"],
+  ["GET", `${S}${P}/appliedReservations`, "GetAppliedReservationList"],
+  ["GET", `${S}${P}/catalogs`, "GetCatalog"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((row) => {
-  const [method = "", path = "", operationId = ""] = row.split(" ");
-  return { method, path, operationId };
-});
-
-/** Routes whose first argument is a request body. */
-const WITH_BODY: readonly number[] = [0, 4, 5, 8, 9, 11];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** `Reservation_AvailableScopes` -> `reservationAvailableScopes`. */
 export function methodName(id: string): string {
   const name = id.replace(/_(.)/g, (_, char: string) => char.toUpperCase());
   return name.charAt(0).toLowerCase() + name.slice(1);
 }
-
-const DEFAULT_API_VERSION = "2019-04-01";
-const RETRYABLE: readonly number[] = [429, 502, 503, 504];
-const PARAM_SLOT = /\{(\w+)\}/g;
 
 /** Path and query parameters of one call. */
 type ApiParams = Record<string, QueryValue> & { apiVersion?: string };
@@ -99,21 +98,10 @@ function header(value: string): string {
   return value;
 }
 
-function segment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
-function fillPath(template: string, params: ApiParams): string {
-  return template.replace(PARAM_SLOT, (_slot, name: string) => segment(String(params[name] ?? ""), name));
-}
-
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -126,6 +114,9 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+const SLOT = /\{(\w+)\}/g;
+const RETRYABLE = [429, 502, 503, 504];
+
 /**
  * Typed client for the Azure Reservation resource provider.
  *
@@ -134,38 +125,26 @@ function parseBody(text: string, ok: boolean): unknown {
  * const orders = await client.reservationOrderList();
  */
 export class OrchidClient {
-  readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  declare readonly baseUrl: string;
+  declare private readonly config: ClientOptions;
 
   constructor(options: ClientOptions = {}) {
+    this.config = options;
     this.baseUrl = options.baseUrl ?? "https://management.azure.com";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const origin = new URL(base).origin;
+    const base = this.baseUrl.replace(/\/$/, "");
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const key in query) {
+      const value = query[key];
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -177,20 +156,25 @@ export class OrchidClient {
    * Resolve one route row, split its parameters into path slots and query
    * entries, and send the request.
    */
-  dispatch(
-    index: number,
-    params: ApiParams,
-    body: unknown,
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    const endpoint = SDK_ENDPOINTS[index] as EndpointSpec;
-    const query: Record<string, QueryValue> = { "api-version": params.apiVersion ?? this.apiVersion };
-    for (const [key, value] of Object.entries(params)) {
+  dispatch(index: number, params: ApiParams, body: unknown, options: RequestOptions = {}): Promise<unknown> {
+    const endpoint = SDK_ENDPOINTS[index]!;
+    const query: Record<string, QueryValue> = {
+      "api-version": params.apiVersion ?? this.config.apiVersion ?? "2019-04-01",
+    };
+    const path = endpoint.path.replace(SLOT, (_slot, name: string) => {
+      const value = String(params[name] ?? "");
+      if (!value) {
+        throw new Error(`Missing required path parameter: ${name}`);
+      }
+      return encodeURIComponent(value);
+    });
+    for (const key in params) {
+      const value = params[key];
       if (key !== "apiVersion" && !endpoint.path.includes(`{${key}}`)) {
         query[key === "expand" && index === 3 ? `$${key}` : key] = value;
       }
     }
-    return this.request(endpoint.method, fillPath(endpoint.path, params), query, body, options);
+    return this.request(endpoint.method, path, query, body, options);
   }
 
   private async request<T>(
@@ -201,18 +185,26 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const {
+      timeoutMs = 15_000,
+      maxRetries = 2,
+      baseDelayMs = 50,
+      accessToken,
+      headers: extra,
+      fetch: transport = globalThis.fetch,
+    } = this.config;
 
     for (let attempt = 0; ; attempt += 1) {
-      const timeout = AbortSignal.timeout(this.timeoutMs);
+      const timeout = AbortSignal.timeout(timeoutMs);
       const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, header(value));
+        for (const key in extra) {
+          headers.set(key, header(extra[key]!));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${header(this.accessToken)}`);
+        if (accessToken !== undefined) {
+          headers.set("Authorization", `Bearer ${header(accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal };
         if (body !== undefined) {
@@ -220,83 +212,43 @@ export class OrchidClient {
           init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await transport(url, init);
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < maxRetries) {
+          const after = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(after !== null && after > 0 ? Math.min(after, 2_000) : baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError || attempt >= maxRetries) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(baseDelayMs * (attempt + 1));
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const after = parseRetryAfter(response.headers.get("Retry-After"));
-    return after !== null && after > 0 ? Math.min(after, 2_000) : this.baseDelayMs * (attempt + 1);
   }
 }
 
 /** Typed operation methods, generated at load time from the route table. */
 export interface OrchidClient {
-  reservationOrderCalculate(
-    body: PurchaseRequest,
-    params?: NoParams,
-    options?: RequestOptions
-  ): Promise<CalculatePriceResponse>;
+  reservationOrderCalculate(body: PurchaseRequest, params?: NoParams, options?: RequestOptions): Promise<CalculatePriceResponse>;
   operationList(params?: NoParams, options?: RequestOptions): Promise<OperationList>;
   reservationOrderList(params?: NoParams, options?: RequestOptions): Promise<ReservationOrderList>;
-  reservationOrderGet(
-    params: ReservationOrderGetParams,
-    options?: RequestOptions
-  ): Promise<ReservationOrderResponse>;
-  reservationOrderPurchase(
-    body: PurchaseRequest,
-    params: ReservationOrderIdParams,
-    options?: RequestOptions
-  ): Promise<ReservationOrderResponse>;
-  reservationMerge(
-    body: MergeRequest,
-    params: ReservationOrderIdParams,
-    options?: RequestOptions
-  ): Promise<readonly ReservationResponse[]>;
-  reservationList(
-    params: ReservationOrderReservationsParams,
-    options?: RequestOptions
-  ): Promise<ReservationList>;
+  reservationOrderGet(params: ReservationOrderGetParams, options?: RequestOptions): Promise<ReservationOrderResponse>;
+  reservationOrderPurchase(body: PurchaseRequest, params: ReservationOrderIdParams, options?: RequestOptions): Promise<ReservationOrderResponse>;
+  reservationMerge(body: MergeRequest, params: ReservationOrderIdParams, options?: RequestOptions): Promise<readonly ReservationResponse[]>;
+  reservationList(params: ReservationOrderReservationsParams, options?: RequestOptions): Promise<ReservationList>;
   reservationGet(params: ReservationGetParams, options?: RequestOptions): Promise<ReservationResponse>;
-  reservationUpdate(
-    body: Patch,
-    params: ReservationIdParams,
-    options?: RequestOptions
-  ): Promise<ReservationResponse>;
-  reservationAvailableScopes(
-    body: readonly string[],
-    params: ReservationIdParams,
-    options?: RequestOptions
-  ): Promise<Properties>;
-  reservationListRevisions(
-    params: ReservationIdParams,
-    options?: RequestOptions
-  ): Promise<ReservationList>;
-  reservationSplit(
-    body: SplitRequest,
-    params: ReservationOrderIdParams,
-    options?: RequestOptions
-  ): Promise<readonly ReservationResponse[]>;
-  getAppliedReservationList(
-    params: SubscriptionParams,
-    options?: RequestOptions
-  ): Promise<AppliedReservations>;
+  reservationUpdate(body: Patch, params: ReservationIdParams, options?: RequestOptions): Promise<ReservationResponse>;
+  reservationAvailableScopes(body: readonly string[], params: ReservationIdParams, options?: RequestOptions): Promise<Properties>;
+  reservationListRevisions(params: ReservationIdParams, options?: RequestOptions): Promise<ReservationList>;
+  reservationSplit(body: SplitRequest, params: ReservationOrderIdParams, options?: RequestOptions): Promise<readonly ReservationResponse[]>;
+  getAppliedReservationList(params: SubscriptionParams, options?: RequestOptions): Promise<AppliedReservations>;
   getCatalog(params: CatalogParams, options?: RequestOptions): Promise<readonly Catalog[]>;
 }
 
@@ -309,7 +261,7 @@ SDK_ENDPOINTS.forEach((endpoint, index) => {
     second: unknown,
     third: unknown
   ): Promise<unknown> {
-    const withBody = WITH_BODY.includes(index);
+    const withBody = endpoint.method !== "GET";
     const params = ((withBody ? second : first) ?? {}) as ApiParams;
     const options = ((withBody ? third : second) ?? {}) as RequestOptions;
     return this.dispatch(index, params, withBody ? first : undefined, options);
@@ -385,12 +337,12 @@ export function backoffDelay(attempt: number, baseDelayMs = 50, maxDelayMs = 2_0
  */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
   const text = (value ?? "").trim();
-  if (text === "") {
+  if (!text) {
     return null;
   }
   const seconds = Number(text);
   if (Number.isFinite(seconds)) {
-    return Math.max(0, seconds * 1000);
+    return Math.max(0, seconds * 1_000);
   }
   const date = Date.parse(text);
   return Number.isNaN(date) ? null : Math.max(0, date - now);
