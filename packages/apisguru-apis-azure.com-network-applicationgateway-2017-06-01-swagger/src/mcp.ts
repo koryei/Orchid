@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, ApplicationGatewayClient, SDK_ENDPOINTS, pathParams, type QueryValue } from "./client";
+import { MAX_PATH_PARAM_LENGTH, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,22 +37,25 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-applicationgateway-2017-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Bounded path parameter string: no unbounded input reaches the URL builder. */
+const pathParamSchema = z.string().min(1).max(MAX_PATH_PARAM_LENGTH);
+
 const subResourceSchema = z
-  .object({ id: z.string().optional().describe("Resource ID.") })
+  .object({ id: z.string().max(2048).optional().describe("Resource ID.") })
   .strict()
   .describe("Reference to another subresource.");
 
 const paramSchemas: Readonly<Record<string, z.ZodTypeAny>> = {
-  subscriptionId: z.string().min(1).describe("The ID of the target Microsoft Azure subscription."),
-  resourceGroupName: z.string().min(1).describe("The name of the resource group."),
-  applicationGatewayName: z.string().min(1).describe("The name of the application gateway."),
-  predefinedPolicyName: z.string().min(1).describe("Name of the Ssl predefined policy."),
+  subscriptionId: pathParamSchema.regex(/^[A-Za-z0-9-]{1,64}$/).describe("The ID of the target Microsoft Azure subscription."),
+  resourceGroupName: pathParamSchema.describe("The name of the resource group."),
+  applicationGatewayName: pathParamSchema.describe("The name of the application gateway."),
+  predefinedPolicyName: pathParamSchema.describe("Name of the Ssl predefined policy."),
 };
 
 const gatewayPayloadSchema = z
   .object({
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    location: z.string().max(128).optional(),
+    tags: z.record(z.string().max(256)).optional(),
     properties: z.record(z.unknown()).optional(),
   })
   .passthrough()
@@ -66,8 +70,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secret?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secret);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -78,7 +83,7 @@ function errorResult(error: unknown): McpToolResult {
 function inputSchemaFor(method: string, template: string): z.ZodObject<z.ZodRawShape> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams(template)) {
-    shape[name] = paramSchemas[name] ?? z.string().min(1).describe(`Path parameter ${name}.`);
+    shape[name] = paramSchemas[name] ?? pathParamSchema.describe(`Path parameter ${name}.`);
   }
   if (method === "PUT") {
     shape.body = gatewayPayloadSchema;
@@ -86,6 +91,7 @@ function inputSchemaFor(method: string, template: string): z.ZodObject<z.ZodRawS
   if (template.endsWith("/backendhealth")) {
     shape.expand = z
       .string()
+      .max(128)
       .optional()
       .describe("Expands BackendAddressPool and BackendHttpSettings referenced in the backend health response.");
   }
@@ -151,7 +157,7 @@ export function createMcpServer(client: ApplicationGatewayClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

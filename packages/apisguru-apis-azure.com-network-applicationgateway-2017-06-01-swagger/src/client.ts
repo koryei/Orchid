@@ -6,6 +6,14 @@
  * `AbortController`. Every OpenAPI operation is one row of {@link SDK_ENDPOINTS}
  * and is executed by a single generic request function.
  */
+import {
+  assertSafePathParam,
+  assertSafeQueryKey,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  serializeJsonBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -496,13 +504,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-06-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -516,9 +517,7 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
+    assertSafePathParam(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -577,6 +576,7 @@ export class ApplicationGatewayClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeQueryKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -588,7 +588,7 @@ export class ApplicationGatewayClient {
   async call<T>(method: string, template: string, options: CallOptions = {}): Promise<T> {
     const path = fillPath(template, options.path ?? {});
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : serializeJsonBody(options.body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -598,7 +598,7 @@ export class ApplicationGatewayClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -624,7 +624,11 @@ export class ApplicationGatewayClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, this.token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -632,6 +636,9 @@ export class ApplicationGatewayClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, this.token));
         }
         throw error;
       } finally {
