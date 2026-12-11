@@ -1,0 +1,61 @@
+/**
+ * Endpoint table part 1 of 2.
+ *
+ * Each row is `[method, path, operationId]`. Path parameters are the
+ * `{name}` segments of the path, so the SDK and MCP schemas are generated
+ * from the table instead of being written out by hand.
+ */
+import type { EndpointRow } from "./types.js";
+
+export const ENDPOINTS_PART_1 = [
+  ["DELETE", "/accounts/{id}", "deleteAccount"],
+  ["GET", "/accounts/{id}", "getAccount"],
+  ["PUT", "/accounts/{id}", "updateAccount"],
+  ["GET", "/accounts/{id}/transactions", "listAccountTransactions"],
+  ["DELETE", "/attachments/{id}", "deleteAttachment"],
+  ["GET", "/attachments/{id}", "getAttachment"],
+  ["PUT", "/attachments/{id}", "updateAttachment"],
+  ["DELETE", "/categories/{id}", "deleteCategory"],
+  ["GET", "/categories/{id}", "getCategory"],
+  ["PUT", "/categories/{id}", "updateCategory"],
+  ["POST", "/categories/{id}/category_rules", "createCategoryRule"],
+  ["GET", "/categories/{id}/transactions", "listCategoryTransactions"],
+  ["GET", "/currencies", "listCurrencies"],
+  ["GET", "/currencies/{id}", "getCurrency"],
+  ["DELETE", "/events/{id}", "deleteEvent"],
+  ["GET", "/events/{id}", "getEvent"],
+  ["PUT", "/events/{id}", "updateEvent"],
+  ["DELETE", "/institutions/{id}", "deleteInstitution"],
+  ["GET", "/institutions/{id}", "getInstitution"],
+  ["PUT", "/institutions/{id}", "updateInstitution"],
+  ["GET", "/institutions/{id}/accounts", "listInstitutionAccounts"],
+  ["GET", "/me", "getAuthorisedUser"],
+  ["GET", "/scenarios/{id}/events", "listScenarioEvents"],
+  ["POST", "/scenarios/{id}/events", "createScenarioEvent"],
+  ["GET", "/time_zones", "listTimeZones"],
+  ["GET", "/transaction_accounts/{id}", "getTransactionAccount"],
+  ["PUT", "/transaction_accounts/{id}", "updateTransactionAccount"],
+  ["GET", "/transaction_accounts/{id}/transactions", "listTransactionAccountTransactions"],
+  ["POST", "/transaction_accounts/{id}/transactions", "createTransaction"],
+  ["DELETE", "/transactions/{id}", "deleteTransaction"],
+  ["GET", "/transactions/{id}", "getTransaction"],
+  ["PUT", "/transactions/{id}", "updateTransaction"],
+  ["GET", "/transactions/{id}/attachments", "listTransactionAttachments"],
+  ["POST", "/transactions/{id}/attachments", "assignAttachmentToTransaction"],
+  ["DELETE", "/transactions/{transaction_id}/attachments/{attachment_id}", "unassignAttachmentFromTransaction"],
+  ["GET", "/users/{id}", "getUser"],
+  ["PUT", "/users/{id}", "updateUser"],
+  ["GET", "/users/{id}/accounts", "listUserAccounts"],
+  ["POST", "/users/{id}/accounts", "createUserAccount"],
+  ["PUT", "/users/{id}/accounts", "updateUserAccountOrder"],
+  ["GET", "/users/{id}/attachments", "listUserAttachments"],
+  ["POST", "/users/{id}/attachments", "createUserAttachment"],
+  ["GET", "/users/{id}/budget", "getUserBudget"],
+  ["GET", "/users/{id}/budget_summary", "getUserBudgetSummary"],
+  ["GET", "/users/{id}/categories", "listUserCategories"],
+  ["POST", "/users/{id}/categories", "createUserCategory"],
+  ["GET", "/users/{id}/category_rules", "listUserCategoryRules"],
+  ["GET", "/users/{id}/events", "listUserEvents"],
+  ["DELETE", "/users/{id}/forecast_cache", "deleteUserForecastCache"],
+  ["GET", "/users/{id}/institutions", "listUserInstitutions"],
+] as const satisfies readonly EndpointRow[];

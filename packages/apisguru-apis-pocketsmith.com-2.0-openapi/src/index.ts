@@ -1,75 +1,71 @@
 /**
- * Public entry point for the PocketSmith SDK and MCP server.
+ * Public entry point for the PocketSmith SDK, MCP server and OAuth refresh helpers.
  */
-export {
-  PocketSmithClient,
-  ApiError,
-  SDK_ENDPOINTS,
-  buildUrl,
-  createClient,
-} from "./client.js";
+export { PocketSmithClient, createClient } from "./client.js";
+export { ApiError, BASE_URL, RETRYABLE, SDK_ENDPOINTS, buildUrl, parseBody, parseRetryAfter } from "./core.js";
+export { ENDPOINT_TABLE } from "./endpoints/index.js";
+export { createRefreshFetch, createRefreshingClient, createSingleFlight } from "./auth.js";
+export type { RefreshingClientConfig, RefreshOptions, TokenRefresh } from "./auth.js";
 
 export type {
-  Account,
   AccountCreate,
   AccountOrderUpdate,
   AccountType,
   AccountUpdate,
-  Attachment,
   AttachmentAssign,
   AttachmentCreate,
   AttachmentUpdate,
-  BudgetAnalysis,
-  BudgetAnalysisPackage,
   BudgetQuery,
   BudgetSummaryQuery,
-  Category,
   CategoryCreate,
-  CategoryRule,
   CategoryRuleCreate,
   CategoryUpdate,
   ClientConfig,
-  Currency,
-  CurrencySeparators,
   EndpointSpec,
-  ErrorResponse,
-  Event,
   EventBehaviour,
   EventRangeQuery,
   EventUpdate,
   FetchLike,
   HttpMethod,
-  Institution,
   InstitutionCreate,
   InstitutionUpdate,
   Json,
   PathParams,
-  Period,
   QueryParams,
   QueryValue,
   RefundBehaviour,
   RepeatType,
   RequestOptions,
-  SavedSearch,
-  Scenario,
   ScenarioEventCreate,
-  TimeZone,
-  Transaction,
-  TransactionAccount,
   TransactionAccountUpdate,
   TransactionCreate,
   TransactionQuery,
   TransactionUpdate,
   TrendAnalysisQuery,
-  User,
   UserUpdate,
-} from "./client.js";
+} from "./types.js";
 
-export {
-  MCP_TOOLS,
-  callTool,
-  createToolContext,
-  listTools,
-} from "./mcp.js";
+export type {
+  Account,
+  Attachment,
+  BudgetAnalysis,
+  BudgetAnalysisPackage,
+  Category,
+  CategoryRule,
+  Currency,
+  CurrencySeparators,
+  ErrorResponse,
+  Event,
+  Institution,
+  Period,
+  SavedSearch,
+  Scenario,
+  TimeZone,
+  Transaction,
+  TransactionAccount,
+  User,
+} from "./resources.js";
+
+export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
 
 export type { McpTool, McpToolContext } from "./mcp.js";
