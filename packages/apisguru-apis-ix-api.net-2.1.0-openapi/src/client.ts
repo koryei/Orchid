@@ -165,6 +165,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff wait in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -203,18 +205,31 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a request exceeds its per-attempt timeout. */
+export class TimeoutError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "TimeoutError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://api.ix-api.net/api/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const RETRYABLE_CODES = new Set<string>([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ConnectionClosed",
+]);
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
-    return undefined;
+    return null;
   }
   try {
     return JSON.parse(text);
@@ -224,6 +239,79 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Abortable backoff: an aborted wait rejects immediately with `AbortError`. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function errorCode(error: unknown): string {
+  if (typeof error !== "object" || error === null) {
+    return "";
+  }
+  const record = error as Record<string, unknown>;
+  const cause = record["cause"];
+  const candidates = [record["code"], record["name"]];
+  if (typeof cause === "object" && cause !== null) {
+    const nested = cause as Record<string, unknown>;
+    candidates.push(nested["code"], nested["name"]);
+  }
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && RETRYABLE_CODES.has(candidate)) {
+      return candidate;
+    }
+  }
+  return "";
+}
+
+/** Network faults (reset, refused, closed socket) are safe to retry. */
+function isTransientError(error: unknown): boolean {
+  if (errorCode(error).length > 0) {
+    return true;
+  }
+  if (error instanceof TypeError) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : "";
+  return /fetch failed|socket|network|terminated|connection/i.test(message);
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
+/** Parse `Retry-After` as delta-seconds or as an HTTP-date. */
+function parseRetryAfter(raw: string | null): number {
+  if (raw === null) {
+    return 0;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isFinite(date)) {
+    return Math.max(0, date - Date.now());
+  }
+  return 0;
 }
 
 /**
@@ -240,6 +328,7 @@ export class IxApiClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly refreshMutex = new RefreshMutex();
 
@@ -250,6 +339,7 @@ export class IxApiClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -312,14 +402,21 @@ export class IxApiClient {
     const url = this.buildUrl(path, pathParams, query);
     const hasBody = body !== undefined;
     const payload = hasBody ? sanitizePayload(body) : undefined;
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      const canRetry = attempt < this.maxRetries;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        if (options.signal?.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
@@ -345,10 +442,10 @@ export class IxApiClient {
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return (parsed ?? null) as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE_STATUS.has(response.status) && canRetry) {
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -356,13 +453,23 @@ export class IxApiClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAbortError(error) && !timedOut) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        if (canRetry && (timedOut || isTransientError(error))) {
+          await sleep(this.backoffDelay(attempt), options.signal);
+          continue;
+        }
+        if (timedOut) {
+          throw new TimeoutError(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`, {
+            cause: error,
+          });
+        }
+        if (isAbortError(error)) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
         if (isTerminalError(error)) {
           throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
         }
         throw new Error(safeMessage(error, `Request failed: ${method} ${path}`));
       } finally {
@@ -370,19 +477,18 @@ export class IxApiClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(safeMessage(lastError, `Request failed: ${method} ${path}`));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter > 0) {
+      return Math.min(retryAfter, this.maxRetryDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoffDelay(attempt);
+  }
+
+  private backoffDelay(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxRetryDelayMs);
   }
 
   accountsList(query?: QueryParams, signal?: AbortSignal): Promise<Json> {
@@ -719,14 +825,11 @@ function isTerminalError(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
   }
-  if (error.name === "AbortError" || error.name === "TimeoutError") {
+  if (isAbortError(error)) {
     return false;
   }
-  return (
-    error.name === "TypeError" ||
-    /Unsafe path parameter|Empty path parameter|Path parameter too long|Missing required path parameter|Invalid endpoint path|Unsupported protocol|URL origin mismatch|Invalid CRLF sequence|Invalid header name|Reserved header|Invalid base URL|Credentials are not allowed|Prototype pollution|Payload |Unsupported payload type|Invalid control character|Unknown operationId/i.test(
-      error.message
-    )
+  return /Unsafe path parameter|Empty path parameter|Path parameter too long|Missing required path parameter|Invalid endpoint path|Unsupported protocol|URL origin mismatch|Invalid CRLF sequence|Invalid header name|Reserved header|Invalid base URL|Credentials are not allowed|Prototype pollution|Payload |Unsupported payload type|Invalid control character|Unknown operationId/i.test(
+    error.message
   );
 }
 
