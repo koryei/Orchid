@@ -5,6 +5,17 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  MAX_BODY_CHARS,
+  TokenSource,
+  assertSafeBaseUrl,
+  assertSafeQueryKey,
+  fillPath,
+  mergeHeaders,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -324,6 +335,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Single-flight async token provider, used when `token` is absent. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -372,52 +385,33 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return encodeSegment(key, value);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, secrets: readonly (string | undefined)[]): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_BODY_CHARS) {
+    throw new ApiError("Response body too large", 0, undefined);
+  }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError(redactSecrets("Malformed JSON response", secrets), 200, undefined);
     }
     return text;
+  }
+  try {
+    return sanitizeJson(parsed);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Invalid JSON payload";
+    throw new ApiError(redactSecrets(message, secrets), ok ? 200 : 0, undefined);
   }
 }
 
@@ -431,7 +425,8 @@ function parseBody(text: string, ok: boolean): unknown {
 export class AppConfigurationClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly origin: string;
+  private readonly tokens: TokenSource;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -439,10 +434,11 @@ export class AppConfigurationClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/$/, "");
+    this.origin = new URL(this.baseUrl).origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.tokens = new TokenSource(options.token, options.tokenProvider);
+    this.headers = options.headers === undefined ? {} : mergeHeaders(options.headers);
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -451,14 +447,22 @@ export class AppConfigurationClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    if (/[\\\u0000-\u001f]/.test(path)) {
+      throw new Error("Invalid characters in request path");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    if (relative.startsWith("//")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    const url = new URL(`${this.baseUrl}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    for (const key of Object.keys(query ?? {})) {
+      assertSafeQueryKey(key);
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -725,7 +729,8 @@ export class AppConfigurationClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText =
+      options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -734,16 +739,15 @@ export class AppConfigurationClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const token = await this.tokens.get();
+        const secrets = [...this.tokens.secrets(), token];
+        const headers = new Headers(mergeHeaders(this.headers));
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${token}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -753,7 +757,7 @@ export class AppConfigurationClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.ok, secrets);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
@@ -762,7 +766,11 @@ export class AppConfigurationClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -772,7 +780,8 @@ export class AppConfigurationClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(message, this.tokens.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

@@ -14,6 +14,7 @@ import {
   type PrivateLinkResource,
   type PrivateLinkResourceListResult,
 } from "./client";
+import { assertSafeInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -50,10 +51,21 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-appconfiguration-2019-11-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z.string().min(1).describe("The Microsoft Azure subscription ID.");
+/** Reject control characters and path separators inside a path parameter. */
+const pathSegmentError = "must not contain path separators or control characters";
+const safeSegment = /^[^/\\\u0000-\u001f\u007f]+$/;
+
+const subscriptionIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(safeSegment, `subscriptionId ${pathSegmentError}`)
+  .describe("The Microsoft Azure subscription ID.");
 const resourceGroupNameSchema = z
   .string()
   .min(1)
+  .max(90)
+  .regex(safeSegment, `resourceGroupName ${pathSegmentError}`)
   .describe("The name of the resource group to which the configuration store belongs.");
 const configStoreNameSchema = z
   .string()
@@ -63,13 +75,21 @@ const configStoreNameSchema = z
   .describe("The name of the configuration store.");
 const skipTokenSchema = z
   .string()
+  .max(4096)
   .optional()
   .describe("Skip token used to continue retrieving items after a partial result.");
 const privateEndpointConnectionNameSchema = z
   .string()
   .min(1)
+  .max(128)
+  .regex(safeSegment, `privateEndpointConnectionName ${pathSegmentError}`)
   .describe("Private endpoint connection name.");
-const groupNameSchema = z.string().min(1).describe("The name of the private link resource group.");
+const groupNameSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(safeSegment, `groupName ${pathSegmentError}`)
+  .describe("The name of the private link resource group.");
 
 const keyVaultPropertiesSchema = z
   .object({
@@ -177,7 +197,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, SECRET_PATTERNS);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -185,11 +206,19 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Patterns that look like credentials and must never reach a tool result. */
+const SECRET_PATTERNS: readonly string[] = [];
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -246,6 +275,10 @@ export function createMcpTools(client: AppConfigurationClient): readonly McpTool
     .object({ ...connectionScopeSchema.shape, body: privateEndpointConnectionSchema })
     .strict();
   const groupScopeSchema = z.object({ ...storeScopeSchema.shape, groupName: groupNameSchema }).strict();
+  const updateStoreSchema = z
+    .object({ ...storeScopeSchema.shape, body: configurationStoreUpdateParametersSchema })
+    .strict();
+  const createStoreSchema = z.object({ ...storeScopeSchema.shape, body: configurationStoreSchema }).strict();
 
   return [
     {
@@ -333,18 +366,15 @@ export function createMcpTools(client: AppConfigurationClient): readonly McpTool
       method: "PATCH",
       path: STORE_PATH,
       operationId: "ConfigurationStores_Update",
-      inputSchema: z.object({ ...storeScopeSchema.shape, body: configurationStoreUpdateParametersSchema }).strict(),
+      inputSchema: updateStoreSchema,
       handler: (input) =>
-        run(
-          z.object({ ...storeScopeSchema.shape, body: configurationStoreUpdateParametersSchema }).strict(),
-          input,
-          async (parsed): Promise<ConfigurationStore> =>
-            client.updateConfigurationStore(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.configStoreName,
-              parsed.body
-            )
+        run(updateStoreSchema, input, async (parsed): Promise<ConfigurationStore> =>
+          client.updateConfigurationStore(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.configStoreName,
+            parsed.body
+          )
         ),
     },
     {
@@ -353,18 +383,15 @@ export function createMcpTools(client: AppConfigurationClient): readonly McpTool
       method: "PUT",
       path: STORE_PATH,
       operationId: "ConfigurationStores_Create",
-      inputSchema: z.object({ ...storeScopeSchema.shape, body: configurationStoreSchema }).strict(),
+      inputSchema: createStoreSchema,
       handler: (input) =>
-        run(
-          z.object({ ...storeScopeSchema.shape, body: configurationStoreSchema }).strict(),
-          input,
-          async (parsed): Promise<ConfigurationStore> =>
-            client.createConfigurationStore(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.configStoreName,
-              parsed.body
-            )
+        run(createStoreSchema, input, async (parsed): Promise<ConfigurationStore> =>
+          client.createConfigurationStore(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.configStoreName,
+            parsed.body
+          )
         ),
     },
     {
