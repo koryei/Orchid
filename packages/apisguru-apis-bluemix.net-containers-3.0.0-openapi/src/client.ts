@@ -5,6 +5,7 @@
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and
  * `AbortController`. No runtime npm dependencies.
  */
+import { inspectPayload, isSafeKey, redactSecret, sanitizeJsonValue, sanitizePathParam } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -97,6 +98,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Single-flight token refresh invoked once when the API answers 401. */
+  refreshAuth?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -182,6 +185,9 @@ function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
 }
 
@@ -209,7 +215,12 @@ function serializeBody(body: RequestBody, contentType: string | undefined): { va
   if (typeof body === "string" || body instanceof Blob) {
     return { value: body, type: contentType ?? "application/json" };
   }
-  return { value: JSON.stringify(body), type: contentType ?? "application/json" };
+  const issue = inspectPayload(body);
+  if (issue !== null) {
+    throw new Error(issue);
+  }
+  const clean = sanitizeJsonValue(body);
+  return { value: JSON.stringify(clean), type: contentType ?? "application/json" };
 }
 
 interface RequestConfig {
@@ -229,23 +240,31 @@ interface RequestConfig {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly authToken: string | undefined;
+  private authToken: string | undefined;
   private readonly projectId: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly refreshAuth: (() => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.authToken = options.authToken;
     this.projectId = options.projectId;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? 15_000, 1), 600_000);
+    this.maxRetries = Math.min(Math.max(options.maxRetries ?? 2, 0), 10);
+    this.baseDelayMs = Math.min(Math.max(options.baseDelayMs ?? 50, 0), 60_000);
+    this.refreshAuth = options.refreshAuth;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Current auth token (updated by a successful refresh). */
+  get token(): string | undefined {
+    return this.authToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -255,22 +274,29 @@ export class OrchidClient {
     query?: Record<string, QueryValue>
   ): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const resolved = template.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
       const value = pathParams?.[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return encodeURIComponent(sanitizePathParam(key, value));
     });
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (!isSafeKey(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -626,10 +652,10 @@ export class OrchidClient {
     return this.request("DELETE", "/volumes/fs/{name}", { pathParams: { name: params.name }, options });
   }
 
-  private buildHeaders(config: RequestConfig): Headers {
+  private buildHeaders(method: string, config: RequestConfig): Headers {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
     }
     if (this.authToken !== undefined) {
       headers.set("X-Auth-Token", sanitizeHeaderValue(this.authToken));
@@ -641,7 +667,36 @@ export class OrchidClient {
     if (config.body !== undefined) {
       headers.set("Content-Type", serializeBody(config.body, config.contentType).type);
     }
+    if (method !== "GET" && method !== "HEAD") {
+      headers.set("X-CSRF-Token", "orchid-sdk");
+    }
     return headers;
+  }
+
+  /**
+   * Single-flight auth refresh: concurrent 401 responses share one refresh
+   * promise, so the token endpoint is never raced by parallel requests.
+   */
+  private async refreshToken(): Promise<string> {
+    if (this.refreshAuth === undefined) {
+      throw new Error("Unauthorized: no token refresh handler configured");
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = this.refreshAuth()
+        .then((token) => {
+          this.authToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  private errorMessage(method: string, template: string, status: number): string {
+    const raw = `HTTP ${status} for ${method} ${template}`;
+    return redactSecret(redactSecret(raw, this.authToken), this.projectId);
   }
 
   private async request<T = JsonResult>(
@@ -651,8 +706,12 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(template, config.pathParams, config.query);
     let lastError: unknown = null;
+    let retries = 0;
+    let refreshed = false;
+    let attempt = 0;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    while (retries <= this.maxRetries) {
+      attempt += 1;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -660,7 +719,7 @@ export class OrchidClient {
       try {
         const init: RequestInit = {
           method,
-          headers: this.buildHeaders(config),
+          headers: this.buildHeaders(method, config),
           signal: controller.signal,
         };
         if (config.body !== undefined) {
@@ -672,36 +731,51 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (response.status === 401 && !refreshed && this.refreshAuth !== undefined) {
+          refreshed = true;
+          try {
+            await this.refreshToken();
+          } catch (error) {
+            throw new ApiError(this.errorMessage(method, template, 401), 401, error instanceof Error ? error.message : null);
+          }
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        if (RETRYABLE_STATUS.has(response.status) && retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.retryDelay(response, retries));
+          continue;
+        }
+        throw new ApiError(this.errorMessage(method, template, response.status), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || config.options?.signal?.aborted) {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (retries < this.maxRetries) {
+          retries += 1;
+          await sleep(this.baseDelayMs * retries);
           continue;
         }
-        throw error;
+        throw error instanceof Error
+          ? new Error(redactSecret(error.message, this.authToken))
+          : new Error(`Request failed after ${attempt} attempt(s)`);
       } finally {
         clearTimeout(timer);
         config.options?.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${template}`);
+    throw lastError instanceof Error
+      ? new Error(redactSecret(lastError.message, this.authToken))
+      : new Error(`Request failed: ${method} ${template}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    const header = response.headers.get("Retry-After") ?? "";
+    const seconds = /^\d{1,4}$/.test(header.trim()) ? Number(header.trim()) : 0;
+    const backoff = this.baseDelayMs * Math.min(2 ** (attempt - 1), 32);
+    const jitter = Math.floor(Math.random() * Math.max(this.baseDelayMs, 1));
+    return Math.min(seconds > 0 ? seconds * 1000 : backoff + jitter, 30_000);
   }
 }
 

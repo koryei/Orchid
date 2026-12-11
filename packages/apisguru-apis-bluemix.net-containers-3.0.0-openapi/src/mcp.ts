@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { findUnsafeKey, inspectPayload, redactTokens } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,31 +37,64 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-bluemix.net-containers-3.0.0-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const containerRef = z
-  .string()
-  .min(1)
-  .describe("Name or unique ID of the container, as returned by GET /containers/json");
-const groupRef = z
-  .string()
-  .min(1)
-  .describe("Name or unique ID of the container group, as returned by GET /containers/groups");
-const imageRef = z.string().min(1).describe("Image ID or full private registry path of the image");
-const ipAddress = z.string().min(1).describe("Public IP address allocated to the space");
-const resourceName = z.string().min(1).describe("Name of a volume or file share in the space");
+/** Bounded, traversal-safe identifier schema for a path parameter. */
+function referenceSchema(description: string, max: number): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+    .refine(
+      (value) => !value.includes("..") && !value.includes("\\") && !/%2e|%2f|%5c/i.test(value),
+      "Path traversal sequences are not allowed"
+    )
+    .describe(description);
+}
+
+const containerRef = referenceSchema(
+  "Name or unique ID of the container, as returned by GET /containers/json",
+  256
+);
+const groupRef = referenceSchema(
+  "Name or unique ID of the container group, as returned by GET /containers/groups",
+  256
+);
+const imageRef = referenceSchema("Image ID or full private registry path of the image", 512);
+const ipAddress = referenceSchema("Public IP address allocated to the space", 64);
+const resourceName = referenceSchema("Name of a volume or file share in the space", 256);
 const namespaceName = z
   .string()
   .min(4)
   .max(30)
   .regex(/^[a-z0-9][a-z0-9_]*$/)
   .describe("Registry namespace: 4-30 lowercase letters, digits or underscores");
+
+/**
+ * JSON request body schema: rejects prototype-pollution keys, oversized or
+ * deeply nested payloads before the object is materialised, then accepts any
+ * documented JSON object.
+ */
 const jsonBody = z
-  .object({})
-  .passthrough()
+  .unknown()
+  .superRefine((value, ctx) => {
+    const unsafeKey = findUnsafeKey(value);
+    if (unsafeKey !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe object key rejected: ${unsafeKey}` });
+      return;
+    }
+    const issue = inspectPayload(value);
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  })
+  .pipe(z.object({}).passthrough())
   .describe("JSON request body as documented for this operation");
+
 const waitSeconds = z
   .number()
   .int()
   .min(0)
+  .max(600)
   .optional()
   .describe("Seconds to wait before the container action is applied");
 
@@ -68,18 +102,18 @@ const emptySchema = z.object({}).strict();
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactTokens(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${issues.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: redactTokens(`Invalid input: ${issues.join("; ")}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: redactTokens(status > 0 ? `${status}: ${message}` : message) }],
     isError: true,
   };
 }
@@ -122,7 +156,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     operationId: "buildImage",
     inputSchema: z
       .object({
-        t: z.string().min(1).describe("Target tag: registry.ng.bluemix.net/<namespace>/<image>:<tag>"),
+        t: z.string().min(1).max(512).describe("Target tag: registry.ng.bluemix.net/<namespace>/<image>:<tag>"),
         body: z.string().min(1).describe("Gzipped tar archive containing a Dockerfile at its root"),
         q: z.boolean().optional().describe("Show verbose build output"),
         nocache: z.boolean().optional().describe("Do not use the build cache"),
@@ -149,7 +183,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: z
       .object({
         body: jsonBody,
-        name: z.string().min(1).optional().describe("Name of the container, must start with a letter"),
+        name: z.string().min(1).max(128).optional().describe("Name of the container, must start with a letter"),
       })
       .strict(),
     invoke: (client, input) => {
@@ -214,7 +248,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: z
       .object({
         name_or_id: groupRef,
-        force: z.string().optional().describe("Force deletion of running instances (true/false)"),
+        force: z.string().max(8).optional().describe("Force deletion of running instances (true/false)"),
       })
       .strict(),
     invoke: (client, input) => {
@@ -276,8 +310,8 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     operationId: "listContainers",
     inputSchema: z
       .object({
-        all: z.string().optional().describe("Set to true to list containers in any state"),
-        filters: z.string().optional().describe("Filter by environment variable key or value"),
+        all: z.string().max(8).optional().describe("Set to true to list containers in any state"),
+        filters: z.string().max(1024).optional().describe("Filter by environment variable key or value"),
       })
       .strict(),
     invoke: (client, input) => {
@@ -336,7 +370,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     method: "GET",
     path: "/containers/{id}/status",
     operationId: "getContainerStatus",
-    inputSchema: z.object({ id: z.string().min(1).describe("Unique container identifier") }).strict(),
+    inputSchema: z.object({ id: referenceSchema("Unique container identifier", 256) }).strict(),
     invoke: (client, input) => client.getContainerStatus({ id: (input as { id: string }).id }),
   },
   {
@@ -407,7 +441,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: z
       .object({
         name_or_id: containerRef,
-        name: z.string().min(1).describe("New container name, must start with a letter"),
+        name: z.string().min(1).max(128).describe("New container name, must start with a letter"),
       })
       .strict(),
     invoke: (client, input) => {
@@ -472,7 +506,7 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     method: "DELETE",
     path: "/images/{id}",
     operationId: "deleteImage",
-    inputSchema: z.object({ id: z.string().min(1).describe("Unique identifier of the Docker image") }).strict(),
+    inputSchema: z.object({ id: referenceSchema("Unique identifier of the Docker image", 256) }).strict(),
     invoke: (client, input) => client.deleteImage({ id: (input as { id: string }).id }),
   },
   {
@@ -537,8 +571,8 @@ const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     operationId: "createVolume",
     inputSchema: z
       .object({
-        name: z.string().min(1).describe("Unique volume name in the space"),
-        fsName: z.string().min(1).optional().describe("File share hosting the volume"),
+        name: referenceSchema("Unique volume name in the space", 256),
+        fsName: referenceSchema("File share hosting the volume", 256).optional(),
       })
       .strict(),
     invoke: (client, input) => {
@@ -663,7 +697,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactTokens(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
