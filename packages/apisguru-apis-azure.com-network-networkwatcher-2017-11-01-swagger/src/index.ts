@@ -98,3 +98,26 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  TokenCache,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePathSegment,
+  redact,
+  sanitizeJson,
+} from "./guard";
+
+export { DEFAULT_BASE_URL, createSecureClient, createTokenCache } from "./secure";
+
+export {
+  MAX_TOOL_DEPTH,
+  MAX_TOOL_NODES,
+  MAX_TOOL_STRING_LENGTH,
+  auditToolInput,
+  createSecureMcpServer,
+  createSecureMcpTools,
+} from "./mcp-secure";
+
+export { pathParamNames } from "./paths";

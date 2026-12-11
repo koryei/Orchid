@@ -2,6 +2,7 @@
  * ARM path templates shared by the SDK client and the MCP server so both
  * always describe exactly the same set of OpenAPI operations.
  */
+import { assertSafePath, assertSafePathSegment } from "./guard";
 
 const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
 const RESOURCE_GROUPS = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}`;
@@ -46,16 +47,34 @@ export interface PathParams {
   readonly apiVersion?: string;
 }
 
-/** Replace every `{placeholder}` of a path template with an encoded value. */
+const PLACEHOLDER = /\{(\w+)\}/g;
+
+/** Every `{placeholder}` name declared by a path template. */
+export function pathParamNames(template: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    const name = match[1];
+    if (name !== undefined && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
+ * Replace every `{placeholder}` of a path template with a validated, encoded
+ * value. Hostile values (traversal, encoded slashes, CRLF) are rejected.
+ */
 export function fillPath(template: string, params: PathParams): string {
+  assertSafePath(template);
   const values = new Map<string, string>(
     Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")
   );
-  return template.replace(/\{(\w+)\}/g, (_match: string, key: string) => {
+  return template.replace(PLACEHOLDER, (_match: string, key: string) => {
     const value = values.get(key);
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return assertSafePathSegment(key, value);
   });
 }
