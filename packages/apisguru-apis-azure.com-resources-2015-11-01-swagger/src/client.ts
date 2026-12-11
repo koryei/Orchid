@@ -445,6 +445,8 @@ const RESOURCE_PATH_PARAMS: ReadonlySet<string> = new Set([
   "scope",
 ]);
 const MAX_RETRY_DELAY_MS = 2_000;
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_DEPTH = 64;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -476,6 +478,22 @@ function abortError(): Error {
   return new DOMException("The operation was aborted.", "AbortError");
 }
 
+/** Reject `../`, `..%2f` and encoded-dot traversal inside one path segment. */
+function assertSafeSegment(value: string): void {
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  })();
+  for (const candidate of [value, decoded]) {
+    if (/(^|[/\\])\.\.?([/\\]|$)/.test(candidate) || candidate.split(/[/\\]/).some((part) => part === "..")) {
+      throw new Error("Path traversal segment rejected");
+    }
+  }
+}
+
 function encodeResourcePath(value: string): string {
   const parts = value.split("/").filter((part) => part.length > 0);
   if (parts.length === 0) {
@@ -483,9 +501,7 @@ function encodeResourcePath(value: string): string {
   }
   return `/${parts
     .map((part) => {
-      if (part === "." || part === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
+      assertSafeSegment(part);
       return encodeURIComponent(part);
     })
     .join("/")}`;
@@ -503,12 +519,31 @@ function fillPath(template: string, values: readonly string[]): string {
       if (RESOURCE_PATH_PARAMS.has(key)) {
         return encodeResourcePath(value);
       }
-      if (value === "." || value === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
+      assertSafeSegment(value);
       return encodeURIComponent(value);
     })
     .replace(/\/{2,}/g, "/");
+}
+
+/** Reject prototype-polluting keys and overly deep payloads. */
+function assertSafeJson(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      assertSafeJson(entry, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe object key rejected: ${key}`);
+      }
+      assertSafeJson((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -555,6 +590,15 @@ export class ResourcesClient {
     this.sleepFn = options.sleep ?? sleep;
   }
 
+  /** Strip the bearer token from anything that may surface to a caller. */
+  private redact(message: string): string {
+    const token = this.token;
+    if (token === undefined || token.length === 0) {
+      return message;
+    }
+    return message.split(token).join("[redacted]");
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
@@ -566,8 +610,11 @@ export class ResourcesClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, header(String(value)));
       }
     }
     return url;
@@ -881,7 +928,12 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call("DELETE", `${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
+    await this.call(
+      "DELETE",
+      `${DEP}/{deploymentName}`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -906,7 +958,11 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<boolean> {
-    return this.exists(`${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
+    return this.exists(
+      `${DEP}/{deploymentName}`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal
+    );
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -1219,6 +1275,9 @@ export class ResourcesClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      assertSafeJson(options.body);
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
 
@@ -1233,7 +1292,7 @@ export class ResourcesClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, header(value));
+          headers.set(header(key), header(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -1258,7 +1317,7 @@ export class ResourcesClient {
           await this.sleepFn(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1270,6 +1329,12 @@ export class ResourcesClient {
         if (attempt < this.maxRetries) {
           await this.sleepFn(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          const message = this.redact(error.message);
+          if (message !== error.message) {
+            throw new Error(message);
+          }
         }
         throw error;
       } finally {

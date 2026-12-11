@@ -15,6 +15,27 @@ export interface TokenSourceOptions {
   readonly initialToken?: string;
 }
 
+const MAX_TOKEN_LENGTH = 8192;
+
+/** Reject tokens that could smuggle header content or blow up a header value. */
+function assertUsableToken(value: string): string {
+  if (value.length === 0 || value.length > MAX_TOKEN_LENGTH) {
+    throw new Error("Invalid access token");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error("Invalid access token");
+  }
+  return value;
+}
+
+/** Remove every occurrence of `secret` from `message`. */
+function redact(message: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length === 0) {
+    return message;
+  }
+  return message.split(secret).join("[redacted]");
+}
+
 /** Caches one access token and collapses concurrent refreshes into one call. */
 export class SingleFlightTokenSource {
   private readonly refreshFn: () => Promise<string>;
@@ -63,13 +84,15 @@ export class SingleFlightTokenSource {
     this.refreshCount += 1;
     const started = this.refreshFn().then(
       (value: string) => {
-        this.token = value;
         this.inFlight = null;
-        return value;
+        const usable = assertUsableToken(value);
+        this.token = usable;
+        return usable;
       },
       (error: unknown) => {
         this.inFlight = null;
-        throw error;
+        const raw = error instanceof Error ? error.message : "Authorization refresh failed";
+        throw new Error(redact(raw, this.token));
       }
     );
     this.inFlight = started;
@@ -105,6 +128,7 @@ export function createOAuthFetch(options: OAuthFetchOptions): OAuthFetch {
     let refreshed = 0;
     for (;;) {
       const token = await options.tokenSource.getToken();
+      assertUsableToken(token);
       const headers = new Headers(init?.headers);
       headers.set("Authorization", `Bearer ${token}`);
       const response = await innerFetch(input, { ...init, headers });
