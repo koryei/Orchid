@@ -91,3 +91,23 @@ export {
 } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
+  MAX_JSON_DEPTH,
+  assertBoundedInput,
+  assertSafeHeader,
+  assertSafePathValue,
+  containsControlChars,
+  decodeFully,
+  isForbiddenKey,
+  sanitizeJson,
+} from "./guard";
+
+export { HardenedChimeMessagingClient, sanitizeCallOptions } from "./secure-client";
+
+export { dispatchTool } from "./secure-mcp";
+
+export { redactSecrets } from "./auth";
