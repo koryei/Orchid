@@ -7,6 +7,7 @@
  * helper collapses all concurrent callers onto one in-flight refresh promise
  * and only starts a new refresh once the previous one settled.
  */
+import { sanitizeAccessToken } from "./security";
 
 /** A bearer token with its expiry. */
 export interface TokenSet {
@@ -38,6 +39,15 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Accept a refreshed token set only if the token is well formed. */
+function validateTokenSet(value: TokenSet): TokenSet {
+  if (typeof value.expiresAt !== "number" || !Number.isFinite(value.expiresAt)) {
+    throw new Error("Malformed token expiry");
+  }
+  sanitizeAccessToken(value.accessToken);
+  return value;
+}
+
 /** Concurrent, single-flight bearer token holder. */
 export class RefreshingAuth {
   private current: TokenSet | undefined;
@@ -52,7 +62,7 @@ export class RefreshingAuth {
   refreshCount = 0;
 
   constructor(options: RefreshingAuthOptions) {
-    this.current = options.initial;
+    this.current = options.initial === undefined ? undefined : validateTokenSet(options.initial);
     this.refreshFn = options.refresh;
     this.now = options.now ?? Date.now;
     this.skewMs = options.skewMs ?? 30_000;
@@ -101,7 +111,7 @@ export class RefreshingAuth {
         await sleep(this.retryDelayMs * attempt);
       }
       try {
-        const refreshed = await this.refreshFn(this.current?.refreshToken);
+        const refreshed = validateTokenSet(await this.refreshFn(this.current?.refreshToken));
         this.refreshCount += 1;
         this.current = refreshed;
         return refreshed;
