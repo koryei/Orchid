@@ -141,19 +141,66 @@ const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
   getOrganizationUplinksLossAndLatency: ["t0", "t1", "timespan", "uplink", "ip"],
 };
 
+const MAX_STRING_LENGTH = 2048;
+const MAX_ARRAY_ITEMS = 64;
+const MAX_BODY_DEPTH = 16;
+const MAX_BODY_KEYS = 512;
+const MAX_BODY_ARRAY_ITEMS = 4096;
+
+const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const boundedString = z.string().max(MAX_STRING_LENGTH);
+
 /** Scalar or repeated value accepted by a query-string parameter. */
 const queryValueSchema = z.union([
-  z.string(),
-  z.number(),
+  boundedString,
+  z.number().finite(),
   z.boolean(),
-  z.array(z.union([z.string(), z.number()])),
+  z.array(z.union([boundedString, z.number().finite()])).max(MAX_ARRAY_ITEMS),
 ]);
 
 /** Value accepted for a path template parameter. */
-const pathValueSchema = z.union([z.string().min(1), z.number()]);
+const pathValueSchema = z.union([boundedString.min(1), z.number().finite()]);
 
-/** Free-form JSON request body. */
-const bodySchema = z.record(z.string(), z.unknown());
+function assertSafeJson(value: unknown, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("JSON body nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_BODY_ARRAY_ITEMS) {
+      throw new Error("JSON array too large");
+    }
+    for (const item of value) {
+      assertSafeJson(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length > MAX_BODY_KEYS) {
+      throw new Error("JSON object too large");
+    }
+    for (const key of keys) {
+      if (BLOCKED_KEYS.has(key)) {
+        throw new Error("Unsafe JSON key rejected");
+      }
+      assertSafeJson(record[key], depth + 1);
+    }
+  }
+}
+
+/** Free-form JSON request body, validated for depth, size and hostile keys. */
+const bodySchema = z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
+  try {
+    assertSafeJson(value);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : "Unsafe JSON body",
+    });
+  }
+});
 
 function pathParamNames(template: string): string[] {
   const names: string[] = [];
@@ -201,8 +248,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, client?: OrchidClient): McpToolResult {
+  const safe = client !== undefined ? client.redact(error) : error;
+  const message = safe instanceof Error ? safe.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -231,7 +279,7 @@ async function execute(
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")), client);
   }
   const args = parsed.data as Record<string, unknown>;
   const path: Record<string, string | number> = {};
@@ -249,7 +297,7 @@ async function execute(
     const data = await client.call(spec.method, spec.path, { path, query, body: args.body });
     return textResult(data);
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, client);
   }
 }
 

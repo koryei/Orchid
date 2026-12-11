@@ -88,14 +88,8 @@ describe("client resilience", () => {
   });
 
   test("rejects non-HTTP base URL protocols", () => {
-    const client = new OrchidClient({ baseUrl: "ftp://files.example.com/api" });
-    let caught: unknown = null;
-    try {
-      client.buildUrl("/organizations");
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toContain("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "ftp://files.example.com/api" })).toThrow("Unsupported protocol");
+    const client = new OrchidClient({ baseUrl: "http://files.example.com/api" });
+    expect(() => client.buildUrl("/organizations")).not.toThrow();
   });
 });
