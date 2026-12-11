@@ -4,7 +4,8 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to
- * {@link CloudSearchClient}.
+ * {@link CloudSearchClient}. Untrusted tool arguments are bounded before they
+ * reach a handler and validation failures are reported without echoing input.
  */
 import { z } from "zod";
 import { CloudSearchClient } from "./client";
@@ -28,6 +29,80 @@ interface ToolConfig<S extends z.ZodTypeAny> {
   handler: (input: z.infer<S>, client: CloudSearchClient) => Promise<unknown>;
 }
 
+// ---- hostile input guards ------------------------------------------------
+
+const UNSAFE_INPUT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_INPUT_DEPTH = 16;
+const MAX_INPUT_NODES = 5000;
+const SAFE_PATH_PART = /^[A-Za-z0-9_.-]{1,64}$/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+interface NodeBudget {
+  nodes: number;
+}
+
+/**
+ * Walks an untrusted payload and reports the first prototype-polluting key,
+ * excessive nesting level or oversized node count. Returns `null` when safe.
+ * Runs on the raw arguments, before Zod can fold `__proto__` into a prototype.
+ */
+function findUnsafePayload(value: unknown, depth = 0, budget: NodeBudget = { nodes: 0 }): string | null {
+  if (depth > MAX_INPUT_DEPTH) {
+    return "payload is nested too deeply";
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_INPUT_NODES) {
+    return "payload is too large";
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const problem = findUnsafePayload(item, depth + 1, budget);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (UNSAFE_INPUT_KEYS.has(key)) {
+        return `forbidden key: ${key}`;
+      }
+      const problem = findUnsafePayload((value as Record<string, unknown>)[key], depth + 1, budget);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+  }
+  return null;
+}
+
+/** A free-form Cloud Search JSON payload object, bounded and pollution-safe. */
+const jsonBody = z
+  .record(z.string(), z.unknown())
+  .superRefine((value, ctx) => {
+    const problem = findUnsafePayload(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  })
+  .describe("Cloud Search JSON request payload.");
+
+/**
+ * Rewrites validation and handler failures so no attacker-supplied value (and
+ * no credential) is ever echoed back in an error message.
+ */
+function sanitizeToolError(err: unknown): Error {
+  if (err instanceof z.ZodError) {
+    const issues = err.issues.slice(0, 6).map((issue) => {
+      const where = issue.path.filter((part) => SAFE_PATH_PART.test(String(part))).join(".") || "input";
+      return `${where}: ${issue.message}`;
+    });
+    return new Error(`Invalid MCP tool input (${issues.join("; ")})`);
+  }
+  return err instanceof Error ? err : new Error("MCP tool failed");
+}
+
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
  * schema output, while the exported tool re-validates untrusted input.
@@ -39,8 +114,18 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: CloudSearchClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: async (args: unknown, client: CloudSearchClient): Promise<unknown> => {
+      try {
+        const problem = findUnsafePayload(args);
+        if (problem !== null) {
+          throw new Error(`Invalid MCP tool input (${problem})`);
+        }
+        const parsed = config.inputSchema.parse(args);
+        return await config.handler(parsed, client);
+      } catch (err) {
+        throw sanitizeToolError(err);
+      }
+    },
   };
 }
 
@@ -51,6 +136,10 @@ const resourceName = z
   .string()
   .min(1)
   .max(1536)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "control characters are not allowed" })
+  .refine((value) => !value.split("/").some((segment) => segment === "." || segment === ".."), {
+    message: "path traversal segments are not allowed",
+  })
   .describe("Cloud Search resource name, e.g. datasources/{source_id}/items/{item_id}");
 
 const debugFlag = z
@@ -74,9 +163,6 @@ const dateRange = {
   toMonth: z.number().int().min(1).max(12).optional().describe("Month of the range end."),
   toYear: z.number().int().min(1).max(9999).optional().describe("Year of the range end."),
 };
-
-/** A free-form Cloud Search JSON payload object. */
-const jsonBody = z.record(z.string(), z.unknown()).describe("Cloud Search JSON request payload.");
 
 const principalSchema = z
   .object({
@@ -920,7 +1006,7 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
 export async function callMcpTool(name: string, args: unknown, client: CloudSearchClient): Promise<unknown> {
   const tool = MCP_TOOLS_BY_NAME.get(name);
   if (!tool) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error("Unknown MCP tool");
   }
   return tool.handler(args, client);
 }

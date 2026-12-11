@@ -8,6 +8,10 @@
  * Every operation of
  * `specs/valid/apisguru-apis-googleapis.com-cloudsearch-v1-openapi.json` is
  * implemented here and declared in {@link SDK_ENDPOINTS}.
+ *
+ * Hardened against hostile input: origin overrides, encoded path traversal,
+ * prototype pollution, CRLF header injection, oversized payloads and
+ * concurrent OAuth refresh storms.
  */
 import type {
   CustomerSettings,
@@ -99,6 +103,9 @@ export interface DateRangeParams {
 
 const DEFAULT_BASE_URL = "https://cloudsearch.googleapis.com";
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_BODY_DEPTH = 32;
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
 function rejectCrlf(value: string, what: string): string {
   if (/[\r\n]/.test(value)) {
@@ -107,10 +114,64 @@ function rejectCrlf(value: string, what: string): string {
   return value;
 }
 
-/** Encodes one path segment, rejecting traversal segments. */
+/** Header names are restricted to RFC 7230 tokens (no CR, LF, colon or space). */
+function checkHeaderName(name: string): string {
+  if (!HEADER_NAME_RE.test(name)) {
+    throw new Error("Refusing invalid header name");
+  }
+  return name;
+}
+
+/** Rejects keys that would walk the prototype chain of a parsed object. */
+function checkKey(key: string): string {
+  if (UNSAFE_KEYS.has(key)) {
+    throw new Error(`Refusing unsafe key: ${key}`);
+  }
+  return key;
+}
+
+/** Rejects prototype-polluting keys and unbounded nesting before serialisation. */
+function checkJson(value: unknown, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Refusing deeply nested payload");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      checkJson(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      checkKey(key);
+      checkJson((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+}
+
+/** Decodes a segment up to twice so `%2e%2e` cannot smuggle a traversal. */
+function normalizeSegment(segment: string): string {
+  let current = segment;
+  for (let i = 0; i < 2; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Encodes one path segment, rejecting traversal, separators and control bytes. */
 function encodeSegment(segment: string): string {
-  if (segment === "." || segment === "..") {
-    throw new Error(`Unsafe path segment: ${segment}`);
+  const normalized = normalizeSegment(segment);
+  if (normalized === "." || normalized === ".." || /[/\\\u0000\r\n]/.test(normalized)) {
+    throw new Error("Refusing unsafe path segment");
   }
   return encodeURIComponent(segment);
 }
@@ -120,7 +181,9 @@ function encodeSegment(segment: string): string {
  *
  * Slashes inside a placeholder value are preserved because Cloud Search
  * resource names are hierarchical (`datasources/{id}/items/{id}`); every other
- * reserved character is percent-encoded and `..` segments are rejected.
+ * reserved character is percent-encoded and traversal segments are rejected.
+ * The resolved URL is pinned to the origin of `baseUrl`, and a base URL that
+ * hides its real host behind userinfo is refused outright.
  */
 export function buildUrl(
   baseUrl: string,
@@ -131,6 +194,9 @@ export function buildUrl(
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Refusing base URL with embedded credentials");
   }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
@@ -151,7 +217,7 @@ export function buildUrl(
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(checkKey(key), String(value));
       }
     }
   }
@@ -188,6 +254,7 @@ function serializeBody(body: unknown, headers: Headers): BodyInit | undefined {
   if (ArrayBuffer.isView(body)) {
     return body as BodyInit;
   }
+  checkJson(body);
   headers.set("Content-Type", "application/json");
   return JSON.stringify(body);
 }
@@ -224,6 +291,7 @@ export class CloudSearchClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private pendingToken: Promise<string | undefined> | null = null;
 
   constructor(options: CloudSearchClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -234,6 +302,27 @@ export class CloudSearchClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 20_000;
+  }
+
+  /**
+   * Resolves the bearer token, collapsing concurrent refreshes into a single
+   * in-flight `getToken` call so racing requests never storm the OAuth server.
+   */
+  private async bearer(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return undefined;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = Promise.resolve()
+        .then(() => this.getToken?.())
+        .finally(() => {
+          this.pendingToken = null;
+        });
+    }
+    return this.pendingToken;
   }
 
   /** Low-level transport with retries, timeouts, abort support and JSON parsing. */
@@ -258,14 +347,14 @@ export class CloudSearchClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectCrlf(value, "header value"));
+      headers.set(checkHeaderName(key), rejectCrlf(value, "header value"));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectCrlf(value, "header value"));
+        headers.set(checkHeaderName(key), rejectCrlf(value, "header value"));
       }
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = await this.bearer();
     if (bearer) {
       headers.set("Authorization", rejectCrlf(`Bearer ${bearer}`, "bearer token"));
     }
@@ -285,7 +374,7 @@ export class CloudSearchClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new CloudSearchApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const error = new CloudSearchApiError(`HTTP ${response.status} for ${method}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
