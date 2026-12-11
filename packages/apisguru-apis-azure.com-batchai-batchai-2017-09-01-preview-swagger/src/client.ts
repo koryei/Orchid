@@ -1,7 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Batch AI Management API
- * (`apisguru-apis-azure.com-batchai-batchai-2017-09-01-preview-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Batch AI Management API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -11,99 +9,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.BatchAI/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/clusters", operationId: "Clusters_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/fileServers", operationId: "FileServers_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/jobs", operationId: "Jobs_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters",
-    operationId: "Clusters_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters/{clusterName}",
-    operationId: "Clusters_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters/{clusterName}",
-    operationId: "Clusters_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters/{clusterName}",
-    operationId: "Clusters_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters/{clusterName}",
-    operationId: "Clusters_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters/{clusterName}/listRemoteLoginInformation",
-    operationId: "Clusters_ListRemoteLoginInformation",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/fileServers",
-    operationId: "FileServers_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/fileServers/{fileServerName}",
-    operationId: "FileServers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/fileServers/{fileServerName}",
-    operationId: "FileServers_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/fileServers/{fileServerName}",
-    operationId: "FileServers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs",
-    operationId: "Jobs_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}",
-    operationId: "Jobs_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}",
-    operationId: "Jobs_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}",
-    operationId: "Jobs_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}/listOutputFiles",
-    operationId: "Jobs_ListOutputFiles",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}/listRemoteLoginInformation",
-    operationId: "Jobs_ListRemoteLoginInformation",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/jobs/{jobName}/terminate",
-    operationId: "Jobs_Terminate",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -666,39 +571,64 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-09-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const P = "/providers/Microsoft.BatchAI";
+const S = "/subscriptions/{subscriptionId}";
+const R = `${S}/resourceGroups/{resourceGroupName}${P}`;
+const C = `${R}/clusters/{clusterName}`;
+const F = `${R}/fileServers/{fileServerName}`;
+const J = `${R}/jobs/{jobName}`;
+const O = `${P}/operations`;
 
-const OPERATIONS_PATH = "/providers/Microsoft.BatchAI/operations";
-const SUB_BASE = "/subscriptions/{subscriptionId}/providers/Microsoft.BatchAI";
-const RG_BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI";
-const CLUSTER_BASE = `${RG_BASE}/clusters/{clusterName}`;
-const FILE_SERVER_BASE = `${RG_BASE}/fileServers/{fileServerName}`;
-const JOB_BASE = `${RG_BASE}/jobs/{jobName}`;
+/** `[method, path, operationId]` of every OpenAPI operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", O, "Operations_List"],
+  ["GET", `${S}${P}/clusters`, "Clusters_List"],
+  ["GET", `${S}${P}/fileServers`, "FileServers_List"],
+  ["GET", `${S}${P}/jobs`, "Jobs_List"],
+  ["GET", `${R}/clusters`, "Clusters_ListByResourceGroup"],
+  ["DELETE", C, "Clusters_Delete"],
+  ["GET", C, "Clusters_Get"],
+  ["PATCH", C, "Clusters_Update"],
+  ["PUT", C, "Clusters_Create"],
+  ["POST", `${C}/listRemoteLoginInformation`, "Clusters_ListRemoteLoginInformation"],
+  ["GET", `${R}/fileServers`, "FileServers_ListByResourceGroup"],
+  ["DELETE", F, "FileServers_Delete"],
+  ["GET", F, "FileServers_Get"],
+  ["PUT", F, "FileServers_Create"],
+  ["GET", `${R}/jobs`, "Jobs_ListByResourceGroup"],
+  ["DELETE", J, "Jobs_Delete"],
+  ["GET", J, "Jobs_Get"],
+  ["PUT", J, "Jobs_Create"],
+  ["POST", `${J}/listOutputFiles`, "Jobs_ListOutputFiles"],
+  ["POST", `${J}/listRemoteLoginInformation`, "Jobs_ListRemoteLoginInformation"],
+  ["POST", `${J}/terminate`, "Jobs_Terminate"],
+];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const sanitizeHeaderValue = (v: string): string => {
+  if (/[\r\n]/.test(v)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
-}
+  return v;
+};
 
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
+const sanitizePathParam = (v: PathValue): string => {
+  const raw = String(v);
   if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
-}
+};
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-function parseBody(text: string, ok: boolean, status: number): unknown {
+const parseBody = (text: string, ok: boolean, status: number): unknown => {
   if (text.length === 0) {
     return undefined;
   }
@@ -710,7 +640,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     }
     return text;
   }
-}
+};
 
 /**
  * Typed client for the Azure Batch AI Management API.
@@ -721,45 +651,41 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly v: string;
+  private readonly t: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly o: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? "https://management.azure.com";
+    this.v = o.apiVersion ?? "2017-09-01-preview";
+    this.t = o.accessToken;
+    this.h = o.headers ?? {};
+    this.o = o.timeoutMs ?? 15_000;
+    this.r = o.maxRetries ?? 2;
+    this.d = o.baseDelayMs ?? 50;
+    this.f = o.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(pathTemplate: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    const protocol = base.protocol;
+    if (protocol !== "https:" && protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${protocol}`);
     }
+    const params = pathParams as Record<string, PathValue | undefined>;
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}/${resolved.replace(/^\//, "")}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -772,235 +698,145 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.BatchAI/operations` — list provider operations. */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", OPERATIONS_PATH, {}, {}, options);
+  operationsList(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.request<OperationListResult>("GET", O, {}, {}, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/clusters`. */
-  async clustersList(
-    subscriptionId: string,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>("GET", `${SUB_BASE}/clusters`, { subscriptionId }, { ...list }, options);
+  clustersList(s: string, l: ListOptions = {}, o: RequestOptions = {}): Promise<ClusterListResult> {
+    return this.request<ClusterListResult>("GET", `${S}${P}/clusters`, { subscriptionId: s }, { ...l }, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/fileServers`. */
-  async fileServersList(
-    subscriptionId: string,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<FileServerListResult> {
-    return this.request<FileServerListResult>("GET", `${SUB_BASE}/fileServers`, { subscriptionId }, { ...list }, options);
+  fileServersList(s: string, l: ListOptions = {}, o: RequestOptions = {}): Promise<FileServerListResult> {
+    return this.request<FileServerListResult>("GET", `${S}${P}/fileServers`, { subscriptionId: s }, { ...l }, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.BatchAI/jobs`. */
-  async jobsList(
-    subscriptionId: string,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<JobListResult> {
-    return this.request<JobListResult>("GET", `${SUB_BASE}/jobs`, { subscriptionId }, { ...list }, options);
+  jobsList(s: string, l: ListOptions = {}, o: RequestOptions = {}): Promise<JobListResult> {
+    return this.request<JobListResult>("GET", `${S}${P}/jobs`, { subscriptionId: s }, { ...l }, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.BatchAI/clusters`. */
-  async clustersListByResourceGroup(
-    params: ResourceGroupParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>(
-      "GET",
-      `${RG_BASE}/clusters`,
-      this.rgPath(params),
-      { ...list },
-      options
-    );
+  clustersListByResourceGroup(p: ResourceGroupParams, l: ListOptions = {}, o: RequestOptions = {}): Promise<ClusterListResult> {
+    return this.request<ClusterListResult>("GET", `${R}/clusters`, p, { ...l }, o);
   }
 
   /** `DELETE .../clusters/{clusterName}`. */
-  async clustersDelete(params: ClusterParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", CLUSTER_BASE, this.clusterPath(params), {}, options);
+  clustersDelete(p: ClusterParams, o: RequestOptions = {}): Promise<void> {
+    return this.request<void>("DELETE", C, p, {}, o);
   }
 
   /** `GET .../clusters/{clusterName}`. */
-  async clustersGet(params: ClusterParams, options: RequestOptions = {}): Promise<Cluster> {
-    return this.request<Cluster>("GET", CLUSTER_BASE, this.clusterPath(params), {}, options);
+  clustersGet(p: ClusterParams, o: RequestOptions = {}): Promise<Cluster> {
+    return this.request<Cluster>("GET", C, p, {}, o);
   }
 
   /** `PATCH .../clusters/{clusterName}`. */
-  async clustersUpdate(
-    params: ClusterParams,
-    body: ClusterUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.request<Cluster>("PATCH", CLUSTER_BASE, this.clusterPath(params), {}, options, body);
+  clustersUpdate(p: ClusterParams, body: ClusterUpdateParameters, o: RequestOptions = {}): Promise<Cluster> {
+    return this.request<Cluster>("PATCH", C, p, {}, o, body);
   }
 
   /** `PUT .../clusters/{clusterName}`. */
-  async clustersCreate(
-    params: ClusterParams,
-    body: ClusterCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.request<Cluster>("PUT", CLUSTER_BASE, this.clusterPath(params), {}, options, body);
+  clustersCreate(p: ClusterParams, body: ClusterCreateParameters, o: RequestOptions = {}): Promise<Cluster> {
+    return this.request<Cluster>("PUT", C, p, {}, o, body);
   }
 
   /** `POST .../clusters/{clusterName}/listRemoteLoginInformation`. */
-  async clustersListRemoteLoginInformation(
-    params: ClusterParams,
-    options: RequestOptions = {}
+  clustersListRemoteLoginInformation(
+    p: ClusterParams,
+    o: RequestOptions = {}
   ): Promise<RemoteLoginInformationListResult> {
-    return this.request<RemoteLoginInformationListResult>(
-      "POST",
-      `${CLUSTER_BASE}/listRemoteLoginInformation`,
-      this.clusterPath(params),
-      {},
-      options
-    );
+    return this.request<RemoteLoginInformationListResult>("POST", `${C}/listRemoteLoginInformation`, p, {}, o);
   }
 
   /** `GET .../fileServers`. */
-  async fileServersListByResourceGroup(
-    params: ResourceGroupParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
+  fileServersListByResourceGroup(
+    p: ResourceGroupParams,
+    l: ListOptions = {},
+    o: RequestOptions = {}
   ): Promise<FileServerListResult> {
-    return this.request<FileServerListResult>(
-      "GET",
-      `${RG_BASE}/fileServers`,
-      this.rgPath(params),
-      { ...list },
-      options
-    );
+    return this.request<FileServerListResult>("GET", `${R}/fileServers`, p, { ...l }, o);
   }
 
   /** `DELETE .../fileServers/{fileServerName}`. */
-  async fileServersDelete(params: FileServerParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", FILE_SERVER_BASE, this.fileServerPath(params), {}, options);
+  fileServersDelete(p: FileServerParams, o: RequestOptions = {}): Promise<void> {
+    return this.request<void>("DELETE", F, p, {}, o);
   }
 
   /** `GET .../fileServers/{fileServerName}`. */
-  async fileServersGet(params: FileServerParams, options: RequestOptions = {}): Promise<FileServer> {
-    return this.request<FileServer>("GET", FILE_SERVER_BASE, this.fileServerPath(params), {}, options);
+  fileServersGet(p: FileServerParams, o: RequestOptions = {}): Promise<FileServer> {
+    return this.request<FileServer>("GET", F, p, {}, o);
   }
 
   /** `PUT .../fileServers/{fileServerName}`. */
-  async fileServersCreate(
-    params: FileServerParams,
+  fileServersCreate(
+    p: FileServerParams,
     body: FileServerCreateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<FileServer> {
-    return this.request<FileServer>("PUT", FILE_SERVER_BASE, this.fileServerPath(params), {}, options, body);
+    return this.request<FileServer>("PUT", F, p, {}, o, body);
   }
 
   /** `GET .../jobs`. */
-  async jobsListByResourceGroup(
-    params: ResourceGroupParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<JobListResult> {
-    return this.request<JobListResult>("GET", `${RG_BASE}/jobs`, this.rgPath(params), { ...list }, options);
+  jobsListByResourceGroup(p: ResourceGroupParams, l: ListOptions = {}, o: RequestOptions = {}): Promise<JobListResult> {
+    return this.request<JobListResult>("GET", `${R}/jobs`, p, { ...l }, o);
   }
 
   /** `DELETE .../jobs/{jobName}`. */
-  async jobsDelete(params: JobParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", JOB_BASE, this.jobPath(params), {}, options);
+  jobsDelete(p: JobParams, o: RequestOptions = {}): Promise<void> {
+    return this.request<void>("DELETE", J, p, {}, o);
   }
 
   /** `GET .../jobs/{jobName}`. */
-  async jobsGet(params: JobParams, options: RequestOptions = {}): Promise<Job> {
-    return this.request<Job>("GET", JOB_BASE, this.jobPath(params), {}, options);
+  jobsGet(p: JobParams, o: RequestOptions = {}): Promise<Job> {
+    return this.request<Job>("GET", J, p, {}, o);
   }
 
   /** `PUT .../jobs/{jobName}`. */
-  async jobsCreate(params: JobParams, body: JobCreateParameters, options: RequestOptions = {}): Promise<Job> {
-    return this.request<Job>("PUT", JOB_BASE, this.jobPath(params), {}, options, body);
+  jobsCreate(p: JobParams, body: JobCreateParameters, o: RequestOptions = {}): Promise<Job> {
+    return this.request<Job>("PUT", J, p, {}, o, body);
   }
 
   /** `POST .../jobs/{jobName}/listOutputFiles`. */
-  async jobsListOutputFiles(
-    params: JobParams,
-    list: ListOutputFilesOptions,
-    options: RequestOptions = {}
-  ): Promise<FileListResult> {
-    return this.request<FileListResult>(
-      "POST",
-      `${JOB_BASE}/listOutputFiles`,
-      this.jobPath(params),
-      { ...list },
-      options
-    );
+  jobsListOutputFiles(p: JobParams, l: ListOutputFilesOptions, o: RequestOptions = {}): Promise<FileListResult> {
+    return this.request<FileListResult>("POST", `${J}/listOutputFiles`, p, { ...l }, o);
   }
 
   /** `POST .../jobs/{jobName}/listRemoteLoginInformation`. */
-  async jobsListRemoteLoginInformation(
-    params: JobParams,
-    options: RequestOptions = {}
-  ): Promise<RemoteLoginInformationListResult> {
-    return this.request<RemoteLoginInformationListResult>(
-      "POST",
-      `${JOB_BASE}/listRemoteLoginInformation`,
-      this.jobPath(params),
-      {},
-      options
-    );
+  jobsListRemoteLoginInformation(p: JobParams, o: RequestOptions = {}): Promise<RemoteLoginInformationListResult> {
+    return this.request<RemoteLoginInformationListResult>("POST", `${J}/listRemoteLoginInformation`, p, {}, o);
   }
 
   /** `POST .../jobs/{jobName}/terminate`. */
-  async jobsTerminate(params: JobParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${JOB_BASE}/terminate`, this.jobPath(params), {}, options);
-  }
-
-  private rgPath(params: ResourceGroupParams): Record<string, PathValue> {
-    return { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName };
-  }
-
-  private clusterPath(params: ClusterParams): Record<string, PathValue> {
-    return { ...this.rgPath(params), clusterName: params.clusterName };
-  }
-
-  private fileServerPath(params: FileServerParams): Record<string, PathValue> {
-    return { ...this.rgPath(params), fileServerName: params.fileServerName };
-  }
-
-  private jobPath(params: JobParams): Record<string, PathValue> {
-    return { ...this.rgPath(params), jobName: params.jobName };
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+  jobsTerminate(p: JobParams, o: RequestOptions = {}): Promise<void> {
+    return this.request<void>("POST", `${J}/terminate`, p, {}, o);
   }
 
   private async request<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
+    pathParams: object,
     query: Record<string, QueryValue>,
     options: RequestOptions,
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams, {
       ...query,
-      "api-version": options.apiVersion ?? this.apiVersion,
+      "api-version": options.apiVersion ?? this.v,
     });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.o);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.h)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const token = await this.resolveToken();
+        const token = typeof this.t === "function" ? await this.t() : this.t;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -1009,56 +845,30 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
           payload = JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok, response.status);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const status = response.status;
+        if ((status === 429 || (status > 501 && status < 505)) && attempt < this.r) {
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.d * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${pathTemplate}`, status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.r) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.d * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
-export function createClient(options: ClientOptions = {}): OrchidClient {
-  return new OrchidClient(options);
-}
+export const createClient = (options: ClientOptions = {}): OrchidClient => new OrchidClient(options);
