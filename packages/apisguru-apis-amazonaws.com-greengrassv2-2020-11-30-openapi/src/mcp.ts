@@ -3,12 +3,16 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * All input is structurally validated (depth, size, prototype keys) before
+ * Zod runs, so hostile payloads are refused instead of parsed.
  */
 import { z } from "zod";
 import {
   GreengrassV2Client,
   type JsonObject,
 } from "./client";
+import { guardedParse } from "./mcp-guard";
+import { MAX_FIELD_LENGTH } from "./mcp-schema";
 
 const thingNameSchema = z
   .string()
@@ -19,14 +23,20 @@ const thingNameSchema = z
 const componentArnSchema = z
   .string()
   .min(1)
+  .max(MAX_FIELD_LENGTH)
   .describe("ARN of the Greengrass component or component version.");
 
 const resourceArnSchema = z
   .string()
   .min(1)
+  .max(MAX_FIELD_LENGTH)
   .describe("ARN of the Greengrass resource (component, deployment or core device).");
 
-const deploymentIdSchema = z.string().min(1).describe("The ID of the deployment.");
+const deploymentIdSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .describe("The ID of the deployment.");
 
 const maxResultsSchema = z
   .number()
@@ -38,10 +48,12 @@ const maxResultsSchema = z
 const nextTokenSchema = z
   .string()
   .min(1)
+  .max(MAX_FIELD_LENGTH)
   .describe("The token to be used for the next set of paginated results.");
 
 const tagMapSchema = z
   .record(z.string().max(128), z.string().max(256))
+  .refine((value) => Object.keys(value).every((key) => key !== "__proto__" && key !== "constructor"))
   .describe("Key-value metadata attached to the resource.");
 
 const tagKeysSchema = z
@@ -52,34 +64,34 @@ const tagKeysSchema = z
 
 const clientTokenSchema = z
   .string()
-  .regex(/^[a-zA-Z0-9-]+$/)
   .min(1)
   .max(64)
+  .regex(/^[a-zA-Z0-9-]+$/)
   .describe("Idempotency token for the request.");
 
 const componentPlatformSchema = z
   .object({
-    name: z.string().min(1).describe("Friendly name of the platform."),
+    name: z.string().min(1).max(256).describe("Friendly name of the platform."),
     attributes: z
-      .record(z.string(), z.string().min(1))
+      .record(z.string().max(128), z.string().min(1).max(256))
       .describe("Platform attributes such as os and architecture."),
   })
   .describe("A platform that a component supports.");
 
 const connectivityInfoSchema = z
   .object({
-    id: z.string().describe("ID of the connectivity information."),
-    hostAddress: z.string().describe("IP or DNS address of the MQTT broker."),
+    id: z.string().max(256).describe("ID of the connectivity information."),
+    hostAddress: z.string().max(512).describe("IP or DNS address of the MQTT broker."),
     portNumber: z.number().int().min(0).max(65535).describe("Port of the MQTT broker."),
-    metadata: z.string().describe("Additional metadata for client devices."),
+    metadata: z.string().max(1024).describe("Additional metadata for client devices."),
   })
   .describe("Endpoint and port where client devices connect to the core device.");
 
 const componentDependencyMapSchema = z
   .record(
-    z.string(),
+    z.string().max(128),
     z.object({
-      versionRequirement: z.string().min(1).describe("Semantic version requirement."),
+      versionRequirement: z.string().min(1).max(128).describe("Semantic version requirement."),
       dependencyType: z.enum(["HARD", "SOFT"]).describe("Dependency type."),
     })
   )
@@ -87,10 +99,17 @@ const componentDependencyMapSchema = z
 
 const lambdaFunctionSchema = z
   .object({
-    lambdaArn: z.string().min(1).describe("ARN of the Lambda function including its version."),
+    lambdaArn: z
+      .string()
+      .min(1)
+      .max(MAX_FIELD_LENGTH)
+      .describe("ARN of the Lambda function including its version."),
     componentName: z.string().min(1).max(128).describe("Component name."),
     componentVersion: z.string().min(1).max(64).describe("Component version."),
-    componentPlatforms: z.array(componentPlatformSchema).describe("Supported platforms."),
+    componentPlatforms: z
+      .array(componentPlatformSchema)
+      .max(100)
+      .describe("Supported platforms."),
     componentDependencies: componentDependencyMapSchema,
   })
   .describe("Lambda function source used to create a component version.");
@@ -100,9 +119,10 @@ const componentDeploymentSpecificationSchema = z
     componentVersion: z.string().min(1).max(64).describe("Version of the component."),
     configurationUpdate: z
       .object({
-        merge: z.string().min(1).describe("Serialized JSON configuration to merge."),
+        merge: z.string().min(1).max(MAX_FIELD_LENGTH).describe("Serialized JSON configuration to merge."),
         reset: z
           .array(z.string().max(256))
+          .max(1000)
           .describe("JSON pointers of configuration nodes to reset."),
       })
       .describe("Configuration update for the component."),
@@ -139,7 +159,8 @@ const iotJobConfigurationSchema = z
               minNumberOfExecutedThings: z.number().int().min(1),
             })
           )
-          .min(1),
+          .min(1)
+          .max(100),
       })
       .describe("Stop configuration for the job."),
     timeoutConfig: z
@@ -200,7 +221,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: GreengrassV2Client): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = guardedParse(input, (value) => spec.inputSchema.parse(value) as z.infer<S>);
       return spec.run(parsed, client ?? getSharedClient());
     },
   };
@@ -214,7 +235,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "PUT",
     path: "/greengrass/servicerole",
     inputSchema: z.object({
-      RoleArn: z.string().min(1).describe("ARN of the service role to associate."),
+      RoleArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("ARN of the service role to associate."),
     }),
     run: (input, client) => client.associateServiceRoleToAccount(input),
   }),
@@ -278,7 +299,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/greengrass/v2/createComponentVersion",
     inputSchema: z.object({
-      inlineRecipe: z.string().min(1).describe("Recipe that defines the component."),
+      inlineRecipe: z.string().min(1).max(MAX_FIELD_LENGTH).describe("Recipe that defines the component."),
       lambdaFunction: lambdaFunctionSchema,
       tags: tagMapSchema,
       clientToken: clientTokenSchema,
@@ -291,12 +312,12 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/greengrass/v2/deployments",
     inputSchema: z.object({
-      targetArn: z.string().min(1).describe("ARN of the target IoT thing or thing group."),
+      targetArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("ARN of the target IoT thing or thing group."),
       deploymentName: z.string().min(1).max(256).describe("The name of the deployment."),
       components: z.record(z.string(), componentDeploymentSpecificationSchema),
       iotJobConfiguration: iotJobConfigurationSchema,
       deploymentPolicies: deploymentPoliciesSchema,
-      parentTargetArn: z.string().min(1).describe("Parent deployment target ARN."),
+      parentTargetArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("Parent deployment target ARN."),
       tags: tagMapSchema,
       clientToken: clientTokenSchema,
     }),
@@ -308,9 +329,9 @@ export const MCP_TOOLS: McpTool[] = [
     method: "GET",
     path: "/greengrass/v2/deployments",
     inputSchema: z.object({
-      targetArn: z.string().min(1).describe("ARN of the target IoT thing or thing group."),
+      targetArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("ARN of the target IoT thing or thing group."),
       historyFilter: z.enum(["ALL", "LATEST_ONLY"]).describe("Deployment history filter."),
-      parentTargetArn: z.string().min(1).describe("Parent deployment target ARN."),
+      parentTargetArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("Parent deployment target ARN."),
       maxResults: maxResultsSchema,
       nextToken: nextTokenSchema,
     }),
@@ -382,7 +403,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/greengrass/v2/components/{arn}/artifacts/{artifactName}",
     inputSchema: z.object({
       arn: componentArnSchema,
-      artifactName: z.string().min(1).describe("The name of the artifact."),
+      artifactName: z.string().min(1).max(256).describe("The name of the artifact."),
     }),
     run: (input, client) => client.getComponentVersionArtifact(input),
   }),
@@ -403,6 +424,7 @@ export const MCP_TOOLS: McpTool[] = [
       thingName: thingNameSchema,
       ConnectivityInfo: z
         .array(connectivityInfoSchema)
+        .max(100)
         .describe("The connectivity information for the core device."),
     }),
     run: (input, client) => client.updateConnectivityInfo(input),
@@ -449,7 +471,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "GET",
     path: "/greengrass/v2/coreDevices",
     inputSchema: z.object({
-      thingGroupArn: z.string().min(1).describe("ARN of the IoT thing group by which to filter."),
+      thingGroupArn: z.string().min(1).max(MAX_FIELD_LENGTH).describe("ARN of the IoT thing group by which to filter."),
       status: z.enum(["HEALTHY", "UNHEALTHY"]).describe("The core device status by which to filter."),
       maxResults: maxResultsSchema,
       nextToken: nextTokenSchema,
@@ -510,10 +532,11 @@ export const MCP_TOOLS: McpTool[] = [
             componentName: z.string().min(1).max(128).describe("The name of the component."),
             componentVersion: z.string().min(1).max(64).describe("The version of the component."),
             versionRequirements: z
-              .record(z.string(), z.string().min(1))
+              .record(z.string().max(128), z.string().min(1).max(256))
               .describe("Version requirements for the component's dependencies."),
           })
         )
+        .max(100)
         .describe("The list of components to resolve."),
     }),
     run: (input, client) => client.resolveComponentCandidates(input),

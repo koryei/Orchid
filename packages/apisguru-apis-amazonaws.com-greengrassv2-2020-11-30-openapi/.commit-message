@@ -1,0 +1,1 @@
+feat(greengrassv2): harden SSRF, traversal, pollution, CRLF, DoS and token leaks
