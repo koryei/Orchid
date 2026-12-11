@@ -5,6 +5,25 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  DEFAULT_BASE_DELAY_MS,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_TIMEOUT_MS,
+  RETRYABLE_STATUS,
+  isAborted,
+  retryDelay,
+  sleep,
+} from "./http";
+import {
+  SecurityError,
+  assertSafeBodySize,
+  assertSafeJson,
+  assertSafeUrl,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizePathSegment,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -375,6 +394,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum JSON body nesting depth accepted (default 32). */
+  maxBodyDepth?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -390,7 +411,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -399,20 +420,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -426,13 +433,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-function segment(value: string): string {
-  if (value.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  return encodeURIComponent(value);
 }
 
 interface RequestInput {
@@ -460,6 +460,7 @@ export class ProductClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxBodyDepth: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -468,23 +469,16 @@ export class ProductClient {
     this.accessToken = options.accessToken;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
+    this.maxBodyDepth = options.maxBodyDepth ?? 32;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const url = assertSafeUrl(this.baseUrl, path);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -497,7 +491,7 @@ export class ProductClient {
   resolvePath(template: string, values: Record<string, string>): string {
     return template.replace(/\{([A-Za-z0-9_]+)\}/g, (match: string, key: string): string => {
       const value = values[key];
-      return value === undefined ? match : segment(value);
+      return value === undefined ? match : sanitizePathSegment(key, value);
     });
   }
 
@@ -890,29 +884,38 @@ export class ProductClient {
 
   private async request<T>(input: RequestInput): Promise<T> {
     const url = this.buildUrl(input.path, input.query);
+    const callerSignal = input.options.signal;
+    if (isAborted(callerSignal)) {
+      throw new Error(`Request aborted: ${input.method} ${input.path}`);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      input.options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        if (isAborted(callerSignal)) {
+          controller.abort();
+        }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         for (const [key, value] of Object.entries(input.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         let body: string | undefined;
         if (input.body !== undefined) {
+          assertSafeJson(input.body, this.maxBodyDepth);
           headers.set("Content-Type", "application/json");
           body = JSON.stringify(input.body);
+          assertSafeBodySize(body);
         }
 
         const response = await this.fetchFn(url, {
@@ -932,7 +935,7 @@ export class ProductClient {
           return payload as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
           continue;
         }
         throw new ApiError(
@@ -941,7 +944,11 @@ export class ProductClient {
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (
+          error instanceof ApiError ||
+          error instanceof SecurityError ||
+          isAborted(callerSignal)
+        ) {
           throw error;
         }
         lastError = error;
@@ -952,7 +959,7 @@ export class ProductClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        input.options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -960,14 +967,6 @@ export class ProductClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${input.method} ${input.path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 

@@ -16,6 +16,7 @@ import {
   type TagCollection,
   type TagContract,
 } from "./client";
+import { redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,6 +53,11 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-apimanagement-apimproducts-2018-06-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum nesting depth accepted for tool input payloads. */
+const MAX_INPUT_DEPTH = 12;
+/** Maximum number of nodes accepted for tool input payloads. */
+const MAX_INPUT_NODES = 5_000;
+
 const PRODUCTS_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiManagement/service/{serviceName}/products";
 const PRODUCT_PATH = `${PRODUCTS_PATH}/{productId}`;
@@ -65,7 +71,11 @@ const PRODUCT_SUBSCRIPTIONS_PATH = `${PRODUCT_PATH}/subscriptions`;
 const PRODUCT_TAGS_PATH = `${PRODUCT_PATH}/tags`;
 const PRODUCT_TAG_PATH = `${PRODUCT_TAGS_PATH}/{tagId}`;
 
-const resourceGroupName = z.string().min(1).describe("The name of the resource group, e.g. rg1");
+const resourceGroupName = z
+  .string()
+  .min(1)
+  .max(90)
+  .describe("The name of the resource group, e.g. rg1");
 const serviceName = z
   .string()
   .min(1)
@@ -95,24 +105,36 @@ const tagId = z
 const apiVersion = z
   .string()
   .min(1)
+  .max(32)
   .optional()
   .describe("Version of the API to be used with the client request");
+const ifMatch = z
+  .string()
+  .min(1)
+  .max(128)
+  .describe("ETag of the entity, or * for an unconditional operation");
 
-const filter = z.string().min(1).optional().describe("OData filter expression");
-const top = z.number().int().min(1).optional().describe("Number of records to return");
-const skip = z.number().int().min(0).optional().describe("Number of records to skip");
+const filter = z.string().min(1).max(1_024).optional().describe("OData filter expression");
+const top = z.number().int().min(1).max(1_000_000).optional().describe("Number of records to return");
+const skip = z.number().int().min(0).max(1_000_000).optional().describe("Number of records to skip");
 
 const productState = z.enum(["notPublished", "published"]).describe("Product publication state");
 
 const productProperties = z
   .object({
     approvalRequired: z.boolean().optional().describe("Whether subscription approval is required"),
-    description: z.string().min(1).max(1000).optional().describe("Product description"),
+    description: z.string().min(1).max(1_000).optional().describe("Product description"),
     displayName: z.string().min(1).max(300).optional().describe("Product name"),
     state: productState.optional(),
     subscriptionRequired: z.boolean().optional().describe("Whether a subscription is required"),
-    subscriptionsLimit: z.number().int().optional().describe("Subscriptions per user limit"),
-    terms: z.string().optional().describe("Product terms of use"),
+    subscriptionsLimit: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .optional()
+      .describe("Subscriptions per user limit"),
+    terms: z.string().max(4_000).optional().describe("Product terms of use"),
   })
   .strict()
   .describe("Product properties");
@@ -127,7 +149,11 @@ const policyBody = z
           .enum(["xml", "xml-link", "rawxml", "rawxml-link"])
           .optional()
           .describe("Format of the policy content"),
-        policyContent: z.string().describe("Json escaped Xml encoded contents of the policy"),
+        policyContent: z
+          .string()
+          .min(1)
+          .max(131_072)
+          .describe("Json escaped Xml encoded contents of the policy"),
       })
       .strict()
       .describe("Policy properties"),
@@ -147,7 +173,7 @@ const listProductsSchema = z
       .boolean()
       .optional()
       .describe("Include the groups that have visibility to the product"),
-    tags: z.string().optional().describe("Products which are part of a specific tag"),
+    tags: z.string().max(256).optional().describe("Products which are part of a specific tag"),
     apiVersion,
   })
   .strict();
@@ -176,7 +202,7 @@ const productTagSchema = z
 
 const deleteProductSchema = productSchema
   .extend({
-    ifMatch: z.string().min(1).describe("ETag of the entity, or * for unconditional delete"),
+    ifMatch,
     deleteSubscriptions: z
       .boolean()
       .optional()
@@ -186,38 +212,63 @@ const deleteProductSchema = productSchema
 
 const updateProductSchema = productSchema
   .extend({
-    ifMatch: z.string().min(1).describe("ETag of the entity, or * for unconditional update"),
+    ifMatch,
     body: productBody.describe("Update parameters"),
   })
   .strict();
 
 const createProductSchema = productSchema
   .extend({
-    ifMatch: z
-      .string()
-      .min(1)
+    ifMatch: ifMatch
       .optional()
       .describe("ETag of the entity; omit when creating a new entity"),
     body: productBody.describe("Create or update parameters"),
   })
   .strict();
 
-const deletePolicySchema = productPolicySchema
-  .extend({
-    ifMatch: z.string().min(1).describe("ETag of the entity, or * for unconditional update"),
-  })
-  .strict();
+const deletePolicySchema = productPolicySchema.extend({ ifMatch }).strict();
 
 const createPolicySchema = productPolicySchema
   .extend({
-    ifMatch: z
-      .string()
-      .min(1)
+    ifMatch: ifMatch
       .optional()
       .describe("ETag of the entity; omit when creating a new entity"),
     body: policyBody.describe("The policy contents to apply"),
   })
   .strict();
+
+/** Bound untrusted MCP input by depth and node count before schema parsing. */
+function assertBoundedInput(input: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error(`Input exceeds the maximum of ${MAX_INPUT_NODES} values`);
+    }
+    if (current.depth > MAX_INPUT_DEPTH) {
+      throw new Error(`Input nesting exceeds the maximum depth of ${MAX_INPUT_DEPTH}`);
+    }
+    const { node } = current;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: current.depth + 1 });
+      }
+    } else {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        stack.push({ node: record[key], depth: current.depth + 1 });
+      }
+    }
+  }
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -225,7 +276,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -240,6 +292,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
