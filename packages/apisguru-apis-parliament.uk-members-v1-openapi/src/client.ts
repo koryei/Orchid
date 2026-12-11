@@ -17,68 +17,59 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** Every OpenAPI path template, keyed by operation id (single source of truth). */
+const PATHS = {
+  browseLocation: "/api/Location/Browse/{locationType}/{locationName}",
+  searchConstituencies: "/api/Location/Constituency/Search",
+  getConstituency: "/api/Location/Constituency/{id}",
+  getConstituencyLatestElectionResult: "/api/Location/Constituency/{id}/ElectionResult/Latest",
+  getConstituencyElectionResult: "/api/Location/Constituency/{id}/ElectionResult/{electionId}",
+  listConstituencyElectionResults: "/api/Location/Constituency/{id}/ElectionResults",
+  getConstituencyGeometry: "/api/Location/Constituency/{id}/Geometry",
+  listConstituencyRepresentations: "/api/Location/Constituency/{id}/Representations",
+  getConstituencySynopsis: "/api/Location/Constituency/{id}/Synopsis",
+  searchLordsInterestsRegister: "/api/LordsInterests/Register",
+  searchLordsInterestsStaff: "/api/LordsInterests/Staff",
+  getMemberHistory: "/api/Members/History",
+  searchMembers: "/api/Members/Search",
+  searchHistoricalMembers: "/api/Members/SearchHistorical",
+  getMember: "/api/Members/{id}",
+  getMemberBiography: "/api/Members/{id}/Biography",
+  getMemberContact: "/api/Members/{id}/Contact",
+  getMemberContributionSummary: "/api/Members/{id}/ContributionSummary",
+  getMemberEarlyDayMotions: "/api/Members/{id}/Edms",
+  getMemberExperience: "/api/Members/{id}/Experience",
+  getMemberFocus: "/api/Members/{id}/Focus",
+  getMemberLatestElectionResult: "/api/Members/{id}/LatestElectionResult",
+  getMemberPortrait: "/api/Members/{id}/Portrait",
+  getMemberPortraitUrl: "/api/Members/{id}/PortraitUrl",
+  getMemberRegisteredInterests: "/api/Members/{id}/RegisteredInterests",
+  getMemberStaff: "/api/Members/{id}/Staff",
+  getMemberSynopsis: "/api/Members/{id}/Synopsis",
+  getMemberThumbnail: "/api/Members/{id}/Thumbnail",
+  getMemberThumbnailUrl: "/api/Members/{id}/ThumbnailUrl",
+  getMemberVoting: "/api/Members/{id}/Voting",
+  getMemberWrittenQuestions: "/api/Members/{id}/WrittenQuestions",
+  getActiveParties: "/api/Parties/GetActive/{house}",
+  getLordsByType: "/api/Parties/LordsByType/{forDate}",
+  getStateOfTheParties: "/api/Parties/StateOfTheParties/{house}/{forDate}",
+  listDepartmentsByType: "/api/Posts/Departments/{type}",
+  listGovernmentPosts: "/api/Posts/GovernmentPosts",
+  listOppositionPosts: "/api/Posts/OppositionPosts",
+  listSpeakerAndDeputies: "/api/Posts/SpeakerAndDeputies/{forDate}",
+  listSpokespersons: "/api/Posts/Spokespersons",
+  listAnsweringBodies: "/api/Reference/AnsweringBodies",
+  listReferenceDepartments: "/api/Reference/Departments",
+  getDepartmentLogo: "/api/Reference/Departments/{id}/Logo",
+  listPolicyInterests: "/api/Reference/PolicyInterests",
+} as const;
+
 /** 100% of the operations defined in the OpenAPI document (43 operations). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/api/Location/Browse/{locationType}/{locationName}", operationId: "browseLocation" },
-  { method: "GET", path: "/api/Location/Constituency/Search", operationId: "searchConstituencies" },
-  { method: "GET", path: "/api/Location/Constituency/{id}", operationId: "getConstituency" },
-  {
-    method: "GET",
-    path: "/api/Location/Constituency/{id}/ElectionResult/Latest",
-    operationId: "getConstituencyLatestElectionResult",
-  },
-  {
-    method: "GET",
-    path: "/api/Location/Constituency/{id}/ElectionResult/{electionId}",
-    operationId: "getConstituencyElectionResult",
-  },
-  {
-    method: "GET",
-    path: "/api/Location/Constituency/{id}/ElectionResults",
-    operationId: "listConstituencyElectionResults",
-  },
-  { method: "GET", path: "/api/Location/Constituency/{id}/Geometry", operationId: "getConstituencyGeometry" },
-  {
-    method: "GET",
-    path: "/api/Location/Constituency/{id}/Representations",
-    operationId: "listConstituencyRepresentations",
-  },
-  { method: "GET", path: "/api/Location/Constituency/{id}/Synopsis", operationId: "getConstituencySynopsis" },
-  { method: "GET", path: "/api/LordsInterests/Register", operationId: "searchLordsInterestsRegister" },
-  { method: "GET", path: "/api/LordsInterests/Staff", operationId: "searchLordsInterestsStaff" },
-  { method: "GET", path: "/api/Members/History", operationId: "getMemberHistory" },
-  { method: "GET", path: "/api/Members/Search", operationId: "searchMembers" },
-  { method: "GET", path: "/api/Members/SearchHistorical", operationId: "searchHistoricalMembers" },
-  { method: "GET", path: "/api/Members/{id}", operationId: "getMember" },
-  { method: "GET", path: "/api/Members/{id}/Biography", operationId: "getMemberBiography" },
-  { method: "GET", path: "/api/Members/{id}/Contact", operationId: "getMemberContact" },
-  { method: "GET", path: "/api/Members/{id}/ContributionSummary", operationId: "getMemberContributionSummary" },
-  { method: "GET", path: "/api/Members/{id}/Edms", operationId: "getMemberEarlyDayMotions" },
-  { method: "GET", path: "/api/Members/{id}/Experience", operationId: "getMemberExperience" },
-  { method: "GET", path: "/api/Members/{id}/Focus", operationId: "getMemberFocus" },
-  { method: "GET", path: "/api/Members/{id}/LatestElectionResult", operationId: "getMemberLatestElectionResult" },
-  { method: "GET", path: "/api/Members/{id}/Portrait", operationId: "getMemberPortrait" },
-  { method: "GET", path: "/api/Members/{id}/PortraitUrl", operationId: "getMemberPortraitUrl" },
-  { method: "GET", path: "/api/Members/{id}/RegisteredInterests", operationId: "getMemberRegisteredInterests" },
-  { method: "GET", path: "/api/Members/{id}/Staff", operationId: "getMemberStaff" },
-  { method: "GET", path: "/api/Members/{id}/Synopsis", operationId: "getMemberSynopsis" },
-  { method: "GET", path: "/api/Members/{id}/Thumbnail", operationId: "getMemberThumbnail" },
-  { method: "GET", path: "/api/Members/{id}/ThumbnailUrl", operationId: "getMemberThumbnailUrl" },
-  { method: "GET", path: "/api/Members/{id}/Voting", operationId: "getMemberVoting" },
-  { method: "GET", path: "/api/Members/{id}/WrittenQuestions", operationId: "getMemberWrittenQuestions" },
-  { method: "GET", path: "/api/Parties/GetActive/{house}", operationId: "getActiveParties" },
-  { method: "GET", path: "/api/Parties/LordsByType/{forDate}", operationId: "getLordsByType" },
-  { method: "GET", path: "/api/Parties/StateOfTheParties/{house}/{forDate}", operationId: "getStateOfTheParties" },
-  { method: "GET", path: "/api/Posts/Departments/{type}", operationId: "listDepartmentsByType" },
-  { method: "GET", path: "/api/Posts/GovernmentPosts", operationId: "listGovernmentPosts" },
-  { method: "GET", path: "/api/Posts/OppositionPosts", operationId: "listOppositionPosts" },
-  { method: "GET", path: "/api/Posts/SpeakerAndDeputies/{forDate}", operationId: "listSpeakerAndDeputies" },
-  { method: "GET", path: "/api/Posts/Spokespersons", operationId: "listSpokespersons" },
-  { method: "GET", path: "/api/Reference/AnsweringBodies", operationId: "listAnsweringBodies" },
-  { method: "GET", path: "/api/Reference/Departments", operationId: "listReferenceDepartments" },
-  { method: "GET", path: "/api/Reference/Departments/{id}/Logo", operationId: "getDepartmentLogo" },
-  { method: "GET", path: "/api/Reference/PolicyInterests", operationId: "listPolicyInterests" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(PATHS).map(([operationId, path]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -371,23 +362,24 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://members-api.parliament.uk";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_PATH_PARAM_LENGTH = 512;
 const TOKEN_TTL_MS = 30_000;
 const REDACTED = "[REDACTED]";
 
-const FORBIDDEN_KEYS = new Set<string>(["__proto__", "prototype", "constructor"]);
+const FORBIDDEN = ["__proto__", "prototype", "constructor"];
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const SECRET_KEY_PATTERN = /(?:authorization|api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|cookie)/i;
 const BEARER_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi;
+const CONTROL_PATTERN = /[\u0000-\u001f\u007f]/;
 
 function isForbiddenKey(key: string): boolean {
-  return FORBIDDEN_KEYS.has(key.toLowerCase());
+  return FORBIDDEN.includes(key.toLowerCase());
 }
 
 function hasControlChars(value: string): boolean {
-  return /[\u0000-\u001f\u007f]/.test(value);
+  return CONTROL_PATTERN.test(value);
 }
 
 /** Replace every known secret (and any bearer credential) inside `text`. */
@@ -414,10 +406,9 @@ function redactValue(value: unknown, secrets: readonly string[], depth = 0): unk
   if (value !== null && typeof value === "object") {
     const output: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (isForbiddenKey(key)) {
-        continue;
+      if (!isForbiddenKey(key)) {
+        output[key] = SECRET_KEY_PATTERN.test(key) ? REDACTED : redactValue(entry, secrets, depth + 1);
       }
-      output[key] = SECRET_KEY_PATTERN.test(key) ? REDACTED : redactValue(entry, secrets, depth + 1);
     }
     return output;
   }
@@ -435,10 +426,9 @@ export function stripDangerousKeys(value: unknown, depth = 0): unknown {
   if (value !== null && typeof value === "object") {
     const output: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (isForbiddenKey(key)) {
-        continue;
+      if (!isForbiddenKey(key)) {
+        output[key] = stripDangerousKeys(entry, depth + 1);
       }
-      output[key] = stripDangerousKeys(entry, depth + 1);
     }
     return output;
   }
@@ -499,36 +489,41 @@ function decodeLayers(text: string): string {
   return current;
 }
 
+/** Path parameter value: strings, numbers and dates are accepted. */
+type PathValue = string | number | Date;
+
+/** Serialise a path value (dates become ISO-8601 strings). */
+function text(value: PathValue | QueryScalar): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
 /** Encode a path parameter, rejecting traversal and control characters. */
-function pathParam(value: string | number): string {
-  const text = String(value);
-  if (text.length === 0) {
+function pathParam(value: PathValue): string {
+  const raw = text(value);
+  if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (text.length > MAX_PATH_PARAM_LENGTH) {
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
     throw new Error("Path parameter too long");
   }
-  const decoded = decodeLayers(text);
-  if (/[/\\]/.test(decoded) || hasControlChars(decoded)) {
+  const decoded = decodeLayers(raw);
+  if (/[/\\]/.test(decoded) || hasControlChars(decoded) || decoded.includes("..")) {
     throw new Error("Invalid path parameter");
   }
-  if (decoded === "." || decoded === ".." || decoded.includes("..")) {
-    throw new Error("Invalid path parameter");
-  }
-  return encodeURIComponent(text);
+  return encodeURIComponent(raw);
 }
 
-/** Date values are sent as ISO-8601 strings; `Date` instances are converted. */
-function dateParam(value: string | Date): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
-function toDateParam(value: string | Date | undefined): string | undefined {
-  return value === undefined ? undefined : dateParam(value);
-}
-
-function isQueryList(value: QueryValue): value is readonly QueryScalar[] {
-  return typeof value === "object" && value !== null;
+/** Substitute `{placeholder}` segments of a path template with encoded values. */
+function fill(template: string, values: readonly PathValue[]): string {
+  let index = 0;
+  return template.replace(/\{[^}]*\}/g, () => {
+    const value = values[index];
+    index += 1;
+    if (value === undefined) {
+      throw new Error("Missing path parameter");
+    }
+    return pathParam(value);
+  });
 }
 
 /** Validate a query key so it cannot pollute a prototype or inject headers. */
@@ -540,6 +535,15 @@ function queryKey(key: string): string {
     throw new Error(`Forbidden query parameter name: ${key.slice(0, 32)}`);
   }
   return key;
+}
+
+/** Serialise a scalar query value, rejecting control characters. */
+function scalar(value: QueryScalar | Date): string {
+  const raw = text(value);
+  if (hasControlChars(raw)) {
+    throw new Error("Invalid control character in query value");
+  }
+  return raw;
 }
 
 /** Parameters of `browseLocation`. */
@@ -691,7 +695,7 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query: object = {}): URL {
     if (hasControlChars(path)) {
       throw new Error("Invalid characters in request path");
     }
@@ -722,28 +726,20 @@ export class OrchidClient {
     return url;
   }
 
-  private appendQuery(url: URL, query?: Record<string, QueryValue>): void {
-    for (const [rawKey, value] of Object.entries(query ?? {})) {
+  private appendQuery(url: URL, query: object): void {
+    for (const [rawKey, entry] of Object.entries(query)) {
       const key = queryKey(rawKey);
-      if (value === undefined || value === null || value === "") {
+      if (entry === undefined || entry === null || entry === "") {
         continue;
       }
-      if (isQueryList(value)) {
-        for (const entry of value) {
-          url.searchParams.append(key, this.queryScalar(entry));
+      if (Array.isArray(entry)) {
+        for (const item of entry as readonly QueryScalar[]) {
+          url.searchParams.append(key, scalar(item));
         }
         continue;
       }
-      url.searchParams.set(key, this.queryScalar(value));
+      url.searchParams.set(key, scalar(entry as QueryScalar));
     }
-  }
-
-  private queryScalar(value: QueryScalar): string {
-    const text = String(value);
-    if (hasControlChars(text)) {
-      throw new Error("Invalid control character in query value");
-    }
-    return text;
   }
 
   /** Resolve the bearer token with a single-flight refresh (no duplicate refreshes). */
@@ -814,8 +810,7 @@ export class OrchidClient {
       return new ApiError(redactSecrets(error.message, secrets), error.status, redactValue(error.body, secrets));
     }
     if (error instanceof Error) {
-      const message = redactSecrets(error.message, secrets);
-      const safe = new Error(message);
+      const safe = new Error(redactSecrets(error.message, secrets));
       safe.name = error.name;
       return safe;
     }
@@ -827,11 +822,11 @@ export class OrchidClient {
     if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
       throw new ApiError("Response body too large", response.status, undefined);
     }
-    const text = await response.text();
-    if (text.length > this.maxResponseBytes) {
+    const body = await response.text();
+    if (body.length > this.maxResponseBytes) {
       throw new ApiError("Response body too large", response.status, undefined);
     }
-    return text;
+    return body;
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -842,14 +837,17 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 
+  private async json<T>(path: string, options: RequestOptions, query: object = {}): Promise<T> {
+    return parseBody(await this.readLimited(await this.send(path, options, query)), true) as T;
+  }
+
+  private raw(path: string, options: RequestOptions, query: object = {}): Promise<Response> {
+    return this.send(path, options, query);
+  }
+
   /** `GET /api/Location/Browse/{locationType}/{locationName}` */
   async browseLocation(params: BrowseLocationParams, options: RequestOptions = {}): Promise<Item<Location>> {
-    return this.request<Item<Location>>(
-      "GET",
-      `/api/Location/Browse/${pathParam(params.locationType)}/${pathParam(params.locationName)}`,
-      {},
-      options
-    );
+    return this.json<Item<Location>>(fill(PATHS.browseLocation, [params.locationType, params.locationName]), options);
   }
 
   /** `GET /api/Location/Constituency/Search` */
@@ -857,17 +855,12 @@ export class OrchidClient {
     params: SearchConstituenciesParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<Item<Constituency>>> {
-    return this.request<SearchResult<Item<Constituency>>>(
-      "GET",
-      "/api/Location/Constituency/Search",
-      { searchText: params.searchText, skip: params.skip, take: params.take },
-      options
-    );
+    return this.json<SearchResult<Item<Constituency>>>(PATHS.searchConstituencies, options, params);
   }
 
   /** `GET /api/Location/Constituency/{id}` */
   async getConstituency(id: number, options: RequestOptions = {}): Promise<Item<Constituency>> {
-    return this.request<Item<Constituency>>("GET", `/api/Location/Constituency/${pathParam(id)}`, {}, options);
+    return this.json<Item<Constituency>>(fill(PATHS.getConstituency, [id]), options);
   }
 
   /** `GET /api/Location/Constituency/{id}/ElectionResult/Latest` */
@@ -875,12 +868,7 @@ export class OrchidClient {
     id: number,
     options: RequestOptions = {}
   ): Promise<Item<ElectionResult>> {
-    return this.request<Item<ElectionResult>>(
-      "GET",
-      `/api/Location/Constituency/${pathParam(id)}/ElectionResult/Latest`,
-      {},
-      options
-    );
+    return this.json<Item<ElectionResult>>(fill(PATHS.getConstituencyLatestElectionResult, [id]), options);
   }
 
   /** `GET /api/Location/Constituency/{id}/ElectionResult/{electionId}` */
@@ -889,12 +877,7 @@ export class OrchidClient {
     electionId: number,
     options: RequestOptions = {}
   ): Promise<Item<ElectionResult>> {
-    return this.request<Item<ElectionResult>>(
-      "GET",
-      `/api/Location/Constituency/${pathParam(id)}/ElectionResult/${pathParam(electionId)}`,
-      {},
-      options
-    );
+    return this.json<Item<ElectionResult>>(fill(PATHS.getConstituencyElectionResult, [id, electionId]), options);
   }
 
   /** `GET /api/Location/Constituency/{id}/ElectionResults` */
@@ -902,17 +885,15 @@ export class OrchidClient {
     id: number,
     options: RequestOptions = {}
   ): Promise<Item<readonly ElectionResult[] | null>> {
-    return this.request<Item<readonly ElectionResult[] | null>>(
-      "GET",
-      `/api/Location/Constituency/${pathParam(id)}/ElectionResults`,
-      {},
+    return this.json<Item<readonly ElectionResult[] | null>>(
+      fill(PATHS.listConstituencyElectionResults, [id]),
       options
     );
   }
 
   /** `GET /api/Location/Constituency/{id}/Geometry` */
   async getConstituencyGeometry(id: number, options: RequestOptions = {}): Promise<StringItem> {
-    return this.request<StringItem>("GET", `/api/Location/Constituency/${pathParam(id)}/Geometry`, {}, options);
+    return this.json<StringItem>(fill(PATHS.getConstituencyGeometry, [id]), options);
   }
 
   /** `GET /api/Location/Constituency/{id}/Representations` */
@@ -920,17 +901,15 @@ export class OrchidClient {
     id: number,
     options: RequestOptions = {}
   ): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Location/Constituency/${pathParam(id)}/Representations`,
-      {},
+    return this.json<Item<readonly unknown[] | null>>(
+      fill(PATHS.listConstituencyRepresentations, [id]),
       options
     );
   }
 
   /** `GET /api/Location/Constituency/{id}/Synopsis` */
   async getConstituencySynopsis(id: number, options: RequestOptions = {}): Promise<StringItem> {
-    return this.request<StringItem>("GET", `/api/Location/Constituency/${pathParam(id)}/Synopsis`, {}, options);
+    return this.json<StringItem>(fill(PATHS.getConstituencySynopsis, [id]), options);
   }
 
   /** `GET /api/LordsInterests/Register` */
@@ -938,12 +917,7 @@ export class OrchidClient {
     params: LordsInterestsRegisterParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      "/api/LordsInterests/Register",
-      { searchTerm: params.searchTerm, page: params.page, includeDeleted: params.includeDeleted },
-      options
-    );
+    return this.json<SearchResult<unknown>>(PATHS.searchLordsInterestsRegister, options, params);
   }
 
   /** `GET /api/LordsInterests/Staff` */
@@ -951,12 +925,7 @@ export class OrchidClient {
     params: LordsInterestsStaffParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      "/api/LordsInterests/Staff",
-      { searchTerm: params.searchTerm, page: params.page },
-      options
-    );
+    return this.json<SearchResult<unknown>>(PATHS.searchLordsInterestsStaff, options, params);
   }
 
   /** `GET /api/Members/History` */
@@ -964,12 +933,7 @@ export class OrchidClient {
     params: MemberHistoryParams = {},
     options: RequestOptions = {}
   ): Promise<readonly Item<MemberHistory>[]> {
-    return this.request<readonly Item<MemberHistory>[]>(
-      "GET",
-      "/api/Members/History",
-      { ids: params.ids },
-      options
-    );
+    return this.json<readonly Item<MemberHistory>[]>(PATHS.getMemberHistory, options, params);
   }
 
   /** `GET /api/Members/Search` */
@@ -977,37 +941,7 @@ export class OrchidClient {
     params: SearchMembersParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<MemberItem>> {
-    return this.request<SearchResult<MemberItem>>(
-      "GET",
-      "/api/Members/Search",
-      {
-        Name: params.Name,
-        Location: params.Location,
-        PostTitle: params.PostTitle,
-        PartyId: params.PartyId,
-        House: params.House,
-        ConstituencyId: params.ConstituencyId,
-        NameStartsWith: params.NameStartsWith,
-        Gender: params.Gender,
-        MembershipStartedSince: toDateParam(params.MembershipStartedSince),
-        "MembershipEnded.MembershipEndedSince": toDateParam(params["MembershipEnded.MembershipEndedSince"]),
-        "MembershipEnded.MembershipEndReasonIds": params["MembershipEnded.MembershipEndReasonIds"],
-        "MembershipInDateRange.WasMemberOnOrAfter": toDateParam(
-          params["MembershipInDateRange.WasMemberOnOrAfter"]
-        ),
-        "MembershipInDateRange.WasMemberOnOrBefore": toDateParam(
-          params["MembershipInDateRange.WasMemberOnOrBefore"]
-        ),
-        "MembershipInDateRange.WasMemberOfHouse": params["MembershipInDateRange.WasMemberOfHouse"],
-        IsEligible: params.IsEligible,
-        IsCurrentMember: params.IsCurrentMember,
-        PolicyInterestId: params.PolicyInterestId,
-        Experience: params.Experience,
-        skip: params.skip,
-        take: params.take,
-      },
-      options
-    );
+    return this.json<SearchResult<MemberItem>>(PATHS.searchMembers, options, params);
   }
 
   /** `GET /api/Members/SearchHistorical` */
@@ -1015,42 +949,22 @@ export class OrchidClient {
     params: SearchHistoricalMembersParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<MemberItem>> {
-    return this.request<SearchResult<MemberItem>>(
-      "GET",
-      "/api/Members/SearchHistorical",
-      {
-        name: params.name,
-        dateToSearchFor: toDateParam(params.dateToSearchFor),
-        skip: params.skip,
-        take: params.take,
-      },
-      options
-    );
+    return this.json<SearchResult<MemberItem>>(PATHS.searchHistoricalMembers, options, params);
   }
 
   /** `GET /api/Members/{id}` */
   async getMember(id: number, params: GetMemberParams = {}, options: RequestOptions = {}): Promise<MemberItem> {
-    return this.request<MemberItem>(
-      "GET",
-      `/api/Members/${pathParam(id)}`,
-      { detailsForDate: toDateParam(params.detailsForDate) },
-      options
-    );
+    return this.json<MemberItem>(fill(PATHS.getMember, [id]), options, params);
   }
 
   /** `GET /api/Members/{id}/Biography` */
   async getMemberBiography(id: number, options: RequestOptions = {}): Promise<Item<unknown>> {
-    return this.request<Item<unknown>>("GET", `/api/Members/${pathParam(id)}/Biography`, {}, options);
+    return this.json<Item<unknown>>(fill(PATHS.getMemberBiography, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Contact` */
   async getMemberContact(id: number, options: RequestOptions = {}): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Contact`,
-      {},
-      options
-    );
+    return this.json<Item<readonly unknown[] | null>>(fill(PATHS.getMemberContact, [id]), options);
   }
 
   /** `GET /api/Members/{id}/ContributionSummary` */
@@ -1059,12 +973,7 @@ export class OrchidClient {
     params: PagedParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/ContributionSummary`,
-      { page: params.page },
-      options
-    );
+    return this.json<SearchResult<unknown>>(fill(PATHS.getMemberContributionSummary, [id]), options, params);
   }
 
   /** `GET /api/Members/{id}/Edms` */
@@ -1073,42 +982,22 @@ export class OrchidClient {
     params: PagedParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Edms`,
-      { page: params.page },
-      options
-    );
+    return this.json<SearchResult<unknown>>(fill(PATHS.getMemberEarlyDayMotions, [id]), options, params);
   }
 
   /** `GET /api/Members/{id}/Experience` */
   async getMemberExperience(id: number, options: RequestOptions = {}): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Experience`,
-      {},
-      options
-    );
+    return this.json<Item<readonly unknown[] | null>>(fill(PATHS.getMemberExperience, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Focus` */
   async getMemberFocus(id: number, options: RequestOptions = {}): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Focus`,
-      {},
-      options
-    );
+    return this.json<Item<readonly unknown[] | null>>(fill(PATHS.getMemberFocus, [id]), options);
   }
 
   /** `GET /api/Members/{id}/LatestElectionResult` */
   async getMemberLatestElectionResult(id: number, options: RequestOptions = {}): Promise<Item<ElectionResult>> {
-    return this.request<Item<ElectionResult>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/LatestElectionResult`,
-      {},
-      options
-    );
+    return this.json<Item<ElectionResult>>(fill(PATHS.getMemberLatestElectionResult, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Portrait` */
@@ -1117,17 +1006,15 @@ export class OrchidClient {
     params: PortraitParams = {},
     options: RequestOptions = {}
   ): Promise<Response> {
-    return this.requestRaw(
-      "GET",
-      `/api/Members/${pathParam(id)}/Portrait`,
-      { cropType: params.cropType, webVersion: params.webVersion ?? true },
-      options
-    );
+    return this.raw(fill(PATHS.getMemberPortrait, [id]), options, {
+      cropType: params.cropType,
+      webVersion: params.webVersion ?? true,
+    });
   }
 
   /** `GET /api/Members/{id}/PortraitUrl` */
   async getMemberPortraitUrl(id: number, options: RequestOptions = {}): Promise<StringItem> {
-    return this.request<StringItem>("GET", `/api/Members/${pathParam(id)}/PortraitUrl`, {}, options);
+    return this.json<StringItem>(fill(PATHS.getMemberPortraitUrl, [id]), options);
   }
 
   /** `GET /api/Members/{id}/RegisteredInterests` */
@@ -1136,37 +1023,27 @@ export class OrchidClient {
     params: RegisteredInterestsParams = {},
     options: RequestOptions = {}
   ): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/RegisteredInterests`,
-      { house: params.house },
-      options
-    );
+    return this.json<Item<readonly unknown[] | null>>(fill(PATHS.getMemberRegisteredInterests, [id]), options, params);
   }
 
   /** `GET /api/Members/{id}/Staff` */
   async getMemberStaff(id: number, options: RequestOptions = {}): Promise<Item<readonly unknown[] | null>> {
-    return this.request<Item<readonly unknown[] | null>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Staff`,
-      {},
-      options
-    );
+    return this.json<Item<readonly unknown[] | null>>(fill(PATHS.getMemberStaff, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Synopsis` */
   async getMemberSynopsis(id: number, options: RequestOptions = {}): Promise<StringItem> {
-    return this.request<StringItem>("GET", `/api/Members/${pathParam(id)}/Synopsis`, {}, options);
+    return this.json<StringItem>(fill(PATHS.getMemberSynopsis, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Thumbnail` */
   async getMemberThumbnail(id: number, options: RequestOptions = {}): Promise<Response> {
-    return this.requestRaw("GET", `/api/Members/${pathParam(id)}/Thumbnail`, {}, options);
+    return this.raw(fill(PATHS.getMemberThumbnail, [id]), options);
   }
 
   /** `GET /api/Members/{id}/ThumbnailUrl` */
   async getMemberThumbnailUrl(id: number, options: RequestOptions = {}): Promise<StringItem> {
-    return this.request<StringItem>("GET", `/api/Members/${pathParam(id)}/ThumbnailUrl`, {}, options);
+    return this.json<StringItem>(fill(PATHS.getMemberThumbnailUrl, [id]), options);
   }
 
   /** `GET /api/Members/{id}/Voting` */
@@ -1175,12 +1052,7 @@ export class OrchidClient {
     params: MemberVotingParams,
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/Voting`,
-      { house: params.house, page: params.page },
-      options
-    );
+    return this.json<SearchResult<unknown>>(fill(PATHS.getMemberVoting, [id]), options, params);
   }
 
   /** `GET /api/Members/{id}/WrittenQuestions` */
@@ -1189,32 +1061,17 @@ export class OrchidClient {
     params: PagedParams = {},
     options: RequestOptions = {}
   ): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      `/api/Members/${pathParam(id)}/WrittenQuestions`,
-      { page: params.page },
-      options
-    );
+    return this.json<SearchResult<unknown>>(fill(PATHS.getMemberWrittenQuestions, [id]), options, params);
   }
 
   /** `GET /api/Parties/GetActive/{house}` */
   async getActiveParties(house: House, options: RequestOptions = {}): Promise<SearchResult<Item<Party>>> {
-    return this.request<SearchResult<Item<Party>>>(
-      "GET",
-      `/api/Parties/GetActive/${pathParam(house)}`,
-      {},
-      options
-    );
+    return this.json<SearchResult<Item<Party>>>(fill(PATHS.getActiveParties, [house]), options);
   }
 
   /** `GET /api/Parties/LordsByType/{forDate}` */
   async getLordsByType(forDate: string | Date, options: RequestOptions = {}): Promise<SearchResult<unknown>> {
-    return this.request<SearchResult<unknown>>(
-      "GET",
-      `/api/Parties/LordsByType/${pathParam(dateParam(forDate))}`,
-      {},
-      options
-    );
+    return this.json<SearchResult<unknown>>(fill(PATHS.getLordsByType, [forDate]), options);
   }
 
   /** `GET /api/Parties/StateOfTheParties/{house}/{forDate}` */
@@ -1223,12 +1080,7 @@ export class OrchidClient {
     forDate: string | Date,
     options: RequestOptions = {}
   ): Promise<SearchResult<Item<PartySeatCount>>> {
-    return this.request<SearchResult<Item<PartySeatCount>>>(
-      "GET",
-      `/api/Parties/StateOfTheParties/${pathParam(house)}/${pathParam(dateParam(forDate))}`,
-      {},
-      options
-    );
+    return this.json<SearchResult<Item<PartySeatCount>>>(fill(PATHS.getStateOfTheParties, [house, forDate]), options);
   }
 
   /** `GET /api/Posts/Departments/{type}` */
@@ -1236,12 +1088,7 @@ export class OrchidClient {
     type: PostType,
     options: RequestOptions = {}
   ): Promise<readonly GovernmentDepartment[]> {
-    return this.request<readonly GovernmentDepartment[]>(
-      "GET",
-      `/api/Posts/Departments/${pathParam(type)}`,
-      {},
-      options
-    );
+    return this.json<readonly GovernmentDepartment[]>(fill(PATHS.listDepartmentsByType, [type]), options);
   }
 
   /** `GET /api/Posts/GovernmentPosts` */
@@ -1249,12 +1096,7 @@ export class OrchidClient {
     params: PostFiltersParams = {},
     options: RequestOptions = {}
   ): Promise<readonly Item<GovernmentOppositionPost>[]> {
-    return this.request<readonly Item<GovernmentOppositionPost>[]>(
-      "GET",
-      "/api/Posts/GovernmentPosts",
-      { departmentId: params.departmentId },
-      options
-    );
+    return this.json<readonly Item<GovernmentOppositionPost>[]>(PATHS.listGovernmentPosts, options, params);
   }
 
   /** `GET /api/Posts/OppositionPosts` */
@@ -1262,12 +1104,7 @@ export class OrchidClient {
     params: PostFiltersParams = {},
     options: RequestOptions = {}
   ): Promise<readonly Item<GovernmentOppositionPost>[]> {
-    return this.request<readonly Item<GovernmentOppositionPost>[]>(
-      "GET",
-      "/api/Posts/OppositionPosts",
-      { departmentId: params.departmentId },
-      options
-    );
+    return this.json<readonly Item<GovernmentOppositionPost>[]>(PATHS.listOppositionPosts, options, params);
   }
 
   /** `GET /api/Posts/SpeakerAndDeputies/{forDate}` */
@@ -1275,12 +1112,7 @@ export class OrchidClient {
     forDate: string | Date,
     options: RequestOptions = {}
   ): Promise<readonly MemberItem[]> {
-    return this.request<readonly MemberItem[]>(
-      "GET",
-      `/api/Posts/SpeakerAndDeputies/${pathParam(dateParam(forDate))}`,
-      {},
-      options
-    );
+    return this.json<readonly MemberItem[]>(fill(PATHS.listSpeakerAndDeputies, [forDate]), options);
   }
 
   /** `GET /api/Posts/Spokespersons` */
@@ -1288,12 +1120,7 @@ export class OrchidClient {
     params: SpokespersonsParams = {},
     options: RequestOptions = {}
   ): Promise<readonly Item<GovernmentOppositionPost>[]> {
-    return this.request<readonly Item<GovernmentOppositionPost>[]>(
-      "GET",
-      "/api/Posts/Spokespersons",
-      { partyId: params.partyId },
-      options
-    );
+    return this.json<readonly Item<GovernmentOppositionPost>[]>(PATHS.listSpokespersons, options, params);
   }
 
   /** `GET /api/Reference/AnsweringBodies` */
@@ -1301,12 +1128,7 @@ export class OrchidClient {
     params: ReferenceParams = {},
     options: RequestOptions = {}
   ): Promise<readonly AnsweringBody[]> {
-    return this.request<readonly AnsweringBody[]>(
-      "GET",
-      "/api/Reference/AnsweringBodies",
-      { id: params.id, nameContains: params.nameContains },
-      options
-    );
+    return this.json<readonly AnsweringBody[]>(PATHS.listAnsweringBodies, options, params);
   }
 
   /** `GET /api/Reference/Departments` */
@@ -1314,50 +1136,20 @@ export class OrchidClient {
     params: ReferenceParams = {},
     options: RequestOptions = {}
   ): Promise<readonly GovernmentDepartment[]> {
-    return this.request<readonly GovernmentDepartment[]>(
-      "GET",
-      "/api/Reference/Departments",
-      { id: params.id, nameContains: params.nameContains },
-      options
-    );
+    return this.json<readonly GovernmentDepartment[]>(PATHS.listReferenceDepartments, options, params);
   }
 
   /** `GET /api/Reference/Departments/{id}/Logo` */
   async getDepartmentLogo(id: number, options: RequestOptions = {}): Promise<Response> {
-    return this.requestRaw("GET", `/api/Reference/Departments/${pathParam(id)}/Logo`, {}, options);
+    return this.raw(fill(PATHS.getDepartmentLogo, [id]), options);
   }
 
   /** `GET /api/Reference/PolicyInterests` */
   async listPolicyInterests(options: RequestOptions = {}): Promise<readonly GenericReferenceData[]> {
-    return this.request<readonly GenericReferenceData[]>("GET", "/api/Reference/PolicyInterests", {}, options);
+    return this.json<readonly GenericReferenceData[]>(PATHS.listPolicyInterests, options);
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions
-  ): Promise<T> {
-    const response = await this.send(method, path, query, options);
-    const text = await this.readLimited(response);
-    return parseBody(text, true) as T;
-  }
-
-  private async requestRaw(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions
-  ): Promise<Response> {
-    return this.send(method, path, query, options);
-  }
-
-  private async send(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions
-  ): Promise<Response> {
+  private async send(path: string, options: RequestOptions, query: object = {}): Promise<Response> {
     const url = this.buildUrl(path, query);
     let lastError: unknown = null;
 
@@ -1368,17 +1160,16 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = await this.buildHeaders();
-        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
+        const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
         if (response.ok) {
           return response;
         }
-        const text = await this.readLimited(response);
-        const parsed = parseBody(text, false);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const parsed = parseBody(await this.readLimited(response), false);
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw this.redactError(error);
@@ -1398,7 +1189,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw this.redactError(lastError);
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: GET ${path}`);
   }
 }
 
