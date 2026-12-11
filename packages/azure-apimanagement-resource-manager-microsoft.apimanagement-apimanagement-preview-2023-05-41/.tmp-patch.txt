@@ -1,0 +1,4 @@
+    extra: { body?: unknown; ifMatch?: string } | undefined,
+    options: RequestOptions
+  ): Promise<T> {
+    const response = await this.execute(method, path, query, extra, options);
