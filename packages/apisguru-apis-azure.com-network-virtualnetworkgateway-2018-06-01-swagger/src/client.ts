@@ -7,6 +7,8 @@
  * the request machinery is generic, which keeps the bundle tiny.
  */
 
+import { redactSecrets, safeHeaderName, safeHeaderValue, safePathSegment, safeQueryEntry, sanitizeJson } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -130,24 +132,14 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function pathSegment(value: string | undefined, label: string): string {
-  if (!value) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
+const UNSAFE_PATH = /\\|\/\/|(^|\/)\.\.?(\/|$)/;
 
 /** Interpolate and percent-encode every `{placeholder}` of a path template. */
 export function fillPath(template: string, params: PathParams = {}): string {
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => pathSegment(params[key], key));
+  if (UNSAFE_PATH.test(template)) {
+    throw new Error("Unsafe request path rejected");
+  }
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => safePathSegment(params[key], key));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -182,7 +174,8 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private token: string | undefined;
+  private refreshFlight: Promise<string> | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -192,7 +185,7 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -203,6 +196,9 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: QueryParams = {}): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
+    if (UNSAFE_PATH.test(path)) {
+      throw new Error("Unsafe request path rejected");
+    }
     const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     const protocol = url.protocol;
     if (protocol !== "https:" && protocol !== "http:") {
@@ -212,12 +208,31 @@ export class OrchidClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
-    for (const [key, value] of Object.entries(query)) {
+    for (const key of Object.keys(query)) {
+      const value = query[key];
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryEntry(key, value));
       }
     }
     return url;
+  }
+
+  /**
+   * Refresh the bearer token exactly once for concurrent callers.
+   * A rejected refresh is shared too, so a race can never fan out.
+   */
+  refreshAccessToken(provider: () => Promise<string>): Promise<string> {
+    if (!this.refreshFlight) {
+      this.refreshFlight = provider()
+        .then((token) => {
+          this.token = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshFlight = undefined;
+        });
+    }
+    return this.refreshFlight;
   }
 
   /** Invoke one operation by its `operationId`. */
@@ -242,16 +257,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, headerValue(value));
+          headers.set(safeHeaderName(key), safeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${headerValue(this.accessToken)}`);
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${safeHeaderValue(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (args.body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(args.body);
+          init.body = JSON.stringify(sanitizeJson(args.body));
         }
 
         const response = await this.fetchFn(url, init);
@@ -274,7 +289,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message, [this.token]));
       } finally {
         clearTimeout(timer);
         args.signal?.removeEventListener("abort", forward);

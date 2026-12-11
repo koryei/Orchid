@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type EndpointSpec } from "./client";
+import { MAX_ENTRIES, MAX_PARAM, MAX_TEXT, isUnsafeKey, isUnsafeScalar, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,26 +37,58 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetworkgateway-2018-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+/** Depth of JSON bodies accepted by the MCP schemas. */
+const MAX_JSON_DEPTH = 8;
+
+/** Object key accepted anywhere in an input payload. */
+const safeKey = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((key) => !isUnsafeKey(key), { message: "Unsafe object key rejected" });
+
+const scalarSchema = z.union([z.string().max(MAX_TEXT), z.number().finite(), z.boolean(), z.null()]);
+
+/** Bounded, depth-limited JSON value schema (recursion stops at MAX_JSON_DEPTH). */
+function jsonAt(depth: number): z.ZodTypeAny {
+  if (depth <= 0) {
+    return scalarSchema;
+  }
+  const nested = jsonAt(depth - 1);
+  return z.union([scalarSchema, z.array(nested).max(MAX_ENTRIES), z.record(safeKey, nested)]);
+}
+
+/** Key/value pairs of a record, rejecting prototype-polluting keys. */
+function recordEntries(value: Record<string, unknown>): boolean {
+  const entries = Object.entries(value);
+  return entries.length <= MAX_ENTRIES && entries.every(([key]) => !isUnsafeKey(key));
+}
 
 const querySchema = z
-  .record(queryValueSchema)
+  .record(safeKey, z.union([z.string().max(MAX_TEXT), z.number().finite(), z.boolean()]))
+  .refine(recordEntries, { message: "Unsafe or oversized query parameters" })
   .optional()
   .describe("Extra query parameters, for example peer or gatewayVip");
 
 const bodySchema = z
-  .record(z.unknown())
+  .record(safeKey, jsonAt(MAX_JSON_DEPTH))
+  .refine(recordEntries, { message: "Unsafe or oversized body properties" })
   .optional()
   .describe("JSON request body accepted by the operation, if any");
 
-function paramSchema(name: string): z.ZodString {
+function paramSchema(name: string): z.ZodTypeAny {
+  const base = z
+    .string()
+    .min(1)
+    .max(MAX_PARAM)
+    .refine((value) => !isUnsafeScalar(value), { message: "Unsafe characters in path parameter" });
   if (name === "subscriptionId") {
-    return z.string().min(1).describe("The subscription credentials which uniquely identify the Azure subscription");
+    return base.describe("The subscription credentials which uniquely identify the Azure subscription");
   }
   if (name === "resourceGroupName") {
-    return z.string().min(1).describe("The name of the resource group");
+    return base.describe("The name of the resource group");
   }
-  return z.string().min(1).describe(`Path parameter ${name}`);
+  return base.describe(`Path parameter ${name}`);
 }
 
 /** Shape describing one operation: every path placeholder plus optional query and body. */
@@ -83,11 +116,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
+  const safe = redactSecrets(message);
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }], isError: true };
 }
 
 /** snake_case tool name derived from an operationId. */
@@ -100,6 +134,7 @@ export function toolName(operationId: string): string {
 
 function makeTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
   const schema = inputSchemaFor(endpoint);
+  const paramNames = Object.keys(inputShape(endpoint)).filter((key) => key !== "query" && key !== "body");
   return {
     name: toolName(endpoint.operationId),
     description: `${endpoint.operationId}: ${endpoint.method} ${endpoint.path}`,
@@ -114,19 +149,20 @@ function makeTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
       }
       const values = parsed.data as Record<string, unknown>;
       const params: Record<string, string> = {};
-      for (const key of Object.keys(inputShape(endpoint))) {
-        if (key !== "query" && key !== "body" && typeof values[key] === "string") {
-          params[key] = values[key] as string;
+      for (const key of paramNames) {
+        const value = values[key];
+        if (typeof value === "string") {
+          params[key] = value;
+        }
+      }
+      const query: Record<string, string | number | boolean> = {};
+      if (values.query && typeof values.query === "object") {
+        for (const [key, value] of Object.entries(values.query as Record<string, string | number | boolean>)) {
+          query[key] = value;
         }
       }
       try {
-        return textResult(
-          await client.call(endpoint.operationId, {
-            params,
-            query: values.query as Record<string, string> | undefined,
-            body: values.body,
-          })
-        );
+        return textResult(await client.call(endpoint.operationId, { params, query, body: values.body }));
       } catch (error) {
         return errorResult(error);
       }
