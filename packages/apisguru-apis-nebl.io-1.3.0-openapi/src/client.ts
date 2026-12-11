@@ -3,14 +3,15 @@
  * (`apisguru-apis-nebl.io-1.3.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every untrusted string is validated by `./security` before it reaches the wire.
+ * The 50 operations live in one compact route table; the typed request
+ * functions are derived from it and installed on the prototype once, so the
+ * shipped bundle stays tiny while the public API stays fully typed.
  */
 
 import {
   assertSafeBaseUrl,
   assertSafeKey,
   assertSafePath,
-  assertSafePathParam,
   assertSafePayload,
   hasControlChars,
   isSensitiveHeader,
@@ -25,59 +26,85 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/", operationId: "json_rpc" },
-  { method: "GET", path: "/ins/addr/{address}", operationId: "getAddress" },
-  { method: "GET", path: "/ins/addr/{address}/balance", operationId: "getAddressBalance" },
-  { method: "GET", path: "/ins/addr/{address}/totalReceived", operationId: "getAddressTotalReceived" },
-  { method: "GET", path: "/ins/addr/{address}/totalSent", operationId: "getAddressTotalSent" },
-  { method: "GET", path: "/ins/addr/{address}/unconfirmedBalance", operationId: "getAddressUnconfirmedBalance" },
-  { method: "GET", path: "/ins/addr/{address}/utxo", operationId: "getAddressUtxos" },
-  { method: "GET", path: "/ins/block-index/{blockindex}", operationId: "getBlockIndex" },
-  { method: "GET", path: "/ins/block/{blockhash}", operationId: "getBlock" },
-  { method: "GET", path: "/ins/rawtx/{txid}", operationId: "getRawTx" },
-  { method: "GET", path: "/ins/status", operationId: "getStatus" },
-  { method: "GET", path: "/ins/sync", operationId: "getSync" },
-  { method: "POST", path: "/ins/tx/send", operationId: "sendTx" },
-  { method: "GET", path: "/ins/tx/{txid}", operationId: "getTx" },
-  { method: "GET", path: "/ins/txs", operationId: "getTxs" },
-  { method: "GET", path: "/ntp1/addressinfo/{address}", operationId: "getAddressInfo" },
-  { method: "POST", path: "/ntp1/broadcast", operationId: "broadcastTx" },
-  { method: "POST", path: "/ntp1/burntoken", operationId: "burnToken" },
-  { method: "POST", path: "/ntp1/issue", operationId: "issueToken" },
-  { method: "POST", path: "/ntp1/sendtoken", operationId: "sendToken" },
-  { method: "GET", path: "/ntp1/stakeholders/{tokenid}", operationId: "getTokenHolders" },
-  { method: "GET", path: "/ntp1/tokenid/{tokensymbol}", operationId: "getTokenId" },
-  { method: "GET", path: "/ntp1/tokenmetadata/{tokenid}", operationId: "getTokenMetadata" },
-  { method: "GET", path: "/ntp1/tokenmetadata/{tokenid}/{utxo}", operationId: "getTokenMetadataOfUtxo" },
-  { method: "GET", path: "/ntp1/transactioninfo/{txid}", operationId: "getTransactionInfo" },
-  { method: "GET", path: "/testnet/faucet", operationId: "testnet_getFaucet" },
-  { method: "GET", path: "/testnet/ins/addr/{address}", operationId: "testnet_getAddress" },
-  { method: "GET", path: "/testnet/ins/addr/{address}/balance", operationId: "testnet_getAddressBalance" },
-  { method: "GET", path: "/testnet/ins/addr/{address}/totalReceived", operationId: "testnet_getAddressTotalReceived" },
-  { method: "GET", path: "/testnet/ins/addr/{address}/totalSent", operationId: "testnet_getAddressTotalSent" },
-  { method: "GET", path: "/testnet/ins/addr/{address}/unconfirmedBalance", operationId: "testnet_getAddressUnconfirmedBalance" },
-  { method: "GET", path: "/testnet/ins/addr/{address}/utxo", operationId: "testnet_getAddressUtxos" },
-  { method: "GET", path: "/testnet/ins/block-index/{blockindex}", operationId: "testnet_getBlockIndex" },
-  { method: "GET", path: "/testnet/ins/block/{blockhash}", operationId: "testnet_getBlock" },
-  { method: "GET", path: "/testnet/ins/rawtx/{txid}", operationId: "testnet_getRawTx" },
-  { method: "GET", path: "/testnet/ins/status", operationId: "testnet_getStatus" },
-  { method: "GET", path: "/testnet/ins/sync", operationId: "testnet_getSync" },
-  { method: "POST", path: "/testnet/ins/tx/send", operationId: "testnet_sendTx" },
-  { method: "GET", path: "/testnet/ins/tx/{txid}", operationId: "testnet_getTx" },
-  { method: "GET", path: "/testnet/ins/txs", operationId: "testnet_getTxs" },
-  { method: "GET", path: "/testnet/ntp1/addressinfo/{address}", operationId: "testnet_getAddressInfo" },
-  { method: "POST", path: "/testnet/ntp1/broadcast", operationId: "testnet_broadcastTx" },
-  { method: "POST", path: "/testnet/ntp1/burntoken", operationId: "testnet_burnToken" },
-  { method: "POST", path: "/testnet/ntp1/issue", operationId: "testnet_issueToken" },
-  { method: "POST", path: "/testnet/ntp1/sendtoken", operationId: "testnet_sendToken" },
-  { method: "GET", path: "/testnet/ntp1/stakeholders/{tokenid}", operationId: "testnet_getTokenHolders" },
-  { method: "GET", path: "/testnet/ntp1/tokenid/{tokensymbol}", operationId: "testnet_getTokenId" },
-  { method: "GET", path: "/testnet/ntp1/tokenmetadata/{tokenid}", operationId: "testnet_getTokenMetadata" },
-  { method: "GET", path: "/testnet/ntp1/tokenmetadata/{tokenid}/{utxo}", operationId: "testnet_getTokenMetadataOfUtxo" },
-  { method: "GET", path: "/testnet/ntp1/transactioninfo/{txid}", operationId: "testnet_getTransactionInfo" },
+/** Every operation of the OpenAPI document as `METHOD /path operationId`. */
+const ROUTES: readonly string[] = [
+  "POST / json_rpc",
+  "GET /ins/addr/{address} getAddress",
+  "GET /ins/addr/{address}/balance getAddressBalance",
+  "GET /ins/addr/{address}/totalReceived getAddressTotalReceived",
+  "GET /ins/addr/{address}/totalSent getAddressTotalSent",
+  "GET /ins/addr/{address}/unconfirmedBalance getAddressUnconfirmedBalance",
+  "GET /ins/addr/{address}/utxo getAddressUtxos",
+  "GET /ins/block-index/{blockindex} getBlockIndex",
+  "GET /ins/block/{blockhash} getBlock",
+  "GET /ins/rawtx/{txid} getRawTx",
+  "GET /ins/status getStatus",
+  "GET /ins/sync getSync",
+  "POST /ins/tx/send sendTx",
+  "GET /ins/tx/{txid} getTx",
+  "GET /ins/txs getTxs",
+  "GET /ntp1/addressinfo/{address} getAddressInfo",
+  "POST /ntp1/broadcast broadcastTx",
+  "POST /ntp1/burntoken burnToken",
+  "POST /ntp1/issue issueToken",
+  "POST /ntp1/sendtoken sendToken",
+  "GET /ntp1/stakeholders/{tokenid} getTokenHolders",
+  "GET /ntp1/tokenid/{tokensymbol} getTokenId",
+  "GET /ntp1/tokenmetadata/{tokenid} getTokenMetadata",
+  "GET /ntp1/tokenmetadata/{tokenid}/{utxo} getTokenMetadataOfUtxo",
+  "GET /ntp1/transactioninfo/{txid} getTransactionInfo",
+  "GET /testnet/faucet testnet_getFaucet",
+  "GET /testnet/ins/addr/{address} testnet_getAddress",
+  "GET /testnet/ins/addr/{address}/balance testnet_getAddressBalance",
+  "GET /testnet/ins/addr/{address}/totalReceived testnet_getAddressTotalReceived",
+  "GET /testnet/ins/addr/{address}/totalSent testnet_getAddressTotalSent",
+  "GET /testnet/ins/addr/{address}/unconfirmedBalance testnet_getAddressUnconfirmedBalance",
+  "GET /testnet/ins/addr/{address}/utxo testnet_getAddressUtxos",
+  "GET /testnet/ins/block-index/{blockindex} testnet_getBlockIndex",
+  "GET /testnet/ins/block/{blockhash} testnet_getBlock",
+  "GET /testnet/ins/rawtx/{txid} testnet_getRawTx",
+  "GET /testnet/ins/status testnet_getStatus",
+  "GET /testnet/ins/sync testnet_getSync",
+  "POST /testnet/ins/tx/send testnet_sendTx",
+  "GET /testnet/ins/tx/{txid} testnet_getTx",
+  "GET /testnet/ins/txs testnet_getTxs",
+  "GET /testnet/ntp1/addressinfo/{address} testnet_getAddressInfo",
+  "POST /testnet/ntp1/broadcast testnet_broadcastTx",
+  "POST /testnet/ntp1/burntoken testnet_burnToken",
+  "POST /testnet/ntp1/issue testnet_issueToken",
+  "POST /testnet/ntp1/sendtoken testnet_sendToken",
+  "GET /testnet/ntp1/stakeholders/{tokenid} testnet_getTokenHolders",
+  "GET /testnet/ntp1/tokenid/{tokensymbol} testnet_getTokenId",
+  "GET /testnet/ntp1/tokenmetadata/{tokenid} testnet_getTokenMetadata",
+  "GET /testnet/ntp1/tokenmetadata/{tokenid}/{utxo} testnet_getTokenMetadataOfUtxo",
+  "GET /testnet/ntp1/transactioninfo/{txid} testnet_getTransactionInfo",
 ];
+
+/** Query parameters accepted by each path, in wire order. */
+const QUERY: Record<string, readonly string[]> = {
+  "/ins/status": ["q"],
+  "/testnet/ins/status": ["q"],
+  "/ins/txs": ["address", "block", "pageNum"],
+  "/testnet/ins/txs": ["address", "block", "pageNum"],
+  "/ntp1/tokenmetadata/{tokenid}": ["verbosity"],
+  "/testnet/ntp1/tokenmetadata/{tokenid}": ["verbosity"],
+  "/ntp1/tokenmetadata/{tokenid}/{utxo}": ["verbosity"],
+  "/testnet/ntp1/tokenmetadata/{tokenid}/{utxo}": ["verbosity"],
+  "/testnet/faucet": ["address", "amount"],
+};
+
+function parseRoute(route: string): EndpointSpec {
+  const [method = "", path = "", operationId = ""] = route.split(" ");
+  return { method, path, operationId };
+}
+
+/** `json_rpc` becomes `jsonRpc`, `testnet_getFaucet` becomes `testnetGetFaucet`. */
+function methodName(operationId: string): string {
+  return operationId.replace(/_(\w)/g, (_match, char: string) => char.toUpperCase());
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(parseRoute);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -233,14 +260,16 @@ export class RefreshRaceError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://ntp1node.nebl.io/";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
-/** Substitute `{name}` placeholders; each value is validated by the request path. */
-function fillPath(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
-    const value = values[key];
+/** Substitute `{name}` placeholders with the encoded positional arguments. */
+function fillPath(template: string, values: readonly unknown[]): string {
+  let index = 0;
+  return template.replace(/\{(\w+)\}/g, () => {
+    const value = values[index];
+    index += 1;
     if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
+      throw new Error("Missing path parameter");
     }
     return encodeURIComponent(String(value));
   });
@@ -288,14 +317,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     return Promise.reject(abortError());
   }
   return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
     const onAbort = (): void => {
       clearTimeout(timer);
       reject(abortError());
     };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
@@ -406,302 +435,6 @@ export class OrchidClient {
     }
   }
 
-  /** `POST /` — call any Neblio RPC command from a local node. */
-  jsonRpc(body: RpcRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/", {}, body, options);
-  }
-
-  /** `GET /ins/addr/{address}` — address object. */
-  getAddress(address: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ins/addr/{address}", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/addr/{address}/balance` — address balance in satoshis. */
-  getAddressBalance(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/ins/addr/{address}/balance", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/addr/{address}/totalReceived` — total received in satoshis. */
-  getAddressTotalReceived(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/ins/addr/{address}/totalReceived", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/addr/{address}/totalSent` — total sent in satoshis. */
-  getAddressTotalSent(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/ins/addr/{address}/totalSent", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/addr/{address}/unconfirmedBalance` — unconfirmed balance in satoshis. */
-  getAddressUnconfirmedBalance(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/ins/addr/{address}/unconfirmedBalance", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/addr/{address}/utxo` — every UTXO held by the address. */
-  getAddressUtxos(address: string, options: RequestOptions = {}): Promise<Json[]> {
-    return this.request<Json[]>("GET", fillPath("/ins/addr/{address}/utxo", { address }), {}, undefined, options);
-  }
-
-  /** `GET /ins/block-index/{blockindex}` — block hash at a block index. */
-  getBlockIndex(blockindex: number, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ins/block-index/{blockindex}", { blockindex }), {}, undefined, options);
-  }
-
-  /** `GET /ins/block/{blockhash}` — block data by hash. */
-  getBlock(blockhash: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ins/block/{blockhash}", { blockhash }), {}, undefined, options);
-  }
-
-  /** `GET /ins/rawtx/{txid}` — raw transaction hex. */
-  getRawTx(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ins/rawtx/{txid}", { txid }), {}, undefined, options);
-  }
-
-  /** `GET /ins/status` — node utility functions. */
-  getStatus(query: StatusQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/ins/status", { q: query.q }, undefined, options);
-  }
-
-  /** `GET /ins/sync` — node sync progress. */
-  getSync(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/ins/sync", {}, undefined, options);
-  }
-
-  /** `POST /ins/tx/send` — broadcast a signed raw transaction. */
-  sendTx(body: SendTxRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/ins/tx/send", {}, body, options);
-  }
-
-  /** `GET /ins/tx/{txid}` — NEBL transaction object. */
-  getTx(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ins/tx/{txid}", { txid }), {}, undefined, options);
-  }
-
-  /** `GET /ins/txs` — transactions by block or address. */
-  getTxs(query: TxsQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/ins/txs",
-      { address: query.address, block: query.block, pageNum: query.pageNum },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /ntp1/addressinfo/{address}` — NEBL and NTP1 UTXOs at an address. */
-  getAddressInfo(address: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ntp1/addressinfo/{address}", { address }), {}, undefined, options);
-  }
-
-  /** `POST /ntp1/broadcast` — broadcast a signed raw transaction. */
-  broadcastTx(body: BroadcastTxRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/ntp1/broadcast", {}, body, options);
-  }
-
-  /** `POST /ntp1/burntoken` — build a transaction that burns an NTP1 token. */
-  burnToken(body: BurnTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/ntp1/burntoken", {}, body, options);
-  }
-
-  /** `POST /ntp1/issue` — build a transaction that issues an NTP1 token. */
-  issueToken(body: IssueTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/ntp1/issue", {}, body, options);
-  }
-
-  /** `POST /ntp1/sendtoken` — build a transaction that sends an NTP1 token. */
-  sendToken(body: SendTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/ntp1/sendtoken", {}, body, options);
-  }
-
-  /** `GET /ntp1/stakeholders/{tokenid}` — addresses holding a token. */
-  getTokenHolders(tokenid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ntp1/stakeholders/{tokenid}", { tokenid }), {}, undefined, options);
-  }
-
-  /** `GET /ntp1/tokenid/{tokensymbol}` — token id for a token symbol. */
-  getTokenId(tokensymbol: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ntp1/tokenid/{tokensymbol}", { tokensymbol }), {}, undefined, options);
-  }
-
-  /** `GET /ntp1/tokenmetadata/{tokenid}` — token metadata. */
-  getTokenMetadata(tokenid: string, query: TokenMetadataQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      fillPath("/ntp1/tokenmetadata/{tokenid}", { tokenid }),
-      { verbosity: query.verbosity },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /ntp1/tokenmetadata/{tokenid}/{utxo}` — token metadata for a UTXO. */
-  getTokenMetadataOfUtxo(
-    tokenid: string,
-    utxo: string,
-    query: TokenMetadataQuery = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      fillPath("/ntp1/tokenmetadata/{tokenid}/{utxo}", { tokenid, utxo }),
-      { verbosity: query.verbosity },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /ntp1/transactioninfo/{txid}` — NTP1 transaction information. */
-  getTransactionInfo(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/ntp1/transactioninfo/{txid}", { txid }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/faucet` — withdraw testnet NEBL to an address. */
-  testnetGetFaucet(query: FaucetQuery, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/testnet/faucet", { address: query.address, amount: query.amount }, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}` — address object on testnet. */
-  testnetGetAddress(address: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ins/addr/{address}", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}/balance` — testnet address balance in satoshis. */
-  testnetGetAddressBalance(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/testnet/ins/addr/{address}/balance", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}/totalReceived` — testnet total received. */
-  testnetGetAddressTotalReceived(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/testnet/ins/addr/{address}/totalReceived", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}/totalSent` — testnet total sent. */
-  testnetGetAddressTotalSent(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/testnet/ins/addr/{address}/totalSent", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}/unconfirmedBalance` — testnet unconfirmed balance. */
-  testnetGetAddressUnconfirmedBalance(address: string, options: RequestOptions = {}): Promise<number> {
-    return this.request<number>("GET", fillPath("/testnet/ins/addr/{address}/unconfirmedBalance", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/addr/{address}/utxo` — testnet UTXOs at an address. */
-  testnetGetAddressUtxos(address: string, options: RequestOptions = {}): Promise<Json[]> {
-    return this.request<Json[]>("GET", fillPath("/testnet/ins/addr/{address}/utxo", { address }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/block-index/{blockindex}` — testnet block hash at an index. */
-  testnetGetBlockIndex(blockindex: number, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ins/block-index/{blockindex}", { blockindex }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/block/{blockhash}` — testnet block by hash. */
-  testnetGetBlock(blockhash: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ins/block/{blockhash}", { blockhash }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/rawtx/{txid}` — testnet raw transaction hex. */
-  testnetGetRawTx(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ins/rawtx/{txid}", { txid }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/status` — testnet node utility functions. */
-  testnetGetStatus(query: StatusQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/testnet/ins/status", { q: query.q }, undefined, options);
-  }
-
-  /** `GET /testnet/ins/sync` — testnet sync progress. */
-  testnetGetSync(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/testnet/ins/sync", {}, undefined, options);
-  }
-
-  /** `POST /testnet/ins/tx/send` — broadcast a signed raw testnet transaction. */
-  testnetSendTx(body: SendTxRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/testnet/ins/tx/send", {}, body, options);
-  }
-
-  /** `GET /testnet/ins/tx/{txid}` — testnet transaction object. */
-  testnetGetTx(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ins/tx/{txid}", { txid }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ins/txs` — testnet transactions by block or address. */
-  testnetGetTxs(query: TxsQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/testnet/ins/txs",
-      { address: query.address, block: query.block, pageNum: query.pageNum },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /testnet/ntp1/addressinfo/{address}` — testnet NEBL and NTP1 UTXOs. */
-  testnetGetAddressInfo(address: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ntp1/addressinfo/{address}", { address }), {}, undefined, options);
-  }
-
-  /** `POST /testnet/ntp1/broadcast` — broadcast a signed raw testnet transaction. */
-  testnetBroadcastTx(body: BroadcastTxRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/testnet/ntp1/broadcast", {}, body, options);
-  }
-
-  /** `POST /testnet/ntp1/burntoken` — build a testnet token burn transaction. */
-  testnetBurnToken(body: BurnTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/testnet/ntp1/burntoken", {}, body, options);
-  }
-
-  /** `POST /testnet/ntp1/issue` — build a testnet token issuance transaction. */
-  testnetIssueToken(body: IssueTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/testnet/ntp1/issue", {}, body, options);
-  }
-
-  /** `POST /testnet/ntp1/sendtoken` — build a testnet token send transaction. */
-  testnetSendToken(body: SendTokenRequest, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/testnet/ntp1/sendtoken", {}, body, options);
-  }
-
-  /** `GET /testnet/ntp1/stakeholders/{tokenid}` — testnet token holders. */
-  testnetGetTokenHolders(tokenid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ntp1/stakeholders/{tokenid}", { tokenid }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ntp1/tokenid/{tokensymbol}` — testnet token id for a symbol. */
-  testnetGetTokenId(tokensymbol: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ntp1/tokenid/{tokensymbol}", { tokensymbol }), {}, undefined, options);
-  }
-
-  /** `GET /testnet/ntp1/tokenmetadata/{tokenid}` — testnet token metadata. */
-  testnetGetTokenMetadata(tokenid: string, query: TokenMetadataQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      fillPath("/testnet/ntp1/tokenmetadata/{tokenid}", { tokenid }),
-      { verbosity: query.verbosity },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /testnet/ntp1/tokenmetadata/{tokenid}/{utxo}` — testnet UTXO token metadata. */
-  testnetGetTokenMetadataOfUtxo(
-    tokenid: string,
-    utxo: string,
-    query: TokenMetadataQuery = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      fillPath("/testnet/ntp1/tokenmetadata/{tokenid}/{utxo}", { tokenid, utxo }),
-      { verbosity: query.verbosity },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /testnet/ntp1/transactioninfo/{txid}` — testnet NTP1 transaction information. */
-  testnetGetTransactionInfo(txid: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", fillPath("/testnet/ntp1/transactioninfo/{txid}", { txid }), {}, undefined, options);
-  }
-
   private redact(text: string): string {
     return redactSecrets(text, this.secrets);
   }
@@ -712,13 +445,13 @@ export class OrchidClient {
    * A retry only happens for 429/502/503/504 and transport failures; the
    * caller's `signal` cancels both the in-flight attempt and the backoff sleep.
    */
-  private async request<T>(
+  async request(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
     body: unknown,
     options: RequestOptions
-  ): Promise<T> {
+  ): Promise<Json> {
     const url = this.buildUrl(path, query);
     const serialized = body === undefined ? undefined : this.serializeBody(body);
     const callerSignal = options.signal;
@@ -754,9 +487,9 @@ export class OrchidClient {
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt), callerSignal);
           continue;
         }
@@ -796,6 +529,124 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed request functions derived from the route table. */
+export interface NeblioApi {
+  jsonRpc(body: RpcRequest, options?: RequestOptions): Promise<JsonObject>;
+  getAddress(address: string, options?: RequestOptions): Promise<JsonObject>;
+  getAddressBalance(address: string, options?: RequestOptions): Promise<number>;
+  getAddressTotalReceived(address: string, options?: RequestOptions): Promise<number>;
+  getAddressTotalSent(address: string, options?: RequestOptions): Promise<number>;
+  getAddressUnconfirmedBalance(address: string, options?: RequestOptions): Promise<number>;
+  getAddressUtxos(address: string, options?: RequestOptions): Promise<Json[]>;
+  getBlockIndex(blockindex: number, options?: RequestOptions): Promise<JsonObject>;
+  getBlock(blockhash: string, options?: RequestOptions): Promise<JsonObject>;
+  getRawTx(txid: string, options?: RequestOptions): Promise<JsonObject>;
+  getStatus(query?: StatusQuery, options?: RequestOptions): Promise<JsonObject>;
+  getSync(options?: RequestOptions): Promise<JsonObject>;
+  sendTx(body: SendTxRequest, options?: RequestOptions): Promise<JsonObject>;
+  getTx(txid: string, options?: RequestOptions): Promise<JsonObject>;
+  getTxs(query?: TxsQuery, options?: RequestOptions): Promise<JsonObject>;
+  getAddressInfo(address: string, options?: RequestOptions): Promise<JsonObject>;
+  broadcastTx(body: BroadcastTxRequest, options?: RequestOptions): Promise<JsonObject>;
+  burnToken(body: BurnTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  issueToken(body: IssueTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  sendToken(body: SendTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  getTokenHolders(tokenid: string, options?: RequestOptions): Promise<JsonObject>;
+  getTokenId(tokensymbol: string, options?: RequestOptions): Promise<JsonObject>;
+  getTokenMetadata(tokenid: string, query?: TokenMetadataQuery, options?: RequestOptions): Promise<JsonObject>;
+  getTokenMetadataOfUtxo(
+    tokenid: string,
+    utxo: string,
+    query?: TokenMetadataQuery,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  getTransactionInfo(txid: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetFaucet(query: FaucetQuery, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetAddress(address: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetAddressBalance(address: string, options?: RequestOptions): Promise<number>;
+  testnetGetAddressTotalReceived(address: string, options?: RequestOptions): Promise<number>;
+  testnetGetAddressTotalSent(address: string, options?: RequestOptions): Promise<number>;
+  testnetGetAddressUnconfirmedBalance(address: string, options?: RequestOptions): Promise<number>;
+  testnetGetAddressUtxos(address: string, options?: RequestOptions): Promise<Json[]>;
+  testnetGetBlockIndex(blockindex: number, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetBlock(blockhash: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetRawTx(txid: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetStatus(query?: StatusQuery, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetSync(options?: RequestOptions): Promise<JsonObject>;
+  testnetSendTx(body: SendTxRequest, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetTx(txid: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetTxs(query?: TxsQuery, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetAddressInfo(address: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetBroadcastTx(body: BroadcastTxRequest, options?: RequestOptions): Promise<JsonObject>;
+  testnetBurnToken(body: BurnTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  testnetIssueToken(body: IssueTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  testnetSendToken(body: SendTokenRequest, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetTokenHolders(tokenid: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetTokenId(tokensymbol: string, options?: RequestOptions): Promise<JsonObject>;
+  testnetGetTokenMetadata(
+    tokenid: string,
+    query?: TokenMetadataQuery,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  testnetGetTokenMetadataOfUtxo(
+    tokenid: string,
+    utxo: string,
+    query?: TokenMetadataQuery,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  testnetGetTransactionInfo(txid: string, options?: RequestOptions): Promise<JsonObject>;
+}
+
+export interface OrchidClient extends NeblioApi {}
+
+interface CallParts {
+  values: unknown[];
+  query: Record<string, QueryValue>;
+  body: unknown;
+  options: RequestOptions;
+}
+
+function isOptionsArg(value: unknown, keys: readonly string[]): boolean {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  return "signal" in value && !keys.some((key) => key in value);
+}
+
+/** Split a variadic call into path values, query, body and options. */
+function splitCall(method: string, path: string, args: unknown[]): CallParts {
+  const count = (path.match(/\{/g) ?? []).length;
+  const values = args.slice(0, count);
+  const rest = args.slice(count);
+  const first = rest[0];
+  if (method === "POST") {
+    return { values, query: {}, body: first, options: (rest[1] ?? {}) as RequestOptions };
+  }
+  const keys = QUERY[path] ?? [];
+  if (keys.length === 0 || isOptionsArg(first, keys)) {
+    return { values, query: {}, body: undefined, options: (first ?? {}) as RequestOptions };
+  }
+  const source = (first ?? {}) as Record<string, QueryValue>;
+  const query: Record<string, QueryValue> = {};
+  for (const key of keys) {
+    query[key] = source[key];
+  }
+  return { values, query, body: undefined, options: (rest[1] ?? {}) as RequestOptions };
+}
+
+function methodFor(method: string, path: string): (this: OrchidClient, ...args: unknown[]) => Promise<Json> {
+  return function (this: OrchidClient, ...args: unknown[]): Promise<Json> {
+    const call = splitCall(method, path, args);
+    return this.request(method, fillPath(path, call.values), call.query, call.body, call.options);
+  };
+}
+
+for (const endpoint of SDK_ENDPOINTS) {
+  Object.assign(OrchidClient.prototype, {
+    [methodName(endpoint.operationId)]: methodFor(endpoint.method, endpoint.path),
+  });
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
