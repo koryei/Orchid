@@ -16,7 +16,7 @@ export {
   methodName,
 } from "./client";
 export type { OperationMethod, OperationMethods } from "./client";
-export { OPERATIONS, ROUTES } from "./routes";
+export { FRAGMENT, OPERATIONS, operationPath } from "./routes";
 export type { OperationId } from "./routes";
 export type {
   Arn,

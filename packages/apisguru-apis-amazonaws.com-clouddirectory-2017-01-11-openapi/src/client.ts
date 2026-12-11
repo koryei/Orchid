@@ -6,12 +6,11 @@
  * methods are generated from that table so the bundle stays tiny.
  */
 import type { TokenProvider } from "./auth";
-import { appendQuery, type QueryValue } from "./query";
+import type { QueryValue } from "./query";
 import { RETRYABLE_STATUS, isAborted, retryDelayMs, sleep } from "./retry";
-import { API_PREFIX, OPERATIONS, ROUTES, SDK_ENDPOINTS, type OperationId } from "./routes";
+import { API_PREFIX, OPERATIONS, SDK_ENDPOINTS, type OperationId, type OperationRow } from "./routes";
 import type { OperationRequest, OperationResponse } from "./shapes";
 import type { CallOptions, CloudDirectoryClientConfig, JsonObject } from "./types";
-import { resolveUrl, splitPathFragment } from "./url";
 
 /** Default AWS region used when the configuration omits one. */
 export const DEFAULT_REGION = "us-east-1";
@@ -49,7 +48,7 @@ export type OperationMethods = {
 export interface CloudDirectoryClient extends OperationMethods {}
 
 /** camelCase method name of an operation id (`GetFacet` becomes `getFacet`). */
-export function methodName(operationId: OperationId): string {
+export function methodName(operationId: string): string {
   return operationId.charAt(0).toLowerCase() + operationId.slice(1);
 }
 
@@ -66,17 +65,6 @@ function parseBody(text: string): unknown {
 
 /** Pagination fields mirrored from the body into the query string. */
 const QUERY_KEYS = ["MaxResults", "NextToken"] as const;
-
-function paginationParams(body: JsonObject): Record<string, QueryValue> {
-  const params: Record<string, QueryValue> = {};
-  for (const key of QUERY_KEYS) {
-    const value = body[key];
-    if (typeof value === "string" || typeof value === "number") {
-      params[key] = value;
-    }
-  }
-  return params;
-}
 
 /**
  * Transport for Amazon Cloud Directory.
@@ -116,32 +104,36 @@ export class CloudDirectoryClient {
 
   /** Resolves an API path against the configured base URL. */
   buildUrl(pathname: string, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl : `${this.baseUrl}/`;
-    const url = resolveUrl(base, pathname.replace(/^\//, ""));
-    return appendQuery(url, query);
+    const url = new URL(pathname.replace(/^\//, ""), `${this.baseUrl}/`);
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    return url;
   }
 
   /** Sends one operation request, retrying transient failures. */
   private async request(
-    operationId: string,
+    row: OperationRow,
     body: JsonObject,
     options?: CallOptions
   ): Promise<unknown> {
-    const row = ROUTES.get(operationId);
-    if (row === undefined) {
-      throw new Error(`Unknown operation: ${operationId}`);
+    const { maxRetries, retryBaseDelayMs } = this;
+    const url = this.buildUrl(`${API_PREFIX}${row[2]}`);
+    for (const key of QUERY_KEYS) {
+      const value = body[key];
+      if (typeof value === "string" || typeof value === "number") {
+        url.searchParams.set(key, String(value));
+      }
     }
-    const [method, path] = row;
-    const { pathname } = splitPathFragment(path);
-    const url = this.buildUrl(`${API_PREFIX}${pathname}`, paginationParams(body));
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     const extraHeaders = options?.headers ?? {};
     const authorization =
       this.tokenProvider === undefined ? undefined : await this.tokenProvider.getToken();
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (isAborted(external)) {
         throw new DOMException("The operation was aborted.", "AbortError");
       }
@@ -164,37 +156,34 @@ export class CloudDirectoryClient {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: row[1],
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(
-            retryDelayMs(attempt, this.retryBaseDelayMs, response.headers.get("Retry-After"))
-          );
+        if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
+          await sleep(retryDelayMs(attempt, retryBaseDelayMs, response.headers.get("Retry-After")));
           continue;
         }
         throw new CloudDirectoryApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${row[0]}`,
           response.status,
           parsed
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof CloudDirectoryApiError) {
+        if (
+          error instanceof CloudDirectoryApiError ||
+          isAborted(external) ||
+          controller.signal.aborted
+        ) {
           throw error;
         }
-        if (isAborted(external) || controller.signal.aborted) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(retryDelayMs(attempt, this.retryBaseDelayMs, null));
+        if (attempt < maxRetries) {
+          await sleep(retryDelayMs(attempt, retryBaseDelayMs, null));
           continue;
         }
         throw error;
@@ -203,22 +192,23 @@ export class CloudDirectoryClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw new Error(`Retries exhausted for ${row[0]}`);
   }
+}
+
+interface Transport {
+  request(row: OperationRow, body: JsonObject, options?: CallOptions): Promise<unknown>;
 }
 
 const generated = CloudDirectoryClient.prototype as unknown as Record<string, unknown>;
 
-for (const [operationId] of OPERATIONS) {
-  generated[methodName(operationId)] = function operation(
+for (const row of OPERATIONS) {
+  generated[methodName(row[0])] = function operation(
     this: CloudDirectoryClient,
     body: JsonObject = {},
     options?: CallOptions
   ): Promise<unknown> {
-    const transport = this as unknown as {
-      request(id: string, payload: JsonObject, opts?: CallOptions): Promise<unknown>;
-    };
-    return transport.request(operationId, body, options);
+    return (this as unknown as Transport).request(row, body, options);
   };
 }
 
