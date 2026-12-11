@@ -423,7 +423,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-02-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
 const SUB = "/subscriptions/{subscriptionId}";
 const RG = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic`;
@@ -432,42 +432,50 @@ const AK = `${WF}/accessKeys/{accessKeyName}`;
 const RUN = `${WF}/runs/{runName}`;
 const TRG = `${WF}/triggers/{triggerName}`;
 
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", `${SUB}/providers/Microsoft.Logic/workflows`, "Workflows_ListBySubscription"],
-  ["GET", `${RG}/workflows`, "Workflows_ListByResourceGroup"],
-  ["DELETE", WF, "Workflows_Delete"],
-  ["GET", WF, "Workflows_Get"],
-  ["PATCH", WF, "Workflows_Update"],
-  ["PUT", WF, "Workflows_CreateOrUpdate"],
-  ["GET", `${WF}/accessKeys`, "WorkflowAccessKeys_List"],
-  ["DELETE", AK, "WorkflowAccessKeys_Delete"],
-  ["GET", AK, "WorkflowAccessKeys_Get"],
-  ["PUT", AK, "WorkflowAccessKeys_CreateOrUpdate"],
-  ["POST", `${AK}/list`, "WorkflowAccessKeys_ListSecretKeys"],
-  ["POST", `${AK}/regenerate`, "WorkflowAccessKeys_RegenerateSecretKey"],
-  ["POST", `${WF}/disable`, "Workflows_Disable"],
-  ["POST", `${WF}/enable`, "Workflows_Enable"],
-  ["POST", `${WF}/run`, "Workflows_Run"],
-  ["GET", `${WF}/runs`, "WorkflowRuns_List"],
-  ["GET", RUN, "WorkflowRuns_Get"],
-  ["GET", `${RUN}/actions`, "WorkflowRunActions_List"],
-  ["GET", `${RUN}/actions/{actionName}`, "WorkflowRunActions_Get"],
-  ["POST", `${RUN}/cancel`, "WorkflowRuns_Cancel"],
-  ["GET", `${WF}/triggers/`, "WorkflowTriggers_List"],
-  ["GET", TRG, "WorkflowTriggers_Get"],
-  ["GET", `${TRG}/histories`, "WorkflowTriggerHistories_List"],
-  ["GET", `${TRG}/histories/{historyName}`, "WorkflowTriggerHistories_Get"],
-  ["POST", `${TRG}/run`, "WorkflowTriggers_Run"],
-  ["POST", `${WF}/validate`, "Workflows_Validate"],
-  ["GET", `${WF}/versions/{versionId}`, "WorkflowVersions_Get"],
+/**
+ * Compact route table: `"<METHOD> <path template> <operationId> <kind>"`.
+ *
+ * Kinds: `-` plain call, `B` JSON body, `L` OData list options, `T` `$top` only.
+ */
+const ROUTES: readonly string[] = [
+  `GET ${SUB}/providers/Microsoft.Logic/workflows Workflows_ListBySubscription L`,
+  `GET ${RG}/workflows Workflows_ListByResourceGroup L`,
+  `DELETE ${WF} Workflows_Delete -`,
+  `GET ${WF} Workflows_Get -`,
+  `PATCH ${WF} Workflows_Update B`,
+  `PUT ${WF} Workflows_CreateOrUpdate B`,
+  `GET ${WF}/accessKeys WorkflowAccessKeys_List T`,
+  `DELETE ${AK} WorkflowAccessKeys_Delete -`,
+  `GET ${AK} WorkflowAccessKeys_Get -`,
+  `PUT ${AK} WorkflowAccessKeys_CreateOrUpdate B`,
+  `POST ${AK}/list WorkflowAccessKeys_ListSecretKeys -`,
+  `POST ${AK}/regenerate WorkflowAccessKeys_RegenerateSecretKey B`,
+  `POST ${WF}/disable Workflows_Disable -`,
+  `POST ${WF}/enable Workflows_Enable -`,
+  `POST ${WF}/run Workflows_Run B`,
+  `GET ${WF}/runs WorkflowRuns_List L`,
+  `GET ${RUN} WorkflowRuns_Get -`,
+  `GET ${RUN}/actions WorkflowRunActions_List L`,
+  `GET ${RUN}/actions/{actionName} WorkflowRunActions_Get -`,
+  `POST ${RUN}/cancel WorkflowRuns_Cancel -`,
+  `GET ${WF}/triggers/ WorkflowTriggers_List L`,
+  `GET ${TRG} WorkflowTriggers_Get -`,
+  `GET ${TRG}/histories WorkflowTriggerHistories_List L`,
+  `GET ${TRG}/histories/{historyName} WorkflowTriggerHistories_Get -`,
+  `POST ${TRG}/run WorkflowTriggers_Run -`,
+  `POST ${WF}/validate Workflows_Validate B`,
+  `GET ${WF}/versions/{versionId} WorkflowVersions_Get -`,
 ];
 
+type RouteTuple = [method: string, path: string, operationId: string, kind: string];
+
+const parseRoute = (route: string): RouteTuple => route.split(" ") as RouteTuple;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => {
+  const [method, path, operationId] = parseRoute(route);
+  return { method, path, operationId };
+});
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -509,11 +517,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
  *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
- * const workflow = await client.workflowsGet({
- *   subscriptionId: "sub",
- *   resourceGroupName: "rg",
- *   workflowName: "wf",
- * });
+ * const workflow = await client.workflowsGet({ subscriptionId: "sub", resourceGroupName: "rg", workflowName: "wf" });
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -567,259 +571,8 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Logic/workflows` */
-  async workflowsListBySubscription(
-    params: SubscriptionParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowListResult> {
-    return this.request<WorkflowListResult>(
-      "GET",
-      `${SUB}/providers/Microsoft.Logic/workflows`,
-      { subscriptionId: params.subscriptionId },
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows` */
-  async workflowsListByResourceGroup(
-    params: ResourceGroupParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowListResult> {
-    return this.request<WorkflowListResult>(
-      "GET",
-      `${RG}/workflows`,
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `DELETE .../workflows/{workflowName}` */
-  async workflowsDelete(params: WorkflowParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", WF, workflowPath(params), {}, options);
-  }
-
-  /** `GET .../workflows/{workflowName}` */
-  async workflowsGet(params: WorkflowParams, options: RequestOptions = {}): Promise<Workflow> {
-    return this.request<Workflow>("GET", WF, workflowPath(params), {}, options);
-  }
-
-  /** `PATCH .../workflows/{workflowName}` */
-  async workflowsUpdate(params: WorkflowParams, body: Workflow, options: RequestOptions = {}): Promise<Workflow> {
-    return this.request<Workflow>("PATCH", WF, workflowPath(params), {}, options, body);
-  }
-
-  /** `PUT .../workflows/{workflowName}` */
-  async workflowsCreateOrUpdate(
-    params: WorkflowParams,
-    body: Workflow,
-    options: RequestOptions = {}
-  ): Promise<Workflow> {
-    return this.request<Workflow>("PUT", WF, workflowPath(params), {}, options, body);
-  }
-
-  /** `GET .../workflows/{workflowName}/accessKeys` */
-  async workflowAccessKeysList(
-    params: WorkflowParams,
-    top?: number,
-    options: RequestOptions = {}
-  ): Promise<WorkflowAccessKeyListResult> {
-    return this.request<WorkflowAccessKeyListResult>(
-      "GET",
-      `${WF}/accessKeys`,
-      workflowPath(params),
-      { $top: top },
-      options
-    );
-  }
-
-  /** `DELETE .../workflows/{workflowName}/accessKeys/{accessKeyName}` */
-  async workflowAccessKeysDelete(params: AccessKeyParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", AK, accessKeyPath(params), {}, options);
-  }
-
-  /** `GET .../workflows/{workflowName}/accessKeys/{accessKeyName}` */
-  async workflowAccessKeysGet(params: AccessKeyParams, options: RequestOptions = {}): Promise<WorkflowAccessKey> {
-    return this.request<WorkflowAccessKey>("GET", AK, accessKeyPath(params), {}, options);
-  }
-
-  /** `PUT .../workflows/{workflowName}/accessKeys/{accessKeyName}` */
-  async workflowAccessKeysCreateOrUpdate(
-    params: AccessKeyParams,
-    body: WorkflowAccessKey,
-    options: RequestOptions = {}
-  ): Promise<WorkflowAccessKey> {
-    return this.request<WorkflowAccessKey>("PUT", AK, accessKeyPath(params), {}, options, body);
-  }
-
-  /** `POST .../workflows/{workflowName}/accessKeys/{accessKeyName}/list` */
-  async workflowAccessKeysListSecretKeys(
-    params: AccessKeyParams,
-    options: RequestOptions = {}
-  ): Promise<WorkflowSecretKeys> {
-    return this.request<WorkflowSecretKeys>("POST", `${AK}/list`, accessKeyPath(params), {}, options);
-  }
-
-  /** `POST .../workflows/{workflowName}/accessKeys/{accessKeyName}/regenerate` */
-  async workflowAccessKeysRegenerateSecretKey(
-    params: AccessKeyParams,
-    body: RegenerateSecretKeyParameters,
-    options: RequestOptions = {}
-  ): Promise<WorkflowSecretKeys> {
-    return this.request<WorkflowSecretKeys>("POST", `${AK}/regenerate`, accessKeyPath(params), {}, options, body);
-  }
-
-  /** `POST .../workflows/{workflowName}/disable` */
-  async workflowsDisable(params: WorkflowParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${WF}/disable`, workflowPath(params), {}, options);
-  }
-
-  /** `POST .../workflows/{workflowName}/enable` */
-  async workflowsEnable(params: WorkflowParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${WF}/enable`, workflowPath(params), {}, options);
-  }
-
-  /** `POST .../workflows/{workflowName}/run` */
-  async workflowsRun(
-    params: WorkflowParams,
-    body: RunWorkflowParameters,
-    options: RequestOptions = {}
-  ): Promise<WorkflowRun> {
-    return this.request<WorkflowRun>("POST", `${WF}/run`, workflowPath(params), {}, options, body);
-  }
-
-  /** `GET .../workflows/{workflowName}/runs` */
-  async workflowRunsList(
-    params: WorkflowParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowRunListResult> {
-    return this.request<WorkflowRunListResult>(
-      "GET",
-      `${WF}/runs`,
-      workflowPath(params),
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `GET .../workflows/{workflowName}/runs/{runName}` */
-  async workflowRunsGet(params: RunParams, options: RequestOptions = {}): Promise<WorkflowRun> {
-    return this.request<WorkflowRun>("GET", RUN, runPath(params), {}, options);
-  }
-
-  /** `GET .../workflows/{workflowName}/runs/{runName}/actions` */
-  async workflowRunActionsList(
-    params: RunParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowRunActionListResult> {
-    return this.request<WorkflowRunActionListResult>(
-      "GET",
-      `${RUN}/actions`,
-      runPath(params),
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `GET .../workflows/{workflowName}/runs/{runName}/actions/{actionName}` */
-  async workflowRunActionsGet(params: RunActionParams, options: RequestOptions = {}): Promise<WorkflowRunAction> {
-    return this.request<WorkflowRunAction>(
-      "GET",
-      `${RUN}/actions/{actionName}`,
-      { ...runPath(params), actionName: params.actionName },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../workflows/{workflowName}/runs/{runName}/cancel` */
-  async workflowRunsCancel(params: RunParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${RUN}/cancel`, runPath(params), {}, options);
-  }
-
-  /** `GET .../workflows/{workflowName}/triggers/` */
-  async workflowTriggersList(
-    params: WorkflowParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowTriggerListResult> {
-    return this.request<WorkflowTriggerListResult>(
-      "GET",
-      `${WF}/triggers/`,
-      workflowPath(params),
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `GET .../workflows/{workflowName}/triggers/{triggerName}` */
-  async workflowTriggersGet(params: TriggerParams, options: RequestOptions = {}): Promise<WorkflowTrigger> {
-    return this.request<WorkflowTrigger>("GET", TRG, triggerPath(params), {}, options);
-  }
-
-  /** `GET .../workflows/{workflowName}/triggers/{triggerName}/histories` */
-  async workflowTriggerHistoriesList(
-    params: TriggerParams,
-    list: ListOptions = {},
-    options: RequestOptions = {}
-  ): Promise<WorkflowTriggerHistoryListResult> {
-    return this.request<WorkflowTriggerHistoryListResult>(
-      "GET",
-      `${TRG}/histories`,
-      triggerPath(params),
-      { $top: list.top, $filter: list.filter },
-      options
-    );
-  }
-
-  /** `GET .../workflows/{workflowName}/triggers/{triggerName}/histories/{historyName}` */
-  async workflowTriggerHistoriesGet(
-    params: TriggerHistoryParams,
-    options: RequestOptions = {}
-  ): Promise<WorkflowTriggerHistory> {
-    return this.request<WorkflowTriggerHistory>(
-      "GET",
-      `${TRG}/histories/{historyName}`,
-      { ...triggerPath(params), historyName: params.historyName },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../workflows/{workflowName}/triggers/{triggerName}/run` */
-  async workflowTriggersRun(params: TriggerParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${TRG}/run`, triggerPath(params), {}, options);
-  }
-
-  /** `POST .../workflows/{workflowName}/validate` */
-  async workflowsValidate(params: WorkflowParams, body: Workflow, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${WF}/validate`, workflowPath(params), {}, options, body);
-  }
-
-  /** `GET .../workflows/{workflowName}/versions/{versionId}` */
-  async workflowVersionsGet(params: VersionParams, options: RequestOptions = {}): Promise<WorkflowVersion> {
-    return this.request<WorkflowVersion>(
-      "GET",
-      `${WF}/versions/{versionId}`,
-      { ...workflowPath(params), versionId: params.versionId },
-      {},
-      options
-    );
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
-  }
-
-  private async request<T>(
+  /** Execute one operation against the service. */
+  async request<T>(
     method: string,
     pathTemplate: string,
     pathParams: Record<string, PathValue>,
@@ -844,7 +597,8 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const token = await this.resolveToken();
+        const token =
+          typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -861,8 +615,13 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
@@ -887,34 +646,100 @@ export class OrchidClient {
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
 }
 
-function workflowPath(params: WorkflowParams): Record<string, PathValue> {
-  return {
-    subscriptionId: params.subscriptionId,
-    resourceGroupName: params.resourceGroupName,
-    workflowName: params.workflowName,
+/** Typed operation methods bound to every OpenAPI endpoint. */
+export interface OrchidClient {
+  workflowsListBySubscription(
+    params: SubscriptionParams,
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<WorkflowListResult>;
+  workflowsListByResourceGroup(
+    params: ResourceGroupParams,
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<WorkflowListResult>;
+  workflowsDelete(params: WorkflowParams, options?: RequestOptions): Promise<void>;
+  workflowsGet(params: WorkflowParams, options?: RequestOptions): Promise<Workflow>;
+  workflowsUpdate(params: WorkflowParams, body: Workflow, options?: RequestOptions): Promise<Workflow>;
+  workflowsCreateOrUpdate(params: WorkflowParams, body: Workflow, options?: RequestOptions): Promise<Workflow>;
+  workflowAccessKeysList(
+    params: WorkflowParams,
+    top?: number,
+    options?: RequestOptions
+  ): Promise<WorkflowAccessKeyListResult>;
+  workflowAccessKeysDelete(params: AccessKeyParams, options?: RequestOptions): Promise<void>;
+  workflowAccessKeysGet(params: AccessKeyParams, options?: RequestOptions): Promise<WorkflowAccessKey>;
+  workflowAccessKeysCreateOrUpdate(
+    params: AccessKeyParams,
+    body: WorkflowAccessKey,
+    options?: RequestOptions
+  ): Promise<WorkflowAccessKey>;
+  workflowAccessKeysListSecretKeys(params: AccessKeyParams, options?: RequestOptions): Promise<WorkflowSecretKeys>;
+  workflowAccessKeysRegenerateSecretKey(
+    params: AccessKeyParams,
+    body: RegenerateSecretKeyParameters,
+    options?: RequestOptions
+  ): Promise<WorkflowSecretKeys>;
+  workflowsDisable(params: WorkflowParams, options?: RequestOptions): Promise<void>;
+  workflowsEnable(params: WorkflowParams, options?: RequestOptions): Promise<void>;
+  workflowsRun(params: WorkflowParams, body: RunWorkflowParameters, options?: RequestOptions): Promise<WorkflowRun>;
+  workflowRunsList(params: WorkflowParams, list?: ListOptions, options?: RequestOptions): Promise<WorkflowRunListResult>;
+  workflowRunsGet(params: RunParams, options?: RequestOptions): Promise<WorkflowRun>;
+  workflowRunActionsList(
+    params: RunParams,
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<WorkflowRunActionListResult>;
+  workflowRunActionsGet(params: RunActionParams, options?: RequestOptions): Promise<WorkflowRunAction>;
+  workflowRunsCancel(params: RunParams, options?: RequestOptions): Promise<void>;
+  workflowTriggersList(
+    params: WorkflowParams,
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<WorkflowTriggerListResult>;
+  workflowTriggersGet(params: TriggerParams, options?: RequestOptions): Promise<WorkflowTrigger>;
+  workflowTriggerHistoriesList(
+    params: TriggerParams,
+    list?: ListOptions,
+    options?: RequestOptions
+  ): Promise<WorkflowTriggerHistoryListResult>;
+  workflowTriggerHistoriesGet(
+    params: TriggerHistoryParams,
+    options?: RequestOptions
+  ): Promise<WorkflowTriggerHistory>;
+  workflowTriggersRun(params: TriggerParams, options?: RequestOptions): Promise<void>;
+  workflowsValidate(params: WorkflowParams, body: Workflow, options?: RequestOptions): Promise<void>;
+  workflowVersionsGet(params: VersionParams, options?: RequestOptions): Promise<WorkflowVersion>;
+}
+
+/** `Workflows_Get` becomes `workflowsGet`, `WorkflowRuns_List` becomes `workflowRunsList`. */
+function methodName(operationId: string): string {
+  return (operationId.charAt(0).toLowerCase() + operationId.slice(1)).replace(/_(\w)/g, (_m, c: string) =>
+    c.toUpperCase()
+  );
+}
+
+function operation(method: string, path: string, kind: string) {
+  return async function (
+    this: OrchidClient,
+    params: Record<string, PathValue> = {},
+    first?: unknown,
+    second?: RequestOptions
+  ): Promise<unknown> {
+    const list = first as ListOptions | undefined;
+    const query: Record<string, QueryValue> =
+      kind === "L" ? { $top: list?.top, $filter: list?.filter } : kind === "T" ? { $top: first as number } : {};
+    const options = (kind === "-" ? (first as RequestOptions | undefined) : second) ?? {};
+    return this.request(method, path, params, query, options, kind === "B" ? first : undefined);
   };
 }
 
-function accessKeyPath(params: AccessKeyParams): Record<string, PathValue> {
-  return { ...workflowPath(params), accessKeyName: params.accessKeyName };
-}
-
-function runPath(params: RunParams): Record<string, PathValue> {
-  return { ...workflowPath(params), runName: params.runName };
-}
-
-function triggerPath(params: TriggerParams): Record<string, PathValue> {
-  return { ...workflowPath(params), triggerName: params.triggerName };
+const prototype = OrchidClient.prototype as unknown as Record<string, unknown>;
+for (const route of ROUTES) {
+  const [method, path, operationId, kind] = parseRoute(route);
+  prototype[methodName(operationId)] = operation(method, path, kind);
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
