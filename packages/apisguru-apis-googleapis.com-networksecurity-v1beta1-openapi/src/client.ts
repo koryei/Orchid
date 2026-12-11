@@ -151,9 +151,6 @@ const MAX_JSON_NODES = 5_000;
 /** Keys that would mutate an object prototype when assigned. */
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** Header names whose values are credentials and must never be echoed. */
-const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-goog-api-key|x-auth-token)$/i;
-
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_|~-]+$/;
 const QUERY_NAME = /^[A-Za-z0-9_.$\[\]-]+$/;
 
@@ -167,6 +164,28 @@ export function redactSecrets(text: string): string {
     .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
     .replace(/\bya29\.[A-Za-z0-9._-]+/g, "[REDACTED]")
     .replace(/([?&](?:key|access_token|id_token|token|api_key|apikey|secret)=)[^&\s"']+/gi, "$1[REDACTED]");
+}
+
+/**
+ * Parse a `Retry-After` header into milliseconds.
+ *
+ * Accepts both forms allowed by RFC 9110: delta-seconds and an HTTP-date.
+ * Anything unparsable or negative yields `0` so the caller falls back to its
+ * own exponential backoff instead of waiting forever.
+ */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number {
+  if (!value) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.ceil(Number(trimmed) * 1_000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(date - now, 0);
 }
 
 /** Reject CRLF (and NUL) so a value cannot terminate a header or a status line. */
@@ -752,6 +771,7 @@ export class NetworkSecurityClient {
   private readonly auth: AuthProvider | undefined;
   private token: string | null = null;
   private pending: Promise<string> | null = null;
+  private rejected: string | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -797,6 +817,9 @@ export class NetworkSecurityClient {
   /**
    * Resolve the bearer credential with single-flight semantics: concurrent
    * callers share one in-flight refresh instead of stampeding the token server.
+   *
+   * A failed lookup is cleared, so the next call retries the provider instead
+   * of replaying the same rejection for the lifetime of the client.
    */
   private async currentToken(): Promise<string | null> {
     const auth = this.auth;
@@ -807,25 +830,42 @@ export class NetworkSecurityClient {
       return this.token;
     }
     if (this.pending === null) {
-      this.pending = auth.getToken().then(
+      const inFlight = auth.getToken().then(
         (value) => {
-          this.token = value;
-          this.pending = null;
+          if (this.pending === inFlight) {
+            this.token = value;
+            this.pending = null;
+          }
           return value;
         },
         (error: unknown) => {
-          this.pending = null;
+          if (this.pending === inFlight) {
+            this.pending = null;
+          }
           throw error;
         }
       );
+      this.pending = inFlight;
     }
     return this.pending;
   }
 
-  /** Drop the cached credential after it was rejected by the service. */
+  /**
+   * Drop the cached credential after it was rejected by the service.
+   *
+   * Only the credential that was actually rejected is discarded, and only the
+   * first time: a concurrent request may already have installed a fresh token,
+   * and reporting the same rejection twice would trigger a refresh stampede.
+   */
   private rejectToken(token: string): void {
-    this.token = null;
-    this.pending = null;
+    if (this.rejected === token) {
+      return;
+    }
+    this.rejected = token;
+    if (this.token === token) {
+      this.token = null;
+      this.pending = null;
+    }
     this.auth?.invalidate?.(token);
   }
 
@@ -846,8 +886,13 @@ export class NetworkSecurityClient {
     let attempt = 0;
     let refreshed = false;
     let lastError: unknown = null;
+    const aborted = (): boolean => options.signal?.aborted === true;
 
     while (attempt <= this.retries) {
+      // A caller that aborted during backoff must not fire another attempt.
+      if (aborted()) {
+        throw new Error(`Request aborted: ${method} ${template}`);
+      }
       const token = await this.currentToken();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout);
@@ -881,8 +926,8 @@ export class NetworkSecurityClient {
         }
         if (RETRYABLE.has(response.status) && attempt < this.retries) {
           attempt += 1;
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.backoff * attempt);
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(retryAfter > 0 ? Math.min(retryAfter, 2_000) : this.backoff * attempt);
           continue;
         }
         throw new ApiError(
@@ -895,6 +940,9 @@ export class NetworkSecurityClient {
           throw error;
         }
         lastError = error;
+        if (aborted()) {
+          throw new Error(`Request aborted: ${method} ${template}`);
+        }
         if (attempt < this.retries) {
           attempt += 1;
           await sleep(this.backoff * attempt);
