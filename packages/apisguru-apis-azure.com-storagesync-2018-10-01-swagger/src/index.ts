@@ -91,3 +91,12 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  TokenManager,
+  createAuthenticatedFetch,
+  withBearer,
+  type RefreshFn,
+  type TokenManagerOptions,
+  type TokenSet,
+} from "./auth";

@@ -1,0 +1,7 @@
+Chaos suite notes
+=================
+test/mock-chaos.ts   stateful scripted transport + real Bun.serve mock
+test/chaos-step.ts   scripted step types
+test/chaos.test.ts   429/502/503/504, timeouts, malformed JSON, empty 204, MCP edges
+test/oauth-race.test.ts  single-flight OAuth refresh races
+bench/bench.ts       20000 dispatches, prints {"opsPerSec": N, "iterations": M}
