@@ -227,13 +227,9 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([operation
   operationId,
 }));
 
-const OPERATION_INDEX: ReadonlyMap<string, { method: string; path: string }> = new Map(
-  OPERATIONS.map(([operationId, method, path]) => [operationId, { method, path }])
-);
-
 /** camelCase method name of an operation id (`SyncGroups_Get` -> `syncGroupsGet`). */
-function methodName(operationId: string): string {
-  const [head = "", ...rest] = operationId.split("_");
+function methodName(id: string): string {
+  const [head = "", ...rest] = id.split("_");
   return (
     head.charAt(0).toLowerCase() +
     head.slice(1) +
@@ -292,8 +288,6 @@ export type GeneratedMethods = {
 };
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-06-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -302,7 +296,6 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: Json) {
     super(message);
-    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
@@ -315,7 +308,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): Json {
-  if (text.length === 0) return undefined;
+  if (!text) return undefined;
   try {
     return JSON.parse(text) as Json;
   } catch {
@@ -340,26 +333,12 @@ export type OrchidClient = ClientCore & GeneratedMethods;
 
 class Sdk implements ClientCore {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly tokenProvider: (() => Promise<string | undefined>) | undefined;
-  private tokenPromise: Promise<string | undefined> | null = null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly o: ClientOptions;
+  private token: Promise<string | undefined> | null = null;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+  constructor(o: ClientOptions = {}) {
+    this.o = o;
+    this.baseUrl = o.baseUrl ?? DEFAULT_BASE_URL;
     attachMethods(this);
   }
 
@@ -368,13 +347,13 @@ class Sdk implements ClientCore {
    * Rejects non-HTTP protocols, origin overrides and traversal segments.
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) throw new Error("URL origin mismatch (SSRF blocked)");
-    if (url.username.length > 0 || url.password.length > 0) throw new Error("URL credentials blocked");
+    if (url.origin !== new URL(base).origin) throw new Error("Origin mismatch");
+    if (url.username || url.password) throw new Error("URL credentials blocked");
     assertSafePath(url.pathname);
     for (const [key, value] of Object.entries(sanitizeQuery(query ?? {}))) {
       if (value !== undefined && value !== null && value !== "") {
@@ -390,12 +369,12 @@ class Sdk implements ClientCore {
     params: PathParams = {},
     options: RequestOptions & { body?: Json } = {}
   ): Promise<T> {
-    const operation = OPERATION_INDEX.get(operationId);
+    const operation = OPERATIONS.find((entry) => entry[0] === operationId);
     if (!operation) throw new Error(`Unknown operation: ${operationId}`);
     return this.request<T>(
-      operation.method,
-      this.expand(operation.path, params),
-      { "api-version": this.apiVersion, ...options.query },
+      operation[1],
+      this.expand(operation[2], params),
+      { "api-version": this.o.apiVersion ?? "2019-06-01", ...options.query },
       options.body,
       options
     );
@@ -412,19 +391,19 @@ class Sdk implements ClientCore {
 
   /** Single-flight token resolution so concurrent callers never race a refresh. */
   private async resolveToken(forceRefresh = false): Promise<string | undefined> {
-    if (this.accessToken !== undefined) return this.accessToken;
-    const provider = this.tokenProvider;
-    if (provider === undefined) return undefined;
-    if (forceRefresh) this.tokenPromise = null;
-    if (this.tokenPromise === null) {
-      this.tokenPromise = Promise.resolve()
-        .then(() => provider())
+    const { accessToken, tokenProvider } = this.o;
+    if (accessToken !== undefined) return accessToken;
+    if (tokenProvider === undefined) return undefined;
+    if (forceRefresh) this.token = null;
+    if (this.token === null) {
+      this.token = Promise.resolve()
+        .then(() => tokenProvider())
         .catch((error: unknown) => {
-          this.tokenPromise = null;
+          this.token = null;
           throw error;
         });
     }
-    return this.tokenPromise;
+    return this.token;
   }
 
   private async request<T>(
@@ -434,23 +413,21 @@ class Sdk implements ClientCore {
     body: Json,
     options: RequestOptions
   ): Promise<T> {
+    const o = this.o;
+    const { maxRetries = 2, baseDelayMs = 50, timeoutMs = 15_000 } = o;
     if (body !== undefined) assertSafeJson(body);
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
     let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       const token = await this.resolveToken(refreshed);
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeader(key, value));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries({ ...o.headers, ...options.headers })) {
           headers.set(key, sanitizeHeader(key, value));
         }
         headers.set("Accept", "application/json");
@@ -463,72 +440,64 @@ class Sdk implements ClientCore {
           init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await (o.fetch ?? fetch)(url, init);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) return parsed as T;
-        if (response.status === 401 && !refreshed && this.accessToken === undefined && this.tokenProvider) {
+        const status = response.status;
+        if (status === 401 && !refreshed && o.accessToken === undefined && o.tokenProvider) {
           refreshed = true;
           attempt -= 1;
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if ((status === 429 || (status > 501 && status < 505)) && attempt < maxRetries) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(after > 0 ? Math.min(after * 1000, 2e3) : baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < maxRetries) {
+          await sleep(baseDelayMs * (attempt + 1));
           continue;
         }
         throw this.scrub(error, token);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) throw this.scrub(lastError, undefined);
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error("Request failed");
   }
 
   /** Strip bearer credentials from anything that may reach a log or error surface. */
   private scrub(error: unknown, token: string | undefined): unknown {
     if (!(error instanceof Error)) return error;
-    let message = redactSecret(error.message, token);
-    message = message.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
-    if (message === error.message) return error;
-    return new Error(message);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 2_000);
-    return this.baseDelayMs * (attempt + 1);
+    const message = redactSecret(error.message, token).replace(
+      /Bearer\s+[A-Za-z0-9._~+/-]+=*/gi,
+      "Bearer [REDACTED]"
+    );
+    return message === error.message ? error : new Error(message);
   }
 }
 
 /** Bind one thin method per operation onto a client instance. */
 function attachMethods(target: ClientCore): void {
   const self = target as ClientCore & Record<string, unknown>;
-  for (const [operationId] of OPERATIONS) {
-    self[methodName(operationId)] = (
+  for (const [id] of OPERATIONS) {
+    self[methodName(id)] = (
       params: MethodParams = {},
       body?: Json,
       options: RequestOptions = {}
-    ): Promise<Json> => {
-      const values = params as Record<string, unknown>;
-      const merged: RequestOptions = {
-        signal: options.signal ?? (values.signal as AbortSignal | undefined),
-        query: options.query ?? (values.query as Record<string, QueryValue> | undefined),
-        headers: options.headers ?? (values.headers as Record<string, string> | undefined),
-      };
-      return self.call(operationId, values as unknown as PathParams, { ...merged, body });
-    };
+    ): Promise<Json> =>
+      self.call(id, params as unknown as PathParams, {
+        signal: options.signal ?? (params.signal as AbortSignal | undefined),
+        query: options.query ?? (params.query as Record<string, QueryValue> | undefined),
+        headers: options.headers ?? (params.headers as Record<string, string> | undefined),
+        body,
+      });
   }
 }
 

@@ -15,6 +15,10 @@ const MAX_NODES = 4096;
 const MAX_STRING = 65_536;
 const MAX_KEY = 256;
 
+function fail(message: string): never {
+  throw new Error(message);
+}
+
 /** Percent-decode repeatedly so double/triple encoded traversal is visible. */
 export function decodeRepeatedly(value: string): string {
   let current = value;
@@ -34,30 +38,30 @@ export function decodeRepeatedly(value: string): string {
 function unsafe(decoded: string): boolean {
   if (CTRL.test(decoded) || decoded.includes("\\")) return true;
   if (/^[a-z][a-z0-9+.-]*:/i.test(decoded) || decoded.startsWith("//")) return true;
-  return decoded.split("/").some((s) => s === "." || s === "..");
+  return decoded.split("/").some((part) => part === "." || part === "..");
 }
 
 /** Validate and accept one path parameter value. */
 export function assertSafePathParameter(name: string, value: string): void {
-  if (value.length === 0) throw new Error(`Missing required path parameter: ${name}`);
-  if (value.length > MAX_PARAM) throw new Error(`Path parameter too long: ${name}`);
-  if (CTRL.test(value)) throw new Error(`Control character blocked in path parameter: ${name}`);
-  if (unsafe(decodeRepeatedly(value))) throw new Error(`Unsafe path parameter blocked: ${name}`);
+  if (value.length === 0) fail(`Missing required path parameter: ${name}`);
+  if (value.length > MAX_PARAM) fail(`Path parameter too long: ${name}`);
+  if (CTRL.test(value)) fail(`Control character blocked in path parameter: ${name}`);
+  if (unsafe(decodeRepeatedly(value))) fail(`Unsafe path parameter blocked: ${name}`);
 }
 
 /** Validate an already expanded request path. */
 export function assertSafePath(path: string): void {
-  if (CTRL.test(path) || path.includes("\\")) throw new Error("Illegal character blocked in request path");
-  if (decodeRepeatedly(path).split("/").some((s) => s === "..")) {
-    throw new Error("Path traversal blocked in request path");
+  if (CTRL.test(path) || path.includes("\\")) fail("Illegal character blocked in request path");
+  if (decodeRepeatedly(path).split("/").some((part) => part === "..")) {
+    fail("Path traversal blocked in request path");
   }
 }
 
 /** Validate a header name/value pair; returns the value unchanged when safe. */
 export function sanitizeHeader(name: string, value: string): string {
-  if (!HEADER_NAME.test(name)) throw new Error("Invalid header name");
-  if (name.toLowerCase() === "host") throw new Error("Host header override blocked");
-  if (CTRL.test(value)) throw new Error(`Invalid CRLF sequence in header value: ${name}`);
+  if (!HEADER_NAME.test(name)) fail("Invalid header name");
+  if (name.toLowerCase() === "host") fail("Host header override blocked");
+  if (CTRL.test(value)) fail(`Invalid CRLF sequence in header value: ${name}`);
   return value;
 }
 
@@ -68,13 +72,11 @@ export type QueryPrimitive = string | number | boolean | null | undefined;
 export function sanitizeQuery(query: Record<string, QueryPrimitive>): Record<string, QueryPrimitive> {
   const out: Record<string, QueryPrimitive> = Object.create(null) as Record<string, QueryPrimitive>;
   for (const [key, value] of Object.entries(query)) {
-    if (BAD_KEYS.has(key)) throw new Error(`Prototype pollution blocked: forbidden query key ${key}`);
-    if (key.length === 0 || key.length > MAX_KEY || CTRL.test(key)) {
-      throw new Error("Invalid query parameter name");
-    }
+    if (BAD_KEYS.has(key)) fail(`Prototype pollution blocked: forbidden query key ${key}`);
+    if (key.length === 0 || key.length > MAX_KEY || CTRL.test(key)) fail("Invalid query parameter name");
     if (typeof value === "string") {
-      if (value.length > MAX_STRING) throw new Error(`Query parameter too long: ${key}`);
-      if (CTRL.test(value)) throw new Error(`Invalid query parameter value: ${key}`);
+      if (value.length > MAX_STRING) fail(`Query parameter too long: ${key}`);
+      if (CTRL.test(value)) fail(`Invalid query parameter value: ${key}`);
     }
     out[key] = value;
   }
@@ -85,11 +87,11 @@ export function sanitizeQuery(query: Record<string, QueryPrimitive>): Record<str
 export function assertSafeJson(value: JsonValue): void {
   let nodes = 0;
   const visit = (current: JsonValue, depth: number): void => {
-    if (depth > MAX_DEPTH) throw new Error("JSON payload exceeds maximum depth");
+    if (depth > MAX_DEPTH) fail("JSON payload exceeds maximum depth");
     nodes += 1;
-    if (nodes > MAX_NODES) throw new Error("JSON payload exceeds maximum node count");
+    if (nodes > MAX_NODES) fail("JSON payload exceeds maximum node count");
     if (typeof current === "string") {
-      if (current.length > MAX_STRING) throw new Error("JSON string value too long");
+      if (current.length > MAX_STRING) fail("JSON string value too long");
       return;
     }
     if (Array.isArray(current)) {
@@ -98,8 +100,8 @@ export function assertSafeJson(value: JsonValue): void {
     }
     if (current !== null && typeof current === "object") {
       for (const [key, child] of Object.entries(current)) {
-        if (BAD_KEYS.has(key)) throw new Error(`Prototype pollution blocked: forbidden key ${key}`);
-        if (key.length > MAX_KEY) throw new Error("JSON object key too long");
+        if (BAD_KEYS.has(key)) fail(`Prototype pollution blocked: forbidden key ${key}`);
+        if (key.length > MAX_KEY) fail("JSON object key too long");
         visit(child, depth + 1);
       }
     }
