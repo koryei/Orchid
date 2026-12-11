@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  assertSafeJsonDepth,
+  redactSecrets,
   type ClientOptions,
   type IPAddressAvailabilityResult,
   type Subnet,
@@ -48,23 +50,33 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetwork-2017-03-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).optional().describe("Azure subscription id (defaults to the client value)");
-const resourceGroupName = z.string().min(1).optional().describe("Resource group name (defaults to the client value)");
-const virtualNetworkName = z.string().min(1).describe("Name of the virtual network");
-const subnetName = z.string().min(1).describe("Name of the subnet");
-const virtualNetworkPeeringName = z.string().min(1).describe("Name of the virtual network peering");
+/** Upper bounds keep every schema linear-time and every payload bounded. */
+const MAX_IDENTIFIER = 256;
+const MAX_QUERY = 256;
+const MAX_PREFIX = 1024;
+const MAX_COLLECTION = 256;
+
+const identifier = z.string().min(1).max(MAX_IDENTIFIER);
+const subscriptionId = identifier.optional().describe("Azure subscription id (defaults to the client value)");
+const resourceGroupName = identifier.optional().describe("Resource group name (defaults to the client value)");
+const virtualNetworkName = identifier.describe("Name of the virtual network");
+const subnetName = identifier.describe("Name of the subnet");
+const virtualNetworkPeeringName = identifier.describe("Name of the virtual network peering");
+const expand = z.string().max(MAX_QUERY).optional().describe("OData $expand expression");
 
 const jsonObject = z.record(z.unknown()).describe("Arbitrary JSON resource payload");
+const addressPrefixes = z.array(z.string().max(MAX_PREFIX)).max(MAX_PREFIX).optional();
+
 const subnetBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: z.string().max(MAX_PREFIX).optional(),
+    name: z.string().max(MAX_IDENTIFIER).optional(),
+    type: z.string().max(MAX_IDENTIFIER).optional(),
+    etag: z.string().max(MAX_QUERY).optional(),
     properties: z
       .object({
-        addressPrefix: z.string().optional(),
-        provisioningState: z.string().optional(),
+        addressPrefix: z.string().max(MAX_QUERY).optional(),
+        provisioningState: z.string().max(MAX_QUERY).optional(),
       })
       .passthrough()
       .optional(),
@@ -74,19 +86,19 @@ const subnetBody = z
 
 const peeringBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: z.string().max(MAX_PREFIX).optional(),
+    name: z.string().max(MAX_IDENTIFIER).optional(),
+    type: z.string().max(MAX_IDENTIFIER).optional(),
+    etag: z.string().max(MAX_QUERY).optional(),
     properties: z
       .object({
         allowForwardedTraffic: z.boolean().optional(),
         allowGatewayTransit: z.boolean().optional(),
         allowVirtualNetworkAccess: z.boolean().optional(),
-        peeringState: z.string().optional(),
-        provisioningState: z.string().optional(),
+        peeringState: z.string().max(MAX_QUERY).optional(),
+        provisioningState: z.string().max(MAX_QUERY).optional(),
         useRemoteGateways: z.boolean().optional(),
-        remoteVirtualNetwork: z.object({ id: z.string().optional() }).passthrough().optional(),
+        remoteVirtualNetwork: z.object({ id: z.string().max(MAX_PREFIX).optional() }).passthrough().optional(),
       })
       .passthrough()
       .optional(),
@@ -96,20 +108,20 @@ const peeringBody = z
 
 const virtualNetworkBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    etag: z.string().optional(),
+    id: z.string().max(MAX_PREFIX).optional(),
+    name: z.string().max(MAX_IDENTIFIER).optional(),
+    type: z.string().max(MAX_IDENTIFIER).optional(),
+    location: z.string().max(MAX_IDENTIFIER).optional(),
+    tags: z.record(z.string().max(MAX_QUERY)).optional(),
+    etag: z.string().max(MAX_QUERY).optional(),
     properties: z
       .object({
-        addressSpace: z.object({ addressPrefixes: z.array(z.string()).optional() }).passthrough().optional(),
-        dhcpOptions: z.object({ dnsServers: z.array(z.string()).optional() }).passthrough().optional(),
-        provisioningState: z.string().optional(),
-        resourceGuid: z.string().optional(),
-        subnets: z.array(jsonObject).optional(),
-        virtualNetworkPeerings: z.array(jsonObject).optional(),
+        addressSpace: z.object({ addressPrefixes }).passthrough().optional(),
+        dhcpOptions: z.object({ dnsServers: addressPrefixes }).passthrough().optional(),
+        provisioningState: z.string().max(MAX_QUERY).optional(),
+        resourceGuid: z.string().max(MAX_QUERY).optional(),
+        subnets: z.array(jsonObject).max(MAX_COLLECTION).optional(),
+        virtualNetworkPeerings: z.array(jsonObject).max(MAX_COLLECTION).optional(),
       })
       .passthrough()
       .optional(),
@@ -119,9 +131,7 @@ const virtualNetworkBody = z
 
 const listAllSchema = z.object({ subscriptionId }).strict();
 const listSchema = z.object({ subscriptionId, resourceGroupName }).strict();
-const getVnetSchema = z
-  .object({ subscriptionId, resourceGroupName, virtualNetworkName, expand: z.string().optional() })
-  .strict();
+const getVnetSchema = z.object({ subscriptionId, resourceGroupName, virtualNetworkName, expand }).strict();
 const createVnetSchema = z
   .object({ subscriptionId, resourceGroupName, virtualNetworkName, body: virtualNetworkBody })
   .strict();
@@ -131,13 +141,11 @@ const checkIpSchema = z
     subscriptionId,
     resourceGroupName,
     virtualNetworkName,
-    ipAddress: z.string().min(1).optional().describe("Private IP address to verify"),
+    ipAddress: z.string().min(1).max(64).optional().describe("Private IP address to verify"),
   })
   .strict();
 const listSubnetsSchema = z.object({ subscriptionId, resourceGroupName, virtualNetworkName }).strict();
-const getSubnetSchema = z
-  .object({ subscriptionId, resourceGroupName, virtualNetworkName, subnetName, expand: z.string().optional() })
-  .strict();
+const getSubnetSchema = z.object({ subscriptionId, resourceGroupName, virtualNetworkName, subnetName, expand }).strict();
 const createSubnetSchema = z
   .object({ subscriptionId, resourceGroupName, virtualNetworkName, subnetName, body: subnetBody })
   .strict();
@@ -171,8 +179,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -184,6 +193,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeJsonDepth(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -195,7 +205,8 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-const VNET_PATH = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}";
+const VNET_PATH =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}";
 const SUBNET_PATH = `${VNET_PATH}/subnets/{subnetName}`;
 const PEERING_PATH = `${VNET_PATH}/virtualNetworkPeerings/{virtualNetworkPeeringName}`;
 
@@ -281,7 +292,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     },
     {
       name: "virtual_networks_check_ip_address_availability",
-      description: "Check whether a private IP address is available in a virtual network (VirtualNetworks_CheckIPAddressAvailability).",
+      description:
+        "Check whether a private IP address is available in a virtual network (VirtualNetworks_CheckIPAddressAvailability).",
       method: "GET",
       path: `${VNET_PATH}/CheckIPAddressAvailability`,
       operationId: "VirtualNetworks_CheckIPAddressAvailability",

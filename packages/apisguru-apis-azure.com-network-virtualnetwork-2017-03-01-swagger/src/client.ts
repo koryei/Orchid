@@ -213,6 +213,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Single-flight OAuth token refresh callback, used when a request returns 401. */
+  refreshToken?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -233,13 +235,192 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when untrusted input would escape its origin, path or header context. */
+export class SecurityError extends Error {
+  readonly vector: string;
+
+  constructor(vector: string, message: string) {
+    super(`[${vector}] ${message}`);
+    this.name = "SecurityError";
+    this.vector = vector;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-03-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const DEFAULT_MAX_JSON_DEPTH = 64;
+const DEFAULT_MAX_JSON_BYTES = 1_048_576;
+const SECRET_PATTERN =
+  /(?<=Bearer\s)[A-Za-z0-9._~+/=-]{4,}|\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}|\b(?:access|refresh|id)_token\b\s*[:=]\s*"?[^"\s,&}]+/gi;
+const REDACTED = "[REDACTED]";
+
+/** Strip bearer tokens, JWT-shaped strings and token assignments from any text. */
+export function redactSecrets(text: string): string {
+  return text.replace(SECRET_PATTERN, REDACTED);
+}
+
+function sanitizeHeader(value: string, label: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new SecurityError("header-injection", `Invalid CRLF sequence in ${label}`);
+  }
+  return value;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  return sanitizeHeader(value, "header value");
+}
+
+function validateOrigin(value: string): string {
+  if (/[\s\\\u0000-\u001f]/.test(value)) {
+    throw new SecurityError("ssrf", "Rejected control characters in URL");
+  }
+  const parsed = new URL(value);
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+    throw new SecurityError("ssrf", `Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new SecurityError("ssrf", "Rejected credentials embedded in URL");
+  }
+  return value;
+}
+
+function normalizeHost(host: string): string {
+  const lower = host.trim().toLowerCase().replace(/\.+$/, "");
+  if (lower.startsWith("[")) {
+    const end = lower.indexOf("]");
+    if (end > 0) {
+      return lower.slice(1, end);
+    }
+  }
+  return lower.replace(/:\d+$/, "");
+}
+
+function isLoopbackHost(host: string): boolean {
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "0:0:0:0:0:0:0:1") {
+    return true;
+  }
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+    return true;
+  }
+  const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+  return mapped !== null && isLoopbackHost(mapped[1] ?? "");
+}
+
+function isPrivateHost(host: string): boolean {
+  if (isLoopbackHost(host) || host === "0.0.0.0" || host === "::" || host === "metadata.google.internal") {
+    return true;
+  }
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || /^192\.168\./.test(host)) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+    return true;
+  }
+  return /^169\.254\./.test(host) || /^fe80:/.test(host) || /^f[cd][0-9a-f]{2}:/.test(host);
+}
+
+/**
+ * Path or query segments that would traverse out of their parent collection,
+ * whether plain (`..`), percent-encoded (`%2e%2e`) or double-encoded
+ * (`%252e%252e`), or that would split a segment (`/`, `\`, `?`, `#`).
+ */
+function hasTraversalSegment(segment: string): boolean {
+  let value = segment;
+  for (let i = 0; i < 3; i += 1) {
+    const decoded = value.replace(/%25/gi, "%");
+    if (decoded === value) {
+      break;
+    }
+    value = decoded;
+  }
+  const normalized = value.replace(/%2e/gi, ".").replace(/%2f|%5c|%3f|%23/gi, "/").toLowerCase();
+  if (normalized.includes("..") || normalized.includes("/") || normalized.includes("\\")) {
+    return true;
+  }
+  return normalized.includes("?") || normalized.includes("#");
+}
+
+function validatePath(rawPath: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    throw new SecurityError("crlf-injection", "Rejected control characters in request path");
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(rawPath) || rawPath.startsWith("//")) {
+    throw new SecurityError("ssrf", "Rejected absolute URL as request path");
+  }
+  if (rawPath.includes("\\") || rawPath.includes("://")) {
+    throw new SecurityError("path-traversal", "Rejected backslashes or scheme in request path");
+  }
+  for (const segment of rawPath.split(/[/?#]/)) {
+    if (hasTraversalSegment(segment)) {
+      throw new SecurityError("path-traversal", "Rejected path traversal sequence in request path");
+    }
+  }
+  return rawPath;
+}
+
+function sanitizePathSegment(value: string, name: string): string {
+  if (value.length === 0) {
+    throw new SecurityError("path-traversal", `Missing required path parameter: ${name}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new SecurityError("crlf-injection", `Rejected control characters in path parameter: ${name}`);
+  }
+  if (hasTraversalSegment(value)) {
+    throw new SecurityError("path-traversal", `Rejected path traversal sequence in path parameter: ${name}`);
+  }
+  return encodeURIComponent(value);
+}
+
+function sanitizeQueryValue(value: QueryValue, name: string): string | null {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new SecurityError("crlf-injection", `Rejected control characters in query parameter: ${name}`);
+  }
+  return value;
+}
+
+function sanitizeJson(value: unknown, depth = 0, maxDepth = DEFAULT_MAX_JSON_DEPTH): unknown {
+  if (depth > maxDepth) {
+    throw new SecurityError("payload-dos", `JSON payload exceeds the maximum nesting depth of ${maxDepth}`);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1, maxDepth));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new SecurityError("prototype-pollution", `Rejected dangerous JSON key: ${key}`);
+      }
+      out[key] = sanitizeJson(entry, depth + 1, maxDepth);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Reject deeply nested JSON before it reaches any Zod schema (denial of service). */
+export function assertSafeJsonDepth(value: unknown, maxDepth = DEFAULT_MAX_JSON_DEPTH): void {
+  sanitizeJson(value, 0, maxDepth);
+}
+
+/** Reject oversized JSON payloads before parsing (denial of service). */
+export function assertPayloadSize(payload: string, maxBytes = DEFAULT_MAX_JSON_BYTES): void {
+  if (payload.length > maxBytes) {
+    throw new SecurityError("payload-dos", `Payload of ${payload.length} bytes exceeds the ${maxBytes} byte limit`);
+  }
+}
+
+function requireSegment(value: string | undefined, name: string): string {
+  if (value === undefined || value.length === 0) {
+    throw new Error(`Missing required path parameter: ${name}`);
   }
   return value;
 }
@@ -254,6 +435,7 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  assertPayloadSize(text);
   try {
     return JSON.parse(text);
   } catch {
@@ -264,15 +446,138 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function requireSegment(value: string | undefined, name: string): string {
-  if (value === undefined || value.length === 0) {
-    throw new Error(`Missing required path parameter: ${name}`);
+/**
+ * Single-flight OAuth token holder: every request records the token generation
+ * it started with, so concurrent 401 responses share exactly one refresh and a
+ * request that already used a fresh token never triggers another one.
+ */
+export class TokenRefresher {
+  private token: string | undefined;
+  private pending: Promise<string> | undefined;
+  private readonly refresh: (() => Promise<string>) | undefined;
+  private completed = 0;
+
+  constructor(token?: string, refresh?: () => Promise<string>) {
+    this.token = token;
+    this.refresh = refresh;
   }
-  return value;
+
+  /** Current token value, if any. */
+  current(): string | undefined {
+    return this.token;
+  }
+
+  /** Monotonic token generation, incremented after every successful refresh. */
+  generation(): number {
+    return this.completed;
+  }
+
+  /** Number of completed refreshes. */
+  get refreshes(): number {
+    return this.completed;
+  }
+
+  /** Whether a refresh handler is configured. */
+  canRefresh(): boolean {
+    return this.refresh !== undefined;
+  }
+
+  /** Refresh once per token generation, sharing the in-flight promise. */
+  refreshOnce(): Promise<string> {
+    if (this.pending) {
+      return this.pending;
+    }
+    if (!this.refresh) {
+      return Promise.reject(new SecurityError("auth-race", "No token refresh handler is configured"));
+    }
+    this.pending = this.refresh()
+      .then((next) => {
+        this.token = next;
+        this.completed += 1;
+        return next;
+      })
+      .finally(() => {
+        this.pending = undefined;
+      });
+    return this.pending;
+  }
+}
+
+interface AttemptConfig {
+  method: string;
+  url: URL;
+  headers: Headers;
+  payload: string | undefined;
+  signal: AbortSignal;
+  timeoutMs: number;
+  maxRetries: number;
+  baseDelayMs: number;
+  fetchFn: FetchLike;
+  auth: TokenRefresher;
+  path: string;
+}
+
+async function fetchWithRetry(config: AttemptConfig): Promise<Response> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= config.maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    config.signal.addEventListener("abort", forwardAbort, { once: true });
+    const generation = config.auth.generation();
+    try {
+      const token = config.auth.current();
+      if (token !== undefined) {
+        config.headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+      }
+      const response = await config.fetchFn(config.url, {
+        method: config.method,
+        headers: config.headers,
+        body: config.payload,
+        signal: controller.signal,
+      });
+      if (response.status === 401 && config.auth.canRefresh() && generation === config.auth.generation()) {
+        await config.auth.refreshOnce();
+        continue;
+      }
+      if (RETRYABLE_STATUS.has(response.status) && attempt < config.maxRetries) {
+        await sleep(retryDelay(response, attempt, config.baseDelayMs));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt < config.maxRetries) {
+        await sleep(config.baseDelayMs * (attempt + 1));
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      config.signal.removeEventListener("abort", forwardAbort);
+    }
+  }
+  if (lastError instanceof Error) {
+    throw lastError;
+  }
+  throw new Error(`Request failed: ${config.method} ${config.path}`);
+}
+
+function retryDelay(response: Response, attempt: number, baseDelayMs: number): number {
+  const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(retryAfter * 1000, 2_000);
+  }
+  return baseDelayMs * (attempt + 1);
 }
 
 /**
  * Typed client for the Azure Network Management API (2017-03-01).
+ *
+ * Every untrusted value (origin, path parameter, query value, header, JSON
+ * body) is validated before it reaches `fetch`, so origin overrides, path
+ * traversal, prototype pollution, CRLF injection and payload bombs are refused
+ * with a {@link SecurityError}.
  *
  * @example
  * const client = new OrchidClient({ subscriptionId, accessToken });
@@ -282,53 +587,66 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly subscriptionId: string | undefined;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
   private readonly resourceGroupName: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly auth: TokenRefresher;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.subscriptionId = options.subscriptionId;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
     this.resourceGroupName = options.resourceGroupName;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.auth = new TokenRefresher(options.accessToken, options.refreshToken);
   }
 
-  /** Fill `{placeholder}` segments of an OpenAPI path template. */
+  /** Fill `{placeholder}` segments of an OpenAPI path template, refusing traversal payloads. */
   expandPath(template: string, params: Readonly<Record<string, string>>): string {
     return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = params[name];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return encodeURIComponent(value);
+      return sanitizePathSegment(value, name);
     });
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const safePath = validatePath(path);
+    const rawBase = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = validateOrigin(rawBase);
+    const relative = safePath.startsWith("/") ? safePath : `/${safePath}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new SecurityError("ssrf", `Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    const baseUrl = new URL(base);
+    if (url.origin !== baseUrl.origin) {
+      throw new SecurityError("ssrf", "URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new SecurityError("ssrf", "Rejected credentials embedded in URL");
+    }
+    const host = normalizeHost(url.hostname);
+    if (isPrivateHost(host) && !isPrivateHost(normalizeHost(baseUrl.hostname))) {
+      throw new SecurityError("ssrf", "Rejected request to a private network address");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new SecurityError("prototype-pollution", `Rejected dangerous query parameter: ${key}`);
+      }
+      const sanitized = sanitizeQueryValue(value, key);
+      if (sanitized !== null) {
+        url.searchParams.set(key, sanitized);
       }
     }
     return url;
@@ -350,7 +668,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks`. */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks`. */
   async listVirtualNetworks(
     params: { resourceGroupName?: string; subscriptionId?: string } = {},
     options: RequestOptions = {}
@@ -491,7 +809,12 @@ export class OrchidClient {
       "GET",
       this.expandPath(
         "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName: params.virtualNetworkName, subnetName: params.subnetName }
+        {
+          subscriptionId,
+          resourceGroupName,
+          virtualNetworkName: params.virtualNetworkName,
+          subnetName: params.subnetName,
+        }
       ),
       { "$expand": params.expand },
       options
@@ -515,7 +838,12 @@ export class OrchidClient {
       "PUT",
       this.expandPath(
         "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName: params.virtualNetworkName, subnetName: params.subnetName }
+        {
+          subscriptionId,
+          resourceGroupName,
+          virtualNetworkName: params.virtualNetworkName,
+          subnetName: params.subnetName,
+        }
       ),
       {},
       options,
@@ -534,7 +862,12 @@ export class OrchidClient {
       "DELETE",
       this.expandPath(
         "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworks/{virtualNetworkName}/subnets/{subnetName}",
-        { subscriptionId, resourceGroupName, virtualNetworkName: params.virtualNetworkName, subnetName: params.subnetName }
+        {
+          subscriptionId,
+          resourceGroupName,
+          virtualNetworkName: params.virtualNetworkName,
+          subnetName: params.subnetName,
+        }
       ),
       {},
       options
@@ -671,68 +1004,40 @@ export class OrchidClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        let payload: string | undefined;
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeader(key, "header name"), sanitizeHeaderValue(value));
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
+    headers.set("Accept", "application/json");
+    let payload: string | undefined;
+    if (body !== undefined) {
+      headers.set("Content-Type", "application/json");
+      payload = JSON.stringify(sanitizeJson(body));
+      assertPayloadSize(payload);
     }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const controller = new AbortController();
+    const response = await fetchWithRetry({
+      method,
+      url,
+      headers,
+      payload,
+      signal: options.signal ?? controller.signal,
+      timeoutMs: this.timeoutMs,
+      maxRetries: this.maxRetries,
+      baseDelayMs: this.baseDelayMs,
+      fetchFn: this.fetchFn,
+      auth: this.auth,
+      path,
+    });
+    const text = await response.text();
+    const parsed = parseBody(text, response.ok);
+    if (response.ok) {
+      return parsed as T;
     }
-    return this.baseDelayMs * (attempt + 1);
+    if (response.status === 401) {
+      throw new ApiError(`HTTP 401 for ${method} ${path}: authentication failed`, 401, parsed);
+    }
+    throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
   }
 }
 
