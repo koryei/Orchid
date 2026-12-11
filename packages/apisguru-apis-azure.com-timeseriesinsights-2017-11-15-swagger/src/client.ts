@@ -12,6 +12,7 @@ import {
   sanitizeHeaderValue,
   sanitizePathParam,
 } from "./security";
+import { createTokenCache } from "./token";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -517,8 +518,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
-  private tokenPromise: Promise<string> | null = null;
-  private cachedToken: string | null = null;
+  private readonly tokenCache: ReturnType<typeof createTokenCache> | null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -530,6 +530,8 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const source = typeof options.accessToken === "function" ? options.accessToken : null;
+    this.tokenCache = source === null ? null : createTokenCache(() => Promise.resolve(source()));
   }
 
   /**
@@ -631,10 +633,7 @@ export class OrchidClient {
   }
 
   /** `GET .../accessPolicies/{accessPolicyName}`. */
-  async accessPoliciesGet(
-    params: AccessPolicyParams,
-    options: RequestOptions = {}
-  ): Promise<AccessPolicyResource> {
+  async accessPoliciesGet(params: AccessPolicyParams, options: RequestOptions = {}): Promise<AccessPolicyResource> {
     return this.request<AccessPolicyResource>("GET", ACCESS_POLICY, { ...params }, undefined, options);
   }
 
@@ -737,34 +736,19 @@ export class OrchidClient {
   }
 
   /**
-   * Resolve the bearer token once and cache it, so concurrent requests share a
-   * single refresh and a rotated token can never leak into an error message.
+   * Resolve the bearer token, sharing one refresh between concurrent requests
+   * so a rotated token can never leak into an error message.
    */
   private async resolveToken(): Promise<string | undefined> {
-    const source = this.accessToken;
-    if (typeof source !== "function") {
-      return source;
+    if (this.tokenCache !== null) {
+      return this.tokenCache.get();
     }
-    if (this.cachedToken !== null) {
-      return this.cachedToken;
-    }
-    if (this.tokenPromise === null) {
-      this.tokenPromise = Promise.resolve()
-        .then(() => source())
-        .then((token) => {
-          this.cachedToken = token;
-          return token;
-        })
-        .finally(() => {
-          this.tokenPromise = null;
-        });
-    }
-    return this.tokenPromise;
+    return this.accessToken as string | undefined;
   }
 
   /** Drop the cached token so the next request performs a fresh refresh. */
   invalidateToken(): void {
-    this.cachedToken = null;
+    this.tokenCache?.invalidate();
   }
 
   private async request<T>(
@@ -849,4 +833,33 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** A token provider that refreshes at most once at a time and can be invalidated. */
+export interface RefreshableTokenSource {
+  (): Promise<string>;
+  /** Drop the cached token; an in-flight refresh no longer caches its result. */
+  invalidate(): void;
+}
+
+/**
+ * Wrap an OAuth refresh function in a single-flight, generation-aware cache.
+ *
+ * Concurrent callers share one in-flight refresh, a failed refresh is never
+ * cached, and a token that resolves after {@link RefreshableTokenSource.invalidate}
+ * is handed to the callers that were already waiting but is not stored, so a
+ * rotated or revoked token can never be reinstated.
+ *
+ * @example
+ * const token = createRefreshableTokenSource(fetchAccessToken);
+ * const client = new OrchidClient({ accessToken: token });
+ * token.invalidate();
+ */
+export function createRefreshableTokenSource(refresh: () => Promise<string>): RefreshableTokenSource {
+  const cache = createTokenCache(refresh);
+  const source = (): Promise<string> => cache.get();
+  source.invalidate = (): void => {
+    cache.invalidate();
+  };
+  return source;
 }
