@@ -5,23 +5,10 @@ import {
   ENDPOINT_PARAMS,
   SDK_ENDPOINTS,
   redactSecrets,
-  type ActivitiesParams,
-  type AssaysParams,
-  type BioassaySidsParams,
-  type BioassaysParams,
-  type CompoundsParams,
-  type DrugsParams,
-  type EfoParams,
-  type HpoParams,
-  type IntactParams,
-  type MoleculesParams,
   type ParamKind,
   type ParamSpec,
-  type ProteinsParams,
   type QueryParams,
   type QueryValue,
-  type SubstancesParams,
-  type TargetsParams,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -60,7 +47,6 @@ const SERVER_NAME = "apisguru-apis-ebi.ac.uk-1.0-swagger";
 const SERVER_VERSION = "1.0.0";
 const MAX_TEXT = 512;
 const MAX_ITEMS = 100;
-const MAX_ERROR_TEXT = 512;
 
 /** Human-readable tool names keyed by OpenAPI operationId. */
 const TOOL_NAMES: Readonly<Record<string, string>> = {
@@ -81,11 +67,10 @@ const TOOL_NAMES: Readonly<Record<string, string>> = {
 
 /** Short semantic summaries keyed by OpenAPI operationId. */
 const TOOL_SUMMARIES: Readonly<Record<string, string>> = {
-  getActivitiesUsingGET:
-    "Query ChEMBL bioactivity measurements by assay, molecule, target or minimum pChEMBL value.",
+  getActivitiesUsingGET: "Query ChEMBL bioactivity measurements by assay, molecule, target or minimum pChEMBL value.",
   getAssaysUsingGET: "Query ChEMBL assays by assay id, organism, type or target id.",
   getDrugsUsingGET: "Query drugs from Drugbank by name, identifier, ChEMBL id, PubChem CID or protein accession.",
-  getEFOUsingGET: "Query EFO disease terms by label, synonym, DOID, MeSH, OMIM, OBO id.",
+  getEFOUsingGET: "Query EFO disease terms by label, synonym, DOID, MeSH, OMIM or OBO id.",
   getHpoUsingGET: "Query HPO phenotype terms by term name, synonym or associated gene symbol.",
   getIntactUsingGET: "Query molecular interactions from IntAct by accession, gene or confidence score.",
   getMoleculesUsingGET: "Query ChEMBL molecules by ChEMBL id, InChI key or canonical SMILES.",
@@ -98,11 +83,12 @@ const TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   getTargetsUsingGET: "Query ChEMBL targets by UniProt accession or ChEMBL target id.",
 };
 
+const TRAVERSAL = ["..", "%2e", "%2f", "%5c"];
+
 /**
  * Linear-time hostile-input check for a single string value.
  *
- * Uses plain scans (never backtracking patterns) so adversarial payloads
- * cannot trigger catastrophic regular expression behaviour.
+ * Plain scans (never backtracking patterns) keep adversarial payloads cheap.
  */
 export function unsafeText(value: string): string | null {
   if (value.length > MAX_TEXT) return "exceeds the maximum length";
@@ -111,8 +97,8 @@ export function unsafeText(value: string): string | null {
     if (code < 0x20 || code === 0x7f) return "contains control characters";
   }
   const lower = value.toLowerCase();
-  if (lower.includes("..") || lower.includes("%2e") || lower.includes("%2f") || lower.includes("%5c")) {
-    return "contains a path traversal sequence";
+  for (const marker of TRAVERSAL) {
+    if (lower.includes(marker)) return "contains a path traversal sequence";
   }
   if (lower.includes("/") || lower.includes("\\")) return "contains a path separator";
   return null;
@@ -142,64 +128,27 @@ function paramSchema(spec: ParamSpec): z.ZodTypeAny {
 
 /** Strict Zod object schema for one operation's documented query parameters. */
 export function paramsSchema(operationId: string): z.ZodObject<z.ZodRawShape> {
-  const specs = ENDPOINT_PARAMS[operationId] ?? [];
   const shape: z.ZodRawShape = {};
-  for (const spec of specs) {
+  for (const spec of ENDPOINT_PARAMS[operationId] ?? []) {
     shape[spec.name] = paramSchema(spec);
   }
   return z.object(shape).strict();
 }
 
-/** One operation invocation bound to its typed SDK method. */
-type OperationCall = (client: CrossbarClient, params: QueryParams) => Promise<unknown>;
-
-function typedCall<Params extends QueryParams>(
-  invoke: (client: CrossbarClient, params: Params) => Promise<unknown>
-): OperationCall {
-  return (client, params) => invoke(client, params as Params);
-}
-
-/** Typed dispatcher per OpenAPI operationId (compile-time checked against the SDK). */
-const OPERATION_CALLS: Readonly<Record<string, OperationCall>> = {
-  getActivitiesUsingGET: typedCall<ActivitiesParams>((c, p) => c.getActivities(p)),
-  getAssaysUsingGET: typedCall<AssaysParams>((c, p) => c.getAssays(p)),
-  getDrugsUsingGET: typedCall<DrugsParams>((c, p) => c.getDrugs(p)),
-  getEFOUsingGET: typedCall<EfoParams>((c, p) => c.getEfo(p)),
-  getHpoUsingGET: typedCall<HpoParams>((c, p) => c.getHpo(p)),
-  getIntactUsingGET: typedCall<IntactParams>((c, p) => c.getIntact(p)),
-  getMoleculesUsingGET: typedCall<MoleculesParams>((c, p) => c.getMolecules(p)),
-  getProteinsUsingGET: typedCall<ProteinsParams>((c, p) => c.getProteins(p)),
-  getBioassaysUsingGET: typedCall<BioassaysParams>((c, p) => c.getBioassays(p)),
-  getBioassaysUsingGET_1: typedCall<BioassaySidsParams>((c, p) => c.getBioassaySids(p)),
-  getCompoundsUsingGET: typedCall<CompoundsParams>((c, p) => c.getCompounds(p)),
-  getSubstancesUsingGET: typedCall<SubstancesParams>((c, p) => c.getSubstances(p)),
-  getTargetsUsingGET: typedCall<TargetsParams>((c, p) => c.getTargets(p)),
-};
-
-function dispatch(client: CrossbarClient, operationId: string, params: QueryParams): Promise<unknown> {
-  const operationCall = OPERATION_CALLS[operationId];
-  return operationCall ? operationCall(client, params) : client.call(operationId, params);
-}
-
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const raw = error instanceof Error ? error.message : "Unknown error";
-  const message = redactSecrets(raw).slice(0, MAX_ERROR_TEXT);
+  const message = redactSecrets(raw).slice(0, MAX_TEXT);
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
 function toQuery(parsed: Record<string, unknown>): QueryParams {
   const query: Record<string, QueryValue> = {};
   for (const [key, value] of Object.entries(parsed)) {
-    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (value === undefined) continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       query[key] = value;
@@ -218,10 +167,9 @@ function toQuery(parsed: Record<string, unknown>): QueryParams {
 export function createMcpTools(client: CrossbarClient): readonly McpTool[] {
   return SDK_ENDPOINTS.map((endpoint): McpTool => {
     const inputSchema = paramsSchema(endpoint.operationId);
-    const name = TOOL_NAMES[endpoint.operationId] ?? endpoint.operationId;
     const summary = TOOL_SUMMARIES[endpoint.operationId] ?? endpoint.operationId;
     return {
-      name,
+      name: TOOL_NAMES[endpoint.operationId] ?? endpoint.operationId,
       description: `${summary} (${endpoint.method} ${endpoint.path})`,
       method: endpoint.method,
       path: endpoint.path,
@@ -229,11 +177,10 @@ export function createMcpTools(client: CrossbarClient): readonly McpTool[] {
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
         const result = inputSchema.safeParse(input);
-        if (!result.success) {
-          return errorResult(result.error);
-        }
+        if (!result.success) return errorResult(result.error);
         try {
-          return textResult(await dispatch(client, endpoint.operationId, toQuery(result.data)));
+          const params = toQuery(result.data as Record<string, unknown>);
+          return textResult(await client.call(endpoint.operationId, params));
         } catch (error) {
           return errorResult(error);
         }
@@ -250,15 +197,11 @@ export function createMcpServer(client: CrossbarClient): McpServer {
     version: SERVER_VERSION,
     tools,
     listTools: () =>
-      tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
+      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, MAX_ERROR_TEXT)}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, MAX_TEXT)}` }], isError: true };
       }
       return tool.handler(input);
     },

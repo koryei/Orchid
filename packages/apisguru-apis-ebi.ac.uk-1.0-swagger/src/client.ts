@@ -2,7 +2,7 @@
  * Zero-dependency TypeScript SDK for the CROssBAR Data API
  * (`apisguru-apis-ebi.ac.uk-1.0-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
  * Every user-controlled value is validated before it reaches a URL or header.
  */
 
@@ -13,22 +13,29 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/activities", operationId: "getActivitiesUsingGET" },
-  { method: "GET", path: "/assays", operationId: "getAssaysUsingGET" },
-  { method: "GET", path: "/drugs", operationId: "getDrugsUsingGET" },
-  { method: "GET", path: "/efo", operationId: "getEFOUsingGET" },
-  { method: "GET", path: "/hpo", operationId: "getHpoUsingGET" },
-  { method: "GET", path: "/intact", operationId: "getIntactUsingGET" },
-  { method: "GET", path: "/molecules", operationId: "getMoleculesUsingGET" },
-  { method: "GET", path: "/proteins", operationId: "getProteinsUsingGET" },
-  { method: "GET", path: "/pubchem/bioassays", operationId: "getBioassaysUsingGET" },
-  { method: "GET", path: "/pubchem/bioassays/sids", operationId: "getBioassaysUsingGET_1" },
-  { method: "GET", path: "/pubchem/compounds", operationId: "getCompoundsUsingGET" },
-  { method: "GET", path: "/pubchem/substances", operationId: "getSubstancesUsingGET" },
-  { method: "GET", path: "/targets", operationId: "getTargetsUsingGET" },
+/** Compact route table: `[path, operationId]`. Every operation of this API is a GET. */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["/activities", "getActivitiesUsingGET"],
+  ["/assays", "getAssaysUsingGET"],
+  ["/drugs", "getDrugsUsingGET"],
+  ["/efo", "getEFOUsingGET"],
+  ["/hpo", "getHpoUsingGET"],
+  ["/intact", "getIntactUsingGET"],
+  ["/molecules", "getMoleculesUsingGET"],
+  ["/proteins", "getProteinsUsingGET"],
+  ["/pubchem/bioassays", "getBioassaysUsingGET"],
+  ["/pubchem/bioassays/sids", "getBioassaysUsingGET_1"],
+  ["/pubchem/compounds", "getCompoundsUsingGET"],
+  ["/pubchem/substances", "getSubstancesUsingGET"],
+  ["/targets", "getTargetsUsingGET"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | readonly (string | number)[];
@@ -49,116 +56,46 @@ export interface ParamSpec {
   readonly description: string;
 }
 
-function p(name: string, kind: ParamKind, description: string, required = false): ParamSpec {
-  return { name, kind, description, required };
+/** Single-character kind codes: scalar, then the array form in upper case. */
+const KINDS: Readonly<Record<string, ParamKind>> = {
+  s: "string",
+  n: "number",
+  i: "integer",
+  b: "boolean",
+  S: "string[]",
+  I: "integer[]",
+};
+
+/** Parse one `name kind` entry of the compact parameter table. */
+function toParam(raw: string): ParamSpec {
+  const [name = "", code = "s"] = raw.split(" ");
+  return { name, kind: KINDS[code] ?? "string", required: false, description: "" };
 }
 
+/** Per-operation parameter table: `operationId`, then `name kind` entries. */
+const PARAMS: readonly (readonly [string, string])[] = [
+  ["getActivitiesUsingGET", "assayChemblId S,limit i,moleculeChemblId S,page i,pchemblValue n,targetChemblId S"],
+  ["getAssaysUsingGET", "assayChemblId S,assayOrg S,assayType S,limit i,page i,targetChemblId S"],
+  ["getDrugsUsingGET", "accession S,chemblId S,identifier S,limit i,name S,page i,pubchemCid S"],
+  ["getEFOUsingGET", "doid S,label S,limit i,mesh S,oboId S,omimId S,page i,synonym S"],
+  ["getHpoUsingGET", "genesymbol S,hpotermname S,limit i,page i,synonym S"],
+  ["getIntactUsingGET", "accession S,confidence n,gene S,limit i,page i"],
+  ["getMoleculesUsingGET", "canonicalSmiles S,inchiKey S,limit i,moleculeChemblId S,page i"],
+  [
+    "getProteinsUsingGET",
+    "accession S,ec S,fullName S,gene S,go S,interpro S,limit i,omim S,orphanet S,page i,pfam S,reactome S,taxId I",
+  ],
+  ["getBioassaysUsingGET", "accession S,assayPubchemId S,limit i,ncbiProteinId S,page i"],
+  ["getBioassaysUsingGET_1", "limit i,outcome s,page i,sids S"],
+  ["getCompoundsUsingGET", "canonicalSmiles S,cid S,inchiKey S,limit i,page i"],
+  ["getSubstancesUsingGET", "cid S,limit i,page i,sid S"],
+  ["getTargetsUsingGET", "accession S,limit i,page i,targetIds S"],
+];
+
 /** Query parameters documented for each operation, keyed by operationId. */
-export const ENDPOINT_PARAMS: Readonly<Record<string, readonly ParamSpec[]>> = {
-  getActivitiesUsingGET: [
-    p("assayChemblId", "string[]", "ChEMBL assay identifiers to filter on"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("moleculeChemblId", "string[]", "ChEMBL molecule identifiers to filter on"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("pchemblValue", "number", "Minimum pChEMBL activity value"),
-    p("targetChemblId", "string[]", "ChEMBL target identifiers to filter on"),
-  ],
-  getAssaysUsingGET: [
-    p("assayChemblId", "string[]", "ChEMBL assay identifiers to filter on"),
-    p("assayOrg", "string[]", "Assay organism names to filter on"),
-    p("assayType", "string[]", "Assay types to filter on"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("targetChemblId", "string[]", "ChEMBL target identifiers to filter on"),
-  ],
-  getDrugsUsingGET: [
-    p("accession", "string[]", "UniProt accessions of targeted proteins"),
-    p("chemblId", "string[]", "ChEMBL drug identifiers"),
-    p("identifier", "string[]", "Drugbank identifiers"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("name", "string[]", "Drug names"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("pubchemCid", "string[]", "PubChem compound identifiers"),
-  ],
-  getEFOUsingGET: [
-    p("doid", "string[]", "Disease Ontology identifiers"),
-    p("label", "string[]", "EFO term labels"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("mesh", "string[]", "MeSH identifiers"),
-    p("oboId", "string[]", "OBO identifiers"),
-    p("omimId", "string[]", "OMIM identifiers"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("synonym", "string[]", "Term synonyms"),
-  ],
-  getHpoUsingGET: [
-    p("genesymbol", "string[]", "HGNC gene symbols"),
-    p("hpotermname", "string[]", "HPO phenotype term names"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("synonym", "string[]", "Term synonyms"),
-  ],
-  getIntactUsingGET: [
-    p("accession", "string[]", "UniProt accessions of interactors"),
-    p("confidence", "number", "Minimum IntAct confidence score"),
-    p("gene", "string[]", "Interactor gene names"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-  ],
-  getMoleculesUsingGET: [
-    p("canonicalSmiles", "string[]", "Canonical SMILES strings"),
-    p("inchiKey", "string[]", "InChI keys"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("moleculeChemblId", "string[]", "ChEMBL molecule identifiers"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-  ],
-  getProteinsUsingGET: [
-    p("accession", "string[]", "UniProt accessions"),
-    p("ec", "string[]", "Enzyme commission numbers"),
-    p("fullName", "string[]", "Protein full names"),
-    p("gene", "string[]", "Gene symbols"),
-    p("go", "string[]", "Gene Ontology identifiers"),
-    p("interpro", "string[]", "InterPro entry identifiers"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("omim", "string[]", "OMIM identifiers"),
-    p("orphanet", "string[]", "Orphanet identifiers"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("pfam", "string[]", "Pfam entry identifiers"),
-    p("reactome", "string[]", "Reactome pathway identifiers"),
-    p("taxId", "integer[]", "NCBI taxonomy identifiers"),
-  ],
-  getBioassaysUsingGET: [
-    p("accession", "string[]", "UniProt accessions"),
-    p("assayPubchemId", "string[]", "PubChem assay identifiers"),
-    p("limit", "integer", "Maximum number of results per page (default 1)"),
-    p("ncbiProteinId", "string[]", "NCBI protein identifiers"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-  ],
-  getBioassaysUsingGET_1: [
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("outcome", "string", "Bioassay outcome, for example active or inactive"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("sids", "string[]", "PubChem substance identifiers"),
-  ],
-  getCompoundsUsingGET: [
-    p("canonicalSmiles", "string[]", "Canonical SMILES strings"),
-    p("cid", "string[]", "PubChem compound identifiers"),
-    p("inchiKey", "string[]", "InChI keys"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-  ],
-  getSubstancesUsingGET: [
-    p("cid", "string[]", "PubChem compound identifiers"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("sid", "string[]", "PubChem substance identifiers"),
-  ],
-  getTargetsUsingGET: [
-    p("accession", "string[]", "UniProt accessions"),
-    p("limit", "integer", "Maximum number of results per page (default 10)"),
-    p("page", "integer", "Zero-based page index (default 0)"),
-    p("targetIds", "string[]", "ChEMBL target identifiers"),
-  ],
-};
+export const ENDPOINT_PARAMS: Readonly<Record<string, readonly ParamSpec[]>> = Object.fromEntries(
+  PARAMS.map(([operationId, raw]): [string, ParamSpec[]] => [operationId, raw.split(",").map(toParam)])
+);
 
 /** Paging metadata returned alongside every collection. */
 export interface PageMeta {
@@ -175,7 +112,6 @@ export interface Activity {
   readonly data_validity_comment?: string;
   readonly molecule_chembl_id?: string;
   readonly pchembl_value?: number;
-  readonly standard_flag?: boolean;
   readonly standard_relation?: string;
   readonly standard_units?: string;
   readonly standard_value?: number;
@@ -304,77 +240,35 @@ export interface CrossbarTarget {
   readonly target_chembl_id?: string;
 }
 
+/** Common paged envelope. */
+export interface Paged {
+  readonly pageMeta?: PageMeta;
+}
+
 /** Paged ChEMBL activities. */
-export interface ActivitiesResponse {
-  readonly activities?: readonly Activity[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type ActivitiesResponse = Paged & { readonly activities?: readonly Activity[] };
 /** Paged ChEMBL assays. */
-export interface AssaysResponse {
-  readonly assays?: readonly Assay[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type AssaysResponse = Paged & { readonly assays?: readonly Assay[] };
 /** Paged drugs. */
-export interface DrugsResponse {
-  readonly drugs?: readonly CrossbarDrug[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type DrugsResponse = Paged & { readonly drugs?: readonly CrossbarDrug[] };
 /** Paged EFO disease terms. */
-export interface EfoResponse {
-  readonly diseases?: readonly EfoTerm[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type EfoResponse = Paged & { readonly diseases?: readonly EfoTerm[] };
 /** Paged HPO phenotype terms. */
-export interface HpoResponse {
-  readonly hpo?: readonly HpoTerm[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type HpoResponse = Paged & { readonly hpo?: readonly HpoTerm[] };
 /** Paged IntAct interactions. */
-export interface IntactResponse {
-  readonly interactions?: readonly IntactInteraction[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type IntactResponse = Paged & { readonly interactions?: readonly IntactInteraction[] };
 /** Paged ChEMBL molecules. */
-export interface MoleculesResponse {
-  readonly molecules?: readonly CrossbarMolecule[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type MoleculesResponse = Paged & { readonly molecules?: readonly CrossbarMolecule[] };
 /** Paged proteins. */
-export interface ProteinsResponse {
-  readonly proteins?: readonly Protein[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type ProteinsResponse = Paged & { readonly proteins?: readonly Protein[] };
 /** Paged PubChem bioassays. */
-export interface BioassaysResponse {
-  readonly bioassays?: readonly BioAssayMetaData[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type BioassaysResponse = Paged & { readonly bioassays?: readonly BioAssayMetaData[] };
 /** Paged PubChem compounds. */
-export interface CompoundsResponse {
-  readonly compounds?: readonly PubchemCompound[];
-  readonly pageMeta?: PageMeta;
-}
-
+export type CompoundsResponse = Paged & { readonly compounds?: readonly PubchemCompound[] };
 /** Paged PubChem substances. */
-export interface SubstancesResponse {
-  readonly pageMeta?: PageMeta;
-  readonly substances?: readonly Substance[];
-}
-
+export type SubstancesResponse = Paged & { readonly substances?: readonly Substance[] };
 /** Paged ChEMBL targets. */
-export interface TargetsResponse {
-  readonly pageMeta?: PageMeta;
-  readonly targets?: readonly CrossbarTarget[];
-}
+export type TargetsResponse = Paged & { readonly targets?: readonly CrossbarTarget[] };
 
 /** Parameters shared by every paged operation. */
 export interface PageParams extends QueryParams {
@@ -382,108 +276,37 @@ export interface PageParams extends QueryParams {
   readonly page?: number;
 }
 
+/** Parameters of one operation; accepted names are listed in {@link ENDPOINT_PARAMS}. */
+export interface OpParams extends PageParams {
+  readonly [key: string]: QueryValue | undefined;
+}
+
 /** Parameters for `GET /activities`. */
-export interface ActivitiesParams extends PageParams {
-  readonly assayChemblId?: readonly string[];
-  readonly moleculeChemblId?: readonly string[];
-  readonly pchemblValue?: number;
-  readonly targetChemblId?: readonly string[];
-}
-
+export type ActivitiesParams = OpParams;
 /** Parameters for `GET /assays`. */
-export interface AssaysParams extends PageParams {
-  readonly assayChemblId?: readonly string[];
-  readonly assayOrg?: readonly string[];
-  readonly assayType?: readonly string[];
-  readonly targetChemblId?: readonly string[];
-}
-
+export type AssaysParams = OpParams;
 /** Parameters for `GET /drugs`. */
-export interface DrugsParams extends PageParams {
-  readonly accession?: readonly string[];
-  readonly chemblId?: readonly string[];
-  readonly identifier?: readonly string[];
-  readonly name?: readonly string[];
-  readonly pubchemCid?: readonly string[];
-}
-
+export type DrugsParams = OpParams;
 /** Parameters for `GET /efo`. */
-export interface EfoParams extends PageParams {
-  readonly doid?: readonly string[];
-  readonly label?: readonly string[];
-  readonly mesh?: readonly string[];
-  readonly oboId?: readonly string[];
-  readonly omimId?: readonly string[];
-  readonly synonym?: readonly string[];
-}
-
+export type EfoParams = OpParams;
 /** Parameters for `GET /hpo`. */
-export interface HpoParams extends PageParams {
-  readonly genesymbol?: readonly string[];
-  readonly hpotermname?: readonly string[];
-  readonly synonym?: readonly string[];
-}
-
+export type HpoParams = OpParams;
 /** Parameters for `GET /intact`. */
-export interface IntactParams extends PageParams {
-  readonly accession?: readonly string[];
-  readonly confidence?: number;
-  readonly gene?: readonly string[];
-}
-
+export type IntactParams = OpParams;
 /** Parameters for `GET /molecules`. */
-export interface MoleculesParams extends PageParams {
-  readonly canonicalSmiles?: readonly string[];
-  readonly inchiKey?: readonly string[];
-  readonly moleculeChemblId?: readonly string[];
-}
-
+export type MoleculesParams = OpParams;
 /** Parameters for `GET /proteins`. */
-export interface ProteinsParams extends PageParams {
-  readonly accession?: readonly string[];
-  readonly ec?: readonly string[];
-  readonly fullName?: readonly string[];
-  readonly gene?: readonly string[];
-  readonly go?: readonly string[];
-  readonly interpro?: readonly string[];
-  readonly omim?: readonly string[];
-  readonly orphanet?: readonly string[];
-  readonly pfam?: readonly string[];
-  readonly reactome?: readonly string[];
-  readonly taxId?: readonly number[];
-}
-
+export type ProteinsParams = OpParams;
 /** Parameters for `GET /pubchem/bioassays`. */
-export interface BioassaysParams extends PageParams {
-  readonly accession?: readonly string[];
-  readonly assayPubchemId?: readonly string[];
-  readonly ncbiProteinId?: readonly string[];
-}
-
+export type BioassaysParams = OpParams;
 /** Parameters for `GET /pubchem/bioassays/sids`. */
-export interface BioassaySidsParams extends PageParams {
-  readonly outcome?: string;
-  readonly sids?: readonly string[];
-}
-
+export type BioassaySidsParams = OpParams;
 /** Parameters for `GET /pubchem/compounds`. */
-export interface CompoundsParams extends PageParams {
-  readonly canonicalSmiles?: readonly string[];
-  readonly cid?: readonly string[];
-  readonly inchiKey?: readonly string[];
-}
-
+export type CompoundsParams = OpParams;
 /** Parameters for `GET /pubchem/substances`. */
-export interface SubstancesParams extends PageParams {
-  readonly cid?: readonly string[];
-  readonly sid?: readonly string[];
-}
-
+export type SubstancesParams = OpParams;
 /** Parameters for `GET /targets`. */
-export interface TargetsParams extends PageParams {
-  readonly accession?: readonly string[];
-  readonly targetIds?: readonly string[];
-}
+export type TargetsParams = OpParams;
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -524,27 +347,21 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://www.ebi.ac.uk/Tools/crossbar";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE = "https://www.ebi.ac.uk/Tools/crossbar";
+const RETRYABLE = [429, 502, 503, 504];
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CRLF = /[\r\n\0]/;
+const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
 const TRAVERSAL_MARKERS = ["..", "%2e", "%2f", "%5c"];
 const MAX_NESTING = 12;
 const MAX_PARAM_LENGTH = 4096;
 const MAX_ARRAY_ITEMS = 500;
-const OPERATIONS: ReadonlyMap<string, EndpointSpec> = new Map(
-  SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
-);
 
 /** Reject header names/values that could smuggle extra headers or split the message. */
 export function sanitizeHeader(name: string, value: string): string {
-  if (!HEADER_NAME.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  if (/[\r\n\0]/.test(name) || /[\r\n\0]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+  if (!HEADER_NAME.test(name)) throw new Error("Invalid header name");
+  if (CRLF.test(name) || CRLF.test(value)) throw new Error("Invalid CRLF sequence in header value");
   return value;
 }
 
@@ -557,24 +374,21 @@ export function redactSecrets(message: string): string {
 
 /** Reject prototype-polluting key names and runaway nesting in a parameter bag. */
 export function assertSafeKeys(value: unknown, depth = 0): void {
-  if (depth > MAX_NESTING) {
-    throw new RangeError("Parameter nesting too deep");
-  }
+  if (depth > MAX_NESTING) throw new RangeError("Parameter nesting too deep");
   if (Array.isArray(value)) {
     for (const item of value) assertSafeKeys(item, depth + 1);
     return;
   }
   if (value === null || typeof value !== "object") return;
-  for (const key of Object.keys(value as Record<string, unknown>)) {
-    if (FORBIDDEN_KEYS.has(key)) {
-      throw new Error("Prototype pollution attempt blocked");
-    }
-    assertSafeKeys((value as Record<string, unknown>)[key], depth + 1);
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (FORBIDDEN_KEYS.includes(key)) throw new Error("Prototype pollution attempt blocked");
+    assertSafeKeys(record[key], depth + 1);
   }
 }
 
 function decodeForms(raw: string): string[] {
-  const forms: string[] = [raw];
+  const forms = [raw];
   let current = raw;
   for (let round = 0; round < 4; round += 1) {
     let next: string;
@@ -592,24 +406,18 @@ function decodeForms(raw: string): string[] {
 
 /** Reject traversal, encoded slashes, CRLF and oversized values in a query value. */
 export function assertSafeValue(name: string, raw: string): string {
-  if (raw.length > MAX_PARAM_LENGTH) {
-    throw new RangeError(`${name} exceeds the maximum length`);
-  }
+  if (raw.length > MAX_PARAM_LENGTH) throw new RangeError(`${name} exceeds the maximum length`);
   const forms = decodeForms(raw);
   for (const form of forms) {
     const lower = form.toLowerCase();
     for (const marker of TRAVERSAL_MARKERS) {
-      if (lower.includes(marker)) {
-        throw new Error(`${name} contains a path traversal sequence`);
-      }
+      if (lower.includes(marker)) throw new Error(`${name} contains a path traversal sequence`);
     }
   }
   const decoded = forms[forms.length - 1] ?? raw;
   for (let index = 0; index < decoded.length; index += 1) {
     const code = decoded.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) {
-      throw new Error(`${name} contains a forbidden control character`);
-    }
+    if (code < 0x20 || code === 0x7f) throw new Error(`${name} contains a forbidden control character`);
   }
   return raw;
 }
@@ -621,9 +429,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
+  if (text.length === 0) return undefined;
   try {
     const parsed: unknown = JSON.parse(text);
     assertSafeKeys(parsed);
@@ -638,40 +444,53 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function segment(spec: ParamSpec, value: QueryValue): string[] {
-  if (spec.kind === "string") {
-    if (typeof value !== "string") throw new TypeError(`${spec.name} must be a string`);
-    return [assertSafeValue(spec.name, value)];
+  const { name, kind } = spec;
+  if (kind.endsWith("[]")) {
+    if (!Array.isArray(value)) throw new TypeError(`${name} must be an array`);
+    if (value.length > MAX_ARRAY_ITEMS) throw new RangeError(`${name} has too many items`);
+    return value.map((item) => {
+      if (typeof item !== "string" && typeof item !== "number") {
+        throw new TypeError(`${name} must contain strings or numbers only`);
+      }
+      if (kind === "integer[]" && !Number.isInteger(item)) {
+        throw new TypeError(`${name} must contain integers only`);
+      }
+      return assertSafeValue(name, String(item));
+    });
   }
-  if (spec.kind === "boolean") {
-    if (typeof value !== "boolean") throw new TypeError(`${spec.name} must be a boolean`);
+  if (kind === "string") {
+    if (typeof value !== "string") throw new TypeError(`${name} must be a string`);
+    return [assertSafeValue(name, value)];
+  }
+  if (kind === "boolean") {
+    if (typeof value !== "boolean") throw new TypeError(`${name} must be a boolean`);
     return [String(value)];
   }
-  if (spec.kind === "number" || spec.kind === "integer") {
-    if (typeof value !== "number" || !Number.isFinite(value)) {
-      throw new TypeError(`${spec.name} must be a finite number`);
-    }
-    if (spec.kind === "integer" && !Number.isInteger(value)) {
-      throw new TypeError(`${spec.name} must be an integer`);
-    }
-    return [String(value)];
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${name} must be a finite number`);
   }
-  if (!Array.isArray(value)) {
-    throw new TypeError(`${spec.name} must be an array`);
-  }
-  if (value.length > MAX_ARRAY_ITEMS) {
-    throw new RangeError(`${spec.name} has too many items`);
-  }
-  const items: (string | number)[] = [];
-  for (const item of value) {
-    if (spec.kind === "integer[]" && (typeof item !== "number" || !Number.isInteger(item))) {
-      throw new TypeError(`${spec.name} must contain integers only`);
-    }
-    if (typeof item !== "string" && typeof item !== "number") {
-      throw new TypeError(`${spec.name} must contain strings or numbers only`);
-    }
-    items.push(item);
-  }
-  return items.map((item) => assertSafeValue(spec.name, String(item)));
+  if (kind === "integer" && !Number.isInteger(value)) throw new TypeError(`${name} must be an integer`);
+  return [String(value)];
+}
+
+/** Typed operation method: all operations share the same generic parameter bag. */
+export type OpMethod<Res> = (params?: OpParams, options?: RequestOptions) => Promise<Res>;
+
+/** Shape of the generated operation methods. */
+export interface Operations {
+  readonly getActivities: OpMethod<ActivitiesResponse>;
+  readonly getAssays: OpMethod<AssaysResponse>;
+  readonly getDrugs: OpMethod<DrugsResponse>;
+  readonly getEfo: OpMethod<EfoResponse>;
+  readonly getHpo: OpMethod<HpoResponse>;
+  readonly getIntact: OpMethod<IntactResponse>;
+  readonly getMolecules: OpMethod<MoleculesResponse>;
+  readonly getProteins: OpMethod<ProteinsResponse>;
+  readonly getBioassays: OpMethod<BioassaysResponse>;
+  readonly getBioassaySids: OpMethod<BioassaysResponse>;
+  readonly getCompounds: OpMethod<CompoundsResponse>;
+  readonly getSubstances: OpMethod<SubstancesResponse>;
+  readonly getTargets: OpMethod<TargetsResponse>;
 }
 
 /**
@@ -692,7 +511,7 @@ export class CrossbarClient {
   private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE;
     this.headers = options.headers ?? {};
     this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -707,8 +526,7 @@ export class CrossbarClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -717,12 +535,10 @@ export class CrossbarClient {
     }
     assertSafeKeys(params);
     const specs = operationId === undefined ? [] : ENDPOINT_PARAMS[operationId] ?? [];
-    if (operationId !== undefined) {
-      const known = new Set(specs.map((spec) => spec.name));
-      for (const key of Object.keys(params)) {
-        if (!known.has(key)) {
-          throw new TypeError(`Unknown query parameter "${key}" for ${operationId}`);
-        }
+    const known = specs.map((spec) => spec.name);
+    for (const key of Object.keys(params)) {
+      if (operationId !== undefined && !known.includes(key)) {
+        throw new TypeError(`Unknown query parameter "${key}" for ${operationId}`);
       }
     }
     for (const spec of specs) {
@@ -737,76 +553,9 @@ export class CrossbarClient {
 
   /** Invoke any operation by its OpenAPI `operationId`. */
   call<T = unknown>(operationId: string, params: QueryParams = {}, options: RequestOptions = {}): Promise<T> {
-    const operation = OPERATIONS.get(operationId);
-    if (!operation) {
-      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
-    }
+    const operation = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
+    if (!operation) return Promise.reject(new Error(`Unknown operation: ${operationId}`));
     return this.send<T>(operation, params, options);
-  }
-
-  /** `GET /activities` — ChEMBL bioactivity measurements. */
-  getActivities(params: ActivitiesParams = {}, options: RequestOptions = {}): Promise<ActivitiesResponse> {
-    return this.call<ActivitiesResponse>("getActivitiesUsingGET", params, options);
-  }
-
-  /** `GET /assays` — ChEMBL assay records. */
-  getAssays(params: AssaysParams = {}, options: RequestOptions = {}): Promise<AssaysResponse> {
-    return this.call<AssaysResponse>("getAssaysUsingGET", params, options);
-  }
-
-  /** `GET /drugs` — drugs collected from Drugbank. */
-  getDrugs(params: DrugsParams = {}, options: RequestOptions = {}): Promise<DrugsResponse> {
-    return this.call<DrugsResponse>("getDrugsUsingGET", params, options);
-  }
-
-  /** `GET /efo` — EFO disease terms. */
-  getEfo(params: EfoParams = {}, options: RequestOptions = {}): Promise<EfoResponse> {
-    return this.call<EfoResponse>("getEFOUsingGET", params, options);
-  }
-
-  /** `GET /hpo` — HPO phenotype terms. */
-  getHpo(params: HpoParams = {}, options: RequestOptions = {}): Promise<HpoResponse> {
-    return this.call<HpoResponse>("getHpoUsingGET", params, options);
-  }
-
-  /** `GET /intact` — molecular interactions collected from IntAct. */
-  getIntact(params: IntactParams = {}, options: RequestOptions = {}): Promise<IntactResponse> {
-    return this.call<IntactResponse>("getIntactUsingGET", params, options);
-  }
-
-  /** `GET /molecules` — ChEMBL molecules. */
-  getMolecules(params: MoleculesParams = {}, options: RequestOptions = {}): Promise<MoleculesResponse> {
-    return this.call<MoleculesResponse>("getMoleculesUsingGET", params, options);
-  }
-
-  /** `GET /proteins` — proteins from UniProt. */
-  getProteins(params: ProteinsParams = {}, options: RequestOptions = {}): Promise<ProteinsResponse> {
-    return this.call<ProteinsResponse>("getProteinsUsingGET", params, options);
-  }
-
-  /** `GET /pubchem/bioassays` — PubChem bioassays. */
-  getBioassays(params: BioassaysParams = {}, options: RequestOptions = {}): Promise<BioassaysResponse> {
-    return this.call<BioassaysResponse>("getBioassaysUsingGET", params, options);
-  }
-
-  /** `GET /pubchem/bioassays/sids` — bioassays for substance ids and outcome. */
-  getBioassaySids(params: BioassaySidsParams = {}, options: RequestOptions = {}): Promise<BioassaysResponse> {
-    return this.call<BioassaysResponse>("getBioassaysUsingGET_1", params, options);
-  }
-
-  /** `GET /pubchem/compounds` — PubChem compounds. */
-  getCompounds(params: CompoundsParams = {}, options: RequestOptions = {}): Promise<CompoundsResponse> {
-    return this.call<CompoundsResponse>("getCompoundsUsingGET", params, options);
-  }
-
-  /** `GET /pubchem/substances` — PubChem substances. */
-  getSubstances(params: SubstancesParams = {}, options: RequestOptions = {}): Promise<SubstancesResponse> {
-    return this.call<SubstancesResponse>("getSubstancesUsingGET", params, options);
-  }
-
-  /** `GET /targets` — ChEMBL targets. */
-  getTargets(params: TargetsParams = {}, options: RequestOptions = {}): Promise<TargetsResponse> {
-    return this.call<TargetsResponse>("getTargetsUsingGET", params, options);
   }
 
   /** Refresh the bearer credential exactly once, even under concurrent calls. */
@@ -840,6 +589,7 @@ export class CrossbarClient {
 
   private async send<T>(operation: EndpointSpec, params: QueryParams, options: RequestOptions): Promise<T> {
     const url = this.buildUrl(operation.path, params, operation.operationId);
+    const label = `${operation.method} ${operation.path}`;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -853,51 +603,54 @@ export class CrossbarClient {
           headers: this.buildHeaders(),
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const parsed = parseBody(await response.text(), response.ok);
+        if (response.ok) return parsed as T;
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${operation.method} ${operation.path}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(`HTTP ${response.status} for ${label}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
+        if (error instanceof ApiError) throw error;
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
         const message = error instanceof Error ? redactSecrets(error.message) : "request failed";
-        throw new Error(`Request failed for ${operation.method} ${operation.path}: ${message}`);
+        throw new Error(`Request failed for ${label}: ${message}`);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message));
-    }
-    throw new Error(`Request failed: ${operation.method} ${operation.path}`);
+    throw new Error(`Request failed for ${label}: ${lastError instanceof Error ? lastError.message : "unknown"}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
+    if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 2_000);
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** The client exposes one typed method per operation. */
+export interface CrossbarClient extends Operations {}
+
+/** Method names that do not follow from the operationId. */
+const ALIASES: Readonly<Record<string, string>> = {
+  getEFOUsingGET: "getEfo",
+  getBioassaysUsingGET_1: "getBioassaySids",
+};
+
+const METHODS = CrossbarClient.prototype as unknown as Record<string, OpMethod<unknown>>;
+
+for (const endpoint of SDK_ENDPOINTS) {
+  const name = ALIASES[endpoint.operationId] ?? endpoint.operationId.replace(/UsingGET.*$/, "");
+  METHODS[name] = function (this: CrossbarClient, params: OpParams = {}, options: RequestOptions = {}) {
+    return this.call(endpoint.operationId, params, options);
+  };
 }
 
 /** Convenience factory mirroring `new CrossbarClient(options)`. */
