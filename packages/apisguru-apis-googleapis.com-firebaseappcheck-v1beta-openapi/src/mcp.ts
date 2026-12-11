@@ -154,8 +154,12 @@ function queryOf(input: Record<string, unknown>): Record<string, QueryValue> {
   return query;
 }
 
+/**
+ * Renders a handler result as MCP text content. An empty (204 No Content)
+ * response yields an empty text block rather than the string "undefined".
+ */
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = data === undefined ? "" : typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 

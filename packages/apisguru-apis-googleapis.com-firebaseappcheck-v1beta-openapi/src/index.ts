@@ -1,13 +1,17 @@
 export {
+  AbortError,
   ApiError,
   MAX_BODY_BYTES,
   MAX_BODY_DEPTH,
+  MAX_RETRY_DELAY_MS,
   MAX_VALUE_LENGTH,
   OrchidClient,
   SDK_ENDPOINTS,
   assertSafeJson,
   assertSafeKey,
   createClient,
+  isAbortError,
+  parseRetryAfter,
   redactSecrets,
   serializeBody,
 } from "./client";

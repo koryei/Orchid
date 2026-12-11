@@ -366,6 +366,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when the caller aborts a request (never retried). */
+export class AbortError extends Error {
+  constructor(message = "Request aborted by caller") {
+    super(message);
+    this.name = "AbortError";
+  }
+}
+
 /** Options bag forwarded to the HTTP layer by {@link OrchidClient.call}. */
 export interface CallOptions extends RequestOptions {
   readonly pathParams?: Readonly<Record<string, string>>;
@@ -381,6 +389,8 @@ export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_BODY_DEPTH = 32;
 /** Hard cap on the length of any single query or path value. */
 export const MAX_VALUE_LENGTH = 8_192;
+/** Hard cap on any server-requested retry delay, in milliseconds. */
+export const MAX_RETRY_DELAY_MS = 2_000;
 /** Keys that would mutate object prototypes when assigned. */
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -546,6 +556,34 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /**
+ * Parses a `Retry-After` header (delta-seconds or HTTP-date) into
+ * milliseconds, capped by {@link MAX_RETRY_DELAY_MS}. Returns `null` when the
+ * header is absent or unparseable so the caller falls back to backoff.
+ */
+export function parseRetryAfter(header: string | null): number | null {
+  if (header === null) return null;
+  const text = header.trim();
+  if (text.length === 0) return null;
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    return Math.min(Math.round(Number(text) * 1000), MAX_RETRY_DELAY_MS);
+  }
+  const date = Date.parse(text);
+  if (Number.isNaN(date)) return null;
+  const delta = date - Date.now();
+  if (delta <= 0) return 0;
+  return Math.min(delta, MAX_RETRY_DELAY_MS);
+}
+
+/** True when an error was caused by aborting the request. */
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof AbortError) return true;
+  if (error instanceof Error) {
+    return error.name === "AbortError" || /abort/i.test(error.message);
+  }
+  return false;
+}
+
+/**
  * Typed client for the Firebase App Check API.
  *
  * @example
@@ -624,6 +662,9 @@ export class OrchidClient {
     const path = fillPath(pathTemplate, options.pathParams);
     const query = mergeQuery(this.apiKey ? { key: this.apiKey } : undefined, options.query);
     const url = this.buildUrl(path, query);
+    if (options.signal?.aborted) {
+      throw new AbortError();
+    }
     const token = await this.getAccessToken();
     const payload = options.body === undefined ? undefined : serializeBody(options.body);
     let lastError: unknown = null;
@@ -671,6 +712,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw new AbortError();
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
@@ -687,6 +731,14 @@ export class OrchidClient {
       throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(redactSecrets(`Request failed: ${method} ${pathTemplate}`));
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return retryAfter;
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 
   /** `POST /v1beta/{app}:exchangeAppAttestAssertion` */
@@ -1068,14 +1120,6 @@ export class OrchidClient {
       pathParams: { project },
       body,
     });
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
