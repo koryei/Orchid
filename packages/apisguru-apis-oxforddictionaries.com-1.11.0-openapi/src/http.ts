@@ -2,12 +2,14 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryAfterMs: number | null;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfterMs: number | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -54,16 +56,13 @@ export function parseBody(text: string, ok: boolean): unknown {
 
 /** Parse `Retry-After` (delta seconds or HTTP date) into milliseconds. */
 export function parseRetryAfter(raw: string | null, now: number = Date.now()): number | null {
-  if (raw === null || raw.trim().length === 0) {
+  if (raw === null || raw.trim() === "") {
     return null;
   }
   const seconds = Number(raw);
   if (Number.isFinite(seconds)) {
-    return seconds >= 0 ? seconds * 1000 : null;
+    return seconds < 0 ? null : seconds * 1000;
   }
   const date = Date.parse(raw);
-  if (Number.isNaN(date)) {
-    return null;
-  }
-  return Math.max(0, date - now);
+  return Number.isNaN(date) ? null : Math.max(0, date - now);
 }

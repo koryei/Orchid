@@ -29,10 +29,14 @@ export const MAX_QUERY_VALUE_LENGTH = 2048;
 /** How many times a path parameter is decoded while looking for escapes. */
 const DECODE_ROUNDS = 4;
 
-function decodeVariants(raw: string, rounds: number): readonly string[] {
+/**
+ * Every decoding variant of a parameter: the raw text plus each successful
+ * `decodeURIComponent` round, so `%2e%2e`, `%252e` and friends cannot hide a hop.
+ */
+function decodeVariants(raw: string): readonly string[] {
   const variants: string[] = [raw];
   let current = raw;
-  for (let index = 0; index < rounds; index += 1) {
+  for (let index = 0; index < DECODE_ROUNDS; index += 1) {
     let next: string;
     try {
       next = decodeURIComponent(current);
@@ -60,7 +64,7 @@ export function encodePathValue(value: string | number): string {
   if (raw.length > MAX_PATH_PARAM_LENGTH) {
     throw new Error("Path parameter too long");
   }
-  for (const variant of decodeVariants(raw, DECODE_ROUNDS)) {
+  for (const variant of decodeVariants(raw)) {
     if (PATH_BREAKOUT.test(variant) || CONTROL_CHARS.test(variant)) {
       throw new Error(`Unsafe path parameter: ${raw}`);
     }
@@ -118,22 +122,15 @@ export function assertSafeBaseUrl(base: URL): void {
   }
 }
 
-/** Replace every known secret in a message with a constant marker. */
-export function redact(text: string, secrets: readonly (string | undefined)[]): string {
+/** Redact secrets, strip control characters and cap the length of a log line. */
+export function scrubMessage(text: string, secrets: readonly (string | undefined)[]): string {
   let out = text;
   for (const secret of secrets) {
     if (typeof secret === "string" && secret.length >= 4) {
       out = out.split(secret).join("[redacted]");
     }
   }
-  return out;
-}
-
-/** Redact secrets, strip control characters and cap the length of a log line. */
-export function scrubMessage(text: string, secrets: readonly (string | undefined)[]): string {
-  return redact(text, secrets)
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .slice(0, 400);
+  return out.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 400);
 }
 
 /** Maximum nesting depth accepted from an MCP caller. */

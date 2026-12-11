@@ -7,11 +7,5 @@
  * request origin is pinned to the configured base URL and bearer tokens are
  * validated before they are sent.
  */
-export {
-  ApiError,
-  OxfordDictionariesClient,
-  SDK_ENDPOINTS,
-  createClient,
-  parseRetryAfter,
-} from "./impl";
+export { ApiError, OxfordDictionariesClient, SDK_ENDPOINTS, createClient, parseRetryAfter } from "./impl";
 export * from "./types";
