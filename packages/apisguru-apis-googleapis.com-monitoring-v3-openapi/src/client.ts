@@ -471,6 +471,9 @@ export interface ListTimeSeriesParams {
 
 const DEFAULT_BASE_URL = "https://monitoring.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_JSON_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_DEPTH = 32;
+const MAX_DECODE_ROUNDS = 3;
 
 function enc(value: string): string {
   if (value.length === 0) {
@@ -479,11 +482,83 @@ function enc(value: string): string {
   return encodeURIComponent(value);
 }
 
+function decodePath(path: string): string {
+  let current = path;
+  for (let round = 0; round < MAX_DECODE_ROUNDS; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function assertSafePath(path: string): void {
+  if (path.includes("?") || path.includes("#")) {
+    throw new Error("Path must not contain a query string or fragment");
+  }
+  const decoded = decodePath(path);
+  if (decoded.includes("\u0000")) {
+    throw new Error("Null byte in path is not allowed");
+  }
+  if (decoded.includes("\\")) {
+    throw new Error("Backslash in path is not allowed");
+  }
+  const segments = decoded.split("/");
+  if (segments.some((segment) => segment === ".." || segment === ".")) {
+    throw new Error("Path traversal segments are not allowed");
+  }
+}
+
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
+}
+
+function sanitizeJsonValue(value: unknown, depth = 0): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error(`Payload nesting exceeds ${MAX_JSON_DEPTH} levels`);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJsonValue(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const clean: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (FORBIDDEN_JSON_KEYS.has(key)) {
+        continue;
+      }
+      clean[key] = sanitizeJsonValue(entry, depth + 1);
+    }
+    return clean;
+  }
+  return value;
+}
+
+function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let redacted = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      redacted = redacted.split(secret).join("[REDACTED]");
+    }
+  }
+  return redacted;
+}
+
+function redactError(error: unknown, secrets: readonly (string | undefined)[]): Error {
+  const message = error instanceof Error ? error.message : "Request failed";
+  return new Error(redactSecrets(message, secrets));
 }
 
 function isAborted(signal: AbortSignal | undefined): boolean {
@@ -603,16 +678,14 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseOrigin = new URL(base).origin;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const segments = relative.split("/");
-    if (segments.some((segment) => segment === ".." || segment === ".")) {
-      throw new Error("Path traversal segments are not allowed");
-    }
+    assertSafePath(relative);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -1090,6 +1163,7 @@ export class OrchidClient {
       query.key = this.apiKey;
     }
     const url = this.buildUrl(path, query);
+    const payload = init.body === undefined ? undefined : JSON.stringify(sanitizeJsonValue(init.body));
     const { options } = init;
     let lastError: unknown = null;
 
@@ -1118,10 +1192,8 @@ export class OrchidClient {
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
-        let payload: string | undefined;
-        if (init.body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(init.body);
         }
 
         const response = await this.fetchFn(url, {
@@ -1136,6 +1208,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        const message = redactSecrets(`HTTP ${response.status} for ${method} ${path}`, [token, this.apiKey]);
         if (response.status === 401 && this.accessTokenProvider !== undefined && attempt < this.maxRetries) {
           this.invalidateAccessToken();
           continue;
@@ -1144,7 +1217,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(message, response.status, sanitizeJsonValue(parsed));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1155,12 +1228,12 @@ export class OrchidClient {
         if (isAborted(options.signal)) {
           throw error instanceof Error ? error : new Error("Request aborted by caller");
         }
-        lastError = error;
+        lastError = redactError(error, [token, this.apiKey]);
         if (attempt < this.maxRetries) {
           await sleep(this.backoffDelay(attempt));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

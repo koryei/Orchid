@@ -36,16 +36,75 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-monitoring-v3-openapi";
 const SERVER_VERSION = "v3";
 
-/** JSON-safe object schema for free-form Google API payloads. */
-const jsonObject = z.record(z.string(), z.unknown());
+/** Prototype-polluting keys are rejected at the MCP boundary. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
+const MAX_PAYLOAD_DEPTH = 24;
+const MAX_PAYLOAD_NODES = 20_000;
+const MAX_PAYLOAD_STRING = 1_000_000;
+const MAX_ERROR_TEXT = 2_000;
+
+/** Iterative (stack-safe) size/depth guard for free-form JSON payloads. */
+function isBoundedJson(value: unknown): boolean {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_PAYLOAD_NODES) {
+      return false;
+    }
+    const node = current.node;
+    if (current.depth > MAX_PAYLOAD_DEPTH) {
+      return false;
+    }
+    if (typeof node === "string") {
+      if (node.length > MAX_PAYLOAD_STRING) {
+        return false;
+      }
+    } else if (Array.isArray(node)) {
+      if (node.length > MAX_PAYLOAD_NODES) {
+        return false;
+      }
+      for (const entry of node) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      for (const [key, entry] of Object.entries(node)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          return false;
+        }
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
+/** JSON-safe object schema for free-form Google API payloads, bounded against DoS input. */
+const jsonObject = z
+  .record(z.string().max(512).regex(/^(?!__proto__$)(?!constructor$)(?!prototype$).*$/s), z.unknown())
+  .refine(isBoundedJson, "Payload is too large or too deeply nested")
+  .describe("Free-form JSON payload");
+
+/** Bounded, injection-resistant resource name. */
 const resourceName = (label: string): z.ZodString =>
-  z.string().min(1).describe(`${label}, e.g. projects/my-project`);
+  z
+    .string()
+    .min(1)
+    .max(1_024)
+    .describe(`${label}, e.g. projects/my-project`);
 
-const pageSize = z.number().int().optional().describe("Maximum number of results in a single page.");
-const pageToken = z.string().optional().describe("nextPageToken from a previous call.");
-const filter = z.string().optional().describe("Filter expression (sorting-and-filtering syntax).");
-const orderBy = z.string().optional().describe("Comma-separated list of fields to sort by.");
+const boundedText = (max: number, description: string): z.ZodString =>
+  z.string().max(max).describe(description);
+
+const pageSize = z.number().int().min(0).max(100_000).optional().describe("Maximum number of results in a single page.");
+const pageToken = boundedText(4_096, "nextPageToken from a previous call.").optional();
+const filter = boundedText(8_192, "Filter expression (sorting-and-filtering syntax).").optional();
+const orderBy = boundedText(8_192, "Comma-separated list of fields to sort by.").optional();
 const view = z
   .enum(["VIEW_UNSPECIFIED", "FULL", "EXPLICIT"])
   .optional()
@@ -75,7 +134,7 @@ const sloGet = z.object({ name: resourceName("ServiceLevelObjective resource nam
 const sloPatch = z
   .object({
     name: resourceName("ServiceLevelObjective resource name"),
-    updateMask: z.string().optional().describe("Field paths defining which fields to update."),
+    updateMask: boundedText(4_096, "Field paths defining which fields to update.").optional(),
     body: jsonObject.describe("ServiceLevelObjective payload."),
   })
   .strict();
@@ -98,9 +157,9 @@ const collectdCreate = bodySchema("Project", "CreateCollectdTimeSeriesRequest pa
 const groupsList = z
   .object({
     name: resourceName("Project resource name"),
-    ancestorsOfGroup: z.string().optional().describe("Return ancestors of the given group."),
-    childrenOfGroup: z.string().optional().describe("Return children of the given group."),
-    descendantsOfGroup: z.string().optional().describe("Return descendants of the given group."),
+    ancestorsOfGroup: boundedText(4_096, "Return ancestors of the given group.").optional(),
+    childrenOfGroup: boundedText(4_096, "Return children of the given group.").optional(),
+    descendantsOfGroup: boundedText(4_096, "Return descendants of the given group.").optional(),
     pageSize,
     pageToken,
   })
@@ -118,8 +177,8 @@ const groupMembersList = z
   .object({
     name: resourceName("Group resource name"),
     filter,
-    intervalEndTime: z.string().optional().describe("End of the time interval (RFC 3339)."),
-    intervalStartTime: z.string().optional().describe("Start of the time interval (RFC 3339)."),
+    intervalEndTime: boundedText(64, "End of the time interval (RFC 3339).").optional(),
+    intervalStartTime: boundedText(64, "Start of the time interval (RFC 3339).").optional(),
     pageSize,
     pageToken,
   })
@@ -140,17 +199,25 @@ const channelCreate = bodySchema("Project", "NotificationChannel payload.");
 const timeSeriesList = z
   .object({
     name: resourceName("Project, organization or folder resource name"),
-    filter: z.string().optional().describe("Monitoring filter selecting the time series."),
-    intervalEndTime: z.string().optional().describe("End of the time interval (RFC 3339)."),
-    intervalStartTime: z.string().optional().describe("Start of the time interval (RFC 3339)."),
-    aggregationAlignmentPeriod: z.string().optional().describe("Aggregation alignment period."),
-    aggregationCrossSeriesReducer: z.string().optional().describe("Aggregation cross-series reducer."),
-    aggregationGroupByFields: z.array(z.string()).optional().describe("Aggregation group-by fields."),
-    aggregationPerSeriesAligner: z.string().optional().describe("Aggregation per-series aligner."),
-    secondaryAggregationAlignmentPeriod: z.string().optional().describe("Secondary alignment period."),
-    secondaryAggregationCrossSeriesReducer: z.string().optional().describe("Secondary reducer."),
-    secondaryAggregationGroupByFields: z.array(z.string()).optional().describe("Secondary group-by fields."),
-    secondaryAggregationPerSeriesAligner: z.string().optional().describe("Secondary aligner."),
+    filter: boundedText(8_192, "Monitoring filter selecting the time series.").optional(),
+    intervalEndTime: boundedText(64, "End of the time interval (RFC 3339).").optional(),
+    intervalStartTime: boundedText(64, "Start of the time interval (RFC 3339).").optional(),
+    aggregationAlignmentPeriod: boundedText(64, "Aggregation alignment period.").optional(),
+    aggregationCrossSeriesReducer: boundedText(128, "Aggregation cross-series reducer.").optional(),
+    aggregationGroupByFields: z
+      .array(boundedText(512, "Group-by field."))
+      .max(64)
+      .optional()
+      .describe("Aggregation group-by fields."),
+    aggregationPerSeriesAligner: boundedText(128, "Aggregation per-series aligner.").optional(),
+    secondaryAggregationAlignmentPeriod: boundedText(64, "Secondary alignment period.").optional(),
+    secondaryAggregationCrossSeriesReducer: boundedText(128, "Secondary reducer.").optional(),
+    secondaryAggregationGroupByFields: z
+      .array(boundedText(512, "Secondary group-by field."))
+      .max(64)
+      .optional()
+      .describe("Secondary group-by fields."),
+    secondaryAggregationPerSeriesAligner: boundedText(128, "Secondary aligner.").optional(),
     orderBy,
     pageSize,
     pageToken,
@@ -165,7 +232,7 @@ const timeSeriesQuery = bodySchema("Project", "QueryTimeSeriesRequest payload.")
 const getVerificationCode = z
   .object({
     name: resourceName("NotificationChannel resource name"),
-    expireTime: z.string().optional().describe("Desired expiration time (RFC 3339)."),
+    expireTime: boundedText(64, "Desired expiration time (RFC 3339).").optional(),
   })
   .strict();
 
@@ -174,7 +241,7 @@ const nameOnly = z.object({ name: resourceName("NotificationChannel resource nam
 const verifyChannel = z
   .object({
     name: resourceName("NotificationChannel resource name"),
-    code: z.string().min(1).describe("Verification code delivered to the channel."),
+    code: z.string().min(1).max(256).describe("Verification code delivered to the channel."),
   })
   .strict();
 
@@ -185,7 +252,7 @@ const slosList = z
 const slosCreate = z
   .object({
     parent: resourceName("Parent Service resource name"),
-    serviceLevelObjectiveId: z.string().optional().describe("Optional SLO id to use."),
+    serviceLevelObjectiveId: boundedText(256, "Optional SLO id to use.").optional(),
     body: jsonObject.describe("ServiceLevelObjective payload."),
   })
   .strict();
@@ -197,7 +264,7 @@ const servicesList = z
 const servicesCreate = z
   .object({
     parent: resourceName("Parent Metrics Scope resource name"),
-    serviceId: z.string().optional().describe("Optional Service id to use."),
+    serviceId: boundedText(256, "Optional Service id to use.").optional(),
     body: jsonObject.describe("Service payload."),
   })
   .strict();
@@ -221,6 +288,13 @@ const uptimeConfigsCreate = z
   })
   .strict();
 
+function scrub(text: string): string {
+  const withoutControls = text.replace(/[\u0000-\u001f\u007f]/g, " ");
+  const withoutBearer = withoutControls.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/g, "Bearer [REDACTED]");
+  const withoutLongRuns = withoutBearer.replace(/([A-Za-z0-9._~+/-]{32,})/g, "[REDACTED]");
+  return withoutLongRuns.slice(0, MAX_ERROR_TEXT);
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
   return { content: [{ type: "text", text }] };
@@ -229,8 +303,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = scrub(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -240,14 +315,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const checked = schema.safeParse(input);
+  if (!checked.success) {
+    return errorResult(new Error(checked.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(checked.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -691,7 +764,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${scrub(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
