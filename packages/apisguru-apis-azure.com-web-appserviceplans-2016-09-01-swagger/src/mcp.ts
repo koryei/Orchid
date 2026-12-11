@@ -20,6 +20,7 @@ import {
   type VnetRoute,
   type WebAppCollection,
 } from "./client";
+import { assertSafeJson, redactSecrets, redactText } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -56,6 +57,11 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-web-appserviceplans-2016-09-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum length accepted for any identifier-like MCP string field. */
+const MAX_IDENTIFIER_LENGTH = 256;
+/** Maximum length accepted for any free-form MCP string field. */
+const MAX_TEXT_LENGTH = 4_096;
+
 const FARMS = "/subscriptions/{subscriptionId}/providers/Microsoft.Web/serverfarms";
 const RG_FARMS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/serverfarms";
 const FARM = `${RG_FARMS}/{name}`;
@@ -63,27 +69,64 @@ const HYBRID = `${FARM}/hybridConnectionNamespaces/{namespaceName}/relays/{relay
 const VNET = `${FARM}/virtualNetworkConnections/{vnetName}`;
 const ROUTE = `${VNET}/routes/{routeName}`;
 
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+function hasControlCharacters(value: string): boolean {
+  return CONTROL_CHARACTERS.test(value);
+}
+
+/**
+ * Bounded identifier schema.
+ *
+ * Rejects control characters (CRLF/header injection), path separators and
+ * traversal segments, and caps length so oversized payloads are refused
+ * before any downstream work happens (ReDoS/DoS hardening).
+ */
+function identifierSchema(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_IDENTIFIER_LENGTH)
+    .refine((value) => !hasControlCharacters(value), {
+      message: `${label} must not contain control characters`,
+    })
+    .refine((value) => !value.includes("/") && !value.includes("\\"), {
+      message: `${label} must not contain path separators`,
+    })
+    .refine((value) => !value.includes(".."), {
+      message: `${label} must not contain path traversal segments`,
+    });
+}
+
+/** Bounded free-form text schema. */
+function textSchema(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(MAX_TEXT_LENGTH)
+    .refine((value) => !hasControlCharacters(value), {
+      message: `${label} must not contain control characters`,
+    });
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$/, { message: "apiVersion must look like 2016-09-01" })
   .optional()
   .describe("Client API version query parameter, e.g. 2016-09-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Your Azure subscription ID. This is a GUID-formatted string");
+const subscriptionIdSchema = identifierSchema("subscriptionId").describe(
+  "Your Azure subscription ID. This is a GUID-formatted string"
+);
 
 const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
+  .intersection(identifierSchema("resourceGroupName"), z.string().max(90))
   .describe("Name of the resource group to which the resource belongs");
 
-const farmNameSchema = z.string().min(1).describe("Name of the App Service plan");
+const farmNameSchema = identifierSchema("name").describe("Name of the App Service plan");
 
-const filterSchema = z
-  .string()
+const filterSchema = textSchema("filter")
   .optional()
   .describe("OData filter expression, e.g. $filter=(name.value eq 'Metric1')");
 
@@ -95,23 +138,29 @@ const farmSchema = groupSchema.extend({ name: farmNameSchema }).strict();
 
 const hybridSchema = farmSchema
   .extend({
-    namespaceName: z.string().min(1).describe("Name of the Service Bus namespace"),
-    relayName: z.string().min(1).describe("Name of the Service Bus relay"),
+    namespaceName: identifierSchema("namespaceName").describe("Name of the Service Bus namespace"),
+    relayName: identifierSchema("relayName").describe("Name of the Service Bus relay"),
   })
   .strict();
 
-const vnetSchema = farmSchema.extend({ vnetName: z.string().min(1).describe("Name of the Virtual Network") }).strict();
+const vnetSchema = farmSchema
+  .extend({ vnetName: identifierSchema("vnetName").describe("Name of the Virtual Network") })
+  .strict();
 
 const gatewaySchema = vnetSchema
-  .extend({ gatewayName: z.string().min(1).describe("Name of the gateway. Only 'primary' is supported") })
+  .extend({
+    gatewayName: identifierSchema("gatewayName").describe("Name of the gateway. Only 'primary' is supported"),
+  })
   .strict();
 
 const routeSchema = vnetSchema
-  .extend({ routeName: z.string().min(1).describe("Name of the Virtual Network route") })
+  .extend({ routeName: identifierSchema("routeName").describe("Name of the Virtual Network route") })
   .strict();
 
 const workerSchema = farmSchema
-  .extend({ workerName: z.string().min(1).describe("Name of worker machine, typically starting with RD") })
+  .extend({
+    workerName: identifierSchema("workerName").describe("Name of worker machine, typically starting with RD"),
+  })
   .strict();
 
 const listSchema = scopeSchema
@@ -131,51 +180,62 @@ const restartSchema = farmSchema
 
 const webAppsSchema = farmSchema
   .extend({
-    skipToken: z.string().optional().describe("Skip to a web app in the list of web apps"),
+    skipToken: textSchema("skipToken").optional().describe("Skip to a web app in the list of web apps"),
     filter: filterSchema,
-    top: z.string().optional().describe("List page size. If specified, results are paged"),
+    top: z
+      .string()
+      .max(16)
+      .regex(/^[0-9]+$/, { message: "top must be a positive integer" })
+      .optional()
+      .describe("List page size. If specified, results are paged"),
   })
   .strict();
 
 const usagesSchema = farmSchema.extend({ filter: filterSchema }).strict();
 
 const hostingEnvironmentProfileSchema = z
-  .object({ id: z.string().optional(), name: z.string().optional(), type: z.string().optional() })
+  .object({
+    id: textSchema("id").optional(),
+    name: textSchema("name").optional(),
+    type: textSchema("type").optional(),
+  })
   .strict();
 
 const planPropertiesSchema = z
   .object({
-    adminSiteName: z.string().optional(),
+    adminSiteName: textSchema("adminSiteName").optional(),
     hostingEnvironmentProfile: hostingEnvironmentProfileSchema.optional(),
     isSpot: z.boolean().optional(),
-    name: z.string().optional(),
+    name: textSchema("name").optional(),
     perSiteScaling: z.boolean().optional(),
     reserved: z.boolean().optional(),
-    spotExpirationTime: z.string().optional(),
+    spotExpirationTime: textSchema("spotExpirationTime").optional(),
     targetWorkerCount: z.number().int().optional(),
     targetWorkerSizeId: z.number().int().optional(),
-    workerTierName: z.string().optional(),
+    workerTierName: textSchema("workerTierName").optional(),
   })
   .strict();
 
 const skuSchema = z
   .object({
     capacity: z.number().int().optional(),
-    family: z.string().optional(),
-    name: z.string().optional(),
-    size: z.string().optional(),
-    tier: z.string().optional(),
+    family: textSchema("family").optional(),
+    name: textSchema("skuName").optional(),
+    size: textSchema("size").optional(),
+    tier: textSchema("tier").optional(),
   })
   .strict();
 
+const tagsSchema = z.record(textSchema("tag value")).optional();
+
 const planBaseSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    location: z.string(),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    id: textSchema("id").optional(),
+    kind: textSchema("kind").optional(),
+    location: textSchema("location"),
+    name: textSchema("name").optional(),
+    tags: tagsSchema,
+    type: textSchema("type").optional(),
     properties: planPropertiesSchema.optional(),
     sku: skuSchema.optional(),
   })
@@ -183,12 +243,12 @@ const planBaseSchema = z
 
 const planPatchSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    id: textSchema("id").optional(),
+    kind: textSchema("kind").optional(),
+    location: textSchema("location").optional(),
+    name: textSchema("name").optional(),
+    tags: tagsSchema,
+    type: textSchema("type").optional(),
     properties: planPropertiesSchema.optional(),
     sku: skuSchema.optional(),
   })
@@ -196,31 +256,31 @@ const planPatchSchema = z
 
 const vnetRoutePropertiesSchema = z
   .object({
-    endAddress: z.string().optional(),
-    name: z.string().optional(),
+    endAddress: textSchema("endAddress").optional(),
+    name: textSchema("name").optional(),
     routeType: z.enum(["DEFAULT", "INHERITED", "STATIC"]).optional(),
-    startAddress: z.string().optional(),
+    startAddress: textSchema("startAddress").optional(),
   })
   .strict();
 
 const vnetRouteSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: textSchema("id").optional(),
+    kind: textSchema("kind").optional(),
+    name: textSchema("name").optional(),
+    type: textSchema("type").optional(),
     properties: vnetRoutePropertiesSchema.optional(),
   })
   .strict();
 
 const vnetGatewaySchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: textSchema("id").optional(),
+    kind: textSchema("kind").optional(),
+    name: textSchema("name").optional(),
+    type: textSchema("type").optional(),
     properties: z
-      .object({ vnetName: z.string().optional(), vpnPackageUri: z.string() })
+      .object({ vnetName: textSchema("vnetName").optional(), vpnPackageUri: textSchema("vpnPackageUri") })
       .strict(),
   })
   .strict();
@@ -242,7 +302,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactText(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -257,6 +318,7 @@ async function run<Schema extends z.ZodTypeAny>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeJson(input, "tool input");
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -286,6 +348,11 @@ function makeTool<Schema extends z.ZodTypeAny>(
     inputSchema,
     handler: (input: unknown) => run(inputSchema, input, execute),
   };
+}
+
+/** Redacted serialisation of a tool payload for logs and error messages. */
+export function safeToolLog(name: string, input: unknown): string {
+  return `${name} ${JSON.stringify(redactSecrets(input))}`;
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */

@@ -45,10 +45,29 @@ export {
 } from "./client";
 
 export {
+  MAX_HEADER_VALUE_LENGTH,
+  MAX_JSON_DEPTH,
+  MAX_JSON_LENGTH,
+  MAX_JSON_NODES,
+  MAX_PATH_SEGMENT_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  assertSafeJson,
+  decodeRepeatedly,
+  headerName,
+  headerValue,
+  normalizeBaseUrl,
+  pathSegment,
+  queryValue,
+  redactSecrets,
+  redactText,
+} from "./guard";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  safeToolLog,
   type McpServer,
   type McpTextContent,
   type McpTool,
