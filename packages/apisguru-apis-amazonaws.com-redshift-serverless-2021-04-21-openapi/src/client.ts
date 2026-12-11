@@ -19,10 +19,12 @@ import {
   resolveSameOrigin,
   sleep,
 } from "./transport";
+import { assertSafeHeader, errorDetail, sanitizeObject } from "./sanitize";
 import type { ApiResult, JsonObject, QueryParams } from "./types";
 
 export type * from "./types";
 export { appendQuery, resolveSameOrigin } from "./transport";
+export { InvalidInputError } from "./sanitize";
 
 /** Shape of one entry of {@link SDK_ENDPOINTS}. */
 export interface EndpointSpec {
@@ -138,12 +140,25 @@ export type Operations = {
   [K in OperationId as Uncapitalize<K>]: OperationMethod;
 };
 
+/** Merges `extra` into `base`, refusing CRLF and malformed header names. */
+function mergeHeaders(
+  base: Record<string, string>,
+  extra?: Record<string, string>
+): Record<string, string> {
+  const merged: Record<string, string> = { ...base };
+  for (const [name, value] of Object.entries(extra ?? {})) {
+    assertSafeHeader(name, value);
+    merged[name] = value;
+  }
+  return merged;
+}
+
 /**
  * Client for Amazon Redshift Serverless.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper installed from
- * {@link OPERATION_IDS}.
+ * Transport concerns (timeouts, abort signals, retry with backoff, input
+ * hardening) live in one place so each endpoint method stays a thin, typed
+ * wrapper installed from {@link OPERATION_IDS}.
  */
 export class RedshiftServerlessClient {
   private readonly baseUrl: string;
@@ -159,11 +174,10 @@ export class RedshiftServerlessClient {
       /\/+$/,
       ""
     );
-    this.defaultHeaders = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      ...config.headers,
-    };
+    this.defaultHeaders = mergeHeaders(
+      { "Content-Type": "application/json", Accept: "application/json" },
+      config.headers
+    );
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -181,8 +195,15 @@ export class RedshiftServerlessClient {
     body: JsonObject,
     options?: RequestOptions
   ): Promise<ApiResult> {
-    const url = this.buildUrl(endpointPath(operationId), queryOf(body));
-    const payload = JSON.stringify(body);
+    const safeBody = sanitizeObject(body);
+    const url = this.buildUrl(endpointPath(operationId), queryOf(safeBody));
+    const payload = JSON.stringify(safeBody);
+    const headerEntries = Object.entries(
+      mergeHeaders(
+        { ...this.defaultHeaders, "X-Amz-Target": `${SERVICE_TARGET}.${operationId}` },
+        options?.headers
+      )
+    );
     const external = options?.signal ?? this.signal;
 
     for (let attempt = 0; ; attempt += 1) {
@@ -191,14 +212,9 @@ export class RedshiftServerlessClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("X-Amz-Target", `${SERVICE_TARGET}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
         const response = await this.fetchImpl(url, {
           method: "POST",
-          headers,
+          headers: new Headers(headerEntries),
           body: payload,
           signal: controller.signal,
         });
@@ -210,8 +226,9 @@ export class RedshiftServerlessClient {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
+        const detail = errorDetail(parsed);
         throw new RedshiftServerlessApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${operationId}${detail === "" ? "" : `: ${detail}`}`,
           response.status,
           parsed
         );

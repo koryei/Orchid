@@ -16,6 +16,7 @@ import {
   type OperationId,
   type Operations,
 } from "./client";
+import { InvalidInputError, sanitizeObject } from "./sanitize";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -32,60 +33,65 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: RedshiftServerlessClient) => Promise<unknown>;
 }
 
+/** Longest accepted free-form string field value. */
+const MAX_FIELD_LENGTH = 4096;
+
 const tagSchema = z
   .object({ key: z.string().min(1).max(128), value: z.string().max(256) })
   .describe("A key/value tag pair.");
 
 const FIELDS: Record<string, z.ZodTypeAny> = {
   activateCaseSensitiveIdentifier: z.boolean(),
-  adminUserPassword: z.string().min(8),
-  adminUsername: z.string().min(1),
+  adminUserPassword: z.string().min(8).max(MAX_FIELD_LENGTH),
+  adminUsername: z.string().min(1).max(MAX_FIELD_LENGTH),
   amount: z.number().positive(),
   baseCapacity: z.number().int().min(8),
   breachAction: z.enum(["log", "emit-metric", "deactivate"]),
-  configParameters: z.array(
-    z.object({ parameterKey: z.string().optional(), parameterValue: z.string().optional() })
-  ),
-  dbName: z.string(),
-  defaultIamRoleArn: z.string(),
+  configParameters: z
+    .array(
+      z.object({ parameterKey: z.string().max(256).optional(), parameterValue: z.string().max(256).optional() })
+    )
+    .max(64),
+  dbName: z.string().max(MAX_FIELD_LENGTH),
+  defaultIamRoleArn: z.string().max(MAX_FIELD_LENGTH),
   durationSeconds: z.number().int().min(900).max(3600),
-  endTime: z.string(),
+  endTime: z.string().max(MAX_FIELD_LENGTH),
   enhancedVpcRouting: z.boolean(),
-  finalSnapshotName: z.string(),
+  finalSnapshotName: z.string().max(MAX_FIELD_LENGTH),
   finalSnapshotRetentionPeriod: z.number().int().min(-1),
-  iamRoles: z.array(z.string()),
-  kmsKeyId: z.string(),
-  logExports: z.array(z.enum(["useractivitylog", "userlog", "connectionlog"])),
+  iamRoles: z.array(z.string().max(MAX_FIELD_LENGTH)).max(64),
+  kmsKeyId: z.string().max(MAX_FIELD_LENGTH),
+  logExports: z.array(z.enum(["useractivitylog", "userlog", "connectionlog"])).max(16),
   maxResults: z.number().int().min(1).max(100),
-  namespaceArn: z.string(),
+  namespaceArn: z.string().max(MAX_FIELD_LENGTH),
   namespaceName: z.string().min(3).max(64),
-  newTableName: z.string(),
+  newTableName: z.string().max(MAX_FIELD_LENGTH),
   nextToken: z.string().min(1).max(1024),
-  ownerAccount: z.string(),
+  ownerAccount: z.string().max(MAX_FIELD_LENGTH),
   period: z.enum(["daily", "weekly", "monthly"]),
-  policy: z.string().min(1),
+  policy: z.string().min(1).max(MAX_FIELD_LENGTH),
   port: z.number().int().min(1).max(65535),
   publiclyAccessible: z.boolean(),
-  recoveryPointId: z.string(),
+  recoveryPointId: z.string().max(MAX_FIELD_LENGTH),
   resourceArn: z.string().min(1).max(1011),
   retentionPeriod: z.number().int().min(-1).max(3653),
-  securityGroupIds: z.array(z.string()),
-  snapshotArn: z.string(),
+  securityGroupIds: z.array(z.string().max(MAX_FIELD_LENGTH)).max(64),
+  snapshotArn: z.string().max(MAX_FIELD_LENGTH),
   snapshotName: z.string().min(1).max(255),
-  sourceDatabaseName: z.string(),
-  sourceSchemaName: z.string(),
-  sourceTableName: z.string(),
-  startTime: z.string(),
-  subnetIds: z.array(z.string()).min(1),
-  tableRestoreRequestId: z.string(),
-  tagKeys: z.array(z.string()),
+  sourceDatabaseName: z.string().max(MAX_FIELD_LENGTH),
+  sourceSchemaName: z.string().max(MAX_FIELD_LENGTH),
+  sourceTableName: z.string().max(MAX_FIELD_LENGTH),
+  startTime: z.string().max(MAX_FIELD_LENGTH),
+  subnetIds: z.array(z.string().max(MAX_FIELD_LENGTH)).min(1).max(64),
+  tableRestoreRequestId: z.string().max(MAX_FIELD_LENGTH),
+  tagKeys: z.array(z.string().max(256)).max(200),
   tags: z.array(tagSchema).max(200),
-  targetDatabaseName: z.string(),
-  targetSchemaName: z.string(),
-  usageLimitId: z.string(),
+  targetDatabaseName: z.string().max(MAX_FIELD_LENGTH),
+  targetSchemaName: z.string().max(MAX_FIELD_LENGTH),
+  usageLimitId: z.string().max(MAX_FIELD_LENGTH),
   usageType: z.enum(["serverless-compute", "cross-region-datasharing"]),
-  vpcId: z.string(),
-  vpcSecurityGroupIds: z.array(z.string()),
+  vpcId: z.string().max(MAX_FIELD_LENGTH),
+  vpcSecurityGroupIds: z.array(z.string().max(MAX_FIELD_LENGTH)).max(64),
   workgroupName: z.string().min(3).max(64),
 };
 
@@ -152,7 +158,7 @@ function humanize(name: string): string {
 }
 
 function fieldSchema(name: string): z.ZodTypeAny {
-  const base = FIELDS[name] ?? z.string();
+  const base = FIELDS[name] ?? z.string().max(MAX_FIELD_LENGTH);
   return base.describe(DESCRIPTIONS[name] ?? humanize(name));
 }
 
@@ -168,7 +174,7 @@ function inputSchemaFor(required: string[], optional: string[]): z.ZodTypeAny {
   for (const name of optional) {
     shape[name] = fieldSchema(name).optional();
   }
-  return z.object(shape);
+  return z.object(shape).strict();
 }
 
 let sharedClient: RedshiftServerlessClient | null = null;
@@ -187,9 +193,10 @@ async function invoke(
   input: unknown,
   client?: RedshiftServerlessClient
 ): Promise<ApiResult> {
-  const parsed = schema.parse(input) as JsonObject;
+  const parsed = schema.parse(input);
+  const sanitized = sanitizeObject(parsed);
   const method = (operationId.charAt(0).toLowerCase() + operationId.slice(1)) as keyof Operations;
-  return (client ?? getSharedClient())[method](parsed);
+  return (client ?? getSharedClient())[method](sanitized);
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
@@ -222,7 +229,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new InvalidInputError(`Unknown MCP tool: ${name.slice(0, 80)}`);
   }
   return tool.handler(input, client);
 }

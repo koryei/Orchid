@@ -4,6 +4,7 @@
  * Kept in one small module so the request loop in `./client` stays readable and
  * every helper can be tree-shaken independently.
  */
+import { assertHttpOrigin, assertSafePath, sanitizeQuery } from "./sanitize";
 import type { JsonObject, QueryParams } from "./types";
 
 /** HTTP statuses worth retrying with backoff. */
@@ -19,15 +20,14 @@ function splitFragment(path: string): { readonly head: string; readonly hash: st
 
 /** Appends defined query parameters to `path`, preserving any fragment. */
 export function appendQuery(path: string, query?: QueryParams): string {
-  if (query === undefined) {
+  const safe = sanitizeQuery(query);
+  if (safe === undefined) {
     return path;
   }
   const { head, hash } = splitFragment(path);
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) {
-      params.set(key, String(value));
-    }
+  for (const [key, value] of Object.entries(safe)) {
+    params.set(key, String(value));
   }
   const search = params.toString();
   if (search.length === 0) {
@@ -38,11 +38,14 @@ export function appendQuery(path: string, query?: QueryParams): string {
 
 /** Resolves `path` against `baseUrl`, refusing anything that escapes its origin. */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  const normalized = path.replace(/\\/g, "/");
+  const base = assertHttpOrigin(baseUrl);
+  const normalized = assertSafePath(path.replace(/\\/g, "/"));
   const candidate = new URL(normalized, base);
   if (candidate.origin !== base.origin) {
     throw new Error(`refusing to request foreign origin ${candidate.origin}`);
+  }
+  if (candidate.username !== "" || candidate.password !== "") {
+    throw new Error("refusing to request a URL with embedded credentials");
   }
   return candidate.toString();
 }
