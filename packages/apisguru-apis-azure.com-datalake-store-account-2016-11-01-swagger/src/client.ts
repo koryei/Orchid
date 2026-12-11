@@ -3,6 +3,11 @@
  * management API (`apisguru-apis-azure.com-datalake-store-account-2016-11-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Every operation is described once in {@link ROUTES} as a compact
+ * `METHOD path Operation_Id [flags]` row. `SDK_ENDPOINTS`, the typed client
+ * methods and the request dispatch are all derived from that single table, so
+ * each path string is stored exactly once and the bundle stays tiny.
  */
 
 import {
@@ -21,136 +26,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DataLakeStore/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/accounts",
-    operationId: "Accounts_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/capability",
-    operationId: "Locations_GetCapability",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/checkNameAvailability",
-    operationId: "Accounts_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/usages",
-    operationId: "Locations_GetUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts",
-    operationId: "Accounts_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-    operationId: "Accounts_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-    operationId: "Accounts_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-    operationId: "Accounts_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-    operationId: "Accounts_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/enableKeyVault",
-    operationId: "Accounts_EnableKeyVault",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules",
-    operationId: "FirewallRules_ListByAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders",
-    operationId: "TrustedIdProviders_ListByAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-    operationId: "TrustedIdProviders_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-    operationId: "TrustedIdProviders_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-    operationId: "TrustedIdProviders_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-    operationId: "TrustedIdProviders_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules",
-    operationId: "VirtualNetworkRules_ListByAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-    operationId: "VirtualNetworkRules_CreateOrUpdate",
-  },
-];
 
 /** JSON primitive accepted by request bodies. */
 export type JsonPrimitive = string | number | boolean | null;
@@ -244,6 +119,66 @@ export interface VirtualNetworkRuleScope extends AccountScope {
   virtualNetworkRuleName: string;
 }
 
+/**
+ * Typed surface of {@link OrchidClient}.
+ *
+ * The implementations are installed from the route table in the constructor,
+ * one generic dispatcher per row, so the declarations below cost nothing at
+ * runtime while callers keep full IntelliSense and strict typing.
+ */
+export interface OrchidClient {
+  operationsList(options?: RequestOptions): Promise<JsonObject>;
+  accountsList(params?: SubscriptionScope & ListQuery, options?: RequestOptions): Promise<JsonObject>;
+  locationsGetCapability(params: LocationScope, options?: RequestOptions): Promise<JsonObject>;
+  accountsCheckNameAvailability(
+    params: LocationScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  locationsGetUsage(params: LocationScope, options?: RequestOptions): Promise<JsonObject>;
+  accountsListByResourceGroup(
+    params: ResourceGroupScope & ListQuery,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  accountsDelete(params: AccountScope, options?: RequestOptions): Promise<void>;
+  accountsGet(params: AccountScope, options?: RequestOptions): Promise<JsonObject>;
+  accountsUpdate(params: AccountScope & { body: JsonObject }, options?: RequestOptions): Promise<JsonObject>;
+  accountsCreate(params: AccountScope & { body: JsonObject }, options?: RequestOptions): Promise<JsonObject>;
+  accountsEnableKeyVault(params: AccountScope, options?: RequestOptions): Promise<void>;
+  firewallRulesListByAccount(params: AccountScope, options?: RequestOptions): Promise<JsonObject>;
+  firewallRulesDelete(params: FirewallRuleScope, options?: RequestOptions): Promise<void>;
+  firewallRulesGet(params: FirewallRuleScope, options?: RequestOptions): Promise<JsonObject>;
+  firewallRulesUpdate(
+    params: FirewallRuleScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  firewallRulesCreateOrUpdate(
+    params: FirewallRuleScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  trustedIdProvidersListByAccount(params: AccountScope, options?: RequestOptions): Promise<JsonObject>;
+  trustedIdProvidersDelete(params: TrustedIdProviderScope, options?: RequestOptions): Promise<void>;
+  trustedIdProvidersGet(params: TrustedIdProviderScope, options?: RequestOptions): Promise<JsonObject>;
+  trustedIdProvidersUpdate(
+    params: TrustedIdProviderScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  trustedIdProvidersCreateOrUpdate(
+    params: TrustedIdProviderScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  virtualNetworkRulesListByAccount(params: AccountScope, options?: RequestOptions): Promise<JsonObject>;
+  virtualNetworkRulesDelete(params: VirtualNetworkRuleScope, options?: RequestOptions): Promise<void>;
+  virtualNetworkRulesGet(params: VirtualNetworkRuleScope, options?: RequestOptions): Promise<JsonObject>;
+  virtualNetworkRulesUpdate(
+    params: VirtualNetworkRuleScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  virtualNetworkRulesCreateOrUpdate(
+    params: VirtualNetworkRuleScope & { body: JsonObject },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -260,6 +195,75 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-11-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+
+const SUB = "/subscriptions/{subscriptionId}";
+const GROUP = `${SUB}/resourceGroups/{resourceGroupName}`;
+const ACCOUNT = `${GROUP}/providers/Microsoft.DataLakeStore/accounts/{accountName}`;
+
+/**
+ * Route table: `METHOD path Operation_Id [flags]`.
+ *
+ * `L` adds the OData list query, `B` sends a JSON request body. Operation ids
+ * match the OpenAPI document, and the SDK method name is their camelCase form
+ * (`FirewallRules_CreateOrUpdate` becomes `firewallRulesCreateOrUpdate`).
+ */
+const ROUTES = `
+GET /providers/Microsoft.DataLakeStore/operations Operations_List
+GET ${SUB}/providers/Microsoft.DataLakeStore/accounts Accounts_List L
+GET ${SUB}/providers/Microsoft.DataLakeStore/locations/{location}/capability Locations_GetCapability
+POST ${SUB}/providers/Microsoft.DataLakeStore/locations/{location}/checkNameAvailability Accounts_CheckNameAvailability B
+GET ${SUB}/providers/Microsoft.DataLakeStore/locations/{location}/usages Locations_GetUsage
+GET ${GROUP}/providers/Microsoft.DataLakeStore/accounts Accounts_ListByResourceGroup L
+DELETE ${ACCOUNT} Accounts_Delete
+GET ${ACCOUNT} Accounts_Get
+PATCH ${ACCOUNT} Accounts_Update B
+PUT ${ACCOUNT} Accounts_Create B
+POST ${ACCOUNT}/enableKeyVault Accounts_EnableKeyVault
+GET ${ACCOUNT}/firewallRules FirewallRules_ListByAccount
+DELETE ${ACCOUNT}/firewallRules/{firewallRuleName} FirewallRules_Delete
+GET ${ACCOUNT}/firewallRules/{firewallRuleName} FirewallRules_Get
+PATCH ${ACCOUNT}/firewallRules/{firewallRuleName} FirewallRules_Update B
+PUT ${ACCOUNT}/firewallRules/{firewallRuleName} FirewallRules_CreateOrUpdate B
+GET ${ACCOUNT}/trustedIdProviders TrustedIdProviders_ListByAccount
+DELETE ${ACCOUNT}/trustedIdProviders/{trustedIdProviderName} TrustedIdProviders_Delete
+GET ${ACCOUNT}/trustedIdProviders/{trustedIdProviderName} TrustedIdProviders_Get
+PATCH ${ACCOUNT}/trustedIdProviders/{trustedIdProviderName} TrustedIdProviders_Update B
+PUT ${ACCOUNT}/trustedIdProviders/{trustedIdProviderName} TrustedIdProviders_CreateOrUpdate B
+GET ${ACCOUNT}/virtualNetworkRules VirtualNetworkRules_ListByAccount
+DELETE ${ACCOUNT}/virtualNetworkRules/{virtualNetworkRuleName} VirtualNetworkRules_Delete
+GET ${ACCOUNT}/virtualNetworkRules/{virtualNetworkRuleName} VirtualNetworkRules_Get
+PATCH ${ACCOUNT}/virtualNetworkRules/{virtualNetworkRuleName} VirtualNetworkRules_Update B
+PUT ${ACCOUNT}/virtualNetworkRules/{virtualNetworkRuleName} VirtualNetworkRules_CreateOrUpdate B
+`
+  .trim()
+  .split("\n");
+
+/** One parsed route row plus the flags that drive dispatch. */
+interface Route extends EndpointSpec {
+  readonly name: string;
+  readonly query: boolean;
+  readonly body: boolean;
+}
+
+const ROUTE_TABLE: readonly Route[] = ROUTES.map((line) => {
+  const [method = "", path = "", operationId = "", flags = ""] = line.split(" ");
+  const [head = "", ...tail] = operationId.split("_");
+  return {
+    method,
+    path,
+    operationId,
+    name: head.charAt(0).toLowerCase() + head.slice(1) + tail.join(""),
+    query: flags.includes("L"),
+    body: flags.includes("B"),
+  };
+});
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.map(({ method, path, operationId }) => ({
+  method,
+  path,
+  operationId,
+}));
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -321,8 +325,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    const base = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
-    this.baseUrl = base.origin;
+    this.baseUrl = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.subscriptionId = options.subscriptionId;
     this.token = options.token;
@@ -331,6 +334,14 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+
+    const methods = this as unknown as Record<string, unknown>;
+    for (const route of ROUTE_TABLE) {
+      methods[route.name] = (first?: unknown, second?: RequestOptions): Promise<JsonValue | undefined> =>
+        route.path.includes("{")
+          ? this.call(route, first as Record<string, unknown>, second)
+          : this.call(route, {}, first as RequestOptions);
+    }
   }
 
   /** Hide the bearer token when the client is serialised. */
@@ -363,8 +374,8 @@ export class OrchidClient {
   }
 
   /** Resolve a subscription id from the call scope or the client default. */
-  private subscription(scope: SubscriptionScope): string {
-    const value = scope.subscriptionId ?? this.subscriptionId;
+  private subscription(params: Record<string, unknown>): string {
+    const value = (params.subscriptionId as string | undefined) ?? this.subscriptionId;
     if (!value) {
       throw new Error("subscriptionId is required (pass it per call or in ClientOptions)");
     }
@@ -376,360 +387,24 @@ export class OrchidClient {
     return redactSecrets(message, [this.token]);
   }
 
-  /** `GET /providers/Microsoft.DataLakeStore/operations` */
-  async operationsList(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/providers/Microsoft.DataLakeStore/operations",
-      {},
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/accounts` */
-  async accountsList(params: SubscriptionScope & ListQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/accounts",
-      { subscriptionId: this.subscription(params) },
-      { ...listQuery(params), "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/capability` */
-  async locationsGetCapability(params: LocationScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/capability",
-      { subscriptionId: this.subscription(params), location: params.location },
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/checkNameAvailability` */
-  async accountsCheckNameAvailability(
-    params: LocationScope & { body: JsonObject },
+  /** Expand one route row into a request. */
+  private call(
+    route: Route,
+    params: Record<string, unknown> = {},
     options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/checkNameAvailability",
-      { subscriptionId: this.subscription(params), location: params.location },
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/usages` */
-  async locationsGetUsage(params: LocationScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeStore/locations/{location}/usages",
-      { subscriptionId: this.subscription(params), location: params.location },
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts` */
-  async accountsListByResourceGroup(
-    params: ResourceGroupScope & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts",
-      { subscriptionId: this.subscription(params), resourceGroupName: params.resourceGroupName },
-      { ...listQuery(params), "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../accounts/{accountName}` */
-  async accountsDelete(params: AccountScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}` */
-  async accountsGet(params: AccountScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../accounts/{accountName}` */
-  async accountsUpdate(params: AccountScope & { body: JsonObject }, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../accounts/{accountName}` */
-  async accountsCreate(params: AccountScope & { body: JsonObject }, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../accounts/{accountName}/enableKeyVault` */
-  async accountsEnableKeyVault(params: AccountScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<undefined>(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/enableKeyVault",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/firewallRules` */
-  async firewallRulesListByAccount(params: AccountScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../accounts/{accountName}/firewallRules/{firewallRuleName}` */
-  async firewallRulesDelete(params: FirewallRuleScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-      this.rulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/firewallRules/{firewallRuleName}` */
-  async firewallRulesGet(params: FirewallRuleScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-      this.rulePath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../accounts/{accountName}/firewallRules/{firewallRuleName}` */
-  async firewallRulesUpdate(
-    params: FirewallRuleScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-      this.rulePath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../accounts/{accountName}/firewallRules/{firewallRuleName}` */
-  async firewallRulesCreateOrUpdate(
-    params: FirewallRuleScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/firewallRules/{firewallRuleName}",
-      this.rulePath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/trustedIdProviders` */
-  async trustedIdProvidersListByAccount(params: AccountScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}` */
-  async trustedIdProvidersDelete(params: TrustedIdProviderScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-      this.providerPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}` */
-  async trustedIdProvidersGet(params: TrustedIdProviderScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-      this.providerPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}` */
-  async trustedIdProvidersUpdate(
-    params: TrustedIdProviderScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-      this.providerPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}` */
-  async trustedIdProvidersCreateOrUpdate(
-    params: TrustedIdProviderScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/trustedIdProviders/{trustedIdProviderName}",
-      this.providerPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/virtualNetworkRules` */
-  async virtualNetworkRulesListByAccount(params: AccountScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules",
-      this.accountPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesDelete(params: VirtualNetworkRuleScope, options: RequestOptions = {}): Promise<void> {
-    await this.send<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      this.networkPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesGet(params: VirtualNetworkRuleScope, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      this.networkPath(params),
-      { "api-version": this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesUpdate(
-    params: VirtualNetworkRuleScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      this.networkPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesCreateOrUpdate(
-    params: VirtualNetworkRuleScope & { body: JsonObject },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeStore/accounts/{accountName}/virtualNetworkRules/{virtualNetworkRuleName}",
-      this.networkPath(params),
-      { "api-version": this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  private accountPath(params: AccountScope): Record<string, string | undefined> {
-    return {
-      subscriptionId: this.subscription(params),
-      resourceGroupName: params.resourceGroupName,
-      accountName: params.accountName,
-    };
-  }
-
-  private rulePath(params: FirewallRuleScope): Record<string, string | undefined> {
-    return { ...this.accountPath(params), firewallRuleName: params.firewallRuleName };
-  }
-
-  private providerPath(params: TrustedIdProviderScope): Record<string, string | undefined> {
-    return { ...this.accountPath(params), trustedIdProviderName: params.trustedIdProviderName };
-  }
-
-  private networkPath(params: VirtualNetworkRuleScope): Record<string, string | undefined> {
-    return { ...this.accountPath(params), virtualNetworkRuleName: params.virtualNetworkRuleName };
+  ): Promise<JsonValue | undefined> {
+    const pathParams: Record<string, string | undefined> = {};
+    for (const segment of route.path.match(/\{[^}]+\}/g) ?? []) {
+      const key = segment.slice(1, -1);
+      const raw = key === "subscriptionId" ? this.subscription(params) : params[key];
+      pathParams[key] = raw === undefined || raw === null ? undefined : String(raw);
+    }
+    const query: Record<string, QueryValue> = { "api-version": this.apiVersion };
+    if (route.query) {
+      Object.assign(query, listQuery(params as unknown as ListQuery));
+    }
+    const body = route.body ? (params.body as JsonValue | undefined) : undefined;
+    return this.send(route.method as HttpMethod, route.path, pathParams, query, body, options);
   }
 
   private async send<T extends JsonValue | undefined>(
