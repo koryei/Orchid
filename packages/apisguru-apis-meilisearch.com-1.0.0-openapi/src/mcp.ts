@@ -3,6 +3,8 @@ import {
   API_PATHS,
   ApiError,
   OrchidClient,
+  UnsafeInputError,
+  isUnsafeKey,
   type ClientOptions,
   type JsonValue,
   type SearchParams,
@@ -44,103 +46,173 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-meilisearch.com-1.0.0-openapi";
 const SERVER_VERSION = "0.0.1";
 
+const MAX_STRING_LENGTH = 4_096;
+const MAX_ARRAY_LENGTH = 10_000;
+const MAX_DEPTH = 32;
+const MAX_KEYS = 2_000;
+
+/** Bounded string: caps length so oversized payloads cannot exhaust memory. */
+const boundedString = z.string().max(MAX_STRING_LENGTH);
+
+/** Union of string or number scalars accepted by query parameters. */
+const scalar = z.union([boundedString, z.number().finite()]);
+
+/** Strict guard rejecting keys that could rewrite an object prototype. */
+const safeKey = z.string().refine((key) => !isUnsafeKey(key), {
+  message: "Prototype pollution blocked for key",
+});
+
+/** Bounded JSON scalar. */
+const jsonScalar = z.union([z.string().max(MAX_STRING_LENGTH), z.number().finite(), z.boolean(), z.null()]);
+
+/** Bounded JSON value with explicit depth, key and array limits. */
+const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    jsonScalar,
+    z.array(jsonValue).max(MAX_ARRAY_LENGTH),
+    z.record(safeKey, jsonValue).refine((value) => Object.keys(value).length <= MAX_KEYS, {
+      message: "Payload object exceeds the maximum key count",
+    }),
+  ])
+);
+
+/** Bounded JSON document with an explicit nesting-depth ceiling. */
+const boundedJson = jsonValue.refine((value) => depthOf(value) <= MAX_DEPTH, {
+  message: "Payload nesting exceeds the maximum depth",
+});
+
+function depthOf(value: unknown, depth = 0): number {
+  if (depth > MAX_DEPTH) {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const item of value) {
+      max = Math.max(max, depthOf(item, depth + 1));
+    }
+    return max;
+  }
+  if (value !== null && typeof value === "object") {
+    let max = depth;
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      max = Math.max(max, depthOf(item, depth + 1));
+    }
+    return max;
+  }
+  return depth;
+}
+
 const emptySchema = z.object({}).strict();
 
 const paginationSchema = z
   .object({
-    offset: z.union([z.string(), z.number()]).optional().describe("Number of results to skip"),
-    limit: z.union([z.string(), z.number()]).optional().describe("Maximum number of results"),
+    offset: scalar.optional().describe("Number of results to skip"),
+    limit: scalar.optional().describe("Maximum number of results"),
   })
   .strict();
 
 const documentsListSchema = z
   .object({
-    limit: z.union([z.string(), z.number()]).optional().describe("Maximum number of documents"),
-    offset: z.union([z.string(), z.number()]).optional().describe("Number of documents to skip"),
-    fields: z.string().optional().describe("Comma separated list of fields to return"),
+    limit: scalar.optional().describe("Maximum number of documents"),
+    offset: scalar.optional().describe("Number of documents to skip"),
+    fields: boundedString.optional().describe("Comma separated list of fields to return"),
   })
   .strict();
 
 const documentsWriteSchema = z
   .object({
-    body: z.array(z.record(z.unknown())).describe("Array of documents to add, replace or update"),
-    primaryKey: z.string().optional().describe("Primary key of the documents"),
-    csvDelimiter: z.string().optional().describe("Delimiter used when ingesting CSV payloads"),
+    body: z
+      .array(z.record(safeKey, boundedJson))
+      .max(MAX_ARRAY_LENGTH)
+      .describe("Array of documents to add, replace or update"),
+    primaryKey: boundedString.optional().describe("Primary key of the documents"),
+    csvDelimiter: boundedString.max(8).optional().describe("Delimiter used when ingesting CSV payloads"),
   })
   .strict();
 
 const documentFieldsSchema = z
   .object({
-    fields: z.string().optional().describe("Comma separated list of fields to return"),
+    fields: boundedString.optional().describe("Comma separated list of fields to return"),
   })
   .strict();
 
 const jsonBodySchema = z
   .object({
-    body: z.unknown().describe("JSON request body sent verbatim to the API"),
+    body: boundedJson.describe("JSON request body sent verbatim to the API"),
   })
   .strict();
 
 const stringArraySchema = z
   .object({
-    body: z.array(z.string()).describe("Array of strings sent as the JSON request body"),
+    body: z.array(boundedString).max(MAX_ARRAY_LENGTH).describe("Array of strings sent as the JSON request body"),
   })
   .strict();
 
 const numberArraySchema = z
   .object({
-    body: z.array(z.number()).describe("Array of document identifiers to delete"),
+    body: z
+      .array(z.number().finite())
+      .max(MAX_ARRAY_LENGTH)
+      .describe("Array of document identifiers to delete"),
   })
   .strict();
 
 const distinctAttributeSchema = z
   .object({
-    value: z.string().describe("Distinct attribute name, e.g. genre"),
+    value: boundedString.describe("Distinct attribute name, e.g. genre"),
   })
   .strict();
 
 const synonymsSchema = z
   .object({
-    body: z.record(z.array(z.string())).describe('Synonym map, e.g. { "hp": ["harry potter"] }'),
+    body: z
+      .record(safeKey, z.array(boundedString).max(MAX_ARRAY_LENGTH))
+      .refine((value) => Object.keys(value).length <= MAX_KEYS, {
+        message: "Payload object exceeds the maximum key count",
+      })
+      .describe('Synonym map, e.g. { "hp": ["harry potter"] }'),
   })
   .strict();
 
 const searchQuerySchema = z
   .object({
-    q: z.string().optional().describe("Search query"),
-    offset: z.union([z.string(), z.number()]).optional().describe("Number of hits to skip"),
-    limit: z.union([z.string(), z.number()]).optional().describe("Maximum number of hits"),
-    attributesToRetrieve: z.string().optional().describe("Comma separated attributes to retrieve"),
-    attributesToCrop: z.string().optional().describe("Comma separated attributes to crop"),
-    attributesToHighlight: z.string().optional().describe("Comma separated attributes to highlight"),
-    cropLength: z.union([z.string(), z.number()]).optional().describe("Number of words kept when cropping"),
-    cropMarker: z.string().optional().describe("Marker inserted around cropped content"),
-    filter: z.string().optional().describe('Filter expression, e.g. genre="fantasy"'),
-    showMatchesPosition: z.union([z.string(), z.boolean()]).optional().describe("Include match positions"),
-    facets: z.string().optional().describe("Comma separated facets to compute"),
-    sort: z.string().optional().describe("Comma separated attributes to sort on"),
-    highlightPreTag: z.string().optional().describe("Opening tag used for highlighting"),
-    highlightPostTag: z.string().optional().describe("Closing tag used for highlighting"),
-    matchingStrategy: z.string().optional().describe("Matching strategy: last or all"),
-    page: z.union([z.string(), z.number()]).optional().describe("Page number"),
-    hitsPerPage: z.union([z.string(), z.number()]).optional().describe("Hits per page"),
+    q: boundedString.optional().describe("Search query"),
+    offset: scalar.optional().describe("Number of hits to skip"),
+    limit: scalar.optional().describe("Maximum number of hits"),
+    attributesToRetrieve: boundedString.optional().describe("Comma separated attributes to retrieve"),
+    attributesToCrop: boundedString.optional().describe("Comma separated attributes to crop"),
+    attributesToHighlight: boundedString.optional().describe("Comma separated attributes to highlight"),
+    cropLength: scalar.optional().describe("Number of words kept when cropping"),
+    cropMarker: boundedString.optional().describe("Marker inserted around cropped content"),
+    filter: boundedString.optional().describe('Filter expression, e.g. genre="fantasy"'),
+    showMatchesPosition: z
+      .union([boundedString, z.boolean()])
+      .optional()
+      .describe("Include match positions"),
+    facets: boundedString.optional().describe("Comma separated facets to compute"),
+    sort: boundedString.optional().describe("Comma separated attributes to sort on"),
+    highlightPreTag: boundedString.optional().describe("Opening tag used for highlighting"),
+    highlightPostTag: boundedString.optional().describe("Closing tag used for highlighting"),
+    matchingStrategy: boundedString.optional().describe("Matching strategy: last or all"),
+    page: scalar.optional().describe("Page number"),
+    hitsPerPage: scalar.optional().describe("Hits per page"),
   })
   .strict();
 
 const taskFilterShape = {
-  uids: z.string().optional().describe("Comma separated task identifiers"),
-  indexUids: z.string().optional().describe("Comma separated index identifiers"),
-  types: z.string().optional().describe("Comma separated task types"),
-  statuses: z.string().optional().describe("Comma separated task statuses"),
-  beforeEnqueuedAt: z.string().optional().describe("Tasks enqueued before this date"),
-  afterEnqueuedAt: z.string().optional().describe("Tasks enqueued after this date"),
-  beforeStartedAt: z.string().optional().describe("Tasks started before this date"),
-  afterStartedAt: z.string().optional().describe("Tasks started after this date"),
-  beforeFinishedAt: z.string().optional().describe("Tasks finished before this date"),
-  afterFinishedAt: z.string().optional().describe("Tasks finished after this date"),
-  canceledBy: z.string().optional().describe("Only tasks canceled by this task"),
-  limit: z.union([z.string(), z.number()]).optional().describe("Maximum number of tasks"),
-  from: z.union([z.string(), z.number()]).optional().describe("Task identifier to start from"),
+  uids: boundedString.optional().describe("Comma separated task identifiers"),
+  indexUids: boundedString.optional().describe("Comma separated index identifiers"),
+  types: boundedString.optional().describe("Comma separated task types"),
+  statuses: boundedString.optional().describe("Comma separated task statuses"),
+  beforeEnqueuedAt: boundedString.optional().describe("Tasks enqueued before this date"),
+  afterEnqueuedAt: boundedString.optional().describe("Tasks enqueued after this date"),
+  beforeStartedAt: boundedString.optional().describe("Tasks started before this date"),
+  afterStartedAt: boundedString.optional().describe("Tasks started after this date"),
+  beforeFinishedAt: boundedString.optional().describe("Tasks finished before this date"),
+  afterFinishedAt: boundedString.optional().describe("Tasks finished after this date"),
+  canceledBy: boundedString.optional().describe("Only tasks canceled by this task"),
+  limit: scalar.optional().describe("Maximum number of tasks"),
+  from: scalar.optional().describe("Task identifier to start from"),
 } as const;
 
 const tasksSchema = z.object(taskFilterShape).strict();
@@ -171,7 +243,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error instanceof UnsafeInputError ? new UnsafeInputError(error.message) : error);
   }
 }
 
@@ -222,7 +294,7 @@ function bodyTool(
   method: string,
   path: string,
   operationId: string,
-  execute: (client: OrchidClient, body: unknown) => Promise<JsonValue>
+  execute: (client: OrchidClient, body: JsonValue) => Promise<JsonValue>
 ): ToolSpec<typeof jsonBodySchema> {
   return {
     name,
@@ -291,10 +363,10 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     inputSchema: paginationSchema,
     execute: (client, parsed) => client.getIndexes(parsed),
   },
-  bodyTool("create_index_with_primary_key", "Create an index with a primary key from POST /indexes.", "POST", API_PATHS.indexes, "createIndexWithPrimaryKey", (c, body) => c.createIndexWithPrimaryKey(body as JsonValue)),
+  bodyTool("create_index_with_primary_key", "Create an index with a primary key from POST /indexes.", "POST", API_PATHS.indexes, "createIndexWithPrimaryKey", (c, body) => c.createIndexWithPrimaryKey(body)),
   simple("delete_an_index", "Delete the books index from DELETE /indexes/books.", "DELETE", API_PATHS.index, "deleteAnIndex", (c) => c.deleteAnIndex()),
   simple("show_index", "Show the books index from GET /indexes/books.", "GET", API_PATHS.index, "showIndex", (c) => c.showIndex()),
-  bodyTool("update_index", "Update the primary key of the books index from PATCH /indexes/books.", "PATCH", API_PATHS.index, "updateIndex", (c, body) => c.updateIndex(body as JsonValue)),
+  bodyTool("update_index", "Update the primary key of the books index from PATCH /indexes/books.", "PATCH", API_PATHS.index, "updateIndex", (c, body) => c.updateIndex(body)),
   simple("delete_all_documents", "Delete every document of the books index from DELETE /indexes/books/documents.", "DELETE", API_PATHS.documents, "deleteAllDocuments", (c) => c.deleteAllDocuments()),
   {
     name: "get_documents",
@@ -313,7 +385,7 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     operationId: "addOrReplaceDocuments",
     inputSchema: documentsWriteSchema,
     execute: (client, parsed) =>
-      client.addOrReplaceDocuments(parsed.body as JsonValue, {
+      client.addOrReplaceDocuments(parsed.body, {
         primaryKey: parsed.primaryKey,
         csvDelimiter: parsed.csvDelimiter,
       }),
@@ -326,7 +398,7 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     operationId: "addOrUpdateDocuments",
     inputSchema: documentsWriteSchema,
     execute: (client, parsed) =>
-      client.addOrUpdateDocuments(parsed.body as JsonValue, {
+      client.addOrUpdateDocuments(parsed.body, {
         primaryKey: parsed.primaryKey,
         csvDelimiter: parsed.csvDelimiter,
       }),
@@ -337,7 +409,7 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     method: "DELETE",
     path: API_PATHS.documentDelete,
     operationId: "deleteOneDocument",
-    inputSchema: z.object({ body: z.string().optional().describe("Raw text body") }).strict(),
+    inputSchema: z.object({ body: boundedString.optional().describe("Raw text body") }).strict(),
     execute: (client, parsed) => client.deleteOneDocument(parsed.body),
   },
   {
@@ -367,10 +439,10 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     inputSchema: searchQuerySchema,
     execute: (client, parsed) => client.searchInIndex(searchQuery(parsed)),
   },
-  bodyTool("search_in_index_post", "Search the books index with a JSON body from POST /indexes/books/search.", "POST", API_PATHS.search, "searchInIndex1", (c, body) => c.searchInIndex1(body as JsonValue)),
+  bodyTool("search_in_index_post", "Search the books index with a JSON body from POST /indexes/books/search.", "POST", API_PATHS.search, "searchInIndex1", (c, body) => c.searchInIndex1(body)),
   simple("reset_all_settings", "Reset every setting from DELETE /indexes/books/settings.", "DELETE", API_PATHS.settings, "resetAllSettings", (c) => c.resetAllSettings()),
   simple("get_all_settings", "Get every setting from GET /indexes/books/settings.", "GET", API_PATHS.settings, "getAllSettings", (c) => c.getAllSettings()),
-  bodyTool("update_settings", "Update settings from PATCH /indexes/books/settings.", "PATCH", API_PATHS.settings, "updateSettings", (c, body) => c.updateSettings(body as JsonValue)),
+  bodyTool("update_settings", "Update settings from PATCH /indexes/books/settings.", "PATCH", API_PATHS.settings, "updateSettings", (c, body) => c.updateSettings(body)),
   simple("reset_displayed_attributes", "Reset displayed attributes from DELETE /indexes/books/settings/displayed-attributes.", "DELETE", API_PATHS.settingsDisplayed, "resetDisplayedAttributes", (c) => c.resetDisplayedAttributes()),
   simple("get_displayed_attributes", "Get displayed attributes from GET /indexes/books/settings/displayed-attributes.", "GET", API_PATHS.settingsDisplayed, "getDisplayedAttributes", (c) => c.getDisplayedAttributes()),
   {
@@ -395,7 +467,7 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
   },
   simple("reset_faceting", "Reset faceting settings from DELETE /indexes/books/settings/faceting.", "DELETE", API_PATHS.settingsFaceting, "resetFaceting", (c) => c.resetFaceting()),
   simple("get_faceting", "Get faceting settings from GET /indexes/books/settings/faceting.", "GET", API_PATHS.settingsFaceting, "getFaceting", (c) => c.getFaceting()),
-  bodyTool("update_faceting", "Update faceting settings from PATCH /indexes/books/settings/faceting.", "PATCH", API_PATHS.settingsFaceting, "updateFaceting", (c, body) => c.updateFaceting(body as JsonValue)),
+  bodyTool("update_faceting", "Update faceting settings from PATCH /indexes/books/settings/faceting.", "PATCH", API_PATHS.settingsFaceting, "updateFaceting", (c, body) => c.updateFaceting(body)),
   simple("reset_filterable_attributes", "Reset filterable attributes from DELETE /indexes/books/settings/filterable-attributes.", "DELETE", API_PATHS.settingsFilterable, "resetFilterableAttributes", (c) => c.resetFilterableAttributes()),
   simple("get_filterable_attributes", "Get filterable attributes from GET /indexes/books/settings/filterable-attributes.", "GET", API_PATHS.settingsFilterable, "getFilterableAttributes", (c) => c.getFilterableAttributes()),
   {
@@ -409,7 +481,7 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
   },
   simple("reset_pagination", "Reset pagination settings from DELETE /indexes/books/settings/pagination.", "DELETE", API_PATHS.settingsPagination, "resetPagination", (c) => c.resetPagination()),
   simple("get_pagination", "Get pagination settings from GET /indexes/books/settings/pagination.", "GET", API_PATHS.settingsPagination, "getPagination", (c) => c.getPagination()),
-  bodyTool("update_pagination", "Update pagination settings from PATCH /indexes/books/settings/pagination.", "PATCH", API_PATHS.settingsPagination, "updatePagination", (c, body) => c.updatePagination(body as JsonValue)),
+  bodyTool("update_pagination", "Update pagination settings from PATCH /indexes/books/settings/pagination.", "PATCH", API_PATHS.settingsPagination, "updatePagination", (c, body) => c.updatePagination(body)),
   simple("reset_ranking_rules", "Reset ranking rules from DELETE /indexes/books/settings/ranking-rules.", "DELETE", API_PATHS.settingsRanking, "resetRankingRules", (c) => c.resetRankingRules()),
   simple("get_ranking_rules", "Get ranking rules from GET /indexes/books/settings/ranking-rules.", "GET", API_PATHS.settingsRanking, "getRankingRules", (c) => c.getRankingRules()),
   {
@@ -467,9 +539,9 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
   },
   simple("reset_typo_tolerance", "Reset typo tolerance from DELETE /indexes/books/settings/typo-tolerance.", "DELETE", API_PATHS.settingsTypo, "resetTypoTolerance", (c) => c.resetTypoTolerance()),
   simple("get_typo_tolerance", "Get typo tolerance from GET /indexes/books/settings/typo-tolerance.", "GET", API_PATHS.settingsTypo, "getTypoTolerance", (c) => c.getTypoTolerance()),
-  bodyTool("update_typo_tolerance", "Update typo tolerance from PATCH /indexes/books/settings/typo-tolerance.", "PATCH", API_PATHS.settingsTypo, "updateTypoTolerance", (c, body) => c.updateTypoTolerance(body as JsonValue)),
+  bodyTool("update_typo_tolerance", "Update typo tolerance from PATCH /indexes/books/settings/typo-tolerance.", "PATCH", API_PATHS.settingsTypo, "updateTypoTolerance", (c, body) => c.updateTypoTolerance(body)),
   simple("stats_of_an_index", "Stats of the books index from GET /indexes/books/stats.", "GET", API_PATHS.indexStats, "statsOfAnIndex", (c) => c.statsOfAnIndex()),
-  bodyTool("swap_indexes", "Swap two indexes from POST /indexes/swap-indexes.", "POST", API_PATHS.swapIndexes, "swapIndexes", (c, body) => c.swapIndexes(body as JsonValue)),
+  bodyTool("swap_indexes", "Swap two indexes from POST /indexes/swap-indexes.", "POST", API_PATHS.swapIndexes, "swapIndexes", (c, body) => c.swapIndexes(body)),
   {
     name: "get_keys",
     description: "List API keys with optional pagination from GET /keys.",
@@ -479,11 +551,11 @@ const TOOL_SPECS: readonly ToolSpec<z.ZodTypeAny>[] = [
     inputSchema: paginationSchema,
     execute: (client, parsed) => client.getKeys(parsed),
   },
-  bodyTool("create_a_key", "Create an API key from POST /keys.", "POST", API_PATHS.keys, "createAKey", (c, body) => c.createAKey(body as JsonValue)),
+  bodyTool("create_a_key", "Create an API key from POST /keys.", "POST", API_PATHS.keys, "createAKey", (c, body) => c.createAKey(body)),
   simple("get_one_key", "Get one API key from GET /keys/{key}.", "GET", API_PATHS.keyGet, "getOneKey", (c) => c.getOneKey()),
   simple("delete_a_key", "Delete an API key from DELETE /keys/{key}.", "DELETE", API_PATHS.keyDelete, "deleteAKey", (c) => c.deleteAKey()),
-  bodyTool("update_a_key", "Update an API key from PATCH /keys/{key}.", "PATCH", API_PATHS.keyUpdate, "updateAKey", (c, body) => c.updateAKey(body as JsonValue)),
-  bodyTool("search_one_or_more_indexes", "Search one or more indexes from POST /multi-search.", "POST", API_PATHS.multiSearch, "searchOneOrMoreIndexes", (c, body) => c.searchOneOrMoreIndexes(body as JsonValue)),
+  bodyTool("update_a_key", "Update an API key from PATCH /keys/{key}.", "PATCH", API_PATHS.keyUpdate, "updateAKey", (c, body) => c.updateAKey(body)),
+  bodyTool("search_one_or_more_indexes", "Search one or more indexes from POST /multi-search.", "POST", API_PATHS.multiSearch, "searchOneOrMoreIndexes", (c, body) => c.searchOneOrMoreIndexes(body)),
   simple("global_stats", "Global database stats from GET /stats.", "GET", API_PATHS.stats, "globalStats", (c) => c.globalStats()),
   {
     name: "delete_tasks",
