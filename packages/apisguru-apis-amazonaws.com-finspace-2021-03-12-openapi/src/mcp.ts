@@ -3,7 +3,8 @@
  *
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
- * client.
+ * client. Untrusted tool input is sanitized (prototype keys dropped, nesting
+ * bounded) before it is ever validated or forwarded to the SDK.
  */
 import { z } from "zod";
 import {
@@ -19,6 +20,10 @@ import {
   type KxDatabaseConfiguration,
   type TagMap,
 } from "./client";
+import { sanitizeInput } from "./security";
+
+/** Longest single string accepted from a tool caller. */
+const MAX_STRING = 10_000_000;
 
 const idSchema = z
   .string()
@@ -69,7 +74,7 @@ const federationParametersSchema: z.ZodType<FederationParameters> = z
     samlMetadataDocument: z
       .string()
       .min(1000)
-      .max(10_000_000)
+      .max(MAX_STRING)
       .optional()
       .describe("SAML 2.0 metadata document from the identity provider."),
     samlMetadataURL: z
@@ -198,7 +203,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: FinSpaceClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = spec.inputSchema.parse(sanitizeInput(input)) as z.infer<S>;
       return spec.handler(parsed, client ?? getSharedClient());
     },
   };

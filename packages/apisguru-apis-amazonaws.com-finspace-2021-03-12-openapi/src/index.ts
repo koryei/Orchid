@@ -3,11 +3,33 @@ export {
   FinSpaceApiError,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  DEFAULT_JSON_LIMITS,
   SDK_ENDPOINTS,
   createClient,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
+export {
+  appendQuery,
+  assertSafeHeader,
+  assertSafeValue,
+  encodePathParam,
+  fillPath,
+  isUnsafeKey,
+  resolveSameOrigin,
+  safeAssign,
+  splitTemplate,
+} from "./url";
+
+export {
+  assertJsonDepth,
+  parseJsonBounded,
+  redactSecrets,
+  safeJsonStringify,
+  sanitizeInput,
+  MAX_INPUT_DEPTH,
+} from "./security";
+
+export type { JsonLimits } from "./security";
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
 
@@ -26,6 +48,7 @@ export type {
   CreateKxDatabaseRequest,
   CreateKxEnvironmentRequest,
   CreateKxUserRequest,
+  CredentialRefresher,
   CustomDNSServer,
   DatabaseName,
   EndpointSpec,

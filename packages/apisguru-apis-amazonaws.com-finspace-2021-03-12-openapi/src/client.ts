@@ -7,7 +7,23 @@
  * query parameters and optional JSON body described by
  * `specs/valid/apisguru-apis-amazonaws.com-finspace-2021-03-12-openapi.json`.
  */
-import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams, type TemplateParts } from "./url";
+import {
+  appendQuery,
+  assertSafeHeader,
+  fillPath,
+  isUnsafeKey,
+  resolveSameOrigin,
+  safeAssign,
+  splitTemplate,
+  type QueryParams,
+  type TemplateParts,
+} from "./url";
+import {
+  parseJsonBounded,
+  redactSecrets,
+  safeJsonStringify,
+  type JsonLimits,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -30,6 +46,9 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Supplies fresh headers when the current credentials are rejected. */
+export type CredentialRefresher = () => Promise<Record<string, string>>;
+
 /** Configuration for {@link FinSpaceClient}. */
 export interface FinSpaceClientConfig {
   baseUrl?: string;
@@ -39,6 +58,8 @@ export interface FinSpaceClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  refreshCredentials?: CredentialRefresher;
+  jsonLimits?: Partial<JsonLimits>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -47,7 +68,7 @@ export class FinSpaceApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "FinSpaceApiError";
     this.status = status;
     this.body = body;
@@ -56,6 +77,9 @@ export class FinSpaceApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://finspace.${DEFAULT_REGION}.amazonaws.com`;
+
+/** Default bounds applied to response bodies. */
+export const DEFAULT_JSON_LIMITS: JsonLimits = { maxBytes: 8 * 1024 * 1024, maxDepth: 64 };
 
 /** Identifier for a FinSpace environment (1-26 characters). */
 export type EnvironmentId = string;
@@ -608,21 +632,16 @@ function splitInput(
   const pathParams: Record<string, string | number | boolean> = {};
   const rest: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
+    if (isUnsafeKey(key)) {
+      continue;
+    }
     if (path.includes(`{${key}}`)) {
-      pathParams[key] = value as string | number | boolean;
+      safeAssign(pathParams, key, value as string | number | boolean);
     } else {
-      rest[key] = value;
+      safeAssign(rest, key, value);
     }
   }
   return { pathParams, rest };
-}
-
-function parseBody(text: string): unknown {
-  try {
-    return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
-  } catch {
-    return text;
-  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -633,39 +652,91 @@ function sleep(ms: number): Promise<void> {
 
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  return seconds > 0 ? Math.min(seconds * 1000, 2000) : baseDelayMs * (attempt + 1);
+  const capped = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2000) : Number.NaN;
+  if (Number.isFinite(capped)) {
+    return capped;
+  }
+  return baseDelayMs * (attempt + 1);
 }
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const AUTH_STATUS = new Set([401, 403]);
 
 /**
  * Client for the Amazon FinSpace API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place, and every endpoint method is a typed one-liner
+ * Transport concerns (origin locking, header validation, bounded parsing,
+ * timeouts, abort signals, retry with backoff and single-flight credential
+ * refresh) live in one place, and every endpoint method is a typed one-liner
  * over {@link FinSpaceClient.call}, dispatched from {@link SDK_ENDPOINTS}.
  */
 export class FinSpaceClient {
   private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
+  private defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly refreshCredentials: CredentialRefresher | undefined;
+  private readonly jsonLimits: JsonLimits;
+  private refreshInFlight: Promise<void> | null = null;
 
   constructor(config: FinSpaceClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://finspace.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.defaultHeaders = FinSpaceClient.validateHeaders({
+      Accept: "application/json",
+      ...config.headers,
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.refreshCredentials = config.refreshCredentials;
+    this.jsonLimits = { ...DEFAULT_JSON_LIMITS, ...config.jsonLimits };
+  }
+
+  /** Validates a header bag, rejecting CRLF injection and prototype keys. */
+  private static validateHeaders(headers: Record<string, string>): Record<string, string> {
+    const clean: Record<string, string> = {};
+    for (const [name, value] of Object.entries(headers)) {
+      assertSafeHeader(name, value);
+      safeAssign(clean, name, value);
+    }
+    return clean;
   }
 
   /** Resolves a concrete request path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
+  }
+
+  /**
+   * Refreshes credentials exactly once for any number of concurrent callers:
+   * every waiter shares the same in-flight promise, so a burst of 401/403
+   * responses can never stampede the identity provider or interleave header
+   * mutations.
+   */
+  private async refreshOnce(): Promise<void> {
+    if (this.refreshCredentials === undefined) {
+      return;
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = (async (): Promise<void> => {
+        try {
+          const fresh = await this.refreshCredentials?.();
+          if (fresh !== undefined) {
+            this.defaultHeaders = FinSpaceClient.validateHeaders({
+              ...this.defaultHeaders,
+              ...fresh,
+            });
+          }
+        } finally {
+          this.refreshInFlight = null;
+        }
+      })();
+    }
+    await this.refreshInFlight;
   }
 
   /**
@@ -676,7 +747,7 @@ export class FinSpaceClient {
   private call<T>(operationId: string, input: OperationInput = {}, options?: RequestOptions): Promise<T> {
     const endpoint = BY_OPERATION[operationId];
     if (endpoint === undefined) {
-      throw new Error(`Unknown operation: ${operationId}`);
+      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
     }
     const parts = splitTemplate(endpoint.path);
     const { pathParams, rest } = splitInput(parts.path, input);
@@ -703,9 +774,11 @@ export class FinSpaceClient {
       }
     }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = options.body === undefined ? undefined : safeJsonStringify(options.body, 32);
+    const extraHeaders = FinSpaceClient.validateHeaders(options.headers ?? {});
     const external = options.signal ?? this.signal;
     let lastError: unknown;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -717,7 +790,7 @@ export class FinSpaceClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -726,9 +799,15 @@ export class FinSpaceClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const parsed = parseJsonBounded(await response.text(), this.jsonLimits);
         if (response.ok) {
           return parsed as T;
+        }
+        if (AUTH_STATUS.has(response.status) && !refreshed && this.refreshCredentials !== undefined) {
+          refreshed = true;
+          await this.refreshOnce();
+          attempt -= 1;
+          continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
@@ -744,7 +823,8 @@ export class FinSpaceClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`Request failed for ${operationId}: ${message}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
