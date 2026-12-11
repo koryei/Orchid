@@ -33,6 +33,7 @@ export {
   type PathUpdateParams,
   type QueryValue,
   type RequestBody,
+  type TokenProvider,
 } from "./client";
 
 export {

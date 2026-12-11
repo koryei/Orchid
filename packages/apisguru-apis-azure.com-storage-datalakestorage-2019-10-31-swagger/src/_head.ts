@@ -1,16 +1,5 @@
-import { TokenSource, type TokenProvider } from "./_auth";
-import type { FetchLike, QueryValue, RequestBody } from "./_body";
-import { assertHeaderName } from "./_headers";
-import { resolveBaseUrl } from "./_imports";
-import {
-  compact,
-  encodePath,
-  encodeSegment,
-  headerRecord,
-  redact,
-  sanitizeHeaderValue,
-  sleep,
-} from "./_scratch";
+import type { TokenProvider } from "./_auth";
+import type { FetchLike } from "./_body";
 
 export type { FetchLike, QueryValue, RequestBody } from "./_body";
 export type { TokenProvider } from "./_auth";
