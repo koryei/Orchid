@@ -1,0 +1,3 @@
+Mock HTTP server matrix notes for the Cosmos DB SDK test suite: account keys,
+metrics, operations listing and a generic echo route are served from a single
+Bun.serve instance bound to port 0 so every SDK call exercises real fetch.
