@@ -68,7 +68,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://workspaces.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "WorkspacesService";
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
 /** Opaque identifier string (workspace, bundle, image, directory, alias). */
 export type Identifier = string;
@@ -934,7 +934,7 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
 }));
 
 function parseBody(text: string): unknown {
-  if (text.trim().length === 0) {
+  if (text.length === 0) {
     return {};
   }
   try {
@@ -945,14 +945,12 @@ function parseBody(text: string): unknown {
 }
 
 function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "__type" in body) {
-    const raw = (body as Record<string, unknown>)["__type"];
-    if (typeof raw === "string") {
-      const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
-    }
+  const raw = (body as Record<string, unknown> | null)?.["__type"];
+  if (typeof raw !== "string") {
+    return undefined;
   }
-  return undefined;
+  const at = raw.indexOf("#");
+  return at < 0 ? raw : raw.slice(at + 1);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -962,11 +960,8 @@ function sleep(ms: number): Promise<void> {
 }
 
 function backoffMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return 50 * (attempt + 1);
+  const seconds = Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
 }
 
 /**
@@ -1002,21 +997,13 @@ export class WorkspacesClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
-  /** Path of one operation, including its `X-Amz-Target` selector. */
-  operationPath(operationId: string): string {
-    return operationPath(operationId);
-  }
-
   /** Dispatches one operation by name: the single implementation behind every method. */
   async invoke<T>(operationId: string, body?: JsonObject, options?: RequestOptions): Promise<T> {
-    const keys = QUERY_KEYS[operationId];
     const query: Record<string, string | number | undefined> = {};
-    if (keys !== undefined) {
-      for (const key of keys) {
-        query[key] = body?.[key] as string | number | undefined;
-      }
+    for (const key of QUERY_KEYS[operationId] ?? []) {
+      query[key] = body?.[key] as string | number | undefined;
     }
-    const url = this.buildUrl(appendQuery(this.operationPath(operationId), query));
+    const url = this.buildUrl(appendQuery(operationPath(operationId), query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
 
@@ -1031,11 +1018,11 @@ export class WorkspacesClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
+        const headers = {
+          ...this.defaultHeaders,
+          "X-Amz-Target": `${SERVICE_TARGET_PREFIX}.${operationId}`,
+          ...options?.headers,
+        };
         const response = await this.fetchImpl(url, {
           method: "POST",
           headers,
@@ -1046,11 +1033,11 @@ export class WorkspacesClient {
         if (response.ok) {
           return parsed as T;
         }
-        const retryable =
+        if (
           external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries;
-        if (retryable) {
+          RETRYABLE_STATUS.includes(response.status) &&
+          attempt < this.maxRetries
+        ) {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }

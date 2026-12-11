@@ -13,12 +13,8 @@
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
+  const url = new URL(path.startsWith("/") ? path : `/${path}`, base);
+  if (url.origin !== base.origin) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
