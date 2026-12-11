@@ -5,6 +5,9 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every path parameter, query key, header and JSON body passes through the
  * guards in `./guard` before a request is issued.
+ *
+ * Every OpenAPI operation is one row of `ROWS`; the typed methods, the
+ * `SDK_ENDPOINTS` manifest and the MCP catalogue all derive from that table.
  */
 import {
   assertPayloadSize,
@@ -20,13 +23,6 @@ import {
   sanitizeQueryKey,
   type PathValue,
 } from "./guard";
-import {
-  VPN_CONFIGURATION_OPERATION,
-  vpnConfigurationBody,
-  vpnConfigurationParams,
-  type VpnConfigurationBody,
-} from "./patch-download";
-import { VIRTUAL_WAN_RESOURCE_PATH, virtualWanResourceParams } from "./routes";
 
 export type { PathValue } from "./guard";
 export type { VpnConfigurationBody, VpnSiteReference } from "./patch-download";
@@ -313,129 +309,58 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01";
 
-const SUB_BASE = "/subscriptions/{subscriptionId}/providers/Microsoft.Network";
-const RG_BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network";
-const HUB_BASE = `${RG_BASE}/virtualHubs/{virtualHubName}`;
-const GATEWAY_BASE = `${RG_BASE}/vpnGateways/{gatewayName}`;
-const CONNECTION_BASE = `${GATEWAY_BASE}/vpnConnections/{connectionName}`;
-const SITE_BASE = `${RG_BASE}/vpnSites/{vpnSiteName}`;
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Network";
+const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network";
+const HUB = `${RG}/virtualHubs/{virtualHubName}`;
+const GATEWAY = `${RG}/vpnGateways/{gatewayName}`;
+const CONNECTION = `${GATEWAY}/vpnConnections/{connectionName}`;
+const SITE = `${RG}/vpnSites/{vpnSiteName}`;
+const WAN = `${RG}/virtualWans/{VirtualWANName}`;
+const CONFIGURATION = `${RG}/virtualWans/{virtualWANName}/vpnConfiguration`;
 
-/** VirtualWAN scoping triple used by the mixed-casing WAN templates. */
-interface WanScope {
-  readonly subscriptionId: string;
-  readonly resourceGroupName: string;
-  readonly virtualWanName: string;
-}
+/** One OpenAPI operation: method, path template, operationId. */
+type Row = readonly [method: string, path: string, operationId: string];
 
-/** Path parameters, optionally carrying the VirtualWAN scoping triple. */
-type RouteParams = Record<string, PathValue> & Partial<WanScope>;
-
-function wanScope(params: RouteParams): WanScope {
-  return {
-    subscriptionId: String(params.subscriptionId),
-    resourceGroupName: String(params.resourceGroupName),
-    virtualWanName: String(params.virtualWanName),
-  };
-}
-
-/** One OpenAPI operation and the SDK dispatch it performs. */
-interface Route {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly invoke: (
-    client: OrchidClient,
-    params: RouteParams,
-    options: RequestOptions,
-    body?: unknown
-  ) => Promise<unknown>;
-}
-
-function route(method: string, path: string, operationId: string, invoke: Route["invoke"]): Route {
-  return { method, path, operationId, invoke };
-}
-
-const ROUTES: readonly Route[] = [
-  route("GET", `${SUB_BASE}/virtualHubs`, "VirtualHubs_List", (c, p, o) =>
-    c.dispatch(`${SUB_BASE}/virtualHubs`, "GET", p, o)
-  ),
-  route("GET", `${SUB_BASE}/virtualWans`, "VirtualWANs_List", (c, p, o) =>
-    c.dispatch(`${SUB_BASE}/virtualWans`, "GET", p, o)
-  ),
-  route("GET", `${SUB_BASE}/vpnGateways`, "VpnGateways_List", (c, p, o) =>
-    c.dispatch(`${SUB_BASE}/vpnGateways`, "GET", p, o)
-  ),
-  route("GET", `${SUB_BASE}/vpnSites`, "VpnSites_List", (c, p, o) => c.dispatch(`${SUB_BASE}/vpnSites`, "GET", p, o)),
-  route("GET", `${RG_BASE}/virtualHubs`, "VirtualHubs_ListByResourceGroup", (c, p, o) =>
-    c.dispatch(`${RG_BASE}/virtualHubs`, "GET", p, o)
-  ),
-  route("DELETE", HUB_BASE, "VirtualHubs_Delete", (c, p, o) => c.dispatch(HUB_BASE, "DELETE", p, o)),
-  route("GET", HUB_BASE, "VirtualHubs_Get", (c, p, o) => c.dispatch(HUB_BASE, "GET", p, o)),
-  route("PATCH", HUB_BASE, "VirtualHubs_UpdateTags", (c, p, o, b) => c.dispatch(HUB_BASE, "PATCH", p, o, b)),
-  route("PUT", HUB_BASE, "VirtualHubs_CreateOrUpdate", (c, p, o, b) => c.dispatch(HUB_BASE, "PUT", p, o, b)),
-  route("GET", `${HUB_BASE}/hubVirtualNetworkConnections`, "HubVirtualNetworkConnections_List", (c, p, o) =>
-    c.dispatch(`${HUB_BASE}/hubVirtualNetworkConnections`, "GET", p, o)
-  ),
-  route("GET", `${HUB_BASE}/hubVirtualNetworkConnections/{connectionName}`, "HubVirtualNetworkConnections_Get", (c, p, o) =>
-    c.dispatch(`${HUB_BASE}/hubVirtualNetworkConnections/{connectionName}`, "GET", p, o)
-  ),
-  route("GET", `${RG_BASE}/virtualWans`, "VirtualWANs_ListByResourceGroup", (c, p, o) =>
-    c.dispatch(`${RG_BASE}/virtualWans`, "GET", p, o)
-  ),
-  route("DELETE", VIRTUAL_WAN_RESOURCE_PATH, "VirtualWANs_Delete", (c, p, o) =>
-    c.dispatch(VIRTUAL_WAN_RESOURCE_PATH, "DELETE", virtualWanResourceParams(wanScope(p)), o)
-  ),
-  route("GET", VIRTUAL_WAN_RESOURCE_PATH, "VirtualWANs_Get", (c, p, o) =>
-    c.dispatch(VIRTUAL_WAN_RESOURCE_PATH, "GET", virtualWanResourceParams(wanScope(p)), o)
-  ),
-  route("PATCH", VIRTUAL_WAN_RESOURCE_PATH, "VirtualWANs_UpdateTags", (c, p, o, b) =>
-    c.dispatch(VIRTUAL_WAN_RESOURCE_PATH, "PATCH", virtualWanResourceParams(wanScope(p)), o, b)
-  ),
-  route("PUT", VIRTUAL_WAN_RESOURCE_PATH, "VirtualWANs_CreateOrUpdate", (c, p, o, b) =>
-    c.dispatch(VIRTUAL_WAN_RESOURCE_PATH, "PUT", virtualWanResourceParams(wanScope(p)), o, b)
-  ),
-  route(
-    VPN_CONFIGURATION_OPERATION.method,
-    VPN_CONFIGURATION_OPERATION.path,
-    VPN_CONFIGURATION_OPERATION.operationId,
-    (c, p, o, b) =>
-      c.dispatch(
-        VPN_CONFIGURATION_OPERATION.path,
-        VPN_CONFIGURATION_OPERATION.method,
-        vpnConfigurationParams(wanScope(p)),
-        o,
-        b === undefined ? undefined : vpnConfigurationBody(b as VpnConfigurationBody)
-      )
-  ),
-  route("GET", `${RG_BASE}/vpnGateways`, "VpnGateways_ListByResourceGroup", (c, p, o) =>
-    c.dispatch(`${RG_BASE}/vpnGateways`, "GET", p, o)
-  ),
-  route("DELETE", GATEWAY_BASE, "VpnGateways_Delete", (c, p, o) => c.dispatch(GATEWAY_BASE, "DELETE", p, o)),
-  route("GET", GATEWAY_BASE, "VpnGateways_Get", (c, p, o) => c.dispatch(GATEWAY_BASE, "GET", p, o)),
-  route("PATCH", GATEWAY_BASE, "VpnGateways_UpdateTags", (c, p, o, b) => c.dispatch(GATEWAY_BASE, "PATCH", p, o, b)),
-  route("PUT", GATEWAY_BASE, "VpnGateways_CreateOrUpdate", (c, p, o, b) => c.dispatch(GATEWAY_BASE, "PUT", p, o, b)),
-  route("GET", `${GATEWAY_BASE}/vpnConnections`, "VpnConnections_ListByVpnGateway", (c, p, o) =>
-    c.dispatch(`${GATEWAY_BASE}/vpnConnections`, "GET", p, o)
-  ),
-  route("DELETE", CONNECTION_BASE, "VpnConnections_Delete", (c, p, o) => c.dispatch(CONNECTION_BASE, "DELETE", p, o)),
-  route("GET", CONNECTION_BASE, "VpnConnections_Get", (c, p, o) => c.dispatch(CONNECTION_BASE, "GET", p, o)),
-  route("PUT", CONNECTION_BASE, "VpnConnections_CreateOrUpdate", (c, p, o, b) =>
-    c.dispatch(CONNECTION_BASE, "PUT", p, o, b)
-  ),
-  route("GET", `${RG_BASE}/vpnSites`, "VpnSites_ListByResourceGroup", (c, p, o) =>
-    c.dispatch(`${RG_BASE}/vpnSites`, "GET", p, o)
-  ),
-  route("DELETE", SITE_BASE, "VpnSites_Delete", (c, p, o) => c.dispatch(SITE_BASE, "DELETE", p, o)),
-  route("GET", SITE_BASE, "VpnSites_Get", (c, p, o) => c.dispatch(SITE_BASE, "GET", p, o)),
-  route("PATCH", SITE_BASE, "VpnSites_UpdateTags", (c, p, o, b) => c.dispatch(SITE_BASE, "PATCH", p, o, b)),
-  route("PUT", SITE_BASE, "VpnSites_CreateOrUpdate", (c, p, o, b) => c.dispatch(SITE_BASE, "PUT", p, o, b)),
+/** Every operation of the OpenAPI document, one compact row each. */
+const ROWS: readonly Row[] = [
+  ["GET", `${SUB}/virtualHubs`, "VirtualHubs_List"],
+  ["GET", `${SUB}/virtualWans`, "VirtualWANs_List"],
+  ["GET", `${SUB}/vpnGateways`, "VpnGateways_List"],
+  ["GET", `${SUB}/vpnSites`, "VpnSites_List"],
+  ["GET", `${RG}/virtualHubs`, "VirtualHubs_ListByResourceGroup"],
+  ["DELETE", HUB, "VirtualHubs_Delete"],
+  ["GET", HUB, "VirtualHubs_Get"],
+  ["PATCH", HUB, "VirtualHubs_UpdateTags"],
+  ["PUT", HUB, "VirtualHubs_CreateOrUpdate"],
+  ["GET", `${HUB}/hubVirtualNetworkConnections`, "HubVirtualNetworkConnections_List"],
+  ["GET", `${HUB}/hubVirtualNetworkConnections/{connectionName}`, "HubVirtualNetworkConnections_Get"],
+  ["GET", `${RG}/virtualWans`, "VirtualWANs_ListByResourceGroup"],
+  ["DELETE", WAN, "VirtualWANs_Delete"],
+  ["GET", WAN, "VirtualWANs_Get"],
+  ["PATCH", WAN, "VirtualWANs_UpdateTags"],
+  ["PUT", WAN, "VirtualWANs_CreateOrUpdate"],
+  ["POST", CONFIGURATION, "VpnSitesConfiguration_Download"],
+  ["GET", `${RG}/vpnGateways`, "VpnGateways_ListByResourceGroup"],
+  ["DELETE", GATEWAY, "VpnGateways_Delete"],
+  ["GET", GATEWAY, "VpnGateways_Get"],
+  ["PATCH", GATEWAY, "VpnGateways_UpdateTags"],
+  ["PUT", GATEWAY, "VpnGateways_CreateOrUpdate"],
+  ["GET", `${GATEWAY}/vpnConnections`, "VpnConnections_ListByVpnGateway"],
+  ["DELETE", CONNECTION, "VpnConnections_Delete"],
+  ["GET", CONNECTION, "VpnConnections_Get"],
+  ["PUT", CONNECTION, "VpnConnections_CreateOrUpdate"],
+  ["GET", `${RG}/vpnSites`, "VpnSites_ListByResourceGroup"],
+  ["DELETE", SITE, "VpnSites_Delete"],
+  ["GET", SITE, "VpnSites_Get"],
+  ["PATCH", SITE, "VpnSites_UpdateTags"],
+  ["PUT", SITE, "VpnSites_CreateOrUpdate"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((entry) => ({
-  method: entry.method,
-  path: entry.path,
-  operationId: entry.operationId,
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
 }));
 
 function sleep(ms: number): Promise<void> {
@@ -495,8 +420,13 @@ export class OrchidClient {
   ): URL {
     const base = new URL(this.baseUrl);
     assertSafeBaseUrl(base);
+    const entries = Object.entries(pathParams);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      let value = pathParams[key];
+      if (value === undefined) {
+        const lowered = key.toLowerCase();
+        value = entries.find(([name]) => name.toLowerCase() === lowered)?.[1];
+      }
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -525,37 +455,32 @@ export class OrchidClient {
     return this.request<T>(method, pathTemplate, pathParams, {}, options, body);
   }
 
-  private route(operationId: string): Route {
-    const entry = ROUTES.find((candidate) => candidate.operationId === operationId);
-    if (!entry) {
+  private call<T>(operationId: string, params: object, options: RequestOptions, body?: unknown): Promise<T> {
+    const row = ROWS.find((entry) => entry[2] === operationId);
+    if (!row) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    return entry;
-  }
-
-  private call<T>(operationId: string, params: object, options: RequestOptions, body?: unknown): Promise<T> {
-    const entry = this.route(operationId);
-    return entry.invoke(this, { ...params } as RouteParams, options, body) as Promise<T>;
+    return this.dispatch<T>(row[1], row[0], { ...params } as Record<string, PathValue>, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualHubs` — list all VirtualHubs. */
   virtualHubsList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ListVirtualHubsResult> {
-    return this.call<ListVirtualHubsResult>("VirtualHubs_List", params, options);
+    return this.call("VirtualHubs_List", params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualWans` — list all VirtualWANs. */
   virtualWansList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ListVirtualWANsResult> {
-    return this.call<ListVirtualWANsResult>("VirtualWANs_List", params, options);
+    return this.call("VirtualWANs_List", params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnGateways` — list all VpnGateways. */
   vpnGatewaysList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ListVpnGatewaysResult> {
-    return this.call<ListVpnGatewaysResult>("VpnGateways_List", params, options);
+    return this.call("VpnGateways_List", params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnSites` — list all VpnSites. */
   vpnSitesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ListVpnSitesResult> {
-    return this.call<ListVpnSitesResult>("VpnSites_List", params, options);
+    return this.call("VpnSites_List", params, options);
   }
 
   /** Lists all the VirtualHubs in a resource group. */
@@ -563,22 +488,22 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ListVirtualHubsResult> {
-    return this.call<ListVirtualHubsResult>("VirtualHubs_ListByResourceGroup", params, options);
+    return this.call("VirtualHubs_ListByResourceGroup", params, options);
   }
 
   /** Deletes a VirtualHub. */
   virtualHubsDelete(params: VirtualHubParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("VirtualHubs_Delete", params, options);
+    return this.call("VirtualHubs_Delete", params, options);
   }
 
   /** Retrieves the details of a VirtualHub. */
   virtualHubsGet(params: VirtualHubParams, options: RequestOptions = {}): Promise<VirtualHub> {
-    return this.call<VirtualHub>("VirtualHubs_Get", params, options);
+    return this.call("VirtualHubs_Get", params, options);
   }
 
   /** Updates VirtualHub tags. */
   virtualHubsUpdateTags(params: VirtualHubParams, body: TagsObject, options: RequestOptions = {}): Promise<VirtualHub> {
-    return this.call<VirtualHub>("VirtualHubs_UpdateTags", params, options, body);
+    return this.call("VirtualHubs_UpdateTags", params, options, body);
   }
 
   /** Creates or updates a VirtualHub. */
@@ -587,7 +512,7 @@ export class OrchidClient {
     body: VirtualHub,
     options: RequestOptions = {}
   ): Promise<VirtualHub> {
-    return this.call<VirtualHub>("VirtualHubs_CreateOrUpdate", params, options, body);
+    return this.call("VirtualHubs_CreateOrUpdate", params, options, body);
   }
 
   /** Retrieves all HubVirtualNetworkConnections of a VirtualHub. */
@@ -595,7 +520,7 @@ export class OrchidClient {
     params: VirtualHubParams,
     options: RequestOptions = {}
   ): Promise<ListHubVirtualNetworkConnectionsResult> {
-    return this.call<ListHubVirtualNetworkConnectionsResult>("HubVirtualNetworkConnections_List", params, options);
+    return this.call("HubVirtualNetworkConnections_List", params, options);
   }
 
   /** Retrieves one HubVirtualNetworkConnection. */
@@ -603,7 +528,7 @@ export class OrchidClient {
     params: HubConnectionParams,
     options: RequestOptions = {}
   ): Promise<HubVirtualNetworkConnection> {
-    return this.call<HubVirtualNetworkConnection>("HubVirtualNetworkConnections_Get", params, options);
+    return this.call("HubVirtualNetworkConnections_Get", params, options);
   }
 
   /** Lists all the VirtualWANs in a resource group. */
@@ -611,22 +536,22 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ListVirtualWANsResult> {
-    return this.call<ListVirtualWANsResult>("VirtualWANs_ListByResourceGroup", params, options);
+    return this.call("VirtualWANs_ListByResourceGroup", params, options);
   }
 
   /** Deletes a VirtualWAN. */
   virtualWansDelete(params: VirtualWanParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("VirtualWANs_Delete", params, options);
+    return this.call("VirtualWANs_Delete", params, options);
   }
 
   /** Retrieves the details of a VirtualWAN. */
   virtualWansGet(params: VirtualWanParams, options: RequestOptions = {}): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("VirtualWANs_Get", params, options);
+    return this.call("VirtualWANs_Get", params, options);
   }
 
   /** Updates VirtualWAN tags. */
   virtualWansUpdateTags(params: VirtualWanParams, body: TagsObject, options: RequestOptions = {}): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("VirtualWANs_UpdateTags", params, options, body);
+    return this.call("VirtualWANs_UpdateTags", params, options, body);
   }
 
   /** Creates or updates a VirtualWAN. */
@@ -635,16 +560,16 @@ export class OrchidClient {
     body: VirtualWAN,
     options: RequestOptions = {}
   ): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("VirtualWANs_CreateOrUpdate", params, options, body);
+    return this.call("VirtualWANs_CreateOrUpdate", params, options, body);
   }
 
   /** Gives the sas-url to download the configurations for vpn-sites in a resource group. */
   vpnSitesConfigurationDownload(
     params: VirtualWanParams,
-    body: VpnConfigurationBody,
+    body: { outputBlobSasUrl?: string; vpnSites?: readonly { id?: string }[] },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.call<void>(VPN_CONFIGURATION_OPERATION.operationId, params, options, body);
+    return this.call("VpnSitesConfiguration_Download", params, options, body);
   }
 
   /** Lists all the VpnGateways in a resource group. */
@@ -652,17 +577,17 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ListVpnGatewaysResult> {
-    return this.call<ListVpnGatewaysResult>("VpnGateways_ListByResourceGroup", params, options);
+    return this.call("VpnGateways_ListByResourceGroup", params, options);
   }
 
   /** Deletes a virtual wan vpn gateway. */
   vpnGatewaysDelete(params: VpnGatewayParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("VpnGateways_Delete", params, options);
+    return this.call("VpnGateways_Delete", params, options);
   }
 
   /** Retrieves the details of a virtual wan vpn gateway. */
   vpnGatewaysGet(params: VpnGatewayParams, options: RequestOptions = {}): Promise<VpnGateway> {
-    return this.call<VpnGateway>("VpnGateways_Get", params, options);
+    return this.call("VpnGateways_Get", params, options);
   }
 
   /** Updates virtual wan vpn gateway tags. */
@@ -671,7 +596,7 @@ export class OrchidClient {
     body: TagsObject,
     options: RequestOptions = {}
   ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("VpnGateways_UpdateTags", params, options, body);
+    return this.call("VpnGateways_UpdateTags", params, options, body);
   }
 
   /** Creates a virtual wan vpn gateway if it does not exist, else updates it. */
@@ -680,7 +605,7 @@ export class OrchidClient {
     body: VpnGateway,
     options: RequestOptions = {}
   ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("VpnGateways_CreateOrUpdate", params, options, body);
+    return this.call("VpnGateways_CreateOrUpdate", params, options, body);
   }
 
   /** Retrieves all vpn connections for a particular virtual wan vpn gateway. */
@@ -688,17 +613,17 @@ export class OrchidClient {
     params: VpnGatewayParams,
     options: RequestOptions = {}
   ): Promise<ListVpnConnectionsResult> {
-    return this.call<ListVpnConnectionsResult>("VpnConnections_ListByVpnGateway", params, options);
+    return this.call("VpnConnections_ListByVpnGateway", params, options);
   }
 
   /** Deletes a vpn connection. */
   vpnConnectionsDelete(params: VpnConnectionParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("VpnConnections_Delete", params, options);
+    return this.call("VpnConnections_Delete", params, options);
   }
 
   /** Retrieves the details of a vpn connection. */
   vpnConnectionsGet(params: VpnConnectionParams, options: RequestOptions = {}): Promise<VpnConnection> {
-    return this.call<VpnConnection>("VpnConnections_Get", params, options);
+    return this.call("VpnConnections_Get", params, options);
   }
 
   /** Creates a vpn connection if it does not exist, else updates it. */
@@ -707,32 +632,32 @@ export class OrchidClient {
     body: VpnConnection,
     options: RequestOptions = {}
   ): Promise<VpnConnection> {
-    return this.call<VpnConnection>("VpnConnections_CreateOrUpdate", params, options, body);
+    return this.call("VpnConnections_CreateOrUpdate", params, options, body);
   }
 
   /** Lists all the vpnSites in a resource group. */
   vpnSitesListByResourceGroup(params: ResourceGroupParams, options: RequestOptions = {}): Promise<ListVpnSitesResult> {
-    return this.call<ListVpnSitesResult>("VpnSites_ListByResourceGroup", params, options);
+    return this.call("VpnSites_ListByResourceGroup", params, options);
   }
 
   /** Deletes a VpnSite. */
   vpnSitesDelete(params: VpnSiteParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("VpnSites_Delete", params, options);
+    return this.call("VpnSites_Delete", params, options);
   }
 
   /** Retrieves the details of a VPN site. */
   vpnSitesGet(params: VpnSiteParams, options: RequestOptions = {}): Promise<VpnSite> {
-    return this.call<VpnSite>("VpnSites_Get", params, options);
+    return this.call("VpnSites_Get", params, options);
   }
 
   /** Updates VpnSite tags. */
   vpnSitesUpdateTags(params: VpnSiteParams, body: TagsObject, options: RequestOptions = {}): Promise<VpnSite> {
-    return this.call<VpnSite>("VpnSites_UpdateTags", params, options, body);
+    return this.call("VpnSites_UpdateTags", params, options, body);
   }
 
   /** Creates a VpnSite if it does not exist, else updates it. */
   vpnSitesCreateOrUpdate(params: VpnSiteParams, body: VpnSite, options: RequestOptions = {}): Promise<VpnSite> {
-    return this.call<VpnSite>("VpnSites_CreateOrUpdate", params, options, body);
+    return this.call("VpnSites_CreateOrUpdate", params, options, body);
   }
 
   /**
@@ -771,16 +696,10 @@ export class OrchidClient {
       ...query,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
-
-    let payload: string | undefined;
-    if (body !== undefined) {
-      payload = JSON.stringify(assertPayloadSize(sanitizeJsonValue(body)));
-    }
-
-    const extraHeaders: [string, string][] = Object.entries(this.headers).map(([key, value]) => [
-      sanitizeHeaderName(key),
-      sanitizeHeaderValue(value),
-    ]);
+    const payload = body === undefined ? undefined : JSON.stringify(assertPayloadSize(sanitizeJsonValue(body)));
+    const extra = Object.entries(this.headers).map(
+      ([key, value]) => [sanitizeHeaderName(key), sanitizeHeaderValue(value)] as const
+    );
 
     for (let attempt = 0; ; attempt += 1) {
       if (options.signal?.aborted) {
@@ -788,11 +707,11 @@ export class OrchidClient {
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of extraHeaders) {
+        for (const [key, value] of extra) {
           headers.set(key, value);
         }
         headers.set("Accept", "application/json");
@@ -805,8 +724,7 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
@@ -823,7 +741,7 @@ export class OrchidClient {
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
   }
