@@ -92,9 +92,7 @@ describe("redteam: path traversal", () => {
       const { fetch, calls } = mockFetch(() => jsonResponse({}));
       const client = createClient({ baseUrl: BASE, fetch });
 
-      const error = await client
-        .listLocations({ name })
-        .catch((err: unknown) => err);
+      const error = await client.listLocations({ name }).catch((err: unknown) => err);
 
       expect(error).toBeInstanceOf(Error);
       expect((error as Error).message).toContain("Unsafe path segment");
@@ -162,23 +160,17 @@ describe("redteam: prototype pollution", () => {
 describe("redteam: CRLF and header injection", () => {
   it("rejects CRLF in header values and names", async () => {
     const crlfClient = createClient({ baseUrl: BASE, headers: { "X-Trace": "value\r\nX-Evil: 1" } });
-    const crlfError = await crlfClient
-      .listLocations({ name: "projects/p" })
-      .catch((err: unknown) => err);
+    const crlfError = await crlfClient.listLocations({ name: "projects/p" }).catch((err: unknown) => err);
     expect((crlfError as Error).message).toContain("CRLF");
 
     const nameClient = createClient({ baseUrl: BASE, headers: { "X-Trace\r\nX-Evil": "1" } });
-    const nameError = await nameClient
-      .listLocations({ name: "projects/p" })
-      .catch((err: unknown) => err);
+    const nameError = await nameClient.listLocations({ name: "projects/p" }).catch((err: unknown) => err);
     expect((nameError as Error).message).toBe("Invalid header name");
   });
 
   it("rejects CRLF in the auth token and in query parameters", async () => {
     const tokenClient = createClient({ baseUrl: BASE, token: "ya29.token\r\nX-Evil: 1" });
-    const tokenError = await tokenClient
-      .listLocations({ name: "projects/p" })
-      .catch((err: unknown) => err);
+    const tokenError = await tokenClient.listLocations({ name: "projects/p" }).catch((err: unknown) => err);
     expect((tokenError as Error).message).toContain("CRLF");
 
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
@@ -279,7 +271,7 @@ describe("redteam: token leakage and refresh races", () => {
     expect((error as Error).message).toContain("[REDACTED]");
   });
 
-  it("keeps concurrent refreshes isolated with no token reuse", async () => {
+  it("collapses concurrent refreshes into one shared token", async () => {
     const { fetch, calls } = mockFetch(() => jsonResponse({}));
     let issued = 0;
     const client = new AppHubClient({
@@ -293,14 +285,13 @@ describe("redteam: token leakage and refresh races", () => {
       },
     });
 
-    await Promise.all(
-      Array.from({ length: 5 }, () => client.listLocations({ name: "projects/p" })),
-    );
+    await Promise.all(Array.from({ length: 5 }, () => client.listLocations({ name: "projects/p" })));
 
     const tokens = calls.map((call) => call.headers.get("Authorization"));
-    expect(new Set(tokens).size).toBe(5);
+    expect(issued).toBe(1);
+    expect(new Set(tokens).size).toBe(1);
     for (const token of tokens) {
-      expect(token).toMatch(/^Bearer token-\d$/);
+      expect(token).toBe("Bearer token-1");
     }
   });
 

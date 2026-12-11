@@ -472,8 +472,10 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -494,6 +496,25 @@ function appendQuery(url: URL, query: Record<string, unknown>): void {
       url.searchParams.set(key, String(value));
     }
   }
+}
+
+/**
+ * Parse a `Retry-After` header, which is either a number of seconds or an
+ * HTTP date. Returns milliseconds clamped to {@link MAX_RETRY_AFTER_MS}.
+ */
+function retryAfterMs(header: string | null): number {
+  if (!header) return 0;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : 0;
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) return 0;
+  return Math.max(0, Math.min(date - Date.now(), MAX_RETRY_AFTER_MS));
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
 
 /**
@@ -526,6 +547,7 @@ export class AppHubClient {
   readonly baseUrl: string;
   private readonly config: AppHubClientConfig;
   private readonly origin: string;
+  private inflightToken: Promise<string | undefined> | null = null;
 
   constructor(config: AppHubClientConfig = {}) {
     this.config = config;
@@ -542,10 +564,29 @@ export class AppHubClient {
     return values.filter((value): value is string => typeof value === "string" && value.length > 0);
   }
 
+  /**
+   * Resolve the bearer token once per refresh: concurrent requests share the
+   * same in-flight promise (single-flight) so a token endpoint is never hit
+   * by a thundering herd, and the promise is cleared once settled so the next
+   * request refreshes again.
+   */
   private async authHeader(): Promise<string | undefined> {
     const token = this.config.token;
     if (!token) return undefined;
-    const value = typeof token === "function" ? await token() : token;
+    if (typeof token === "string") return this.formatToken(token);
+    if (!this.inflightToken) {
+      this.inflightToken = (async () => {
+        try {
+          return this.formatToken(await token());
+        } finally {
+          this.inflightToken = null;
+        }
+      })();
+    }
+    return this.inflightToken;
+  }
+
+  private formatToken(value: string): string | undefined {
     if (/\r|\n/.test(value)) {
       throw new Error("Invalid CRLF sequence in auth token");
     }
@@ -602,6 +643,7 @@ export class AppHubClient {
     }
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const secrets = this.secrets();
+    const hasBody = payload !== undefined && endpoint.method !== "GET" && endpoint.method !== "HEAD";
 
     for (let attempt = 0; ; attempt += 1) {
       const headers = new Headers();
@@ -613,18 +655,19 @@ export class AppHubClient {
       }
       const auth = await this.authHeader();
       if (auth) headers.set("Authorization", assertSafeHeaderValue(auth));
-      if (payload !== undefined) headers.set("Content-Type", "application/json");
+      if (hasBody) headers.set("Content-Type", "application/json");
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const onAbort = (): void => controller.abort();
+      if (options.signal?.aborted) controller.abort();
       options.signal?.addEventListener("abort", onAbort, { once: true });
 
       try {
         const response = await fetchFn(url, {
           method: endpoint.method,
           headers,
-          body: payload,
+          body: hasBody ? payload : undefined,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -644,11 +687,11 @@ export class AppHubClient {
           }
         }
         if (response.ok) {
+          if (text.length === 0) return {} as T;
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * (attempt + 1);
+          const delay = retryAfterMs(response.headers.get("Retry-After")) || baseDelayMs * (attempt + 1);
           await sleep(delay);
           continue;
         }
@@ -656,10 +699,11 @@ export class AppHubClient {
         throw new ApiError(message, response.status, parsed);
       } catch (error) {
         const redacted = redactError(error, secrets);
-        if (redacted instanceof ApiError && !RETRYABLE_STATUS.has(redacted.status) && redacted.status < 500) {
-          throw redacted;
-        }
-        if (attempt >= maxRetries) {
+        const retryable =
+          !isAbort(redacted) &&
+          !options.signal?.aborted &&
+          (!(redacted instanceof ApiError) || RETRYABLE_STATUS.has(redacted.status));
+        if (!retryable || attempt >= maxRetries) {
           throw redacted;
         }
         await sleep(baseDelayMs * (attempt + 1));
