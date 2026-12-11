@@ -1,16 +1,13 @@
-/**
- * Public entry point of the ClickSend SDK / MCP package.
- *
- * Re-exports the zero-dependency SDK client, its types, and the semantic
- * MCP server built on top of it.
- */
 export {
   ApiError,
   FORBIDDEN_KEYS,
   OrchidClient,
+  RequestTimeoutError,
   SDK_ENDPOINTS,
+  abortError,
   assertSafeKey,
   createClient,
+  parseRetryAfter,
   redactSecrets,
   safePathSegment,
   safeQueryValue,
