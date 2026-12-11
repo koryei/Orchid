@@ -5,7 +5,10 @@ export {
   DEFAULT_REGION,
   SDK_ENDPOINTS,
   SERVICE_TARGET_PREFIX,
+  TARGET_PATH,
   createClient,
+  isOperationId,
+  operationPath,
 } from "./client";
 
 export { appendQuery } from "./query";
@@ -27,11 +30,20 @@ export {
 
 export type { JsonLimits } from "./safety";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, operationPath } from "./mcp";
+export {
+  MCP_TOOLS,
+  TARGET_PREFIX,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+  operationRoute,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
 
 export type {
+  AccessDescription,
   AccountId,
   ActionType,
   ApiPassthrough,

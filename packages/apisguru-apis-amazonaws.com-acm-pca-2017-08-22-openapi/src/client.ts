@@ -6,6 +6,10 @@
  * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
  * is a POST to the service root with an `X-Amz-Target` header naming the
  * operation, and a JSON body.
+ *
+ * Every operation is one row of the `OPS` table: the endpoint manifest, the
+ * SDK methods and the MCP tool surface are all generated from it, so parity
+ * cannot drift and the gzipped bundle stays tiny.
  */
 import type { TokenSource } from "./auth";
 import { appendQuery } from "./query";
@@ -94,6 +98,8 @@ export class AcmPcaApiError extends Error {
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://acm-pca.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "ACMPrivateCA";
+/** Request path prefix carrying the AWS JSON 1.1 operation selector. */
+export const TARGET_PATH = `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.`;
 export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   maxRetries: 2,
   baseDelayMs: 50,
@@ -127,6 +133,46 @@ export function retryDelayMs(
     return Math.min(seconds * 1000, policy.maxDelayMs);
   }
   return Math.min(policy.baseDelayMs * 2 ** attempt, policy.maxDelayMs);
+}
+
+/** Sleeps for `ms`, rejecting as soon as `signal` aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isAborted(signal)) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function parseBody(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return redactSecrets(trimmed).slice(0, MAX_ERROR_BODY_CHARS);
+  }
+}
+
+/** Serializes a payload after stripping prototype keys and bounding its size. */
+function serializeBody(body: JsonObject): string {
+  const payload = JSON.stringify(sanitizeJson(body)) ?? "{}";
+  if (payload.length > MAX_BODY_CHARS) {
+    throw new Error("Request payload exceeds the maximum body size");
+  }
+  return payload;
 }
 
 /** Amazon Resource Name of a private CA, certificate or policy resource. */
@@ -540,172 +586,75 @@ export interface UpdateCertificateAuthorityRequest extends JsonObject {
   Status?: CertificateAuthorityStatus;
 }
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.CreateCertificateAuthority",
-    operationId: "CreateCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.CreateCertificateAuthorityAuditReport",
-    operationId: "CreateCertificateAuthorityAuditReport",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.CreatePermission",
-    operationId: "CreatePermission",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.DeleteCertificateAuthority",
-    operationId: "DeleteCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.DeletePermission",
-    operationId: "DeletePermission",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.DeletePolicy",
-    operationId: "DeletePolicy",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.DescribeCertificateAuthority",
-    operationId: "DescribeCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.DescribeCertificateAuthorityAuditReport",
-    operationId: "DescribeCertificateAuthorityAuditReport",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.GetCertificate",
-    operationId: "GetCertificate",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.GetCertificateAuthorityCertificate",
-    operationId: "GetCertificateAuthorityCertificate",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.GetCertificateAuthorityCsr",
-    operationId: "GetCertificateAuthorityCsr",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.GetPolicy",
-    operationId: "GetPolicy",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.ImportCertificateAuthorityCertificate",
-    operationId: "ImportCertificateAuthorityCertificate",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.IssueCertificate",
-    operationId: "IssueCertificate",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.ListCertificateAuthorities",
-    operationId: "ListCertificateAuthorities",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.ListPermissions",
-    operationId: "ListPermissions",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.ListTags",
-    operationId: "ListTags",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.PutPolicy",
-    operationId: "PutPolicy",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.RestoreCertificateAuthority",
-    operationId: "RestoreCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.RevokeCertificate",
-    operationId: "RevokeCertificate",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.TagCertificateAuthority",
-    operationId: "TagCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.UntagCertificateAuthority",
-    operationId: "UntagCertificateAuthority",
-  },
-  {
-    method: "POST",
-    path: "/#X-Amz-Target=ACMPrivateCA.UpdateCertificateAuthority",
-    operationId: "UpdateCertificateAuthority",
-  },
-];
-
 export type SdkEndpoint = EndpointSpec;
 
-function parseBody(text: string): unknown {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(trimmed) as unknown;
-  } catch {
-    return redactSecrets(trimmed).slice(0, MAX_ERROR_BODY_CHARS);
-  }
+/**
+ * Every operation of the API, exactly as the OpenAPI document names it.
+ *
+ * One row per operation is the whole endpoint table: the manifest, the SDK
+ * methods and the MCP tool surface are generated from it, so parity cannot
+ * drift. The SDK method name is the operation id with a lowercase first
+ * letter.
+ */
+const OPS: readonly string[] = [
+  "CreateCertificateAuthority",
+  "CreateCertificateAuthorityAuditReport",
+  "CreatePermission",
+  "DeleteCertificateAuthority",
+  "DeletePermission",
+  "DeletePolicy",
+  "DescribeCertificateAuthority",
+  "DescribeCertificateAuthorityAuditReport",
+  "GetCertificate",
+  "GetCertificateAuthorityCertificate",
+  "GetCertificateAuthorityCsr",
+  "GetPolicy",
+  "ImportCertificateAuthorityCertificate",
+  "IssueCertificate",
+  "ListCertificateAuthorities",
+  "ListPermissions",
+  "ListTags",
+  "PutPolicy",
+  "RestoreCertificateAuthority",
+  "RevokeCertificate",
+  "TagCertificateAuthority",
+  "UntagCertificateAuthority",
+  "UpdateCertificateAuthority",
+];
+
+/** Request path for an AWS JSON 1.1 operation. */
+export function operationPath(operationId: string): string {
+  return `${TARGET_PATH}${assertSafeOperationId(operationId)}`;
 }
 
-/** Sleeps for `ms`, rejecting as soon as `signal` aborts. */
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (isAborted(signal)) {
-      reject(new Error("Request aborted"));
-      return;
-    }
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(new Error("Request aborted"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPS.map((operationId) => ({
+  method: "POST",
+  path: operationPath(operationId),
+  operationId,
+}));
 
-/** Serializes a payload after stripping prototype keys and bounding its size. */
-function serializeBody(body: JsonObject): string {
-  const payload = JSON.stringify(sanitizeJson(body)) ?? "{}";
-  if (payload.length > MAX_BODY_CHARS) {
-    throw new Error("Request payload exceeds the maximum body size");
-  }
-  return payload;
+/** Body fields that are also mirrored into the query string of the request. */
+const QUERY_KEYS: Record<string, readonly string[]> = {
+  ListCertificateAuthorities: ["MaxResults", "NextToken"],
+  ListPermissions: ["MaxResults", "NextToken"],
+  ListTags: ["MaxResults", "NextToken"],
+};
+
+/** Every operation, keyed by its identifier. */
+const OPERATION_SET: ReadonlySet<string> = new Set(OPS);
+
+/** True when `name` is one of the operations of this API. */
+export function isOperationId(name: string): boolean {
+  return OPERATION_SET.has(name);
 }
 
 /**
  * Client for the AWS Certificate Manager Private CA API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff, credential
- * refresh) live in one place so each endpoint method stays a thin wrapper.
+ * refresh) live in {@link AcmPcaClient.request}; one generated method per
+ * operation delegates to it.
  */
 export class AcmPcaClient {
   private readonly baseUrl: string;
@@ -760,14 +709,24 @@ export class AcmPcaClient {
     return headers;
   }
 
-  private async request<T>(
+  /**
+   * Runs one operation: validates the operation id, resolves the URL, mirrors
+   * pagination parameters into the query string and retries transient failures
+   * with backoff until the attempt budget is exhausted.
+   */
+  async request(
     operationId: string,
-    path: string,
-    body: JsonObject,
+    body: JsonObject = {},
     options?: RequestOptions
-  ): Promise<T> {
-    assertSafeOperationId(operationId);
-    const url = this.buildUrl(path);
+  ): Promise<JsonObject> {
+    const query: Record<string, string | number | undefined> = {};
+    for (const key of QUERY_KEYS[operationId] ?? []) {
+      const value = body[key];
+      if (typeof value === "string" || typeof value === "number") {
+        query[key] = value;
+      }
+    }
+    const url = this.buildUrl(appendQuery(operationPath(operationId), query));
     const payload = serializeBody(body);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
@@ -792,10 +751,9 @@ export class AcmPcaClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
         if (isRetryableStatus(response.status) && attempt < this.policy.maxRetries) {
           await sleep(
@@ -832,289 +790,50 @@ export class AcmPcaClient {
     }
     throw lastError;
   }
+}
 
-  /** Creates a root or subordinate private CA. */
-  createCertificateAuthority(
-    body: CreateCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<CreateCertificateAuthorityResponse> {
-    return this.request<CreateCertificateAuthorityResponse>(
-      "CreateCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.CreateCertificateAuthority",
-      body,
-      options
-    );
-  }
+/** Typed signature of every operation method, one per OpenAPI operation. */
+export interface AcmPcaOperations {
+  createCertificateAuthority(body: CreateCertificateAuthorityRequest, options?: RequestOptions): Promise<CreateCertificateAuthorityResponse>;
+  createCertificateAuthorityAuditReport(body: CreateCertificateAuthorityAuditReportRequest, options?: RequestOptions): Promise<CreateCertificateAuthorityAuditReportResponse>;
+  createPermission(body: CreatePermissionRequest, options?: RequestOptions): Promise<JsonObject>;
+  deleteCertificateAuthority(body: DeleteCertificateAuthorityRequest, options?: RequestOptions): Promise<JsonObject>;
+  deletePermission(body: DeletePermissionRequest, options?: RequestOptions): Promise<JsonObject>;
+  deletePolicy(body: DeletePolicyRequest, options?: RequestOptions): Promise<JsonObject>;
+  describeCertificateAuthority(body: DescribeCertificateAuthorityRequest, options?: RequestOptions): Promise<DescribeCertificateAuthorityResponse>;
+  describeCertificateAuthorityAuditReport(body: DescribeCertificateAuthorityAuditReportRequest, options?: RequestOptions): Promise<DescribeCertificateAuthorityAuditReportResponse>;
+  getCertificate(body: GetCertificateRequest, options?: RequestOptions): Promise<GetCertificateResponse>;
+  getCertificateAuthorityCertificate(body: GetCertificateAuthorityCertificateRequest, options?: RequestOptions): Promise<GetCertificateAuthorityCertificateResponse>;
+  getCertificateAuthorityCsr(body: GetCertificateAuthorityCsrRequest, options?: RequestOptions): Promise<GetCertificateAuthorityCsrResponse>;
+  getPolicy(body: GetPolicyRequest, options?: RequestOptions): Promise<GetPolicyResponse>;
+  importCertificateAuthorityCertificate(body: ImportCertificateAuthorityCertificateRequest, options?: RequestOptions): Promise<JsonObject>;
+  issueCertificate(body: IssueCertificateRequest, options?: RequestOptions): Promise<IssueCertificateResponse>;
+  listCertificateAuthorities(body?: ListCertificateAuthoritiesRequest, options?: RequestOptions): Promise<ListCertificateAuthoritiesResponse>;
+  listPermissions(body: ListPermissionsRequest, options?: RequestOptions): Promise<ListPermissionsResponse>;
+  listTags(body: ListTagsRequest, options?: RequestOptions): Promise<ListTagsResponse>;
+  putPolicy(body: PutPolicyRequest, options?: RequestOptions): Promise<JsonObject>;
+  restoreCertificateAuthority(body: RestoreCertificateAuthorityRequest, options?: RequestOptions): Promise<JsonObject>;
+  revokeCertificate(body: RevokeCertificateRequest, options?: RequestOptions): Promise<JsonObject>;
+  tagCertificateAuthority(body: TagCertificateAuthorityRequest, options?: RequestOptions): Promise<JsonObject>;
+  untagCertificateAuthority(body: UntagCertificateAuthorityRequest, options?: RequestOptions): Promise<JsonObject>;
+  updateCertificateAuthority(body: UpdateCertificateAuthorityRequest, options?: RequestOptions): Promise<JsonObject>;
+}
 
-  /** Creates an audit report of every use of the CA private key. */
-  createCertificateAuthorityAuditReport(
-    body: CreateCertificateAuthorityAuditReportRequest,
-    options?: RequestOptions
-  ): Promise<CreateCertificateAuthorityAuditReportResponse> {
-    return this.request<CreateCertificateAuthorityAuditReportResponse>(
-      "CreateCertificateAuthorityAuditReport",
-      "/#X-Amz-Target=ACMPrivateCA.CreateCertificateAuthorityAuditReport",
-      body,
-      options
-    );
-  }
+export interface AcmPcaClient extends AcmPcaOperations {}
 
-  /** Grants one or more permissions on a private CA. */
-  createPermission(body: CreatePermissionRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "CreatePermission",
-      "/#X-Amz-Target=ACMPrivateCA.CreatePermission",
-      body,
-      options
-    );
-  }
-
-  /** Deletes a private CA. */
-  deleteCertificateAuthority(
-    body: DeleteCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeleteCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.DeleteCertificateAuthority",
-      body,
-      options
-    );
-  }
-
-  /** Revokes permissions previously granted on a private CA. */
-  deletePermission(body: DeletePermissionRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeletePermission",
-      "/#X-Amz-Target=ACMPrivateCA.DeletePermission",
-      body,
-      options
-    );
-  }
-
-  /** Deletes the resource-based policy attached to a private CA. */
-  deletePolicy(body: DeletePolicyRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DeletePolicy",
-      "/#X-Amz-Target=ACMPrivateCA.DeletePolicy",
-      body,
-      options
-    );
-  }
-
-  /** Describes one private CA. */
-  describeCertificateAuthority(
-    body: DescribeCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCertificateAuthorityResponse> {
-    return this.request<DescribeCertificateAuthorityResponse>(
-      "DescribeCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.DescribeCertificateAuthority",
-      body,
-      options
-    );
-  }
-
-  /** Describes a specific audit report. */
-  describeCertificateAuthorityAuditReport(
-    body: DescribeCertificateAuthorityAuditReportRequest,
-    options?: RequestOptions
-  ): Promise<DescribeCertificateAuthorityAuditReportResponse> {
-    return this.request<DescribeCertificateAuthorityAuditReportResponse>(
-      "DescribeCertificateAuthorityAuditReport",
-      "/#X-Amz-Target=ACMPrivateCA.DescribeCertificateAuthorityAuditReport",
-      body,
-      options
-    );
-  }
-
-  /** Retrieves an issued certificate and its chain. */
-  getCertificate(
-    body: GetCertificateRequest,
-    options?: RequestOptions
-  ): Promise<GetCertificateResponse> {
-    return this.request<GetCertificateResponse>(
-      "GetCertificate",
-      "/#X-Amz-Target=ACMPrivateCA.GetCertificate",
-      body,
-      options
-    );
-  }
-
-  /** Retrieves the CA certificate and chain. */
-  getCertificateAuthorityCertificate(
-    body: GetCertificateAuthorityCertificateRequest,
-    options?: RequestOptions
-  ): Promise<GetCertificateAuthorityCertificateResponse> {
-    return this.request<GetCertificateAuthorityCertificateResponse>(
-      "GetCertificateAuthorityCertificate",
-      "/#X-Amz-Target=ACMPrivateCA.GetCertificateAuthorityCertificate",
-      body,
-      options
-    );
-  }
-
-  /** Retrieves the certificate signing request of a private CA. */
-  getCertificateAuthorityCsr(
-    body: GetCertificateAuthorityCsrRequest,
-    options?: RequestOptions
-  ): Promise<GetCertificateAuthorityCsrResponse> {
-    return this.request<GetCertificateAuthorityCsrResponse>(
-      "GetCertificateAuthorityCsr",
-      "/#X-Amz-Target=ACMPrivateCA.GetCertificateAuthorityCsr",
-      body,
-      options
-    );
-  }
-
-  /** Retrieves the resource-based policy attached to a private CA. */
-  getPolicy(body: GetPolicyRequest, options?: RequestOptions): Promise<GetPolicyResponse> {
-    return this.request<GetPolicyResponse>(
-      "GetPolicy",
-      "/#X-Amz-Target=ACMPrivateCA.GetPolicy",
-      body,
-      options
-    );
-  }
-
-  /** Imports a signed private CA certificate into ACM Private CA. */
-  importCertificateAuthorityCertificate(
-    body: ImportCertificateAuthorityCertificateRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "ImportCertificateAuthorityCertificate",
-      "/#X-Amz-Target=ACMPrivateCA.ImportCertificateAuthorityCertificate",
-      body,
-      options
-    );
-  }
-
-  /** Issues a certificate signed by your private CA. */
-  issueCertificate(
-    body: IssueCertificateRequest,
-    options?: RequestOptions
-  ): Promise<IssueCertificateResponse> {
-    return this.request<IssueCertificateResponse>(
-      "IssueCertificate",
-      "/#X-Amz-Target=ACMPrivateCA.IssueCertificate",
-      body,
-      options
-    );
-  }
-
-  /** Lists the private CAs you created. */
-  listCertificateAuthorities(
-    body: ListCertificateAuthoritiesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListCertificateAuthoritiesResponse> {
-    const path = appendQuery("/#X-Amz-Target=ACMPrivateCA.ListCertificateAuthorities", {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-    return this.request<ListCertificateAuthoritiesResponse>(
-      "ListCertificateAuthorities",
-      path,
-      body,
-      options
-    );
-  }
-
-  /** Lists the permissions granted on a private CA. */
-  listPermissions(
-    body: ListPermissionsRequest,
-    options?: RequestOptions
-  ): Promise<ListPermissionsResponse> {
-    const path = appendQuery("/#X-Amz-Target=ACMPrivateCA.ListPermissions", {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-    return this.request<ListPermissionsResponse>("ListPermissions", path, body, options);
-  }
-
-  /** Lists the tags associated with a private CA. */
-  listTags(body: ListTagsRequest, options?: RequestOptions): Promise<ListTagsResponse> {
-    const path = appendQuery("/#X-Amz-Target=ACMPrivateCA.ListTags", {
-      MaxResults: body.MaxResults,
-      NextToken: body.NextToken,
-    });
-    return this.request<ListTagsResponse>("ListTags", path, body, options);
-  }
-
-  /** Attaches a resource-based policy to a private CA. */
-  putPolicy(body: PutPolicyRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PutPolicy",
-      "/#X-Amz-Target=ACMPrivateCA.PutPolicy",
-      body,
-      options
-    );
-  }
-
-  /** Restores a private CA that is in the DELETED state. */
-  restoreCertificateAuthority(
-    body: RestoreCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "RestoreCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.RestoreCertificateAuthority",
-      body,
-      options
-    );
-  }
-
-  /** Revokes an issued certificate. */
-  revokeCertificate(
-    body: RevokeCertificateRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "RevokeCertificate",
-      "/#X-Amz-Target=ACMPrivateCA.RevokeCertificate",
-      body,
-      options
-    );
-  }
-
-  /** Adds one or more tags to a private CA. */
-  tagCertificateAuthority(
-    body: TagCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "TagCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.TagCertificateAuthority",
-      body,
-      options
-    );
-  }
-
-  /** Removes one or more tags from a private CA. */
-  untagCertificateAuthority(
-    body: UntagCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UntagCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.UntagCertificateAuthority",
-      body,
-      options
-    );
-  }
-
-  /** Updates the status or revocation configuration of a private CA. */
-  updateCertificateAuthority(
-    body: UpdateCertificateAuthorityRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "UpdateCertificateAuthority",
-      "/#X-Amz-Target=ACMPrivateCA.UpdateCertificateAuthority",
-      body,
-      options
-    );
-  }
+/**
+ * Installs one method per operation on the prototype. Method bodies, names and
+ * the manifest all come from `OPS`, so a new operation is a single table row.
+ */
+for (const operationId of OPS) {
+  const method = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+  Object.defineProperty(AcmPcaClient.prototype, method, {
+    value: function (this: AcmPcaClient, body: JsonObject = {}, options?: RequestOptions) {
+      return this.request(operationId, body, options);
+    },
+    writable: true,
+    configurable: true,
+  });
 }
 
 /** Creates a client with the given configuration. */
