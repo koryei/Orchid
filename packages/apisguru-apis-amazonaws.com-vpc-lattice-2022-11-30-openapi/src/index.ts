@@ -12,20 +12,13 @@ export {
 export type {
   ApiResult,
   AuthType,
-  CreateListenerRequest,
-  CreateRuleRequest,
-  CreateServiceNetworkRequest,
-  CreateServiceRequest,
-  CreateTargetGroupRequest,
   EndpointSpec,
   JsonObject,
   OperationId,
   PageQuery,
   RequestOptions,
-  RuleUpdate,
   SdkEndpoint,
   TagMap,
-  Target,
   VpcLatticeClientConfig,
 } from "./client";
 

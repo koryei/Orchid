@@ -1,10 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for Amazon VPC Lattice (2022-11-30).
  *
- * Built purely on Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`
- * and `AbortController`. AWS Signature V4 headers are supplied by the caller
- * (for example through {@link VpcLatticeClientConfig.headers}); this package
- * never ships a signing implementation or any runtime dependency.
+ * Built purely on Web Standards (`fetch`, `URL`, `URLSearchParams`, `Headers`,
+ * `AbortController`). Every OpenAPI operation is one row of {@link SDK_ENDPOINTS}
+ * and is dispatched by {@link VpcLatticeClient.call}; the typed methods are
+ * generated lazily from that table on top of the same generic request function.
  */
 import {
   assertSafeHeader,
@@ -55,69 +55,14 @@ export interface VpcLatticeClientConfig {
   signal?: AbortSignal;
 }
 
-/** Request body of the CreateService operation. */
-export interface CreateServiceRequest extends JsonObject {
-  name: string;
-  authType?: AuthType;
-  certificateArn?: string;
-  clientToken?: string;
-  customDomainName?: string;
-  tags?: TagMap;
-}
-
-/** Request body of the CreateServiceNetwork operation. */
-export interface CreateServiceNetworkRequest extends JsonObject {
-  name: string;
-  authType?: AuthType;
-  clientToken?: string;
-  tags?: TagMap;
-}
-
-/** Request body of the CreateListener operation. */
-export interface CreateListenerRequest extends JsonObject {
-  name: string;
-  protocol: "HTTP" | "HTTPS";
-  defaultAction: JsonObject;
-  clientToken?: string;
-  port?: number;
-  tags?: TagMap;
-}
-
-/** Request body of the CreateRule operation. */
-export interface CreateRuleRequest extends JsonObject {
-  name: string;
-  priority: number;
-  action: JsonObject;
-  match: JsonObject;
-  clientToken?: string;
-  tags?: TagMap;
-}
-
-/** Request body of the CreateTargetGroup operation. */
-export interface CreateTargetGroupRequest extends JsonObject {
-  name: string;
-  type: "IP" | "LAMBDA" | "INSTANCE" | "ALB";
-  clientToken?: string;
-  config?: JsonObject;
-  tags?: TagMap;
-}
-
-/** One target of a target group. */
-export interface Target extends JsonObject {
-  id: string;
-  port?: number;
-}
-
-/** One rule update of the BatchUpdateRule operation. */
-export interface RuleUpdate extends JsonObject {
-  ruleIdentifier: string;
-  action?: JsonObject;
-  match?: JsonObject;
-  priority?: number;
-}
-
 /** Generic JSON response payload returned by the API. */
 export type ApiResult = JsonObject;
+
+/** Name of any operation exposed by this SDK. */
+export type OperationId = string;
+
+/** One element of {@link SDK_ENDPOINTS}. */
+export type SdkEndpoint = EndpointSpec;
 
 /** Error thrown for every non-2xx response. */
 export class VpcLatticeApiError extends Error {
@@ -138,89 +83,86 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://vpc-lattice.${DEFAULT_REGION}.amazonaws.com`;
 
 /**
- * Every (method, path) pair exposed by this SDK, identical to the operation
- * surface of the OpenAPI document.
+ * Every operation of the OpenAPI document as one compact `METHOD path opId` row,
+ * so the whole surface costs one short string per endpoint.
  */
-export const SDK_ENDPOINTS = [
-  { method: "PATCH", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules", operationId: "BatchUpdateRule" },
-  { method: "POST", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules", operationId: "CreateRule" },
-  { method: "GET", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules", operationId: "ListRules" },
-  { method: "POST", path: "/accesslogsubscriptions", operationId: "CreateAccessLogSubscription" },
-  { method: "POST", path: "/services/{serviceIdentifier}/listeners", operationId: "CreateListener" },
-  { method: "GET", path: "/services/{serviceIdentifier}/listeners", operationId: "ListListeners" },
-  { method: "POST", path: "/services", operationId: "CreateService" },
-  { method: "GET", path: "/services", operationId: "ListServices" },
-  { method: "POST", path: "/servicenetworks", operationId: "CreateServiceNetwork" },
-  { method: "GET", path: "/servicenetworks", operationId: "ListServiceNetworks" },
-  { method: "POST", path: "/servicenetworkserviceassociations", operationId: "CreateServiceNetworkServiceAssociation" },
-  { method: "GET", path: "/servicenetworkserviceassociations", operationId: "ListServiceNetworkServiceAssociations" },
-  { method: "POST", path: "/servicenetworkvpcassociations", operationId: "CreateServiceNetworkVpcAssociation" },
-  { method: "GET", path: "/servicenetworkvpcassociations", operationId: "ListServiceNetworkVpcAssociations" },
-  { method: "POST", path: "/targetgroups", operationId: "CreateTargetGroup" },
-  { method: "GET", path: "/targetgroups", operationId: "ListTargetGroups" },
-  { method: "DELETE", path: "/accesslogsubscriptions/{accessLogSubscriptionIdentifier}", operationId: "DeleteAccessLogSubscription" },
-  { method: "GET", path: "/accesslogsubscriptions/{accessLogSubscriptionIdentifier}", operationId: "GetAccessLogSubscription" },
-  { method: "PATCH", path: "/accesslogsubscriptions/{accessLogSubscriptionIdentifier}", operationId: "UpdateAccessLogSubscription" },
-  { method: "DELETE", path: "/authpolicy/{resourceIdentifier}", operationId: "DeleteAuthPolicy" },
-  { method: "GET", path: "/authpolicy/{resourceIdentifier}", operationId: "GetAuthPolicy" },
-  { method: "PUT", path: "/authpolicy/{resourceIdentifier}", operationId: "PutAuthPolicy" },
-  { method: "DELETE", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}", operationId: "DeleteListener" },
-  { method: "GET", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}", operationId: "GetListener" },
-  { method: "PATCH", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}", operationId: "UpdateListener" },
-  { method: "DELETE", path: "/resourcepolicy/{resourceArn}", operationId: "DeleteResourcePolicy" },
-  { method: "GET", path: "/resourcepolicy/{resourceArn}", operationId: "GetResourcePolicy" },
-  { method: "PUT", path: "/resourcepolicy/{resourceArn}", operationId: "PutResourcePolicy" },
-  { method: "DELETE", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier}", operationId: "DeleteRule" },
-  { method: "GET", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier}", operationId: "GetRule" },
-  { method: "PATCH", path: "/services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier}", operationId: "UpdateRule" },
-  { method: "DELETE", path: "/services/{serviceIdentifier}", operationId: "DeleteService" },
-  { method: "GET", path: "/services/{serviceIdentifier}", operationId: "GetService" },
-  { method: "PATCH", path: "/services/{serviceIdentifier}", operationId: "UpdateService" },
-  { method: "DELETE", path: "/servicenetworks/{serviceNetworkIdentifier}", operationId: "DeleteServiceNetwork" },
-  { method: "GET", path: "/servicenetworks/{serviceNetworkIdentifier}", operationId: "GetServiceNetwork" },
-  { method: "PATCH", path: "/servicenetworks/{serviceNetworkIdentifier}", operationId: "UpdateServiceNetwork" },
-  { method: "DELETE", path: "/servicenetworkserviceassociations/{serviceNetworkServiceAssociationIdentifier}", operationId: "DeleteServiceNetworkServiceAssociation" },
-  { method: "GET", path: "/servicenetworkserviceassociations/{serviceNetworkServiceAssociationIdentifier}", operationId: "GetServiceNetworkServiceAssociation" },
-  { method: "DELETE", path: "/servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier}", operationId: "DeleteServiceNetworkVpcAssociation" },
-  { method: "GET", path: "/servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier}", operationId: "GetServiceNetworkVpcAssociation" },
-  { method: "PATCH", path: "/servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier}", operationId: "UpdateServiceNetworkVpcAssociation" },
-  { method: "DELETE", path: "/targetgroups/{targetGroupIdentifier}", operationId: "DeleteTargetGroup" },
-  { method: "GET", path: "/targetgroups/{targetGroupIdentifier}", operationId: "GetTargetGroup" },
-  { method: "PATCH", path: "/targetgroups/{targetGroupIdentifier}", operationId: "UpdateTargetGroup" },
-  { method: "POST", path: "/targetgroups/{targetGroupIdentifier}/deregistertargets", operationId: "DeregisterTargets" },
-  { method: "GET", path: "/accesslogsubscriptions#resourceIdentifier", operationId: "ListAccessLogSubscriptions" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "POST", path: "/targetgroups/{targetGroupIdentifier}/listtargets", operationId: "ListTargets" },
-  { method: "POST", path: "/targetgroups/{targetGroupIdentifier}/registertargets", operationId: "RegisterTargets" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-] as const satisfies readonly EndpointSpec[];
+const ROWS = [
+  "PATCH /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules BatchUpdateRule",
+  "POST /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules CreateRule",
+  "GET /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules ListRules",
+  "POST /accesslogsubscriptions CreateAccessLogSubscription",
+  "POST /services/{serviceIdentifier}/listeners CreateListener",
+  "GET /services/{serviceIdentifier}/listeners ListListeners",
+  "POST /services CreateService",
+  "GET /services ListServices",
+  "POST /servicenetworks CreateServiceNetwork",
+  "GET /servicenetworks ListServiceNetworks",
+  "POST /servicenetworkserviceassociations CreateServiceNetworkServiceAssociation",
+  "GET /servicenetworkserviceassociations ListServiceNetworkServiceAssociations",
+  "POST /servicenetworkvpcassociations CreateServiceNetworkVpcAssociation",
+  "GET /servicenetworkvpcassociations ListServiceNetworkVpcAssociations",
+  "POST /targetgroups CreateTargetGroup",
+  "GET /targetgroups ListTargetGroups",
+  "DELETE /accesslogsubscriptions/{accessLogSubscriptionIdentifier} DeleteAccessLogSubscription",
+  "GET /accesslogsubscriptions/{accessLogSubscriptionIdentifier} GetAccessLogSubscription",
+  "PATCH /accesslogsubscriptions/{accessLogSubscriptionIdentifier} UpdateAccessLogSubscription",
+  "DELETE /authpolicy/{resourceIdentifier} DeleteAuthPolicy",
+  "GET /authpolicy/{resourceIdentifier} GetAuthPolicy",
+  "PUT /authpolicy/{resourceIdentifier} PutAuthPolicy",
+  "DELETE /services/{serviceIdentifier}/listeners/{listenerIdentifier} DeleteListener",
+  "GET /services/{serviceIdentifier}/listeners/{listenerIdentifier} GetListener",
+  "PATCH /services/{serviceIdentifier}/listeners/{listenerIdentifier} UpdateListener",
+  "DELETE /resourcepolicy/{resourceArn} DeleteResourcePolicy",
+  "GET /resourcepolicy/{resourceArn} GetResourcePolicy",
+  "PUT /resourcepolicy/{resourceArn} PutResourcePolicy",
+  "DELETE /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier} DeleteRule",
+  "GET /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier} GetRule",
+  "PATCH /services/{serviceIdentifier}/listeners/{listenerIdentifier}/rules/{ruleIdentifier} UpdateRule",
+  "DELETE /services/{serviceIdentifier} DeleteService",
+  "GET /services/{serviceIdentifier} GetService",
+  "PATCH /services/{serviceIdentifier} UpdateService",
+  "DELETE /servicenetworks/{serviceNetworkIdentifier} DeleteServiceNetwork",
+  "GET /servicenetworks/{serviceNetworkIdentifier} GetServiceNetwork",
+  "PATCH /servicenetworks/{serviceNetworkIdentifier} UpdateServiceNetwork",
+  "DELETE /servicenetworkserviceassociations/{serviceNetworkServiceAssociationIdentifier} DeleteServiceNetworkServiceAssociation",
+  "GET /servicenetworkserviceassociations/{serviceNetworkServiceAssociationIdentifier} GetServiceNetworkServiceAssociation",
+  "DELETE /servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier} DeleteServiceNetworkVpcAssociation",
+  "GET /servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier} GetServiceNetworkVpcAssociation",
+  "PATCH /servicenetworkvpcassociations/{serviceNetworkVpcAssociationIdentifier} UpdateServiceNetworkVpcAssociation",
+  "DELETE /targetgroups/{targetGroupIdentifier} DeleteTargetGroup",
+  "GET /targetgroups/{targetGroupIdentifier} GetTargetGroup",
+  "PATCH /targetgroups/{targetGroupIdentifier} UpdateTargetGroup",
+  "POST /targetgroups/{targetGroupIdentifier}/deregistertargets DeregisterTargets",
+  "GET /accesslogsubscriptions#resourceIdentifier ListAccessLogSubscriptions",
+  "GET /tags/{resourceArn} ListTagsForResource",
+  "POST /tags/{resourceArn} TagResource",
+  "POST /targetgroups/{targetGroupIdentifier}/listtargets ListTargets",
+  "POST /targetgroups/{targetGroupIdentifier}/registertargets RegisterTargets",
+  "DELETE /tags/{resourceArn}#tagKeys UntagResource",
+] as const;
 
-/** Name of any operation exposed by this SDK. */
-export type OperationId = (typeof SDK_ENDPOINTS)[number]["operationId"];
+/** Every (method, path) pair exposed by this SDK, identical to the spec surface. */
+export const SDK_ENDPOINTS: EndpointSpec[] = ROWS.map((row) => {
+  const [method, path, operationId] = row.split(" ") as [string, string, string];
+  return { method, path, operationId };
+});
 
-/** One element of {@link SDK_ENDPOINTS}. */
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+const OPS: Record<string, EndpointSpec> = {};
+for (const endpoint of SDK_ENDPOINTS) {
+  OPS[endpoint.operationId] = endpoint;
+}
 
-const OPERATION_INDEX: Record<string, EndpointSpec> = SDK_ENDPOINTS.reduce<
-  Record<string, EndpointSpec>
->((acc, endpoint) => {
-  acc[endpoint.operationId] = endpoint;
-  return acc;
-}, {});
-
-const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
+const PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 /**
  * Substitutes `{name}` placeholders of `template` with URL-encoded values.
- * Values are always encoded, so a slash inside an ARN stays inside the single
- * path segment it belongs to; traversal sequences (including percent-encoded
- * and double-encoded ones), backslashes and control characters are rejected.
+ * Traversal sequences (including percent-encoded and double-encoded ones),
+ * backslashes and control characters are rejected.
  *
  * @throws Error when a placeholder has no value or the value is unsafe.
  */
 export function fillPath(template: string, params: Record<string, unknown>): string {
-  return template.replace(PATH_PARAM, (_match, key: string) => {
+  return template.replace(PARAM, (_match, key: string) => {
     const value = ownValue(params, key);
     if (value === undefined || value === null) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -230,6 +172,8 @@ export function fillPath(template: string, params: Record<string, unknown>): str
     return encodeURIComponent(raw);
   });
 }
+
+const FOREIGN = "Refusing to send a request to a foreign origin";
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
@@ -248,14 +192,16 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   }
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\") || hasControlCharacters(relative)) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN);
   }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  if (url.username !== "" || url.password !== "") {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (
+    url.origin !== base.origin ||
+    url.protocol !== base.protocol ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    throw new Error(FOREIGN);
   }
   url.hash = "";
   return url.toString();
@@ -278,32 +224,27 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
 }
 
 /**
- * Builds the request path for `endpoint` from the supplied input: `{param}`
- * placeholders are filled from `input`, every other key becomes a query
- * parameter (arrays repeat the key) and `input.body` is the JSON payload.
- * Keys that would pollute an object prototype are ignored and query values
- * containing CR/LF/NUL are rejected.
+ * Builds the request path for `endpoint`: `{param}` placeholders are filled
+ * from `input`, every other key becomes a query parameter (arrays repeat the
+ * key) and `input.body` is the JSON payload. Prototype-polluting keys are
+ * ignored and query values with control characters are rejected.
  */
 function buildPath(endpoint: EndpointSpec, input: JsonObject): { path: string; body: unknown } {
-  const hashAt = endpoint.path.indexOf("#");
-  const template = hashAt < 0 ? endpoint.path : endpoint.path.slice(0, hashAt);
+  const template = endpoint.path.split("#")[0] ?? endpoint.path;
   const pathParamNames = new Set<string>();
-  for (const match of template.matchAll(PATH_PARAM)) {
-    const name = match[1];
-    if (name !== undefined) {
-      pathParamNames.add(name);
-    }
+  for (const match of template.matchAll(PARAM)) {
+    pathParamNames.add(match[1] ?? "");
   }
   const filled = fillPath(template, input);
   const query: Array<[string, string]> = [];
@@ -315,8 +256,7 @@ function buildPath(endpoint: EndpointSpec, input: JsonObject): { path: string; b
     if (key === "body" || pathParamNames.has(key) || value === undefined || value === null) {
       continue;
     }
-    const values = Array.isArray(value) ? value : [value];
-    for (const item of values) {
+    for (const item of Array.isArray(value) ? value : [value]) {
       const text = String(item);
       if (hasControlCharacters(text)) {
         throw new Error(`Invalid query parameter: ${key}`);
@@ -324,36 +264,28 @@ function buildPath(endpoint: EndpointSpec, input: JsonObject): { path: string; b
       query.push([key, text]);
     }
   }
+  const body = ownValue(input, "body");
   if (query.length === 0) {
-    return { path: filled, body: ownValue(input, "body") };
+    return { path: filled, body };
   }
   const search = new URLSearchParams(query).toString();
-  return { path: `${filled}${filled.includes("?") ? "&" : "?"}${search}`, body: ownValue(input, "body") };
+  return { path: `${filled}${filled.includes("?") ? "&" : "?"}${search}`, body };
 }
 
 /** Header names whose values are redacted before an error is surfaced. */
-const SENSITIVE_HEADERS = new Set(["authorization", "cookie", "x-amz-security-token", "proxy-authorization"]);
-
-function assertSafeHeaders(headers: Record<string, string>): void {
-  for (const [name, value] of Object.entries(headers)) {
-    assertSafeHeader(name, String(value));
-  }
-}
-
-function redactHeaders(headers: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(headers)) {
-    out[name] = SENSITIVE_HEADERS.has(name.toLowerCase()) ? "[redacted]" : value;
-  }
-  return out;
-}
+const SENSITIVE_HEADERS = [
+  "authorization",
+  "cookie",
+  "x-amz-security-token",
+  "proxy-authorization",
+];
 
 /**
  * Client for Amazon VPC Lattice.
  *
  * Transport concerns (timeouts, abort signals and retry with exponential
- * backoff) live in one place so every endpoint method stays a thin typed
- * wrapper around {@link VpcLatticeClient.call}.
+ * backoff) live in {@link VpcLatticeClient.call}; the endpoint methods are thin
+ * wrappers around it, installed once from {@link SDK_ENDPOINTS}.
  */
 export class VpcLatticeClient {
   private readonly baseUrl: string;
@@ -369,10 +301,11 @@ export class VpcLatticeClient {
       /\/+$/,
       ""
     );
-    // Rejects non-HTTP protocols and credentials embedded in the base URL.
     resolveSameOrigin(this.baseUrl, "/");
     const headers = { Accept: "application/json", ...config.headers };
-    assertSafeHeaders(headers);
+    for (const [name, value] of Object.entries(headers)) {
+      assertSafeHeader(name, String(value));
+    }
     this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -392,7 +325,11 @@ export class VpcLatticeClient {
 
   /** Headers sent with every request, with secrets redacted (for logging). */
   describeHeaders(): Record<string, string> {
-    return redactHeaders(this.defaultHeaders);
+    const out: Record<string, string> = {};
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      out[name] = SENSITIVE_HEADERS.includes(name.toLowerCase()) ? "[redacted]" : value;
+    }
+    return out;
   }
 
   /**
@@ -405,12 +342,12 @@ export class VpcLatticeClient {
     input: JsonObject = {},
     options?: RequestOptions
   ): Promise<ApiResult> {
-    const endpoint = OPERATION_INDEX[operationId];
+    const endpoint = OPS[operationId];
     if (endpoint === undefined) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    if (options?.headers !== undefined) {
-      assertSafeHeaders(options.headers);
+    for (const [name, value] of Object.entries(options?.headers ?? {})) {
+      assertSafeHeader(name, value);
     }
     const { path, body } = buildPath(endpoint, input);
     const url = this.buildUrl(path);
@@ -423,7 +360,7 @@ export class VpcLatticeClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
-      if (external?.aborted === true) {
+      if (external?.aborted) {
         controller.abort();
       }
       try {
@@ -434,18 +371,19 @@ export class VpcLatticeClient {
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
           headers.set(key, value);
         }
-        const init: RequestInit = { method: endpoint.method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          init.body = payload;
-        }
+        const init: RequestInit = {
+          method: endpoint.method,
+          headers,
+          signal: controller.signal,
+          body: payload,
+        };
         const response = await this.fetchImpl(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return (parsed ?? {}) as ApiResult;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new VpcLatticeApiError(
@@ -459,7 +397,7 @@ export class VpcLatticeClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         throw error;
@@ -470,267 +408,138 @@ export class VpcLatticeClient {
     }
     throw lastError;
   }
+}
 
-  /** Updates the listener rules in a batch. */
-  batchUpdateRule(serviceIdentifier: string, listenerIdentifier: string, rules: RuleUpdate[], options?: RequestOptions): Promise<ApiResult> {
-    return this.call("BatchUpdateRule", { serviceIdentifier, listenerIdentifier, body: { rules } }, options);
-  }
+/**
+ * Typed surface of the SDK methods installed from {@link SDK_ENDPOINTS}.
+ * Positional arguments fill the path parameters of the operation in order;
+ * further arguments are merged into the query string (read operations) or sent
+ * as the JSON body (write operations), and a trailing {@link RequestOptions}
+ * object configures the call.
+ */
+export interface VpcLatticeClient {
+  batchUpdateRule(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  createRule(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listRules(service: string, listener: string, query?: PageQuery, options?: RequestOptions): Promise<ApiResult>;
+  createAccessLogSubscription(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  createListener(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listListeners(service: string, query?: PageQuery, options?: RequestOptions): Promise<ApiResult>;
+  createService(body: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listServices(query?: PageQuery, options?: RequestOptions): Promise<ApiResult>;
+  createServiceNetwork(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listServiceNetworks(query?: PageQuery, options?: RequestOptions): Promise<ApiResult>;
+  createServiceNetworkServiceAssociation(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listServiceNetworkServiceAssociations(query?: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  createServiceNetworkVpcAssociation(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listServiceNetworkVpcAssociations(query?: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  createTargetGroup(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  listTargetGroups(query?: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteAccessLogSubscription(id: string, options?: RequestOptions): Promise<ApiResult>;
+  getAccessLogSubscription(id: string, options?: RequestOptions): Promise<ApiResult>;
+  updateAccessLogSubscription(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteAuthPolicy(resource: string, options?: RequestOptions): Promise<ApiResult>;
+  getAuthPolicy(resource: string, options?: RequestOptions): Promise<ApiResult>;
+  putAuthPolicy(resource: string, policy: string, options?: RequestOptions): Promise<ApiResult>;
+  deleteListener(service: string, listener: string, options?: RequestOptions): Promise<ApiResult>;
+  getListener(service: string, listener: string, options?: RequestOptions): Promise<ApiResult>;
+  updateListener(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteResourcePolicy(arn: string, options?: RequestOptions): Promise<ApiResult>;
+  getResourcePolicy(arn: string, options?: RequestOptions): Promise<ApiResult>;
+  putResourcePolicy(arn: string, policy: string, options?: RequestOptions): Promise<ApiResult>;
+  deleteRule(service: string, listener: string, rule: string, options?: RequestOptions): Promise<ApiResult>;
+  getRule(service: string, listener: string, rule: string, options?: RequestOptions): Promise<ApiResult>;
+  updateRule(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteService(service: string, options?: RequestOptions): Promise<ApiResult>;
+  getService(service: string, options?: RequestOptions): Promise<ApiResult>;
+  updateService(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteServiceNetwork(network: string, options?: RequestOptions): Promise<ApiResult>;
+  getServiceNetwork(network: string, options?: RequestOptions): Promise<ApiResult>;
+  updateServiceNetwork(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteServiceNetworkServiceAssociation(id: string, options?: RequestOptions): Promise<ApiResult>;
+  getServiceNetworkServiceAssociation(id: string, options?: RequestOptions): Promise<ApiResult>;
+  deleteServiceNetworkVpcAssociation(id: string, options?: RequestOptions): Promise<ApiResult>;
+  getServiceNetworkVpcAssociation(id: string, options?: RequestOptions): Promise<ApiResult>;
+  updateServiceNetworkVpcAssociation(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deleteTargetGroup(group: string, options?: RequestOptions): Promise<ApiResult>;
+  getTargetGroup(group: string, options?: RequestOptions): Promise<ApiResult>;
+  updateTargetGroup(input: JsonObject, options?: RequestOptions): Promise<ApiResult>;
+  deregisterTargets(group: string, targets: JsonObject[], options?: RequestOptions): Promise<ApiResult>;
+  listAccessLogSubscriptions(resource: string, query?: PageQuery, options?: RequestOptions): Promise<ApiResult>;
+  listTagsForResource(arn: string, options?: RequestOptions): Promise<ApiResult>;
+  tagResource(arn: string, tags: TagMap, options?: RequestOptions): Promise<ApiResult>;
+  listTargets(group: string, query?: PageQuery, targets?: JsonObject[], options?: RequestOptions): Promise<ApiResult>;
+  registerTargets(group: string, targets: JsonObject[], options?: RequestOptions): Promise<ApiResult>;
+  untagResource(arn: string, tagKeys: string[], options?: RequestOptions): Promise<ApiResult>;
+}
 
-  /** Creates a listener rule. */
-  createRule(serviceIdentifier: string, listenerIdentifier: string, body: CreateRuleRequest, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateRule", { serviceIdentifier, listenerIdentifier, body }, options);
-  }
+/** Body field wrapped around an array or scalar argument of a write operation. */
+const BODY_KEY: Record<string, string> = {
+  RegisterTargets: "targets",
+  DeregisterTargets: "targets",
+  ListTargets: "targets",
+  TagResource: "tags",
+  PutResourcePolicy: "policy",
+  PutAuthPolicy: "policy",
+};
 
-  /** Lists the rules for the listener. */
-  listRules(serviceIdentifier: string, listenerIdentifier: string, query: PageQuery = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListRules", { serviceIdentifier, listenerIdentifier, ...query }, options);
+function isOptions(value: unknown): value is RequestOptions {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
   }
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every((key) => key === "headers" || key === "signal");
+}
 
-  /** Enables access logs for a service network or service. */
-  createAccessLogSubscription(body: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateAccessLogSubscription", { body }, options);
+/** Maps positional method arguments onto the flat input object of `call`. */
+function toInput(endpoint: EndpointSpec, args: unknown[]): { input: JsonObject; options?: RequestOptions } {
+  const input: JsonObject = {};
+  let index = 0;
+  for (const match of endpoint.path.matchAll(PARAM)) {
+    input[match[1] ?? ""] = args[index];
+    index += 1;
   }
+  let options: RequestOptions | undefined;
+  const last = args[args.length - 1];
+  if (isOptions(last)) {
+    options = last;
+    args = args.slice(0, -1);
+  }
+  const fragment = endpoint.path.split("#")[1];
+  const bodyKey = BODY_KEY[endpoint.operationId];
+  const readOnly = endpoint.method === "GET" || endpoint.method === "DELETE";
+  for (; index < args.length; index += 1) {
+    const value = args[index];
+    if (value === undefined) {
+      continue;
+    }
+    if (readOnly) {
+      if (fragment !== undefined && !(typeof value === "object" && value !== null && !Array.isArray(value))) {
+        input[fragment] = value;
+      } else if (typeof value === "object" && value !== null) {
+        Object.assign(input, value);
+      }
+    } else if (bodyKey !== undefined && index === args.length - 1) {
+      input.body = { [bodyKey]: value };
+    } else if (bodyKey !== undefined && typeof value === "object" && value !== null && !Array.isArray(value)) {
+      Object.assign(input, value);
+    } else {
+      input.body = value;
+    }
+  }
+  return { input, options };
+}
 
-  /** Creates a listener for a service. */
-  createListener(serviceIdentifier: string, body: CreateListenerRequest, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateListener", { serviceIdentifier, body }, options);
-  }
-
-  /** Lists the listeners for the specified service. */
-  listListeners(serviceIdentifier: string, query: PageQuery = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListListeners", { serviceIdentifier, ...query }, options);
-  }
-
-  /** Creates a service. */
-  createService(body: CreateServiceRequest, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateService", { body }, options);
-  }
-
-  /** Lists the services owned by or shared with the caller account. */
-  listServices(query: PageQuery = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListServices", { ...query }, options);
-  }
-
-  /** Creates a service network. */
-  createServiceNetwork(body: CreateServiceNetworkRequest, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateServiceNetwork", { body }, options);
-  }
-
-  /** Lists the service networks owned by or shared with the caller account. */
-  listServiceNetworks(query: PageQuery = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListServiceNetworks", { ...query }, options);
-  }
-
-  /** Associates a service with a service network. */
-  createServiceNetworkServiceAssociation(body: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateServiceNetworkServiceAssociation", { body }, options);
-  }
-
-  /** Lists the associations between service networks and services. */
-  listServiceNetworkServiceAssociations(query: PageQuery & { serviceIdentifier?: string; serviceNetworkIdentifier?: string } = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListServiceNetworkServiceAssociations", { ...query }, options);
-  }
-
-  /** Associates a VPC with a service network. */
-  createServiceNetworkVpcAssociation(body: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateServiceNetworkVpcAssociation", { body }, options);
-  }
-
-  /** Lists the service network and VPC associations. */
-  listServiceNetworkVpcAssociations(query: PageQuery & { serviceNetworkIdentifier?: string; vpcIdentifier?: string } = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListServiceNetworkVpcAssociations", { ...query }, options);
-  }
-
-  /** Creates a target group. */
-  createTargetGroup(body: CreateTargetGroupRequest, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("CreateTargetGroup", { body }, options);
-  }
-
-  /** Lists the target groups. */
-  listTargetGroups(query: PageQuery & { targetGroupType?: string; vpcIdentifier?: string } = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListTargetGroups", { ...query }, options);
-  }
-
-  /** Deletes the specified access log subscription. */
-  deleteAccessLogSubscription(accessLogSubscriptionIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteAccessLogSubscription", { accessLogSubscriptionIdentifier }, options);
-  }
-
-  /** Retrieves information about the specified access log subscription. */
-  getAccessLogSubscription(accessLogSubscriptionIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetAccessLogSubscription", { accessLogSubscriptionIdentifier }, options);
-  }
-
-  /** Updates the specified access log subscription. */
-  updateAccessLogSubscription(accessLogSubscriptionIdentifier: string, destinationArn: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateAccessLogSubscription", { accessLogSubscriptionIdentifier, body: { destinationArn } }, options);
-  }
-
-  /** Deletes the specified auth policy. */
-  deleteAuthPolicy(resourceIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteAuthPolicy", { resourceIdentifier }, options);
-  }
-
-  /** Retrieves information about the auth policy of a service or service network. */
-  getAuthPolicy(resourceIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetAuthPolicy", { resourceIdentifier }, options);
-  }
-
-  /** Creates or updates the auth policy. */
-  putAuthPolicy(resourceIdentifier: string, policy: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("PutAuthPolicy", { resourceIdentifier, body: { policy } }, options);
-  }
-
-  /** Deletes the specified listener. */
-  deleteListener(serviceIdentifier: string, listenerIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteListener", { serviceIdentifier, listenerIdentifier }, options);
-  }
-
-  /** Retrieves information about the specified listener. */
-  getListener(serviceIdentifier: string, listenerIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetListener", { serviceIdentifier, listenerIdentifier }, options);
-  }
-
-  /** Updates the specified listener. */
-  updateListener(serviceIdentifier: string, listenerIdentifier: string, defaultAction: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateListener", { serviceIdentifier, listenerIdentifier, body: { defaultAction } }, options);
-  }
-
-  /** Deletes the specified resource policy. */
-  deleteResourcePolicy(resourceArn: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteResourcePolicy", { resourceArn }, options);
-  }
-
-  /** Retrieves information about the resource policy. */
-  getResourcePolicy(resourceArn: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetResourcePolicy", { resourceArn }, options);
-  }
-
-  /** Attaches a resource-based permission policy to a service or service network. */
-  putResourcePolicy(resourceArn: string, policy: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("PutResourcePolicy", { resourceArn, body: { policy } }, options);
-  }
-
-  /** Deletes a listener rule. */
-  deleteRule(serviceIdentifier: string, listenerIdentifier: string, ruleIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteRule", { serviceIdentifier, listenerIdentifier, ruleIdentifier }, options);
-  }
-
-  /** Retrieves information about a listener rule. */
-  getRule(serviceIdentifier: string, listenerIdentifier: string, ruleIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetRule", { serviceIdentifier, listenerIdentifier, ruleIdentifier }, options);
-  }
-
-  /** Updates a rule for the listener. */
-  updateRule(serviceIdentifier: string, listenerIdentifier: string, ruleIdentifier: string, body: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateRule", { serviceIdentifier, listenerIdentifier, ruleIdentifier, body }, options);
-  }
-
-  /** Deletes a service. */
-  deleteService(serviceIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteService", { serviceIdentifier }, options);
-  }
-
-  /** Retrieves information about the specified service. */
-  getService(serviceIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetService", { serviceIdentifier }, options);
-  }
-
-  /** Updates the specified service. */
-  updateService(serviceIdentifier: string, body: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateService", { serviceIdentifier, body }, options);
-  }
-
-  /** Deletes a service network. */
-  deleteServiceNetwork(serviceNetworkIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteServiceNetwork", { serviceNetworkIdentifier }, options);
-  }
-
-  /** Retrieves information about the specified service network. */
-  getServiceNetwork(serviceNetworkIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetServiceNetwork", { serviceNetworkIdentifier }, options);
-  }
-
-  /** Updates the specified service network. */
-  updateServiceNetwork(serviceNetworkIdentifier: string, authType: AuthType, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateServiceNetwork", { serviceNetworkIdentifier, body: { authType } }, options);
-  }
-
-  /** Deletes the association between a service and a service network. */
-  deleteServiceNetworkServiceAssociation(serviceNetworkServiceAssociationIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteServiceNetworkServiceAssociation", { serviceNetworkServiceAssociationIdentifier }, options);
-  }
-
-  /** Retrieves information about a service network and service association. */
-  getServiceNetworkServiceAssociation(serviceNetworkServiceAssociationIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetServiceNetworkServiceAssociation", { serviceNetworkServiceAssociationIdentifier }, options);
-  }
-
-  /** Disassociates the VPC from the service network. */
-  deleteServiceNetworkVpcAssociation(serviceNetworkVpcAssociationIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteServiceNetworkVpcAssociation", { serviceNetworkVpcAssociationIdentifier }, options);
-  }
-
-  /** Retrieves information about a service network and VPC association. */
-  getServiceNetworkVpcAssociation(serviceNetworkVpcAssociationIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetServiceNetworkVpcAssociation", { serviceNetworkVpcAssociationIdentifier }, options);
-  }
-
-  /** Updates the service network and VPC association. */
-  updateServiceNetworkVpcAssociation(serviceNetworkVpcAssociationIdentifier: string, securityGroupIds: string[], options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateServiceNetworkVpcAssociation", { serviceNetworkVpcAssociationIdentifier, body: { securityGroupIds } }, options);
-  }
-
-  /** Deletes a target group. */
-  deleteTargetGroup(targetGroupIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeleteTargetGroup", { targetGroupIdentifier }, options);
-  }
-
-  /** Retrieves information about the specified target group. */
-  getTargetGroup(targetGroupIdentifier: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("GetTargetGroup", { targetGroupIdentifier }, options);
-  }
-
-  /** Updates the specified target group. */
-  updateTargetGroup(targetGroupIdentifier: string, healthCheck: JsonObject, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UpdateTargetGroup", { targetGroupIdentifier, body: { healthCheck } }, options);
-  }
-
-  /** Deregisters the specified targets from the target group. */
-  deregisterTargets(targetGroupIdentifier: string, targets: Target[], options?: RequestOptions): Promise<ApiResult> {
-    return this.call("DeregisterTargets", { targetGroupIdentifier, body: { targets } }, options);
-  }
-
-  /** Lists all access log subscriptions for a service network or service. */
-  listAccessLogSubscriptions(resourceIdentifier: string, query: PageQuery = {}, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListAccessLogSubscriptions", { resourceIdentifier, ...query }, options);
-  }
-
-  /** Lists the tags for the specified resource. */
-  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("ListTagsForResource", { resourceArn }, options);
-  }
-
-  /** Adds the specified tags to the specified resource. */
-  tagResource(resourceArn: string, tags: TagMap, options?: RequestOptions): Promise<ApiResult> {
-    return this.call("TagResource", { resourceArn, body: { tags } }, options);
-  }
-
-  /** Lists the targets for the target group. */
-  listTargets(targetGroupIdentifier: string, query: PageQuery = {}, targets?: Target[], options?: RequestOptions): Promise<ApiResult> {
-    const body = targets === undefined ? undefined : { targets };
-    return this.call("ListTargets", { targetGroupIdentifier, ...query, body }, options);
-  }
-
-  /** Registers the targets with the target group. */
-  registerTargets(targetGroupIdentifier: string, targets: Target[], options?: RequestOptions): Promise<ApiResult> {
-    return this.call("RegisterTargets", { targetGroupIdentifier, body: { targets } }, options);
-  }
-
-  /** Removes the specified tags from the specified resource. */
-  untagResource(resourceArn: string, tagKeys: string[], options?: RequestOptions): Promise<ApiResult> {
-    return this.call("UntagResource", { resourceArn, tagKeys }, options);
-  }
+type MethodTable = Record<string, (this: VpcLatticeClient, ...args: unknown[]) => Promise<ApiResult>>;
+const METHODS = VpcLatticeClient.prototype as unknown as MethodTable;
+for (const endpoint of SDK_ENDPOINTS) {
+  const operationId = endpoint.operationId;
+  METHODS[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: VpcLatticeClient,
+    ...args: unknown[]
+  ): Promise<ApiResult> {
+    const { input, options } = toInput(endpoint, args);
+    return this.call(operationId, input, options);
+  };
 }
 
 /** Creates a client with the given configuration. */
