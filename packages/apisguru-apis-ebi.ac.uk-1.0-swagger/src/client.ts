@@ -503,7 +503,7 @@ export interface Operations {
 export class CrossbarClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly token: string | undefined;
+  private token: string | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -566,6 +566,7 @@ export class CrossbarClient {
           if (typeof fresh !== "string" || fresh.length === 0) {
             throw new Error("Token refresh returned an empty credential");
           }
+          this.token = fresh;
           return fresh;
         })
         .finally(() => {
@@ -598,6 +599,7 @@ export class CrossbarClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        if (options.signal?.aborted === true) controller.abort();
         const response = await this.fetchFn(url, {
           method: operation.method,
           headers: this.buildHeaders(),
@@ -613,7 +615,7 @@ export class CrossbarClient {
       } catch (error) {
         if (error instanceof ApiError) throw error;
         lastError = error;
-        if (attempt < this.maxRetries) {
+        if (attempt < this.maxRetries && options.signal?.aborted !== true) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
