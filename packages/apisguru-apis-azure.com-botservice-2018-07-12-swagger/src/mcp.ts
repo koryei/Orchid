@@ -3,6 +3,7 @@ import {
   ApiError,
   CHANNEL_NAMES,
   OrchidClient,
+  redactSecrets,
   type Bot,
   type BotChannel,
   type BotChannelResponseList,
@@ -16,6 +17,7 @@ import {
   type OperationEntityListResult,
   type ServiceProviderResponseList,
 } from "./client";
+import { MAX_INPUT_BYTES, azureName, exceedsDepth } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -64,40 +66,30 @@ const ENTERPRISE_ONE_PATH = `${ENTERPRISE_PATH}/{resourceName}`;
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/)
   .optional()
   .describe("Client API version query parameter, e.g. 2018-07-12");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Azure Subscription ID that uniquely identifies the subscription");
+const subscriptionIdSchema = azureName(
+  "Azure Subscription ID that uniquely identifies the subscription"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(2)
-  .max(64)
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
-  .describe("The name of the Bot resource group in the user subscription");
-
-const resourceNameSchema = z
-  .string()
-  .min(2)
-  .max(64)
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
-  .describe("The name of the Bot resource");
-
-const connectionNameSchema = z
-  .string()
-  .min(2)
-  .max(64)
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
-  .describe("The name of the Bot Service Connection Setting resource");
+const resourceGroupNameSchema = azureName("The name of the Bot resource group in the user subscription");
+const resourceNameSchema = azureName("The name of the Bot resource");
+const connectionNameSchema = azureName("The name of the Bot Service Connection Setting resource");
 
 const channelNameSchema = z
   .enum(CHANNEL_NAMES)
   .describe("The name of the Channel resource, e.g. EmailChannel");
 
-const tagsSchema = z.record(z.string()).describe("Contains resource tags defined as key/value pairs");
+const shortText = z.string().max(256);
+const longText = z.string().max(2048);
+
+const tagsSchema = z
+  .record(shortText)
+  .refine((tags) => Object.keys(tags).length <= 64, "too many tags")
+  .describe("Contains resource tags defined as key/value pairs");
 
 const skuSchema = z
   .object({
@@ -107,31 +99,31 @@ const skuSchema = z
   .strict();
 
 const resourceBaseSchema = {
-  etag: z.string().optional().describe("Entity Tag"),
-  id: z.string().optional().describe("Specifies the resource ID"),
+  etag: shortText.optional().describe("Entity Tag"),
+  id: longText.optional().describe("Specifies the resource ID"),
   kind: z.enum(["sdk", "designer", "bot", "function"]).optional().describe("Indicates the type of bot service"),
-  location: z.string().optional().describe("Specifies the location of the resource"),
-  name: z.string().optional().describe("Specifies the name of the resource"),
+  location: shortText.optional().describe("Specifies the location of the resource"),
+  name: shortText.optional().describe("Specifies the name of the resource"),
   sku: skuSchema.optional(),
   tags: tagsSchema.optional(),
-  type: z.string().optional().describe("Specifies the type of the resource"),
+  type: shortText.optional().describe("Specifies the type of the resource"),
 };
 
 const botPropertiesSchema = z
   .object({
-    configuredChannels: z.array(z.string()).optional(),
-    description: z.string().optional().describe("The description of the bot"),
-    developerAppInsightKey: z.string().optional(),
-    developerAppInsightsApiKey: z.string().optional(),
-    developerAppInsightsApplicationId: z.string().optional(),
-    displayName: z.string().optional().describe("The Name of the bot"),
-    enabledChannels: z.array(z.string()).optional(),
-    endpoint: z.string().optional().describe("The bot's endpoint"),
-    endpointVersion: z.string().optional(),
-    iconUrl: z.string().optional(),
-    luisAppIds: z.array(z.string()).optional(),
-    luisKey: z.string().optional(),
-    msaAppId: z.string().optional().describe("Microsoft App Id for the bot"),
+    configuredChannels: z.array(longText).max(64).optional(),
+    description: longText.optional().describe("The description of the bot"),
+    developerAppInsightKey: longText.optional(),
+    developerAppInsightsApiKey: longText.optional(),
+    developerAppInsightsApplicationId: longText.optional(),
+    displayName: shortText.optional().describe("The Name of the bot"),
+    enabledChannels: z.array(longText).max(64).optional(),
+    endpoint: longText.optional().describe("The bot's endpoint"),
+    endpointVersion: shortText.optional(),
+    iconUrl: longText.optional(),
+    luisAppIds: z.array(longText).max(64).optional(),
+    luisKey: longText.optional(),
+    msaAppId: shortText.optional().describe("Microsoft App Id for the bot"),
   })
   .strict();
 
@@ -144,7 +136,7 @@ const botSchema = z
 
 const channelSchema = z
   .object({
-    channelName: z.string().describe("The channel name"),
+    channelName: shortText.describe("The channel name"),
     properties: z.record(z.unknown()).optional().describe("Channel specific properties"),
   })
   .strict();
@@ -158,20 +150,20 @@ const botChannelSchema = z
 
 const connectionSettingParameterSchema = z
   .object({
-    key: z.string().optional(),
-    value: z.string().optional(),
+    key: shortText.optional(),
+    value: longText.optional(),
   })
   .strict();
 
 const connectionSettingPropertiesSchema = z
   .object({
-    clientId: z.string().optional(),
-    clientSecret: z.string().optional(),
-    parameters: z.array(connectionSettingParameterSchema).optional(),
-    scopes: z.string().optional(),
-    serviceProviderDisplayName: z.string().optional(),
-    serviceProviderId: z.string().optional(),
-    settingId: z.string().optional(),
+    clientId: shortText.optional(),
+    clientSecret: longText.optional(),
+    parameters: z.array(connectionSettingParameterSchema).max(128).optional(),
+    scopes: longText.optional(),
+    serviceProviderDisplayName: shortText.optional(),
+    serviceProviderId: shortText.optional(),
+    settingId: shortText.optional(),
   })
   .strict();
 
@@ -182,26 +174,26 @@ const connectionSettingSchema = z
   })
   .strict();
 
+const ENTERPRISE_STATES = [
+  "Creating",
+  "CreateFailed",
+  "Started",
+  "Starting",
+  "StartFailed",
+  "Stopped",
+  "Stopping",
+  "StopFailed",
+  "Deleting",
+  "DeleteFailed",
+] as const;
+
 const enterpriseChannelNodeSchema = z
   .object({
-    azureLocation: z.string().describe("The location of the Enterprise Channel Node"),
-    azureSku: z.string().describe("The sku of the Enterprise Channel Node"),
-    id: z.string().optional(),
-    name: z.string().describe("The name of the Enterprise Channel Node"),
-    state: z
-      .enum([
-        "Creating",
-        "CreateFailed",
-        "Started",
-        "Starting",
-        "StartFailed",
-        "Stopped",
-        "Stopping",
-        "StopFailed",
-        "Deleting",
-        "DeleteFailed",
-      ])
-      .optional(),
+    azureLocation: shortText.describe("The location of the Enterprise Channel Node"),
+    azureSku: shortText.describe("The sku of the Enterprise Channel Node"),
+    id: longText.optional(),
+    name: shortText.describe("The name of the Enterprise Channel Node"),
+    state: z.enum(ENTERPRISE_STATES).optional(),
   })
   .strict();
 
@@ -210,21 +202,8 @@ const enterpriseChannelSchema = z
     ...resourceBaseSchema,
     properties: z
       .object({
-        nodes: z.array(enterpriseChannelNodeSchema).describe("The nodes associated with the Enterprise Channel"),
-        state: z
-          .enum([
-            "Creating",
-            "CreateFailed",
-            "Started",
-            "Starting",
-            "StartFailed",
-            "Stopped",
-            "Stopping",
-            "StopFailed",
-            "Deleting",
-            "DeleteFailed",
-          ])
-          .optional(),
+        nodes: z.array(enterpriseChannelNodeSchema).max(64).describe("The nodes associated with the Enterprise Channel"),
+        state: z.enum(ENTERPRISE_STATES).optional(),
       })
       .strict()
       .optional(),
@@ -329,8 +308,8 @@ const checkNameAvailabilitySchema = z
   .object({
     body: z
       .object({
-        name: z.string().optional().describe("The name of the bot for which availability needs to be checked"),
-        type: z.string().optional().describe("The type of the bot for which availability needs to be checked"),
+        name: shortText.optional().describe("The name of the bot for which availability needs to be checked"),
+        type: shortText.optional().describe("The type of the bot for which availability needs to be checked"),
       })
       .strict()
       .describe("The request body parameters for the check name availability request"),
@@ -342,7 +321,7 @@ const enterpriseCheckNameAvailabilitySchema = z
   .object({
     body: z
       .object({
-        name: z.string().optional().describe("The name of the Enterprise Channel to check"),
+        name: shortText.optional().describe("The name of the Enterprise Channel to check"),
       })
       .strict()
       .describe("The parameters to provide for the Enterprise Channel check name availability request"),
@@ -372,7 +351,7 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -385,6 +364,18 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (exceedsDepth(input)) {
+    return { content: [{ type: "text", text: "Invalid input: nesting depth exceeds limit" }], isError: true };
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    return { content: [{ type: "text", text: "Invalid input: not serializable" }], isError: true };
+  }
+  if (serialized.length > MAX_INPUT_BYTES) {
+    return { content: [{ type: "text", text: "Invalid input: payload too large" }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);

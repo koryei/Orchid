@@ -4,8 +4,11 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  hasDotSegment,
   isAborted,
   parseRetryAfter,
+  redactSecrets,
+  serializeBody,
   type ApiVersionParams,
   type Bot,
   type BotBodyParams,
@@ -77,3 +80,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { MAX_INPUT_BYTES, MAX_INPUT_DEPTH, azureName, exceedsDepth } from "./security";

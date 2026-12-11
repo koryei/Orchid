@@ -6,7 +6,7 @@
  * the identity provider. `createAuthorizedFetch` composes that cache with any
  * {@link FetchLike}, including a single retry after a `401 Unauthorized`.
  */
-import type { FetchLike } from "./client";
+import { redactSecrets, type FetchLike } from "./client";
 
 /** Options accepted by {@link TokenProvider}. */
 export interface TokenProviderOptions {
@@ -26,6 +26,17 @@ export interface AuthorizedFetchOptions {
   fetch: FetchLike;
   /** Header carrying the token (default `Authorization`). */
   headerName?: string;
+}
+
+/** Rejects empty or CRLF-bearing tokens before they reach a header. */
+function assertUsableToken(token: string): string {
+  if (typeof token !== "string" || token.length === 0) {
+    throw new Error("Identity provider returned an empty access token");
+  }
+  if (/[\r\n\u0000]/.test(token)) {
+    throw new Error("Identity provider returned an access token with illegal characters");
+  }
+  return token;
 }
 
 /**
@@ -85,10 +96,13 @@ export class TokenProvider {
   private async refreshOnce(): Promise<string> {
     this.refreshes += 1;
     try {
-      const token = await this.refreshFn();
+      const token = assertUsableToken(await this.refreshFn());
       this.token = token;
       this.expiresAt = this.now() + this.ttlMs;
       return token;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Token refresh failed";
+      throw new Error(redactSecrets(message));
     } finally {
       this.inflight = null;
     }
@@ -105,9 +119,12 @@ export function createAuthorizedFetch(options: AuthorizedFetchOptions): FetchLik
   const transport = options.fetch;
   const tokenProvider = options.tokenProvider;
   const headerName = options.headerName ?? "Authorization";
+  if (/[\r\n\u0000]/.test(headerName)) {
+    throw new Error("Invalid header name for the access token");
+  }
   const withToken = (init: RequestInit | undefined, token: string): RequestInit => {
     const headers = new Headers(init?.headers);
-    headers.set(headerName, `Bearer ${token}`);
+    headers.set(headerName, `Bearer ${assertUsableToken(token)}`);
     return { ...(init ?? {}), headers };
   };
   return async (input, init) => {

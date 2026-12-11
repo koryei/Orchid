@@ -3,6 +3,12 @@
  * (`apisguru-apis-azure.com-botservice-2018-07-12-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hostile-input hardening: path parameters are encoded exactly once, dot
+ * segments and control characters are rejected, header values are CRLF-free,
+ * the request origin can never be overridden by caller input, request bodies
+ * are cloned without copying `__proto__`/`constructor`/`prototype`, and error
+ * messages never echo bearer tokens.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -498,24 +504,56 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-07-12";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_DELAY_MS = 2_147_483_647;
+const MAX_CLONE_DEPTH = 32;
+
+/** Keys that would rewrite an object's prototype when copied. */
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Reports whether a signal has been aborted (never narrows the caller). */
 export function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted;
 }
 
+/**
+ * Rejects CRLF and every other control character so a value can never inject
+ * a header line or a NUL-terminated value.
+ */
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
+  if (value.length === 0) {
+    throw new Error("Invalid header value: empty");
+  }
   return value;
 }
 
+/** True when a raw path contains a literal dot segment that URL parsing resolves away. */
+export function hasDotSegment(path: string): boolean {
+  return path.split(/[/\\]/).some((segment) => segment === "." || segment === "..");
+}
+
+/** Encodes one path parameter exactly once, rejecting control characters. */
 function encodeSegment(value: string, label: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid path parameter ${label}: control characters are not allowed`);
+  }
   return encodeURIComponent(value);
+}
+
+/** Clamps a delay into the timer-safe range. */
+function clampDelay(ms: number): number {
+  if (!Number.isFinite(ms) || ms < 0) {
+    return 0;
+  }
+  return Math.min(Math.floor(ms), MAX_DELAY_MS);
 }
 
 function abortError(signal: AbortSignal | undefined): Error {
@@ -555,11 +593,11 @@ export function parseRetryAfter(value: string | null, now: number): number | nul
   const trimmed = value.trim();
   const seconds = Number(trimmed);
   if (Number.isFinite(seconds) && seconds >= 0) {
-    return seconds * 1000;
+    return clampDelay(seconds * 1000);
   }
   const date = Date.parse(trimmed);
   if (!Number.isNaN(date)) {
-    return Math.max(date - now, 0);
+    return clampDelay(Math.max(date - now, 0));
   }
   return null;
 }
@@ -576,6 +614,42 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Clones JSON-ish data, dropping `__proto__`/`constructor`/`prototype` keys. */
+function safeClone(value: unknown, depth = 0): unknown {
+  if (depth > MAX_CLONE_DEPTH || value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => safeClone(entry, depth + 1));
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  const source = value as Record<string, unknown>;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(source)) {
+    if (DANGEROUS_KEYS.has(key)) continue;
+    copy[key] = safeClone(source[key], depth + 1);
+  }
+  return copy;
+}
+
+/** Serializes a request body without ever copying a polluting prototype key. */
+export function serializeBody(body: unknown): string {
+  return JSON.stringify(safeClone(body));
+}
+
+/** Removes bearer tokens from anything that may be surfaced to a caller. */
+export function redactSecrets(text: string, secrets: readonly (string | undefined)[] = []): string {
+  let output = text.replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[redacted]");
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      output = output.split(secret).join("[redacted]");
+    }
+  }
+  return output;
 }
 
 /**
@@ -601,27 +675,46 @@ export class OrchidClient {
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = Math.max(0, options.maxRetries ?? 2);
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.timeoutMs = clampDelay(options.timeoutMs ?? 15_000);
+    this.maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 2));
+    this.baseDelayMs = clampDelay(options.baseDelayMs ?? 50);
+    this.maxDelayMs = clampDelay(options.maxDelayMs ?? 2_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Builds a same-origin URL for a known endpoint path.
+   *
+   * Rejects unsupported protocols, credentialed base URLs, literal dot
+   * segments, and any resolution that would leave the configured origin, so
+   * caller-controlled input can never redirect a request elsewhere (SSRF).
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials are not allowed in the base URL");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (hasDotSegment(relative)) {
+      throw new Error("Path traversal is not allowed in request paths");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials are not allowed in request URLs");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -1016,14 +1109,16 @@ export class OrchidClient {
     const callerSignal = options.signal;
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
     }
     headers.set("Accept", "application/json");
     if (this.accessToken !== undefined) {
       headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
     }
+    let payload: string | undefined;
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
+      payload = serializeBody(body);
     }
     if (isAborted(callerSignal)) {
       throw abortError(callerSignal);
@@ -1036,8 +1131,8 @@ export class OrchidClient {
       callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -1051,7 +1146,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt), callerSignal);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, [this.accessToken]),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1060,6 +1159,11 @@ export class OrchidClient {
           throw abortError(callerSignal);
         }
         if (attempt >= this.maxRetries) {
+          if (error instanceof Error) {
+            const safe = new Error(redactSecrets(error.message, [this.accessToken]));
+            safe.name = error.name;
+            throw safe;
+          }
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1), callerSignal);
