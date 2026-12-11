@@ -4,6 +4,10 @@
  * Only Web Standards are used (`fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController`, `Blob`), so the same code runs in browsers, Bun, Deno and
  * Node 18+ without polyfills.
+ *
+ * Every operation is described once in the {@link ROUTES} table; the typed
+ * methods declared in {@link Operations} are dispatched from that table, so a
+ * route name, path and verb is never repeated in the shipped bundle.
  */
 import { assertSafeBaseUrl, assertSafeHeader, assertSafeQueryValue, encodePathSegment } from "./security.js";
 
@@ -381,7 +385,8 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://accountname.exavault.com/api/v2";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
+const PLACEHOLDER = /\{(\w+)\}/;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) return undefined;
@@ -431,69 +436,143 @@ export function buildUrl(
   return url;
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/account", operationId: "getAccount" },
-  { method: "PATCH", path: "/account", operationId: "updateAccount" },
-  { method: "GET", path: "/activity/session", operationId: "getSessionLogs" },
-  { method: "GET", path: "/activity/webhooks", operationId: "getWebhookLogs" },
-  { method: "GET", path: "/email-lists", operationId: "getEmailLists" },
-  { method: "POST", path: "/email-lists", operationId: "addEmailList" },
-  { method: "DELETE", path: "/email-lists/{id}", operationId: "deleteEmailListById" },
-  { method: "GET", path: "/email-lists/{id}", operationId: "getEmailListById" },
-  { method: "PATCH", path: "/email-lists/{id}", operationId: "updateEmailListById" },
-  { method: "POST", path: "/email/referral", operationId: "sendReferralEmail" },
-  { method: "POST", path: "/email/welcome/{username}", operationId: "sendWelcomeEmail" },
-  { method: "GET", path: "/forms", operationId: "getFormByShareHash" },
-  { method: "DELETE", path: "/forms/entries/{id}", operationId: "deleteFormMessageById" },
-  { method: "GET", path: "/forms/entries/{id}", operationId: "getFormEntries" },
-  { method: "GET", path: "/forms/{id}", operationId: "getFormById" },
-  { method: "PATCH", path: "/forms/{id}", operationId: "updateFormById" },
-  { method: "GET", path: "/notifications", operationId: "listNotifications" },
-  { method: "POST", path: "/notifications", operationId: "addNotification" },
-  { method: "DELETE", path: "/notifications/{id}", operationId: "deleteNotificationById" },
-  { method: "GET", path: "/notifications/{id}", operationId: "getNotificationById" },
-  { method: "PATCH", path: "/notifications/{id}", operationId: "updateNotificationById" },
-  { method: "POST", path: "/recipients/shares/invites/{shareId}", operationId: "resendInvitationsForShare" },
-  { method: "DELETE", path: "/resources", operationId: "deleteResources" },
-  { method: "GET", path: "/resources", operationId: "getResourceInfo" },
-  { method: "POST", path: "/resources", operationId: "addFolder" },
-  { method: "POST", path: "/resources/compress", operationId: "compressFiles" },
-  { method: "POST", path: "/resources/copy", operationId: "copyResources" },
-  { method: "GET", path: "/resources/download", operationId: "download" },
-  { method: "POST", path: "/resources/extract", operationId: "extractFiles" },
-  { method: "GET", path: "/resources/list", operationId: "listResources" },
-  { method: "GET", path: "/resources/list/{id}", operationId: "listResourceContents" },
-  { method: "POST", path: "/resources/move", operationId: "moveResources" },
-  { method: "GET", path: "/resources/preview", operationId: "getPreviewImage" },
-  { method: "POST", path: "/resources/upload", operationId: "uploadFile" },
-  { method: "DELETE", path: "/resources/{id}", operationId: "deleteResourceById" },
-  { method: "GET", path: "/resources/{id}", operationId: "getResourceInfoById" },
-  { method: "PATCH", path: "/resources/{id}", operationId: "updateResourceById" },
-  { method: "GET", path: "/shares", operationId: "listShares" },
-  { method: "POST", path: "/shares", operationId: "addShare" },
-  { method: "POST", path: "/shares/complete-send/{id}", operationId: "completeDirectSend" },
-  { method: "DELETE", path: "/shares/{id}", operationId: "deleteShareById" },
-  { method: "GET", path: "/shares/{id}", operationId: "getShareById" },
-  { method: "PATCH", path: "/shares/{id}", operationId: "updateShareById" },
-  { method: "GET", path: "/ssh-keys", operationId: "getSSHKeysList" },
-  { method: "POST", path: "/ssh-keys", operationId: "addSSHKey" },
-  { method: "DELETE", path: "/ssh-keys/{id}", operationId: "deleteSSHKey" },
-  { method: "GET", path: "/ssh-keys/{id}", operationId: "getSSHKey" },
-  { method: "GET", path: "/users", operationId: "listUsers" },
-  { method: "POST", path: "/users", operationId: "addUser" },
-  { method: "DELETE", path: "/users/{id}", operationId: "deleteUser" },
-  { method: "GET", path: "/users/{id}", operationId: "getUserById" },
-  { method: "PATCH", path: "/users/{id}", operationId: "updateUser" },
-  { method: "GET", path: "/webhooks", operationId: "getWehooksList" },
-  { method: "POST", path: "/webhooks", operationId: "addWebhook" },
-  { method: "POST", path: "/webhooks/regenerate-token/{id}", operationId: "regenerateWebhookToken" },
-  { method: "POST", path: "/webhooks/resend/{activityId}", operationId: "resendWebhookActivityEntry" },
-  { method: "DELETE", path: "/webhooks/{id}", operationId: "deleteWebhook" },
-  { method: "GET", path: "/webhooks/{id}", operationId: "getWebhookById" },
-  { method: "PATCH", path: "/webhooks/{id}", operationId: "updateWebhook" },
+/** Compact route tuple: `[method, path, operationId]`. */
+type Route = readonly [HttpMethod, string, string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", "/account", "getAccount"],
+  ["PATCH", "/account", "updateAccount"],
+  ["GET", "/activity/session", "getSessionLogs"],
+  ["GET", "/activity/webhooks", "getWebhookLogs"],
+  ["GET", "/email-lists", "getEmailLists"],
+  ["POST", "/email-lists", "addEmailList"],
+  ["DELETE", "/email-lists/{id}", "deleteEmailListById"],
+  ["GET", "/email-lists/{id}", "getEmailListById"],
+  ["PATCH", "/email-lists/{id}", "updateEmailListById"],
+  ["POST", "/email/referral", "sendReferralEmail"],
+  ["POST", "/email/welcome/{username}", "sendWelcomeEmail"],
+  ["GET", "/forms", "getFormByShareHash"],
+  ["DELETE", "/forms/entries/{id}", "deleteFormMessageById"],
+  ["GET", "/forms/entries/{id}", "getFormEntries"],
+  ["GET", "/forms/{id}", "getFormById"],
+  ["PATCH", "/forms/{id}", "updateFormById"],
+  ["GET", "/notifications", "listNotifications"],
+  ["POST", "/notifications", "addNotification"],
+  ["DELETE", "/notifications/{id}", "deleteNotificationById"],
+  ["GET", "/notifications/{id}", "getNotificationById"],
+  ["PATCH", "/notifications/{id}", "updateNotificationById"],
+  ["POST", "/recipients/shares/invites/{shareId}", "resendInvitationsForShare"],
+  ["DELETE", "/resources", "deleteResources"],
+  ["GET", "/resources", "getResourceInfo"],
+  ["POST", "/resources", "addFolder"],
+  ["POST", "/resources/compress", "compressFiles"],
+  ["POST", "/resources/copy", "copyResources"],
+  ["GET", "/resources/download", "download"],
+  ["POST", "/resources/extract", "extractFiles"],
+  ["GET", "/resources/list", "listResources"],
+  ["GET", "/resources/list/{id}", "listResourceContents"],
+  ["POST", "/resources/move", "moveResources"],
+  ["GET", "/resources/preview", "getPreviewImage"],
+  ["POST", "/resources/upload", "uploadFile"],
+  ["DELETE", "/resources/{id}", "deleteResourceById"],
+  ["GET", "/resources/{id}", "getResourceInfoById"],
+  ["PATCH", "/resources/{id}", "updateResourceById"],
+  ["GET", "/shares", "listShares"],
+  ["POST", "/shares", "addShare"],
+  ["POST", "/shares/complete-send/{id}", "completeDirectSend"],
+  ["DELETE", "/shares/{id}", "deleteShareById"],
+  ["GET", "/shares/{id}", "getShareById"],
+  ["PATCH", "/shares/{id}", "updateShareById"],
+  ["GET", "/ssh-keys", "getSSHKeysList"],
+  ["POST", "/ssh-keys", "addSSHKey"],
+  ["DELETE", "/ssh-keys/{id}", "deleteSSHKey"],
+  ["GET", "/ssh-keys/{id}", "getSSHKey"],
+  ["GET", "/users", "listUsers"],
+  ["POST", "/users", "addUser"],
+  ["DELETE", "/users/{id}", "deleteUser"],
+  ["GET", "/users/{id}", "getUserById"],
+  ["PATCH", "/users/{id}", "updateUser"],
+  ["GET", "/webhooks", "getWehooksList"],
+  ["POST", "/webhooks", "addWebhook"],
+  ["POST", "/webhooks/regenerate-token/{id}", "regenerateWebhookToken"],
+  ["POST", "/webhooks/resend/{activityId}", "resendWebhookActivityEntry"],
+  ["DELETE", "/webhooks/{id}", "deleteWebhook"],
+  ["GET", "/webhooks/{id}", "getWebhookById"],
+  ["PATCH", "/webhooks/{id}", "updateWebhook"],
 ];
 
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 type PathParams = { readonly [key: string]: string | number };
+
+/** Public, fully typed surface of the SDK client. */
+export interface Operations {
+  getAccount(params?: AccountQuery): Promise<AccountResponse>;
+  updateAccount(body: UpdateAccountBody): Promise<AccountResponse>;
+  getSessionLogs(params?: SessionLogQuery): Promise<SessionActivityResponse>;
+  getWebhookLogs(params?: WebhookLogQuery): Promise<WebhookActivityResponse>;
+  getEmailLists(params?: { readonly include?: string }): Promise<EmailListCollectionResponse>;
+  addEmailList(body: AddEmailListBody): Promise<EmailListResponse>;
+  deleteEmailListById(id: number): Promise<EmptyResponse>;
+  getEmailListById(id: number, params?: { readonly include?: string }): Promise<EmailListResponse>;
+  updateEmailListById(id: number, body: UpdateEmailListBody): Promise<EmailListResponse>;
+  sendReferralEmail(body: SendReferralEmailBody): Promise<EmptyResponse>;
+  sendWelcomeEmail(username: string): Promise<EmptyResponse>;
+  getFormByShareHash(params: FormByShareHashQuery): Promise<FormResponse>;
+  deleteFormMessageById(id: number): Promise<EmptyResponse>;
+  getFormEntries(id: number, params?: EntriesQuery): Promise<FormEntryResponse>;
+  getFormById(id: number, params?: FormQuery): Promise<FormResponse>;
+  updateFormById(id: number, body: UpdateFormByIdBody): Promise<FormResponse>;
+  listNotifications(params?: NotificationListQuery): Promise<NotificationCollectionResponse>;
+  addNotification(body: AddNotificationBody): Promise<NotificationResponse>;
+  deleteNotificationById(id: number): Promise<EmptyResponse>;
+  getNotificationById(id: number, params?: { readonly include?: string }): Promise<NotificationResponse>;
+  updateNotificationById(id: number, body: UpdateNotificationBody): Promise<NotificationResponse>;
+  resendInvitationsForShare(shareId: number, body?: ResendInvitationsBody): Promise<ShareRecipientsResponse>;
+  deleteResources(body: DeleteResourcesBody): Promise<EmptyResponse | ResourceMultiResponse>;
+  getResourceInfo(params: ResourceQuery): Promise<ResourceResponse>;
+  addFolder(body: AddFolderBody): Promise<ResourceResponse>;
+  compressFiles(body: CompressFilesBody): Promise<ResourceResponse>;
+  copyResources(body: CopyResourcesBody): Promise<ResourceCopyMove | ResourceMultiResponse>;
+  download(params: DownloadQuery): Promise<Uint8Array>;
+  extractFiles(body: ExtractFilesBody): Promise<ResourceCollectionResponse>;
+  listResources(params: SearchResourceQuery): Promise<ResourceCollectionResponse>;
+  listResourceContents(id: number, params?: ListQuery): Promise<ResourceCollectionResponse>;
+  moveResources(body: MoveResourcesBody): Promise<ResourceCopyMove | ResourceMultiResponse>;
+  getPreviewImage(params: PreviewQuery): Promise<PreviewFileResponse>;
+  uploadFile(params: UploadQuery, file: Blob, filename?: string): Promise<ResourceResponse>;
+  deleteResourceById(id: number): Promise<EmptyResponse>;
+  getResourceInfoById(id: number, params?: { readonly include?: string }): Promise<ResourceResponse>;
+  updateResourceById(id: number, body: UpdateResourceByIdBody): Promise<ResourceResponse>;
+  listShares(params?: ShareListQuery): Promise<ShareCollectionResponse>;
+  addShare(body: AddShareBody): Promise<ShareResponse>;
+  completeDirectSend(id: number): Promise<ShareResponse>;
+  deleteShareById(id: number): Promise<EmptyResponse>;
+  getShareById(id: number, params?: { readonly include?: string }): Promise<ShareResponse>;
+  updateShareById(id: number, body: UpdateShareBody): Promise<ShareResponse>;
+  getSSHKeysList(params?: SSHKeyListQuery): Promise<SSHKeyCollectionResponse>;
+  addSSHKey(body: AddSSHKeyBody): Promise<SSHKeyResponse>;
+  deleteSSHKey(id: string): Promise<void>;
+  getSSHKey(id: string): Promise<SSHKeyResponse>;
+  listUsers(params?: UserListQuery): Promise<UserCollectionResponse>;
+  addUser(body: AddUserBody): Promise<UserResponse>;
+  deleteUser(id: number): Promise<EmptyResponse>;
+  getUserById(id: number, params?: { readonly include?: string }): Promise<UserResponse>;
+  updateUser(id: number, body: UpdateUserBody): Promise<UserResponse>;
+  getWehooksList(params?: PageQuery): Promise<WebhookCollectionResponse>;
+  addWebhook(body: AddWebhookBody): Promise<WebhookResponse>;
+  regenerateWebhookToken(id: string): Promise<WebhookResponse>;
+  resendWebhookActivityEntry(activityId: string): Promise<EmptyResponse>;
+  deleteWebhook(id: number): Promise<EmptyResponse>;
+  getWebhookById(id: number, params?: { readonly include?: string }): Promise<WebhookResponse>;
+  updateWebhook(id: number, body: UpdateWebhookBody): Promise<WebhookResponse>;
+}
+
+export interface ExaVaultClient extends Operations {}
 
 export class ExaVaultClient {
   readonly baseUrl: string;
@@ -502,6 +581,19 @@ export class ExaVaultClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+
+  static {
+    const proto = ExaVaultClient.prototype as unknown as Record<
+      string,
+      (this: ExaVaultClient, ...args: readonly unknown[]) => Promise<unknown>
+    >;
+    ROUTES.forEach(([, , name], index) => {
+      if (name === "download" || name === "uploadFile") return;
+      proto[name] = function (this: ExaVaultClient, ...args: readonly unknown[]): Promise<unknown> {
+        return this.dispatch(index, args);
+      };
+    });
+  }
 
   constructor(config: ClientConfig = {}) {
     this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL).toString();
@@ -519,6 +611,26 @@ export class ExaVaultClient {
       headers["ev-access-token"] = assertSafeHeader("ev-access-token", config.accessToken);
     }
     this.defaultHeaders = headers;
+  }
+
+  /**
+   * Maps positional method arguments onto the route table: a path placeholder
+   * consumes the first argument, and a remaining argument becomes the query for
+   * safe (GET) reads or the JSON body for every write verb.
+   */
+  private dispatch(index: number, args: readonly unknown[]): Promise<unknown> {
+    const [method, path] = ROUTES[index]!;
+    const placeholder = PLACEHOLDER.exec(path);
+    let rest = args;
+    let pathParams: PathParams | undefined;
+    if (placeholder) {
+      pathParams = { [placeholder[1]!]: rest[0] as string | number };
+      rest = rest.slice(1);
+    }
+    const argument = rest[0];
+    const options: RequestOptions | undefined =
+      argument === undefined ? undefined : method === "GET" ? { query: argument as QueryParams } : { body: argument };
+    return this.send(method, path, pathParams, options);
   }
 
   private async send(
@@ -557,7 +669,7 @@ export class ExaVaultClient {
           return parseBody(await response.text());
         }
         const text = await response.text();
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("retry-after") ?? "0");
           const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
           await sleep(delay);
@@ -576,267 +688,19 @@ export class ExaVaultClient {
     }
   }
 
-  private async request<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: PathParams,
-    options?: RequestOptions
-  ): Promise<T> {
-    const payload = await this.send(method, pathTemplate, pathParams, options);
-    return payload as T;
-  }
-
-  getAccount(params?: AccountQuery): Promise<AccountResponse> {
-    return this.request<AccountResponse>("GET", "/account", undefined, { query: { include: params?.include } });
-  }
-
-  updateAccount(body: UpdateAccountBody): Promise<AccountResponse> {
-    return this.request<AccountResponse>("PATCH", "/account", undefined, { body });
-  }
-
-  getSessionLogs(params?: SessionLogQuery): Promise<SessionActivityResponse> {
-    return this.request<SessionActivityResponse>("GET", "/activity/session", undefined, { query: params });
-  }
-
-  getWebhookLogs(params?: WebhookLogQuery): Promise<WebhookActivityResponse> {
-    return this.request<WebhookActivityResponse>("GET", "/activity/webhooks", undefined, { query: params });
-  }
-
-  getEmailLists(params?: { readonly include?: string }): Promise<EmailListCollectionResponse> {
-    return this.request<EmailListCollectionResponse>("GET", "/email-lists", undefined, {
-      query: { include: params?.include },
-    });
-  }
-
-  addEmailList(body: AddEmailListBody): Promise<EmailListResponse> {
-    return this.request<EmailListResponse>("POST", "/email-lists", undefined, { body });
-  }
-
-  deleteEmailListById(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/email-lists/{id}", { id });
-  }
-
-  getEmailListById(id: number, params?: { readonly include?: string }): Promise<EmailListResponse> {
-    return this.request<EmailListResponse>("GET", "/email-lists/{id}", { id }, {
-      query: { include: params?.include },
-    });
-  }
-
-  updateEmailListById(id: number, body: UpdateEmailListBody): Promise<EmailListResponse> {
-    return this.request<EmailListResponse>("PATCH", "/email-lists/{id}", { id }, { body });
-  }
-
-  sendReferralEmail(body: SendReferralEmailBody): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("POST", "/email/referral", undefined, { body });
-  }
-
-  sendWelcomeEmail(username: string): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("POST", "/email/welcome/{username}", { username });
-  }
-
-  getFormByShareHash(params: FormByShareHashQuery): Promise<FormResponse> {
-    return this.request<FormResponse>("GET", "/forms", undefined, { query: params });
-  }
-
-  deleteFormMessageById(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/forms/entries/{id}", { id });
-  }
-
-  getFormEntries(id: number, params?: EntriesQuery): Promise<FormEntryResponse> {
-    return this.request<FormEntryResponse>("GET", "/forms/entries/{id}", { id }, { query: params });
-  }
-
-  getFormById(id: number, params?: FormQuery): Promise<FormResponse> {
-    return this.request<FormResponse>("GET", "/forms/{id}", { id }, { query: { include: params?.include } });
-  }
-
-  updateFormById(id: number, body: UpdateFormByIdBody): Promise<FormResponse> {
-    return this.request<FormResponse>("PATCH", "/forms/{id}", { id }, { body });
-  }
-
-  listNotifications(params?: NotificationListQuery): Promise<NotificationCollectionResponse> {
-    return this.request<NotificationCollectionResponse>("GET", "/notifications", undefined, { query: params });
-  }
-
-  addNotification(body: AddNotificationBody): Promise<NotificationResponse> {
-    return this.request<NotificationResponse>("POST", "/notifications", undefined, { body });
-  }
-
-  deleteNotificationById(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/notifications/{id}", { id });
-  }
-
-  getNotificationById(id: number, params?: { readonly include?: string }): Promise<NotificationResponse> {
-    return this.request<NotificationResponse>("GET", "/notifications/{id}", { id }, {
-      query: { include: params?.include },
-    });
-  }
-
-  updateNotificationById(id: number, body: UpdateNotificationBody): Promise<NotificationResponse> {
-    return this.request<NotificationResponse>("PATCH", "/notifications/{id}", { id }, { body });
-  }
-
-  resendInvitationsForShare(shareId: number, body?: ResendInvitationsBody): Promise<ShareRecipientsResponse> {
-    return this.request<ShareRecipientsResponse>("POST", "/recipients/shares/invites/{shareId}", { shareId }, {
-      body,
-    });
-  }
-
-  deleteResources(body: DeleteResourcesBody): Promise<EmptyResponse | ResourceMultiResponse> {
-    return this.request<EmptyResponse | ResourceMultiResponse>("DELETE", "/resources", undefined, { body });
-  }
-
-  getResourceInfo(params: ResourceQuery): Promise<ResourceResponse> {
-    return this.request<ResourceResponse>("GET", "/resources", undefined, { query: params });
-  }
-
-  addFolder(body: AddFolderBody): Promise<ResourceResponse> {
-    return this.request<ResourceResponse>("POST", "/resources", undefined, { body });
-  }
-
-  compressFiles(body: CompressFilesBody): Promise<ResourceResponse> {
-    return this.request<ResourceResponse>("POST", "/resources/compress", undefined, { body });
-  }
-
-  copyResources(body: CopyResourcesBody): Promise<ResourceCopyMove | ResourceMultiResponse> {
-    return this.request<ResourceCopyMove | ResourceMultiResponse>("POST", "/resources/copy", undefined, { body });
-  }
-
   download(params: DownloadQuery): Promise<Uint8Array> {
-    return this.send("GET", "/resources/download", undefined, { query: params }, true).then(
-      (payload) => payload as Uint8Array
-    );
-  }
-
-  extractFiles(body: ExtractFilesBody): Promise<ResourceCollectionResponse> {
-    return this.request<ResourceCollectionResponse>("POST", "/resources/extract", undefined, { body });
-  }
-
-  listResources(params: SearchResourceQuery): Promise<ResourceCollectionResponse> {
-    return this.request<ResourceCollectionResponse>("GET", "/resources/list", undefined, { query: params });
-  }
-
-  listResourceContents(id: number, params?: ListQuery): Promise<ResourceCollectionResponse> {
-    return this.request<ResourceCollectionResponse>("GET", "/resources/list/{id}", { id }, { query: params });
-  }
-
-  moveResources(body: MoveResourcesBody): Promise<ResourceCopyMove | ResourceMultiResponse> {
-    return this.request<ResourceCopyMove | ResourceMultiResponse>("POST", "/resources/move", undefined, { body });
-  }
-
-  getPreviewImage(params: PreviewQuery): Promise<PreviewFileResponse> {
-    return this.request<PreviewFileResponse>("GET", "/resources/preview", undefined, { query: params });
+    return this.send("GET", "/resources/download", undefined, { query: params }, true) as Promise<Uint8Array>;
   }
 
   uploadFile(params: UploadQuery, file: Blob, filename?: string): Promise<ResourceResponse> {
     const form = new FormData();
     form.append("file", file, filename);
     const { offsetBytes, ...query } = params;
-    return this.request<ResourceResponse>("POST", "/resources/upload", undefined, {
+    return this.send("POST", "/resources/upload", undefined, {
       query,
       body: form,
       headers: offsetBytes === undefined ? undefined : { offsetBytes: String(offsetBytes) },
-    });
-  }
-
-  deleteResourceById(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/resources/{id}", { id });
-  }
-
-  getResourceInfoById(id: number, params?: { readonly include?: string }): Promise<ResourceResponse> {
-    return this.request<ResourceResponse>("GET", "/resources/{id}", { id }, { query: { include: params?.include } });
-  }
-
-  updateResourceById(id: number, body: UpdateResourceByIdBody): Promise<ResourceResponse> {
-    return this.request<ResourceResponse>("PATCH", "/resources/{id}", { id }, { body });
-  }
-
-  listShares(params?: ShareListQuery): Promise<ShareCollectionResponse> {
-    return this.request<ShareCollectionResponse>("GET", "/shares", undefined, { query: params });
-  }
-
-  addShare(body: AddShareBody): Promise<ShareResponse> {
-    return this.request<ShareResponse>("POST", "/shares", undefined, { body });
-  }
-
-  completeDirectSend(id: number): Promise<ShareResponse> {
-    return this.request<ShareResponse>("POST", "/shares/complete-send/{id}", { id });
-  }
-
-  deleteShareById(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/shares/{id}", { id });
-  }
-
-  getShareById(id: number, params?: { readonly include?: string }): Promise<ShareResponse> {
-    return this.request<ShareResponse>("GET", "/shares/{id}", { id }, { query: { include: params?.include } });
-  }
-
-  updateShareById(id: number, body: UpdateShareBody): Promise<ShareResponse> {
-    return this.request<ShareResponse>("PATCH", "/shares/{id}", { id }, { body });
-  }
-
-  getSSHKeysList(params?: SSHKeyListQuery): Promise<SSHKeyCollectionResponse> {
-    return this.request<SSHKeyCollectionResponse>("GET", "/ssh-keys", undefined, { query: params });
-  }
-
-  addSSHKey(body: AddSSHKeyBody): Promise<SSHKeyResponse> {
-    return this.request<SSHKeyResponse>("POST", "/ssh-keys", undefined, { body });
-  }
-
-  deleteSSHKey(id: string): Promise<void> {
-    return this.request<void>("DELETE", "/ssh-keys/{id}", { id });
-  }
-
-  getSSHKey(id: string): Promise<SSHKeyResponse> {
-    return this.request<SSHKeyResponse>("GET", "/ssh-keys/{id}", { id });
-  }
-
-  listUsers(params?: UserListQuery): Promise<UserCollectionResponse> {
-    return this.request<UserCollectionResponse>("GET", "/users", undefined, { query: params });
-  }
-
-  addUser(body: AddUserBody): Promise<UserResponse> {
-    return this.request<UserResponse>("POST", "/users", undefined, { body });
-  }
-
-  deleteUser(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/users/{id}", { id });
-  }
-
-  getUserById(id: number, params?: { readonly include?: string }): Promise<UserResponse> {
-    return this.request<UserResponse>("GET", "/users/{id}", { id }, { query: { include: params?.include } });
-  }
-
-  updateUser(id: number, body: UpdateUserBody): Promise<UserResponse> {
-    return this.request<UserResponse>("PATCH", "/users/{id}", { id }, { body });
-  }
-
-  getWehooksList(params?: PageQuery): Promise<WebhookCollectionResponse> {
-    return this.request<WebhookCollectionResponse>("GET", "/webhooks", undefined, { query: params });
-  }
-
-  addWebhook(body: AddWebhookBody): Promise<WebhookResponse> {
-    return this.request<WebhookResponse>("POST", "/webhooks", undefined, { body });
-  }
-
-  regenerateWebhookToken(id: string): Promise<WebhookResponse> {
-    return this.request<WebhookResponse>("POST", "/webhooks/regenerate-token/{id}", { id });
-  }
-
-  resendWebhookActivityEntry(activityId: string): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("POST", "/webhooks/resend/{activityId}", { activityId });
-  }
-
-  deleteWebhook(id: number): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>("DELETE", "/webhooks/{id}", { id });
-  }
-
-  getWebhookById(id: number, params?: { readonly include?: string }): Promise<WebhookResponse> {
-    return this.request<WebhookResponse>("GET", "/webhooks/{id}", { id }, { query: { include: params?.include } });
-  }
-
-  updateWebhook(id: number, body: UpdateWebhookBody): Promise<WebhookResponse> {
-    return this.request<WebhookResponse>("PATCH", "/webhooks/{id}", { id }, { body });
+    }) as Promise<ResourceResponse>;
   }
 }
 

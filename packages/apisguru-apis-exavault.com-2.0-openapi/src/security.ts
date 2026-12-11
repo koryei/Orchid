@@ -11,7 +11,7 @@ const MAX_DECODE_PASSES = 3;
 const MAX_KEY_LENGTH = 512;
 
 /** Object keys that could mutate a prototype chain if merged into a target. */
-export const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+export const DANGEROUS_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 
 /** Hard resource ceilings applied to every inbound MCP payload and SDK body. */
 export const PAYLOAD_LIMITS = {
