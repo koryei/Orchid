@@ -16,6 +16,21 @@ import {
   type ExpressRouteCircuitsRoutesTableSummaryListResult,
   type ExpressRouteServiceProviderListResult,
 } from "./client";
+import {
+  authorizationBodySchema,
+  authorizationSchema,
+  circuitBodySchema,
+  circuitSchema,
+  connectionBodySchema,
+  connectionSchema,
+  devicePathParamsSchema,
+  guardedValue,
+  peeringBodySchema,
+  peeringSchema,
+  resourceGroupSchema,
+  subscriptionSchema,
+  tagsBodySchema,
+} from "./schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -69,149 +84,6 @@ const SUBSCRIPTION_CIRCUITS =
   "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits";
 const SERVICE_PROVIDERS =
   "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders";
-
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Client API version query parameter, e.g. 2018-08-01");
-
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials which uniquely identify the Microsoft Azure subscription");
-
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
-
-const circuitNameSchema = z.string().min(1).describe("The name of the express route circuit");
-
-const peeringNameSchema = z.string().min(1).describe("The name of the peering");
-
-const devicePathSchema = z.string().min(1).describe("The path of the device");
-
-const tagsSchema = z.record(z.string()).describe("Resource tags");
-
-const subscriptionSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
-
-const resourceGroupSchema = subscriptionSchema.extend({ resourceGroupName: resourceGroupNameSchema });
-
-const circuitSchema = resourceGroupSchema.extend({ circuitName: circuitNameSchema });
-
-const authorizationSchema = circuitSchema.extend({
-  authorizationName: z.string().min(1).describe("The name of the authorization"),
-});
-
-const peeringSchema = circuitSchema.extend({ peeringName: peeringNameSchema });
-
-const devicePathParamsSchema = peeringSchema.extend({ devicePath: devicePathSchema });
-
-const connectionSchema = peeringSchema.extend({
-  connectionName: z.string().min(1).describe("The name of the express route circuit connection"),
-});
-
-const circuitBodySchema = z
-  .object({
-    location: z.string().optional().describe("Resource location"),
-    tags: tagsSchema.optional(),
-    sku: z
-      .object({
-        family: z.enum(["UnlimitedData", "MeteredData"]).optional(),
-        name: z.string().optional(),
-        tier: z.enum(["Standard", "Premium", "Basic"]).optional(),
-      })
-      .optional()
-      .describe("Contains SKU in an ExpressRouteCircuit"),
-    properties: z
-      .object({
-        allowClassicOperations: z.boolean().optional(),
-        allowGlobalReach: z.boolean().optional(),
-        bandwidthInGbps: z.number().optional(),
-        circuitProvisioningState: z.string().optional(),
-        serviceKey: z.string().optional(),
-        serviceProviderNotes: z.string().optional(),
-        serviceProviderProperties: z
-          .object({
-            bandwidthInMbps: z.number().int().optional(),
-            peeringLocation: z.string().optional(),
-            serviceProviderName: z.string().optional(),
-          })
-          .optional(),
-        serviceProviderProvisioningState: z
-          .enum(["NotProvisioned", "Provisioning", "Provisioned", "Deprovisioning"])
-          .optional(),
-      })
-      .optional()
-      .describe("Properties of ExpressRouteCircuit"),
-  })
-  .describe("ExpressRouteCircuit resource payload");
-
-const tagsBodySchema = z
-  .object({ tags: tagsSchema.optional() })
-  .describe("Tags object for patch operations");
-
-const peeringConfigSchema = z.object({
-  advertisedCommunities: z.array(z.string()).optional(),
-  advertisedPublicPrefixes: z.array(z.string()).optional(),
-  advertisedPublicPrefixesState: z
-    .enum(["NotConfigured", "Configuring", "Configured", "ValidationNeeded"])
-    .optional(),
-  customerASN: z.number().int().optional(),
-  legacyMode: z.number().int().optional(),
-  routingRegistryName: z.string().optional(),
-});
-
-const authorizationBodySchema = z
-  .object({
-    name: z.string().optional(),
-    properties: z
-      .object({
-        authorizationKey: z.string().optional(),
-        authorizationUseStatus: z.enum(["Available", "InUse"]).optional(),
-      })
-      .optional(),
-  })
-  .describe("ExpressRouteCircuitAuthorization resource payload");
-
-const peeringBodySchema = z
-  .object({
-    name: z.string().optional(),
-    properties: z
-      .object({
-        azureASN: z.number().int().optional(),
-        gatewayManagerEtag: z.string().optional(),
-        lastModifiedBy: z.string().optional(),
-        microsoftPeeringConfig: peeringConfigSchema.optional(),
-        peerASN: z.number().int().min(1).max(4294967295).optional(),
-        peeringType: z
-          .enum(["AzurePublicPeering", "AzurePrivatePeering", "MicrosoftPeering"])
-          .optional(),
-        primaryAzurePort: z.string().optional(),
-        primaryPeerAddressPrefix: z.string().optional(),
-        secondaryAzurePort: z.string().optional(),
-        secondaryPeerAddressPrefix: z.string().optional(),
-        sharedKey: z.string().optional(),
-        state: z.enum(["Disabled", "Enabled"]).optional(),
-        vlanId: z.number().int().optional(),
-      })
-      .optional(),
-  })
-  .describe("ExpressRouteCircuitPeering resource payload");
-
-const connectionBodySchema = z
-  .object({
-    name: z.string().optional(),
-    properties: z
-      .object({
-        addressPrefix: z.string().optional(),
-        authorizationKey: z.string().optional(),
-        expressRouteCircuitPeering: z.object({ id: z.string().optional() }).optional(),
-        peerExpressRouteCircuitPeering: z.object({ id: z.string().optional() }).optional(),
-      })
-      .optional(),
-  })
-  .describe("ExpressRouteCircuitConnection resource payload");
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -269,15 +141,16 @@ interface ToolSpec<Schema extends z.ZodTypeAny> {
   readonly execute: (input: z.infer<Schema>) => Promise<unknown>;
 }
 
-function mk<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpTool<Schema> {
+function mk<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpTool {
+  const inputSchema = guardedValue(spec.inputSchema);
   return {
     name: spec.name,
     description: spec.description,
     method: spec.method,
     path: spec.path,
     operationId: spec.operationId,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown) => run(spec.inputSchema, input, spec.execute),
+    inputSchema,
+    handler: (input: unknown) => run(inputSchema, input, (parsed) => spec.execute(parsed)),
   };
 }
 
