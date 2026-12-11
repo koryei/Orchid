@@ -3,7 +3,17 @@
  * (`apisguru-apis-azure.com-network-networkwatcher-2018-12-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path parameters, query values, headers, JSON bodies)
+ * is validated by the helpers in `./security` before a request is built.
  */
+
+import {
+  safeBaseUrl,
+  safeHeaderValue,
+  safeJsonBody,
+  safeQueryValue,
+  safeSegment,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -297,20 +307,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-12-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -340,6 +336,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class NetworkWatcherClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -349,7 +346,9 @@ export class NetworkWatcherClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = safeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = base.origin + base.pathname.replace(/\/$/, "");
+    this.origin = base.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -359,20 +358,32 @@ export class NetworkWatcherClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Refuses any resolved URL whose origin differs from the configured base
+   * (origin override / SSRF), and any non-http(s) protocol.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    if (!path.startsWith("/")) {
+      throw new Error("Endpoint path must be absolute");
+    }
+    if (/[\r\n\u0000-\u001f]/.test(path)) {
+      throw new Error("Illegal character in endpoint path");
+    }
+    const url = new URL(`${this.baseUrl}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL must not embed credentials");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryValue(String(value), key));
       }
     }
     return url;
@@ -384,31 +395,31 @@ export class NetworkWatcherClient {
 
   private watcherBase(params: WatcherParams): string {
     return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      `/providers/Microsoft.Network/networkWatchers/${encodeSegment(params.networkWatcherName, "networkWatcherName")}`
+      `/subscriptions/${safeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${safeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/providers/Microsoft.Network/networkWatchers/${safeSegment(params.networkWatcherName, "networkWatcherName")}`
     );
   }
 
   private monitorPath(params: ConnectionMonitorParams): string {
-    return `${this.watcherBase(params)}/connectionMonitors/${encodeSegment(params.connectionMonitorName, "connectionMonitorName")}`;
+    return `${this.watcherBase(params)}/connectionMonitors/${safeSegment(params.connectionMonitorName, "connectionMonitorName")}`;
   }
 
   private capturePath(params: PacketCaptureParams): string {
-    return `${this.watcherBase(params)}/packetCaptures/${encodeSegment(params.packetCaptureName, "packetCaptureName")}`;
+    return `${this.watcherBase(params)}/packetCaptures/${safeSegment(params.packetCaptureName, "packetCaptureName")}`;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers` — list all watchers. */
   async networkWatchersListAll(params: SubscriptionParams, options: RequestOptions = {}): Promise<NetworkWatcherListResult> {
-    const path = `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network/networkWatchers`;
+    const path = `/subscriptions/${safeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network/networkWatchers`;
     return this.request<NetworkWatcherListResult>("GET", path, this.version(params), undefined, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers`. */
   async networkWatchersList(params: WatcherGroupParams, options: RequestOptions = {}): Promise<NetworkWatcherListResult> {
     const path =
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      `/subscriptions/${safeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${safeSegment(params.resourceGroupName, "resourceGroupName")}` +
       "/providers/Microsoft.Network/networkWatchers";
     return this.request<NetworkWatcherListResult>("GET", path, this.version(params), undefined, options);
   }
@@ -719,6 +730,7 @@ export class NetworkWatcherClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : safeJsonBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -729,16 +741,16 @@ export class NetworkWatcherClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(safeHeaderValue(key, "header name"), safeHeaderValue(value, key));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${safeHeaderValue(this.accessToken, "accessToken")}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
