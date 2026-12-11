@@ -27,6 +27,14 @@ export {
 } from "./client";
 
 export {
+  createAuthFetch,
+  createTokenSource,
+  type AuthFetchOptions,
+  type TokenSource,
+  type TokenSourceOptions,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
