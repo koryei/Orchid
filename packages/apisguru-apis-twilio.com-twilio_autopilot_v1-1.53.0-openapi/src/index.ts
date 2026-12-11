@@ -65,3 +65,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { OAuthError, OAuthTokenProvider, type OAuthOptions, type OAuthToken } from "./oauth";
