@@ -3,6 +3,10 @@ export {
   SDK_ENDPOINTS,
   TrafficManagerClient,
   createClient,
+  encodeSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
   type CheckTrafficManagerRelativeDnsNameAvailabilityParameters,
   type ClientOptions,
   type CloudError,
@@ -30,6 +34,7 @@ export {
   type Region,
   type RequestOptions,
   type Resource,
+  type TokenProvider,
   type TrackedResource,
   type TrafficFlow,
   type TrafficManagerGeographicHierarchy,
@@ -41,10 +46,14 @@ export {
 export { type DeleteOperationResult } from "./delete-result";
 
 export {
+  MCP_INPUT_LIMITS,
   MCP_SERVER,
   MCP_TOOLS,
+  createHardenedMcpServer,
   createMcpServer,
   createMcpTools,
+  guardToolInput,
+  redactSecrets,
   type McpServer,
   type McpTextContent,
   type McpTool,

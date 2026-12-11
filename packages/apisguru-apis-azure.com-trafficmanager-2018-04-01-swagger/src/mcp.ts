@@ -586,3 +586,118 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new TrafficManagerCl
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new TrafficManagerClient());
+
+/** Limits applied to untrusted MCP tool input before Zod validation. */
+export const MCP_INPUT_LIMITS = {
+  maxDepth: 24,
+  maxNodes: 10_000,
+  maxStringLength: 64_000,
+} as const;
+
+const UNSAFE_INPUT_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Walk an untrusted value iteratively (no recursion, so a hostile nesting
+ * depth cannot blow the stack) and report the first limit it violates.
+ */
+function inspectInput(value: unknown): string | null {
+  let nodes = 0;
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const { node, depth } = entry;
+    nodes += 1;
+    if (nodes > MCP_INPUT_LIMITS.maxNodes) {
+      return "Input rejected: too many nodes";
+    }
+    if (depth > MCP_INPUT_LIMITS.maxDepth) {
+      return "Input rejected: nesting too deep";
+    }
+    if (typeof node === "string") {
+      if (node.length > MCP_INPUT_LIMITS.maxStringLength) {
+        return "Input rejected: string too long";
+      }
+      continue;
+    }
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (UNSAFE_INPUT_KEYS.has(key)) {
+        return `Input rejected: unsafe key ${key}`;
+      }
+      stack.push({ node: record[key], depth: depth + 1 });
+    }
+  }
+  return null;
+}
+
+const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+
+/** Strip bearer credentials from any text that may reach a log or a tool result. */
+export function redactSecrets(message: string): string {
+  return message.replace(BEARER_PATTERN, "Bearer [REDACTED]");
+}
+
+/**
+ * Pre-validate untrusted MCP input.
+ * @returns an error result when the input must be refused, otherwise `null`.
+ */
+export function guardToolInput(input: unknown): McpToolResult | null {
+  const problem = inspectInput(input);
+  if (problem === null) {
+    return null;
+  }
+  return { content: [{ type: "text", text: problem }], isError: true };
+}
+
+function redactResult(result: McpToolResult): McpToolResult {
+  return {
+    content: result.content.map((entry) => ({ type: "text", text: redactSecrets(entry.text) })),
+    isError: true,
+  };
+}
+
+/** Build an MCP server whose tools pre-screen hostile input and redact secrets. */
+export function createHardenedMcpServer(client: TrafficManagerClient): McpServer {
+  const base = createMcpServer(client);
+  const tools: readonly McpTool[] = base.tools.map((tool) => ({
+    ...tool,
+    handler: async (input: unknown): Promise<McpToolResult> => {
+      const rejected = guardToolInput(input);
+      if (rejected !== null) {
+        return rejected;
+      }
+      const result = await tool.handler(input);
+      return result.isError === true ? redactResult(result) : result;
+    },
+  }));
+  return {
+    name: base.name,
+    version: base.version,
+    tools,
+    listTools: () =>
+      tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    callTool: async (name: string, input: unknown): Promise<McpToolResult> => {
+      const tool = tools.find((entry) => entry.name === name);
+      if (!tool) {
+        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      }
+      return tool.handler(input);
+    },
+  };
+}

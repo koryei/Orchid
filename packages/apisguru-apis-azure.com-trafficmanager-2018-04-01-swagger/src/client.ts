@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-trafficmanager-2018-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hardened against: SSRF origin overrides, path traversal in path parameters,
+ * prototype pollution and oversized/deeply nested payloads, CRLF header
+ * injection, OAuth refresh races, and bearer-token leakage in error messages.
  */
 import type { DeleteOperationResult } from "./delete-result";
 
@@ -294,6 +298,9 @@ export interface GetHeatMapParams {
   readonly botRight?: readonly number[];
 }
 
+/** Supplies an OAuth2 bearer token, possibly refreshing it first. */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Constructor options for {@link TrafficManagerClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -302,6 +309,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Async token source; concurrent callers share one refresh. */
+  getToken?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -335,6 +344,10 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-04-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_TEXT = 1_000_000;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -350,11 +363,76 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/**
+ * Reject header values that could split the HTTP message.
+ * @throws Error when a CR, LF or NUL character is present.
+ */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/**
+ * Validate a header name against the HTTP token grammar.
+ * @throws Error when the name is not a valid token.
+ */
+export function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Recursively scrub a JSON value: dangerous keys are dropped and the shape is
+ * bounded by depth, node count and string length.
+ * @throws Error on cycles, excessive depth/nodes or oversized text.
+ */
+export function sanitizeJson(value: unknown): unknown {
+  let nodes = 0;
+  const seen = new Set<object>();
+  const walk = (node: unknown, depth: number): unknown => {
+    nodes += 1;
+    if (nodes > MAX_NODES) {
+      throw new Error("Payload too large");
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error("Payload nesting too deep");
+    }
+    if (typeof node === "string") {
+      return node.length > MAX_TEXT ? node.slice(0, MAX_TEXT) : node;
+    }
+    if (node === null || typeof node !== "object") {
+      return node;
+    }
+    if (seen.has(node)) {
+      throw new Error("Cyclic payload rejected");
+    }
+    seen.add(node);
+    try {
+      if (Array.isArray(node)) {
+        const out: unknown[] = [];
+        for (const item of node) {
+          out.push(walk(item, depth + 1));
+        }
+        return out;
+      }
+      const record = node as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(record)) {
+        if (UNSAFE_KEYS.has(key)) {
+          continue;
+        }
+        out[key] = walk(record[key], depth + 1);
+      }
+      return out;
+    } finally {
+      seen.delete(node);
+    }
+  };
+  return walk(value, 0);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -363,9 +441,24 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
+const TRAVERSAL_PATTERN = /(?:^|[\\/])\.{1,2}(?:[\\/]|$)|%2e|%2f|%5c|\.\./i;
+
+/**
+ * Encode one path parameter after decoding it, rejecting traversal attempts.
+ * @throws Error for dot segments, encoded separators, empty values.
+ */
+export function encodeSegment(key: string, value: string): string {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    decoded = value;
+  }
+  if (value === "." || value === ".." || decoded === "." || decoded === "..") {
     throw new Error("Path traversal segment rejected");
+  }
+  if (TRAVERSAL_PATTERN.test(decoded) || /[\\/]/.test(decoded)) {
+    throw new Error(`Path parameter ${key} contains a path separator`);
   }
   const encoded = encodeURIComponent(value);
   if (encoded.length === 0) {
@@ -410,16 +503,19 @@ export class TrafficManagerClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private inflightToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.getToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -431,6 +527,9 @@ export class TrafficManagerClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//")) {
+      throw new Error("Protocol-relative path rejected (SSRF blocked)");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -439,6 +538,9 @@ export class TrafficManagerClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -676,6 +778,32 @@ export class TrafficManagerClient {
     return this.send<Endpoint>("PUT", path, { body, signal: options.signal });
   }
 
+  /** Resolve the bearer token, refreshing concurrently at most once. */
+  private async resolveToken(): Promise<string | undefined> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return this.token;
+    }
+    if (this.inflightToken === null) {
+      const pending: Promise<string> = Promise.resolve()
+        .then(() => provider())
+        .finally(() => {
+          this.inflightToken = null;
+        });
+      this.inflightToken = pending;
+    }
+    return this.inflightToken;
+  }
+
+  /** Remove any known secret from a message before it leaves the SDK. */
+  private redact(message: string): string {
+    const secret = this.token;
+    if (secret === undefined || secret.length === 0) {
+      return message;
+    }
+    return message.split(secret).join("[REDACTED]");
+  }
+
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const result = await this.sendRaw(method, path, options);
     return result.data as T;
@@ -683,7 +811,9 @@ export class TrafficManagerClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const cleanBody = options.body === undefined ? undefined : sanitizeJson(options.body);
+    const bodyText = cleanBody === undefined ? undefined : JSON.stringify(cleanBody);
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -694,14 +824,14 @@ export class TrafficManagerClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -730,7 +860,8 @@ export class TrafficManagerClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const raw = error instanceof Error ? error.message : String(error);
+        throw new Error(this.redact(raw));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -738,7 +869,7 @@ export class TrafficManagerClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
