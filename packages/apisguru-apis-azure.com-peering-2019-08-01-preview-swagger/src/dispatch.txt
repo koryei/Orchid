@@ -1,0 +1,5 @@
+The generated dispatch is part of src/client.ts; this note only records the
+positional argument order of a generated operation method:
+
+  path parameters (in path order), then the query object or JSON body when the
+  operation takes one, then the per-call RequestOptions.
