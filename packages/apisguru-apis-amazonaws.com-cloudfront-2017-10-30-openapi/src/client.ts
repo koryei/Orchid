@@ -6,6 +6,19 @@
  * `https://cloudfront.amazonaws.com`, signed with AWS Signature V4 (the
  * `Authorization` header is supplied by the caller).
  */
+import {
+  MAX_BODY_LENGTH,
+  SingleFlight,
+  assertSafeDocument,
+  assertSafeHeaders,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  assertSafeRelativePath,
+  collectSecrets,
+  encodePathValue,
+  redactKnown,
+  redactSecrets,
+} from "./guard";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -25,6 +38,12 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Supplies access tokens, refreshing them when they are stale. */
+export interface TokenProvider {
+  /** Resolves to a usable access token. Concurrent calls share one refresh. */
+  getToken(): Promise<string>;
+}
+
 /** Configuration for {@link CloudFrontClient}. */
 export interface CloudFrontClientConfig {
   baseUrl?: string;
@@ -33,6 +52,7 @@ export interface CloudFrontClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  tokenProvider?: TokenProvider;
 }
 
 /** A single query-string value; arrays are repeated as `key=v1&key=v2`. */
@@ -267,8 +287,10 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
+ * Values are percent-encoded and dot segments are neutralised so a parameter
+ * can never traverse to another resource.
  *
- * @throws Error when a placeholder has no matching value.
+ * @throws Error when a placeholder has no matching value or the value is unsafe.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
@@ -276,27 +298,32 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodePathValue(value);
   });
 }
 
 /**
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
  * empty values are dropped, arrays are repeated, and booleans are stringified.
+ * Prototype-polluting keys and CRLF values are refused.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
+    assertSafeQueryKey(key);
     if (value === undefined || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
+        assertSafeQueryValue(key, item);
         entries.push([key, item]);
       }
       continue;
     }
-    entries.push([key, String(value)]);
+    const text = String(value);
+    assertSafeQueryValue(key, text);
+    entries.push([key, text]);
   }
   if (entries.length === 0) {
     return path;
@@ -311,7 +338,8 @@ export function appendQuery(path: string, params: QueryParams): string {
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * backslash-smuggled paths that would escape the base origin (SSRF guard),
+ * as well as dot segments, userinfo and control characters.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
@@ -321,6 +349,7 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  assertSafeRelativePath(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -354,8 +383,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the Amazon CloudFront API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, token
+ * refresh coalescing, credential redaction) live in one place so each endpoint
+ * method stays a thin, typed wrapper.
  */
 export class CloudFrontClient {
   private readonly baseUrl: string;
@@ -364,19 +394,50 @@ export class CloudFrontClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private readonly tokenFlight = new SingleFlight<string>();
 
   constructor(config: CloudFrontClientConfig = {}) {
+    assertSafeHeaders(config.headers ?? {});
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "text/xml", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenProvider;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
+  }
+
+  /**
+   * Resolves an access token, sharing one in-flight refresh between every
+   * concurrent caller so a rotated token can never be raced or double-spent.
+   */
+  getToken(): Promise<string> {
+    if (this.tokenProvider === undefined) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    const provider = this.tokenProvider;
+    return this.tokenFlight.run(() => provider.getToken());
+  }
+
+  private serializeBody(body: RequestBody): string {
+    if (typeof body === "string") {
+      if (body.length > MAX_BODY_LENGTH) {
+        throw new Error("Refusing request body: payload is too large");
+      }
+      return body;
+    }
+    assertSafeDocument(body);
+    const payload = JSON.stringify(body);
+    if (payload.length > MAX_BODY_LENGTH) {
+      throw new Error("Refusing request body: payload is too large");
+    }
+    return payload;
   }
 
   private async request(
@@ -386,9 +447,10 @@ export class CloudFrontClient {
     options?: RequestOptions
   ): Promise<string> {
     const url = this.buildUrl(path);
-    const payload =
-      body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
+    const payload = body === undefined ? undefined : this.serializeBody(body);
     const contentType = typeof body === "string" ? "text/xml" : "application/json";
+    const extraHeaders = options?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -402,9 +464,14 @@ export class CloudFrontClient {
         if (payload !== undefined) {
           headers.set("Content-Type", contentType);
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        if (this.tokenProvider !== undefined && !headers.has("Authorization")) {
+          headers.set("Authorization", `Bearer ${await this.getToken()}`);
+        }
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
+        const secrets = collectSecrets(headers);
+        const scrub = (text: string): string => redactKnown(redactSecrets(text), secrets);
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
           init.body = payload;
@@ -419,9 +486,9 @@ export class CloudFrontClient {
           continue;
         }
         throw new CloudFrontApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          scrub(`HTTP ${response.status} for ${method} ${path}`),
           response.status,
-          text
+          scrub(text)
         );
       } catch (error) {
         lastError = error;
@@ -432,7 +499,8 @@ export class CloudFrontClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(redactSecrets(`Request failed for ${method} ${path}: ${message}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

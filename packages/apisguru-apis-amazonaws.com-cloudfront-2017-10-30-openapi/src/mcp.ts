@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are bounded (length, depth, key safety) so hostile payloads are
+ * rejected before any network call.
  */
 import { z } from "zod";
 import {
@@ -12,6 +14,7 @@ import {
   type RequestBody,
   type RequestOptions,
 } from "./client";
+import { MAX_BODY_LENGTH, MAX_MARKER_LENGTH, isBoundedDocument } from "./guard";
 
 const idSchema = z
   .string()
@@ -33,27 +36,35 @@ const webACLIdSchema = z
 
 const resourceArnSchema = z
   .string()
-  .regex(/^arn:aws:cloudfront::[0-9]+:.*/)
+  .max(2048)
+  .regex(/^arn:aws:cloudfront::[0-9]+:[^\s]*$/)
   .describe("ARN of a CloudFront resource, for example arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5.");
 
 const ifMatchSchema = z
   .string()
   .min(1)
+  .max(255)
   .optional()
   .describe("Value of the ETag header returned by a previous GET or PUT request.");
 
 const markerSchema = z
   .string()
+  .max(MAX_MARKER_LENGTH)
   .optional()
   .describe("Pagination cursor: return items that occur after this marker.");
 
 const maxItemsSchema = z
   .string()
+  .max(64)
   .optional()
   .describe("Maximum number of items to return in the response body.");
 
+const jsonObjectSchema = z.record(z.unknown()).refine(isBoundedDocument, {
+  message: "Document is too large, too deep, or contains unsafe keys.",
+});
+
 const bodySchema = z
-  .union([z.string().min(1), z.record(z.unknown())])
+  .union([z.string().min(1).max(MAX_BODY_LENGTH), jsonObjectSchema])
   .describe("Request document: an XML string or a JSON object serialized as the request body.");
 
 /** Context handed to every MCP tool handler. */
