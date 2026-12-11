@@ -1,8 +1,6 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure SQL elastic jobs management API
- * (`apisguru-apis-azure.com-sql-jobs-2017-03-01-preview-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Zero-dependency TypeScript SDK for the Azure SQL elastic jobs management API.
+ * Uses only Web Standards: fetch, URL, Headers and AbortController.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,75 +10,59 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const AGENT_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Sql/servers/{serverName}/jobAgents/{jobAgentName}";
-const JOB_PATH = `${AGENT_PATH}/jobs/{jobName}`;
-const EXECUTION_PATH = `${JOB_PATH}/executions/{jobExecutionId}`;
-const STEP_EXECUTION_PATH = `${EXECUTION_PATH}/steps/{stepName}`;
+const A = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Sql/servers/{serverName}/jobAgents";
+const G = `${A}/{jobAgentName}`;
+const J = `${G}/jobs/{jobName}`;
+const E = `${J}/executions/{jobExecutionId}`;
+const S = `${E}/steps/{stepName}`;
+const C = `${G}/credentials/{credentialName}`;
+const T = `${G}/targetGroups/{targetGroupName}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", A, "JobAgents_ListByServer"],
+  ["DELETE", G, "JobAgents_Delete"],
+  ["GET", G, "JobAgents_Get"],
+  ["PATCH", G, "JobAgents_Update"],
+  ["PUT", G, "JobAgents_CreateOrUpdate"],
+  ["GET", `${G}/credentials`, "JobCredentials_ListByAgent"],
+  ["DELETE", C, "JobCredentials_Delete"],
+  ["GET", C, "JobCredentials_Get"],
+  ["PUT", C, "JobCredentials_CreateOrUpdate"],
+  ["GET", `${G}/executions`, "JobExecutions_ListByAgent"],
+  ["GET", `${G}/jobs`, "Jobs_ListByAgent"],
+  ["DELETE", J, "Jobs_Delete"],
+  ["GET", J, "Jobs_Get"],
+  ["PUT", J, "Jobs_CreateOrUpdate"],
+  ["GET", `${J}/executions`, "JobExecutions_ListByJob"],
+  ["GET", E, "JobExecutions_Get"],
+  ["PUT", E, "JobExecutions_CreateOrUpdate"],
+  ["POST", `${E}/cancel`, "JobExecutions_Cancel"],
+  ["GET", `${E}/steps`, "JobStepExecutions_ListByJobExecution"],
+  ["GET", S, "JobStepExecutions_Get"],
+  ["GET", `${S}/targets`, "JobTargetExecutions_ListByStep"],
+  ["GET", `${S}/targets/{targetId}`, "JobTargetExecutions_Get"],
+  ["GET", `${E}/targets`, "JobTargetExecutions_ListByJobExecution"],
+  ["POST", `${J}/start`, "JobExecutions_Create"],
+  ["GET", `${J}/steps`, "JobSteps_ListByJob"],
+  ["DELETE", `${J}/steps/{stepName}`, "JobSteps_Delete"],
+  ["GET", `${J}/steps/{stepName}`, "JobSteps_Get"],
+  ["PUT", `${J}/steps/{stepName}`, "JobSteps_CreateOrUpdate"],
+  ["GET", `${J}/versions`, "JobVersions_ListByJob"],
+  ["GET", `${J}/versions/{jobVersion}`, "JobVersions_Get"],
+  ["GET", `${J}/versions/{jobVersion}/steps`, "JobSteps_ListByVersion"],
+  ["GET", `${J}/versions/{jobVersion}/steps/{stepName}`, "JobSteps_GetByVersion"],
+  ["GET", `${G}/targetGroups`, "JobTargetGroups_ListByAgent"],
+  ["DELETE", T, "JobTargetGroups_Delete"],
+  ["GET", T, "JobTargetGroups_Get"],
+  ["PUT", T, "JobTargetGroups_CreateOrUpdate"],
+];
 
 /** 100% of the operations defined in the Azure SQL jobs OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Sql/servers/{serverName}/jobAgents",
-    operationId: "JobAgents_ListByServer",
-  },
-  { method: "DELETE", path: AGENT_PATH, operationId: "JobAgents_Delete" },
-  { method: "GET", path: AGENT_PATH, operationId: "JobAgents_Get" },
-  { method: "PATCH", path: AGENT_PATH, operationId: "JobAgents_Update" },
-  { method: "PUT", path: AGENT_PATH, operationId: "JobAgents_CreateOrUpdate" },
-  { method: "GET", path: `${AGENT_PATH}/credentials`, operationId: "JobCredentials_ListByAgent" },
-  {
-    method: "DELETE",
-    path: `${AGENT_PATH}/credentials/{credentialName}`,
-    operationId: "JobCredentials_Delete",
-  },
-  { method: "GET", path: `${AGENT_PATH}/credentials/{credentialName}`, operationId: "JobCredentials_Get" },
-  {
-    method: "PUT",
-    path: `${AGENT_PATH}/credentials/{credentialName}`,
-    operationId: "JobCredentials_CreateOrUpdate",
-  },
-  { method: "GET", path: `${AGENT_PATH}/executions`, operationId: "JobExecutions_ListByAgent" },
-  { method: "GET", path: `${AGENT_PATH}/jobs`, operationId: "Jobs_ListByAgent" },
-  { method: "DELETE", path: JOB_PATH, operationId: "Jobs_Delete" },
-  { method: "GET", path: JOB_PATH, operationId: "Jobs_Get" },
-  { method: "PUT", path: JOB_PATH, operationId: "Jobs_CreateOrUpdate" },
-  { method: "GET", path: `${JOB_PATH}/executions`, operationId: "JobExecutions_ListByJob" },
-  { method: "GET", path: EXECUTION_PATH, operationId: "JobExecutions_Get" },
-  { method: "PUT", path: EXECUTION_PATH, operationId: "JobExecutions_CreateOrUpdate" },
-  { method: "POST", path: `${EXECUTION_PATH}/cancel`, operationId: "JobExecutions_Cancel" },
-  { method: "GET", path: `${EXECUTION_PATH}/steps`, operationId: "JobStepExecutions_ListByJobExecution" },
-  { method: "GET", path: STEP_EXECUTION_PATH, operationId: "JobStepExecutions_Get" },
-  { method: "GET", path: `${STEP_EXECUTION_PATH}/targets`, operationId: "JobTargetExecutions_ListByStep" },
-  {
-    method: "GET",
-    path: `${STEP_EXECUTION_PATH}/targets/{targetId}`,
-    operationId: "JobTargetExecutions_Get",
-  },
-  { method: "GET", path: `${EXECUTION_PATH}/targets`, operationId: "JobTargetExecutions_ListByJobExecution" },
-  { method: "POST", path: `${JOB_PATH}/start`, operationId: "JobExecutions_Create" },
-  { method: "GET", path: `${JOB_PATH}/steps`, operationId: "JobSteps_ListByJob" },
-  { method: "DELETE", path: `${JOB_PATH}/steps/{stepName}`, operationId: "JobSteps_Delete" },
-  { method: "GET", path: `${JOB_PATH}/steps/{stepName}`, operationId: "JobSteps_Get" },
-  { method: "PUT", path: `${JOB_PATH}/steps/{stepName}`, operationId: "JobSteps_CreateOrUpdate" },
-  { method: "GET", path: `${JOB_PATH}/versions`, operationId: "JobVersions_ListByJob" },
-  { method: "GET", path: `${JOB_PATH}/versions/{jobVersion}`, operationId: "JobVersions_Get" },
-  { method: "GET", path: `${JOB_PATH}/versions/{jobVersion}/steps`, operationId: "JobSteps_ListByVersion" },
-  {
-    method: "GET",
-    path: `${JOB_PATH}/versions/{jobVersion}/steps/{stepName}`,
-    operationId: "JobSteps_GetByVersion",
-  },
-  { method: "GET", path: `${AGENT_PATH}/targetGroups`, operationId: "JobTargetGroups_ListByAgent" },
-  { method: "DELETE", path: `${AGENT_PATH}/targetGroups/{targetGroupName}`, operationId: "JobTargetGroups_Delete" },
-  { method: "GET", path: `${AGENT_PATH}/targetGroups/{targetGroupName}`, operationId: "JobTargetGroups_Get" },
-  {
-    method: "PUT",
-    path: `${AGENT_PATH}/targetGroups/{targetGroupName}`,
-    operationId: "JobTargetGroups_CreateOrUpdate",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -395,25 +377,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-03-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
-
-function sanitizeHeaderValue(value: string): string {
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -426,38 +390,26 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | number | undefined>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined) {
+function fillPath(template: string, params: object): string {
+  const values = params as Record<string, string | number | undefined>;
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[key];
+    if (value === "." || value === "..") {
+      throw new Error("Path traversal segment rejected");
+    }
+    const encoded = encodeURIComponent(value ?? "");
+    if (encoded.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, String(value));
+    return encoded;
   });
 }
 
-function executionQuery(params: ListExecutionsParams = {}): Record<string, QueryValue> {
-  return {
-    createTimeMin: params.createTimeMin,
-    createTimeMax: params.createTimeMax,
-    endTimeMin: params.endTimeMin,
-    endTimeMax: params.endTimeMax,
-    isActive: params.isActive,
-    "$skip": params.skip,
-    "$top": params.top,
-  };
+function executionQuery(p: ListExecutionsParams): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = { ...p, $skip: p.skip, $top: p.top };
+  delete query.skip;
+  delete query.top;
+  return query;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -492,8 +444,8 @@ export class SqlJobsClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2017-03-01-preview";
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -504,9 +456,8 @@ export class SqlJobsClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -522,295 +473,227 @@ export class SqlJobsClient {
   }
 
   /** `GET .../jobAgents` - gets a list of job agents in a server. */
-  async listJobAgents(
+  listJobAgents(
     path: Pick<AgentPath, "subscriptionId" | "resourceGroupName" | "serverName">,
     options: RequestOptions = {}
   ): Promise<JobAgentListResult> {
-    const filled = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Sql/servers/{serverName}/jobAgents",
-      { ...path }
-    );
-    return this.send<JobAgentListResult>("GET", filled, { signal: options.signal });
+    return this.call("GET", A, path, options);
   }
 
   /** `GET .../jobAgents/{jobAgentName}` - gets a job agent. */
-  async getJobAgent(path: AgentPath, options: RequestOptions = {}): Promise<JobAgent> {
-    return this.send<JobAgent>("GET", fillPath(AGENT_PATH, { ...path }), { signal: options.signal });
+  getJobAgent(path: AgentPath, options: RequestOptions = {}): Promise<JobAgent> {
+    return this.call("GET", G, path, options);
   }
 
   /** `PUT .../jobAgents/{jobAgentName}` - creates or updates a job agent. */
-  async createOrUpdateJobAgent(path: AgentPath, body: JobAgent, options: RequestOptions = {}): Promise<JobAgent> {
-    return this.send<JobAgent>("PUT", fillPath(AGENT_PATH, { ...path }), { body, signal: options.signal });
+  createOrUpdateJobAgent(path: AgentPath, body: JobAgent, options: RequestOptions = {}): Promise<JobAgent> {
+    return this.call("PUT", G, path, options, body);
   }
 
   /** `PATCH .../jobAgents/{jobAgentName}` - updates a job agent. */
-  async updateJobAgent(
-    path: AgentPath,
-    body: JobAgentUpdate,
-    options: RequestOptions = {}
-  ): Promise<JobAgent> {
-    return this.send<JobAgent>("PATCH", fillPath(AGENT_PATH, { ...path }), { body, signal: options.signal });
+  updateJobAgent(path: AgentPath, body: JobAgentUpdate, options: RequestOptions = {}): Promise<JobAgent> {
+    return this.call("PATCH", G, path, options, body);
   }
 
   /** `DELETE .../jobAgents/{jobAgentName}` - deletes a job agent. */
-  async deleteJobAgent(path: AgentPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(AGENT_PATH, { ...path }), { signal: options.signal });
+  deleteJobAgent(path: AgentPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", G, path, options);
   }
 
   /** `GET .../jobAgents/{jobAgentName}/credentials` - gets a list of job credentials. */
-  async listCredentials(path: AgentPath, options: RequestOptions = {}): Promise<JobCredentialListResult> {
-    return this.send<JobCredentialListResult>("GET", fillPath(`${AGENT_PATH}/credentials`, { ...path }), {
-      signal: options.signal,
-    });
+  listCredentials(path: AgentPath, options: RequestOptions = {}): Promise<JobCredentialListResult> {
+    return this.call("GET", `${G}/credentials`, path, options);
   }
 
   /** `GET .../credentials/{credentialName}` - gets a job credential. */
-  async getCredential(path: CredentialPath, options: RequestOptions = {}): Promise<JobCredential> {
-    return this.send<JobCredential>("GET", fillPath(`${AGENT_PATH}/credentials/{credentialName}`, { ...path }), {
-      signal: options.signal,
-    });
+  getCredential(path: CredentialPath, options: RequestOptions = {}): Promise<JobCredential> {
+    return this.call("GET", C, path, options);
   }
 
   /** `PUT .../credentials/{credentialName}` - creates or updates a job credential. */
-  async createOrUpdateCredential(
+  createOrUpdateCredential(
     path: CredentialPath,
     body: JobCredential,
     options: RequestOptions = {}
   ): Promise<JobCredential> {
-    return this.send<JobCredential>("PUT", fillPath(`${AGENT_PATH}/credentials/{credentialName}`, { ...path }), {
-      body,
-      signal: options.signal,
-    });
+    return this.call("PUT", C, path, options, body);
   }
 
   /** `DELETE .../credentials/{credentialName}` - deletes a job credential. */
-  async deleteCredential(path: CredentialPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(`${AGENT_PATH}/credentials/{credentialName}`, { ...path }), {
-      signal: options.signal,
-    });
+  deleteCredential(path: CredentialPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", C, path, options);
   }
 
   /** `GET .../jobAgents/{jobAgentName}/executions` - lists all executions in a job agent. */
-  async listAgentExecutions(
+  listAgentExecutions(
     path: AgentPath,
     params: ListExecutionsParams = {},
     options: RequestOptions = {}
   ): Promise<JobExecutionListResult> {
-    return this.send<JobExecutionListResult>("GET", fillPath(`${AGENT_PATH}/executions`, { ...path }), {
-      query: executionQuery(params),
-      signal: options.signal,
-    });
+    return this.call("GET", `${G}/executions`, path, options, undefined, executionQuery(params));
   }
 
   /** `GET .../jobAgents/{jobAgentName}/jobs` - gets a list of jobs. */
-  async listJobs(path: AgentPath, options: RequestOptions = {}): Promise<JobListResult> {
-    return this.send<JobListResult>("GET", fillPath(`${AGENT_PATH}/jobs`, { ...path }), {
-      signal: options.signal,
-    });
+  listJobs(path: AgentPath, options: RequestOptions = {}): Promise<JobListResult> {
+    return this.call("GET", `${G}/jobs`, path, options);
   }
 
   /** `GET .../jobs/{jobName}` - gets a job. */
-  async getJob(path: JobPath, options: RequestOptions = {}): Promise<Job> {
-    return this.send<Job>("GET", fillPath(JOB_PATH, { ...path }), { signal: options.signal });
+  getJob(path: JobPath, options: RequestOptions = {}): Promise<Job> {
+    return this.call("GET", J, path, options);
   }
 
   /** `PUT .../jobs/{jobName}` - creates or updates a job. */
-  async createOrUpdateJob(path: JobPath, body: Job, options: RequestOptions = {}): Promise<Job> {
-    return this.send<Job>("PUT", fillPath(JOB_PATH, { ...path }), { body, signal: options.signal });
+  createOrUpdateJob(path: JobPath, body: Job, options: RequestOptions = {}): Promise<Job> {
+    return this.call("PUT", J, path, options, body);
   }
 
   /** `DELETE .../jobs/{jobName}` - deletes a job. */
-  async deleteJob(path: JobPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(JOB_PATH, { ...path }), { signal: options.signal });
+  deleteJob(path: JobPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", J, path, options);
   }
 
   /** `GET .../jobs/{jobName}/executions` - lists a job's executions. */
-  async listJobExecutions(
+  listJobExecutions(
     path: JobPath,
     params: ListExecutionsParams = {},
     options: RequestOptions = {}
   ): Promise<JobExecutionListResult> {
-    return this.send<JobExecutionListResult>("GET", fillPath(`${JOB_PATH}/executions`, { ...path }), {
-      query: executionQuery(params),
-      signal: options.signal,
-    });
+    return this.call("GET", `${J}/executions`, path, options, undefined, executionQuery(params));
   }
 
   /** `GET .../executions/{jobExecutionId}` - gets a job execution. */
-  async getExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
-    return this.send<JobExecution>("GET", fillPath(EXECUTION_PATH, { ...path }), { signal: options.signal });
+  getExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
+    return this.call("GET", E, path, options);
   }
 
   /** `PUT .../executions/{jobExecutionId}` - creates or updates a job execution. */
-  async createOrUpdateExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
-    return this.send<JobExecution>("PUT", fillPath(EXECUTION_PATH, { ...path }), { signal: options.signal });
+  createOrUpdateExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
+    return this.call("PUT", E, path, options);
   }
 
   /** `POST .../executions/{jobExecutionId}/cancel` - requests cancellation of a job execution. */
-  async cancelExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("POST", fillPath(`${EXECUTION_PATH}/cancel`, { ...path }), { signal: options.signal });
+  cancelExecution(path: ExecutionPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("POST", `${E}/cancel`, path, options);
   }
 
   /** `GET .../executions/{jobExecutionId}/steps` - lists the step executions of a job execution. */
-  async listStepExecutions(
+  listStepExecutions(
     path: ExecutionPath,
     params: ListExecutionsParams = {},
     options: RequestOptions = {}
   ): Promise<JobExecutionListResult> {
-    return this.send<JobExecutionListResult>("GET", fillPath(`${EXECUTION_PATH}/steps`, { ...path }), {
-      query: executionQuery(params),
-      signal: options.signal,
-    });
+    return this.call("GET", `${E}/steps`, path, options, undefined, executionQuery(params));
   }
 
   /** `GET .../steps/{stepName}` - gets a step execution of a job execution. */
-  async getStepExecution(path: StepExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
-    return this.send<JobExecution>("GET", fillPath(STEP_EXECUTION_PATH, { ...path }), {
-      signal: options.signal,
-    });
+  getStepExecution(path: StepExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
+    return this.call("GET", S, path, options);
   }
 
   /** `GET .../steps/{stepName}/targets` - lists the target executions of a job step execution. */
-  async listTargetExecutionsByStep(
+  listTargetExecutionsByStep(
     path: StepExecutionPath,
     params: ListExecutionsParams = {},
     options: RequestOptions = {}
   ): Promise<JobExecutionListResult> {
-    return this.send<JobExecutionListResult>("GET", fillPath(`${STEP_EXECUTION_PATH}/targets`, { ...path }), {
-      query: executionQuery(params),
-      signal: options.signal,
-    });
+    return this.call("GET", `${S}/targets`, path, options, undefined, executionQuery(params));
   }
 
   /** `GET .../steps/{stepName}/targets/{targetId}` - gets a target execution. */
-  async getTargetExecution(path: TargetExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
-    return this.send<JobExecution>("GET", fillPath(`${STEP_EXECUTION_PATH}/targets/{targetId}`, { ...path }), {
-      signal: options.signal,
-    });
+  getTargetExecution(path: TargetExecutionPath, options: RequestOptions = {}): Promise<JobExecution> {
+    return this.call("GET", `${S}/targets/{targetId}`, path, options);
   }
 
   /** `GET .../executions/{jobExecutionId}/targets` - lists target executions for all steps. */
-  async listTargetExecutionsByJobExecution(
+  listTargetExecutionsByJobExecution(
     path: ExecutionPath,
     params: ListExecutionsParams = {},
     options: RequestOptions = {}
   ): Promise<JobExecutionListResult> {
-    return this.send<JobExecutionListResult>("GET", fillPath(`${EXECUTION_PATH}/targets`, { ...path }), {
-      query: executionQuery(params),
-      signal: options.signal,
-    });
+    return this.call("GET", `${E}/targets`, path, options, undefined, executionQuery(params));
   }
 
   /** `POST .../jobs/{jobName}/start` - starts an elastic job execution. */
-  async startJobExecution(path: JobPath, options: RequestOptions = {}): Promise<JobExecution> {
-    return this.send<JobExecution>("POST", fillPath(`${JOB_PATH}/start`, { ...path }), {
-      signal: options.signal,
-    });
+  startJobExecution(path: JobPath, options: RequestOptions = {}): Promise<JobExecution> {
+    return this.call("POST", `${J}/start`, path, options);
   }
 
   /** `GET .../jobs/{jobName}/steps` - gets all job steps for a job's current version. */
-  async listJobSteps(path: JobPath, options: RequestOptions = {}): Promise<JobStepListResult> {
-    return this.send<JobStepListResult>("GET", fillPath(`${JOB_PATH}/steps`, { ...path }), {
-      signal: options.signal,
-    });
+  listJobSteps(path: JobPath, options: RequestOptions = {}): Promise<JobStepListResult> {
+    return this.call("GET", `${J}/steps`, path, options);
   }
 
   /** `GET .../jobs/{jobName}/steps/{stepName}` - gets a job step in a job's current version. */
-  async getJobStep(path: StepPath, options: RequestOptions = {}): Promise<JobStep> {
-    return this.send<JobStep>("GET", fillPath(`${JOB_PATH}/steps/{stepName}`, { ...path }), {
-      signal: options.signal,
-    });
+  getJobStep(path: StepPath, options: RequestOptions = {}): Promise<JobStep> {
+    return this.call("GET", `${J}/steps/{stepName}`, path, options);
   }
 
   /** `PUT .../jobs/{jobName}/steps/{stepName}` - creates or updates a job step. */
-  async createOrUpdateJobStep(path: StepPath, body: JobStep, options: RequestOptions = {}): Promise<JobStep> {
-    return this.send<JobStep>("PUT", fillPath(`${JOB_PATH}/steps/{stepName}`, { ...path }), {
-      body,
-      signal: options.signal,
-    });
+  createOrUpdateJobStep(path: StepPath, body: JobStep, options: RequestOptions = {}): Promise<JobStep> {
+    return this.call("PUT", `${J}/steps/{stepName}`, path, options, body);
   }
 
   /** `DELETE .../jobs/{jobName}/steps/{stepName}` - deletes a job step. */
-  async deleteJobStep(path: StepPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(`${JOB_PATH}/steps/{stepName}`, { ...path }), {
-      signal: options.signal,
-    });
+  deleteJobStep(path: StepPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", `${J}/steps/{stepName}`, path, options);
   }
 
   /** `GET .../jobs/{jobName}/versions` - gets all versions of a job. */
-  async listJobVersions(path: JobPath, options: RequestOptions = {}): Promise<JobVersionListResult> {
-    return this.send<JobVersionListResult>("GET", fillPath(`${JOB_PATH}/versions`, { ...path }), {
-      signal: options.signal,
-    });
+  listJobVersions(path: JobPath, options: RequestOptions = {}): Promise<JobVersionListResult> {
+    return this.call("GET", `${J}/versions`, path, options);
   }
 
   /** `GET .../jobs/{jobName}/versions/{jobVersion}` - gets a job version. */
-  async getJobVersion(path: VersionPath, options: RequestOptions = {}): Promise<JobVersion> {
-    return this.send<JobVersion>("GET", fillPath(`${JOB_PATH}/versions/{jobVersion}`, { ...path }), {
-      signal: options.signal,
-    });
+  getJobVersion(path: VersionPath, options: RequestOptions = {}): Promise<JobVersion> {
+    return this.call("GET", `${J}/versions/{jobVersion}`, path, options);
   }
 
   /** `GET .../versions/{jobVersion}/steps` - gets all job steps in the specified job version. */
-  async listJobStepsByVersion(path: VersionPath, options: RequestOptions = {}): Promise<JobStepListResult> {
-    return this.send<JobStepListResult>("GET", fillPath(`${JOB_PATH}/versions/{jobVersion}/steps`, { ...path }), {
-      signal: options.signal,
-    });
+  listJobStepsByVersion(path: VersionPath, options: RequestOptions = {}): Promise<JobStepListResult> {
+    return this.call("GET", `${J}/versions/{jobVersion}/steps`, path, options);
   }
 
   /** `GET .../versions/{jobVersion}/steps/{stepName}` - gets the specified version of a job step. */
-  async getJobStepByVersion(path: VersionStepPath, options: RequestOptions = {}): Promise<JobStep> {
-    return this.send<JobStep>(
-      "GET",
-      fillPath(`${JOB_PATH}/versions/{jobVersion}/steps/{stepName}`, { ...path }),
-      { signal: options.signal }
-    );
+  getJobStepByVersion(path: VersionStepPath, options: RequestOptions = {}): Promise<JobStep> {
+    return this.call("GET", `${J}/versions/{jobVersion}/steps/{stepName}`, path, options);
   }
 
   /** `GET .../targetGroups` - gets all target groups in an agent. */
-  async listTargetGroups(path: AgentPath, options: RequestOptions = {}): Promise<JobTargetGroupListResult> {
-    return this.send<JobTargetGroupListResult>("GET", fillPath(`${AGENT_PATH}/targetGroups`, { ...path }), {
-      signal: options.signal,
-    });
+  listTargetGroups(path: AgentPath, options: RequestOptions = {}): Promise<JobTargetGroupListResult> {
+    return this.call("GET", `${G}/targetGroups`, path, options);
   }
 
   /** `GET .../targetGroups/{targetGroupName}` - gets a target group. */
-  async getTargetGroup(path: TargetGroupPath, options: RequestOptions = {}): Promise<JobTargetGroup> {
-    return this.send<JobTargetGroup>(
-      "GET",
-      fillPath(`${AGENT_PATH}/targetGroups/{targetGroupName}`, { ...path }),
-      { signal: options.signal }
-    );
+  getTargetGroup(path: TargetGroupPath, options: RequestOptions = {}): Promise<JobTargetGroup> {
+    return this.call("GET", T, path, options);
   }
 
   /** `PUT .../targetGroups/{targetGroupName}` - creates or updates a target group. */
-  async createOrUpdateTargetGroup(
+  createOrUpdateTargetGroup(
     path: TargetGroupPath,
     body: JobTargetGroup,
     options: RequestOptions = {}
   ): Promise<JobTargetGroup> {
-    return this.send<JobTargetGroup>(
-      "PUT",
-      fillPath(`${AGENT_PATH}/targetGroups/{targetGroupName}`, { ...path }),
-      { body, signal: options.signal }
-    );
+    return this.call("PUT", T, path, options, body);
   }
 
   /** `DELETE .../targetGroups/{targetGroupName}` - deletes a target group. */
-  async deleteTargetGroup(path: TargetGroupPath, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(`${AGENT_PATH}/targetGroups/{targetGroupName}`, { ...path }), {
-      signal: options.signal,
-    });
+  deleteTargetGroup(path: TargetGroupPath, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", T, path, options);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+  private async call<T>(
+    method: string,
+    template: string,
+    params: object,
+    options: RequestOptions,
+    body?: unknown,
+    query?: Record<string, QueryValue>
+  ): Promise<T> {
+    const path = fillPath(template, params);
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const bodyText = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -821,14 +704,14 @@ export class SqlJobsClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${clean(this.token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -837,17 +720,21 @@ export class SqlJobsClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const data = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return data as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -864,18 +751,7 @@ export class SqlJobsClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${path}`);
   }
 }
 
