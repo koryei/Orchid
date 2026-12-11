@@ -1,21 +1,8 @@
 /**
- * Zero-dependency TypeScript SDK for the Presalytics Story API
- * (`apisguru-apis-presalytics.io-story-0.3.1-openapi`).
+ * Zero-dependency TypeScript SDK for the Presalytics Story API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData` and
- * `AbortController`. No runtime npm dependencies.
+ * Pure Web Standards: `fetch`, `URL`, `Headers`, `FormData`, `AbortController`.
  */
-
-import {
-  assertPayloadSize,
-  assertSafeBaseUrl,
-  assertSafeJson,
-  assertSafeKey,
-  redactSecrets,
-  safePathSegment,
-  sanitizeHeaderName,
-  sanitizeHeaderValue,
-} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -24,83 +11,15 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** Every (METHOD, path) pair of the OpenAPI document, as one compact table. */
+const ROUTES =
+  "GET /|POST /|POST /cache|GET /cache/{nonce}|POST /collaborators|GET /environment/|POST /file|POST /file/json|GET /no_tags_spec|GET /outline-schema/{schema_version}/story-outline.json|GET /permission_types|DELETE /sessions/{session_id}|GET /sessions/{session_id}|GET /sessions/{session_id}/views|POST /sessions/{session_id}/views|DELETE /views/{view_id}|GET /views/{view_id}|DELETE /{id}|GET /{id}|PUT /{id}|GET /{id}/analytics|GET /{id}/collaborators|POST /{id}/collaborators|GET /{id}/collaborators/authorize/{story_collaborator_userid}/{permissiontype}|POST /{id}/collaborators/inactive|DELETE /{id}/collaborators/{story_collaborator_userid}|GET /{id}/collaborators/{story_collaborator_userid}|PUT /{id}/collaborators/{story_collaborator_userid}|GET /{id}/events|POST /{id}/events|POST /{id}/file|DELETE /{id}/file/{ooxml_automation_id}|GET /{id}/file/{ooxml_automation_id}|GET /{id}/messages|POST /{id}/messages|GET /{id}/outline|POST /{id}/outline|GET /{id}/public/|GET /{id}/reveal|GET /{id}/sessions|POST /{id}/sessions|GET /{id}/status";
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/", operationId: "story_get" },
-  { method: "POST", path: "/", operationId: "story_post" },
-  { method: "POST", path: "/cache", operationId: "cache_post" },
-  { method: "GET", path: "/cache/{nonce}", operationId: "cache_nonce_get" },
-  { method: "POST", path: "/collaborators", operationId: "collaborators_post" },
-  { method: "GET", path: "/environment/", operationId: "get_environment" },
-  { method: "POST", path: "/file", operationId: "story_post_file" },
-  { method: "POST", path: "/file/json", operationId: "story_post_file_json" },
-  { method: "GET", path: "/no_tags_spec", operationId: "spec_no_tags" },
-  {
-    method: "GET",
-    path: "/outline-schema/{schema_version}/story-outline.json",
-    operationId: "story_outline_schema",
-  },
-  { method: "GET", path: "/permission_types", operationId: "story_permission_types_get" },
-  { method: "DELETE", path: "/sessions/{session_id}", operationId: "session_id_delete" },
-  { method: "GET", path: "/sessions/{session_id}", operationId: "session_id_get" },
-  { method: "GET", path: "/sessions/{session_id}/views", operationId: "sessions_id_views_get" },
-  { method: "POST", path: "/sessions/{session_id}/views", operationId: "sessions_id_views_post" },
-  { method: "DELETE", path: "/views/{view_id}", operationId: "views_id_delete" },
-  { method: "GET", path: "/views/{view_id}", operationId: "views_id_get" },
-  { method: "DELETE", path: "/{id}", operationId: "story_id_delete" },
-  { method: "GET", path: "/{id}", operationId: "story_id_get" },
-  { method: "PUT", path: "/{id}", operationId: "story_id_put" },
-  { method: "GET", path: "/{id}/analytics", operationId: "story_id_analytics" },
-  { method: "GET", path: "/{id}/collaborators", operationId: "story_id_collaborators_get" },
-  { method: "POST", path: "/{id}/collaborators", operationId: "story_id_collaborators_post" },
-  {
-    method: "GET",
-    path: "/{id}/collaborators/authorize/{story_collaborator_userid}/{permissiontype}",
-    operationId: "story_id_collaborators_userid_permissiontype_get",
-  },
-  {
-    method: "POST",
-    path: "/{id}/collaborators/inactive",
-    operationId: "story_id_collaborators_inactive_post",
-  },
-  {
-    method: "DELETE",
-    path: "/{id}/collaborators/{story_collaborator_userid}",
-    operationId: "story_id_collaborators_userid_delete",
-  },
-  {
-    method: "GET",
-    path: "/{id}/collaborators/{story_collaborator_userid}",
-    operationId: "story_id_collaborators_userid_get",
-  },
-  {
-    method: "PUT",
-    path: "/{id}/collaborators/{story_collaborator_userid}",
-    operationId: "story_id_collaborators_userid_put",
-  },
-  { method: "GET", path: "/{id}/events", operationId: "story_id_events_get" },
-  { method: "POST", path: "/{id}/events", operationId: "story_id_events_post" },
-  { method: "POST", path: "/{id}/file", operationId: "story_id_file_post" },
-  {
-    method: "DELETE",
-    path: "/{id}/file/{ooxml_automation_id}",
-    operationId: "story_id_file_ooxmlautomationid_delete",
-  },
-  {
-    method: "GET",
-    path: "/{id}/file/{ooxml_automation_id}",
-    operationId: "story_id_file_ooxmlautomationid_get",
-  },
-  { method: "GET", path: "/{id}/messages", operationId: "story_id_messages_get" },
-  { method: "POST", path: "/{id}/messages", operationId: "story_id_messages_post" },
-  { method: "GET", path: "/{id}/outline", operationId: "story_id_outline_get" },
-  { method: "POST", path: "/{id}/outline", operationId: "story_id_outline_post" },
-  { method: "GET", path: "/{id}/public/", operationId: "story_id_public" },
-  { method: "GET", path: "/{id}/reveal", operationId: "story_id_reveal" },
-  { method: "GET", path: "/{id}/sessions", operationId: "story_id_sessions_get" },
-  { method: "POST", path: "/{id}/sessions", operationId: "story_id_session_post" },
-  { method: "GET", path: "/{id}/status", operationId: "story_id_status_get" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.split("|").map((route) => {
+  const [method = "", path = ""] = route.split(" ");
+  return { method, path, operationId: `${method}${path}`.toLowerCase().replace(/[^a-z0-9]+/g, "_") };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -239,19 +158,12 @@ export interface FileUpload {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the OpenAPI server URL (`https://api.presalytics.io/story`). */
   baseUrl?: string;
-  /** Bearer token sent in the `Authorization` header. */
   token?: string;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -350,25 +262,93 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.presalytics.io/story";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const BASE = "https://api.presalytics.io/story";
+const CTRL = /[\u0000-\u001f\u007f]/;
+const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_DEPTH = 32;
+const MAX_PAYLOAD = 8_000_000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const retryable = (status: number): boolean => status === 429 || status === 502 || status === 503 || status === 504;
+
+/** Reject prototype-polluting keys and unbounded nesting (stack-safe walk). */
+function walkJson(value: unknown, depth = 0): void {
+  if (depth > MAX_DEPTH) throw new Error("JSON payload nesting too deep");
+  if (Array.isArray(value)) {
+    for (const item of value) walkJson(item, depth + 1);
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      if (UNSAFE.has(key)) throw new Error(`Unsafe object key rejected: ${key}`);
+      walkJson(child, depth + 1);
+    }
+  }
 }
 
-type ResponseKind = "auto" | "text" | "blob";
+/** Reject base URLs carrying credentials, query strings, fragments or controls. */
+function checkBase(baseUrl: string): string {
+  if (CTRL.test(baseUrl) || baseUrl.includes("..")) throw new Error("Invalid base URL");
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (url.username !== "" || url.password !== "") throw new Error("Invalid base URL: credentials are not allowed");
+  if (url.search !== "" || url.hash !== "") throw new Error("Invalid base URL");
+  return baseUrl;
+}
 
+/** Encode one path segment, refusing traversal markers and control characters. */
+function segment(value: string): string {
+  if (!value || value === "." || value.includes("..") || /[/\\?#%]/.test(value) || CTRL.test(value)) {
+    throw new Error("Invalid path parameter");
+  }
+  return encodeURIComponent(value);
+}
+
+/** Validate a header name so it cannot smuggle a second header. */
+function headerName(name: string): string {
+  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) throw new Error("Invalid header name");
+  return name;
+}
+
+/** Reject header values containing CRLF or NUL (response splitting). */
+function headerValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
+  return value;
+}
+
+/** Retry delay honouring a numeric `Retry-After`, falling back to linear backoff. */
+function backoff(response: Response, attempt: number, base: number): number {
+  const seconds = Number(response.headers.get("Retry-After") ?? "0");
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 2_000) : base * (attempt + 1);
+}
+
+/** Read a response body according to the expected payload kind. */
+async function readBody(response: Response, kind?: "text" | "blob"): Promise<unknown> {
+  if (kind === "blob") return response.blob();
+  const text = await response.text();
+  if (kind === "text") return text;
+  if (text.length === 0) return undefined;
+  const json = (response.headers.get("Content-Type") ?? "").includes("json") || /^[[{]/.test(text.trim());
+  if (!json) return text;
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (response.ok) throw new ApiError("Malformed JSON response", response.status, text);
+    return text;
+  }
+}
+
+/** Per-request extras: path parameters, query, body, form payload or response kind. */
 interface RequestSpec {
   pathParams?: Record<string, string>;
   query?: Record<string, QueryValue>;
   body?: unknown;
   form?: FormData;
   contentType?: string;
-  responseKind?: ResponseKind;
+  responseKind?: "text" | "blob";
 }
 
 /**
@@ -393,7 +373,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = checkBase(options.baseUrl ?? BASE);
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -404,32 +384,22 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, string> = {}, query: Record<string, QueryValue> = {}): URL {
-    if (/\.\.|%2e|%2f|%5c|[\r\n\u0000]/i.test(path)) {
-      throw new Error("Invalid endpoint path");
-    }
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    if (/\.\.|%2e|%2f|%5c|[\r\n\u0000]/i.test(path)) throw new Error("Invalid endpoint path");
+    const base = this.baseUrl.replace(/\/+$/, "");
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = pathParams[name];
-      if (value === undefined) {
-        throw new Error(`Missing path parameter: ${name}`);
-      }
-      return safePathSegment(value);
+      if (value === undefined) throw new Error(`Missing path parameter: ${name}`);
+      return segment(value);
     });
     const suffix = resolved === "/" ? "" : resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base}${suffix}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (url.origin !== new URL(base).origin) throw new Error("URL origin mismatch (SSRF blocked)");
     for (const [key, value] of Object.entries(query)) {
-      assertSafeKey(key);
+      if (UNSAFE.has(key)) throw new Error(`Unsafe object key rejected: ${key}`);
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
-        if (CONTROL_CHARACTERS.test(text)) {
-          throw new Error("Invalid query value");
-        }
+        if (CTRL.test(text)) throw new Error("Invalid query value");
         url.searchParams.set(key, text);
       }
     }
@@ -438,100 +408,153 @@ export class OrchidClient {
 
   /** Redact the bearer token from a message before it leaves the client. */
   private redact(message: string): string {
-    return redactSecrets(message, [this.token]);
+    const secret = this.token;
+    const out = secret !== undefined && secret.length >= 4 ? message.split(secret).join("[redacted]") : message;
+    return out.replace(/Bearer\s+[^\s"',]+/gi, "Bearer [redacted]");
   }
 
-  /** Serialize a JSON body after rejecting unsafe keys and unbounded depth. */
-  private serializeBody(body: unknown): string {
-    assertSafeJson(body);
-    const serialized = JSON.stringify(body);
-    assertPayloadSize(serialized);
-    return serialized;
+  /** Dispatch a story-scoped operation (`{id}` is the only path parameter). */
+  private on<T>(method: string, path: string, id: string, options: RequestOptions, extra: RequestSpec = {}): Promise<T> {
+    return this.request<T>(method, path, { ...extra, pathParams: { id } }, options);
+  }
+
+  /** Wrap a file in multipart form data under the `file` field. */
+  private upload(file: Blob): FormData {
+    const form = new FormData();
+    form.append("file", file);
+    return form;
+  }
+
+  /** Execute one operation with timeout, AbortController and retry handling. */
+  private async request<T>(method: string, path: string, spec: RequestSpec, options: RequestOptions = {}): Promise<T> {
+    const url = this.buildUrl(path, spec.pathParams ?? {}, spec.query ?? {});
+    for (let attempt = 0; ; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) headers.set(headerName(key), headerValue(value));
+        if (this.token !== undefined) headers.set("Authorization", `Bearer ${headerValue(this.token)}`);
+        headers.set("Accept", "application/json");
+
+        let body: BodyInit | undefined;
+        if (spec.form !== undefined) {
+          body = spec.form;
+        } else if (spec.body !== undefined) {
+          if (typeof spec.body === "string") {
+            body = spec.body;
+            headers.set("Content-Type", spec.contentType ?? "text/plain");
+          } else {
+            walkJson(spec.body);
+            body = JSON.stringify(spec.body);
+            if (body.length > MAX_PAYLOAD) throw new Error("Request payload too large");
+            headers.set("Content-Type", spec.contentType ?? "application/json");
+          }
+        }
+
+        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
+        const payload = await readBody(response, spec.responseKind);
+        if (response.ok) return payload as T;
+        if (retryable(response.status) && attempt < this.maxRetries) {
+          await sleep(backoff(response, attempt, this.baseDelayMs));
+          continue;
+        }
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, payload);
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw new Error(this.redact(error instanceof Error ? error.message : `Request failed: ${method} ${path}`));
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forward);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- Story ---
 
   /** `GET /` — list of stories for the authenticated user. */
-  async getStories(query: RelationshipQuery & OutlineQuery = {}, options: RequestOptions = {}): Promise<Story[]> {
+  getStories(query: RelationshipQuery & OutlineQuery = {}, options: RequestOptions = {}): Promise<Story[]> {
     return this.request<Story[]>("GET", "/", { query: { ...query } }, options);
   }
 
   /** `POST /` — upload a new story from an outline object. */
-  async createStory(outline: JsonObject, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
+  createStory(outline: JsonObject, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
     return this.request<Story>("POST", "/", { query: { ...query }, body: outline }, options);
   }
 
   /** `GET /{id}` — story metadata including the outline. */
-  async getStory(id: string, query: GetStoryQuery = {}, options: RequestOptions = {}): Promise<Story> {
-    return this.request<Story>("GET", "/{id}", { pathParams: { id }, query: { ...query } }, options);
+  getStory(id: string, query: GetStoryQuery = {}, options: RequestOptions = {}): Promise<Story> {
+    return this.on<Story>("GET", "/{id}", id, options, { query: { ...query } });
   }
 
   /** `PUT /{id}` — update story metadata and outline. */
-  async updateStory(id: string, story: Story, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
-    return this.request<Story>("PUT", "/{id}", { pathParams: { id }, query: { ...query }, body: story }, options);
+  updateStory(id: string, story: Story, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
+    return this.on<Story>("PUT", "/{id}", id, options, { query: { ...query }, body: story });
   }
 
   /** `DELETE /{id}` — remove a story and its dependent data. */
-  async deleteStory(id: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/{id}", { pathParams: { id } }, options);
+  deleteStory(id: string, options: RequestOptions = {}): Promise<void> {
+    return this.on<void>("DELETE", "/{id}", id, options);
   }
 
   /** `GET /{id}/analytics` — html document with session and event metrics. */
-  async getStoryAnalytics(id: string, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/{id}/analytics", { pathParams: { id }, responseKind: "text" }, options);
+  getStoryAnalytics(id: string, options: RequestOptions = {}): Promise<string> {
+    return this.on<string>("GET", "/{id}/analytics", id, options, { responseKind: "text" });
   }
 
   /** `GET /{id}/public/` — public reveal.js document for a public story. */
-  async getPublicStory(id: string, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/{id}/public/", { pathParams: { id }, responseKind: "text" }, options);
+  getPublicStory(id: string, options: RequestOptions = {}): Promise<string> {
+    return this.on<string>("GET", "/{id}/public/", id, options, { responseKind: "text" });
   }
 
   /** `GET /{id}/reveal` — reveal.js document for a story. */
-  async getStoryReveal(id: string, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/{id}/reveal", { pathParams: { id }, responseKind: "text" }, options);
+  getStoryReveal(id: string, options: RequestOptions = {}): Promise<string> {
+    return this.on<string>("GET", "/{id}/reveal", id, options, { responseKind: "text" });
   }
 
   /** `GET /{id}/status` — background processing status of a story. */
-  async getStoryStatus(id: string, options: RequestOptions = {}): Promise<Status | undefined> {
-    return this.request<Status | undefined>("GET", "/{id}/status", { pathParams: { id } }, options);
+  getStoryStatus(id: string, options: RequestOptions = {}): Promise<Status | undefined> {
+    return this.on<Status | undefined>("GET", "/{id}/status", id, options);
   }
 
   /** `GET /{id}/outline` — stringified story outline. */
-  async getStoryOutline(id: string, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>("GET", "/{id}/outline", { pathParams: { id }, responseKind: "text" }, options);
+  getStoryOutline(id: string, options: RequestOptions = {}): Promise<string> {
+    return this.on<string>("GET", "/{id}/outline", id, options, { responseKind: "text" });
   }
 
   /** `POST /{id}/outline` — replace the story outline. */
-  async postStoryOutline(id: string, outline: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", "/{id}/outline", { pathParams: { id }, body: outline }, options);
+  postStoryOutline(id: string, outline: string, options: RequestOptions = {}): Promise<void> {
+    return this.on<void>("POST", "/{id}/outline", id, options, { body: outline });
   }
 
   /** `POST /file` — upload a new story from an Open Office Xml file. */
-  async uploadStoryFile(file: Blob, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
-    const form = new FormData();
-    form.append("file", file);
-    return this.request<Story>("POST", "/file", { query: { ...query }, form }, options);
+  uploadStoryFile(file: Blob, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
+    return this.request<Story>("POST", "/file", { query: { ...query }, form: this.upload(file) }, options);
   }
 
   /** `POST /file/json` — upload a new story from a base64 encoded file. */
-  async uploadStoryFileJson(upload: FileUpload, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
+  uploadStoryFileJson(upload: FileUpload, query: OutlineQuery = {}, options: RequestOptions = {}): Promise<Story> {
     return this.request<Story>("POST", "/file/json", { query: { ...query }, body: upload }, options);
   }
 
   /** `POST /{id}/file` — upload a file to an existing story. */
-  async uploadStoryFileToStory(
+  uploadStoryFileToStory(
     id: string,
     file: Blob,
     query: StoryFileUploadOptions = {},
     options: RequestOptions = {}
   ): Promise<Story> {
-    const form = new FormData();
-    form.append("file", file);
-    return this.request<Story>("POST", "/{id}/file", { pathParams: { id }, query: { ...query }, form }, options);
+    return this.on<Story>("POST", "/{id}/file", id, options, { query: { ...query }, form: this.upload(file) });
   }
 
   /** `GET /{id}/file/{ooxml_automation_id}` — download the updated story file. */
-  async downloadStoryFile(id: string, ooxmlAutomationId: string, options: RequestOptions = {}): Promise<Blob> {
+  downloadStoryFile(id: string, ooxmlAutomationId: string, options: RequestOptions = {}): Promise<Blob> {
     return this.request<Blob>(
       "GET",
       "/{id}/file/{ooxml_automation_id}",
@@ -541,7 +564,7 @@ export class OrchidClient {
   }
 
   /** `DELETE /{id}/file/{ooxml_automation_id}` — delete a story subdocument. */
-  async deleteStorySubdocument(id: string, ooxmlAutomationId: string, options: RequestOptions = {}): Promise<void> {
+  deleteStorySubdocument(id: string, ooxmlAutomationId: string, options: RequestOptions = {}): Promise<void> {
     return this.request<void>(
       "DELETE",
       "/{id}/file/{ooxml_automation_id}",
@@ -553,17 +576,17 @@ export class OrchidClient {
   // ------------------------------------------------------------- Sessions ---
 
   /** `GET /{id}/sessions` — sessions associated with a story. */
-  async getStorySessions(id: string, query: RelationshipQuery = {}, options: RequestOptions = {}): Promise<Session[]> {
-    return this.request<Session[]>("GET", "/{id}/sessions", { pathParams: { id }, query: { ...query } }, options);
+  getStorySessions(id: string, query: RelationshipQuery = {}, options: RequestOptions = {}): Promise<Session[]> {
+    return this.on<Session[]>("GET", "/{id}/sessions", id, options, { query: { ...query } });
   }
 
   /** `POST /{id}/sessions` — create a new session. */
-  async createStorySession(id: string, body: CreateSessionRequest, options: RequestOptions = {}): Promise<Session> {
-    return this.request<Session>("POST", "/{id}/sessions", { pathParams: { id }, body }, options);
+  createStorySession(id: string, body: CreateSessionRequest, options: RequestOptions = {}): Promise<Session> {
+    return this.on<Session>("POST", "/{id}/sessions", id, options, { body });
   }
 
   /** `GET /sessions/{session_id}` — session metadata. */
-  async getSession(sessionId: string, query: RelationshipQuery = {}, options: RequestOptions = {}): Promise<Session> {
+  getSession(sessionId: string, query: RelationshipQuery = {}, options: RequestOptions = {}): Promise<Session> {
     return this.request<Session>(
       "GET",
       "/sessions/{session_id}",
@@ -573,48 +596,53 @@ export class OrchidClient {
   }
 
   /** `DELETE /sessions/{session_id}` — remove a session and dependent data. */
-  async deleteSession(sessionId: string, options: RequestOptions = {}): Promise<void> {
+  deleteSession(sessionId: string, options: RequestOptions = {}): Promise<void> {
     return this.request<void>("DELETE", "/sessions/{session_id}", { pathParams: { session_id: sessionId } }, options);
   }
 
   /** `GET /sessions/{session_id}/views` — all views in a session. */
-  async getSessionViews(sessionId: string, options: RequestOptions = {}): Promise<View[]> {
+  getSessionViews(sessionId: string, options: RequestOptions = {}): Promise<View[]> {
     return this.request<View[]>("GET", "/sessions/{session_id}/views", { pathParams: { session_id: sessionId } }, options);
   }
 
   /** `POST /sessions/{session_id}/views` — create a page view. */
-  async createSessionView(sessionId: string, body: CreateViewRequest, options: RequestOptions = {}): Promise<View> {
-    return this.request<View>("POST", "/sessions/{session_id}/views", { pathParams: { session_id: sessionId }, body }, options);
+  createSessionView(sessionId: string, body: CreateViewRequest, options: RequestOptions = {}): Promise<View> {
+    return this.request<View>(
+      "POST",
+      "/sessions/{session_id}/views",
+      { pathParams: { session_id: sessionId }, body },
+      options
+    );
   }
 
   /** `GET /views/{view_id}` — view metadata. */
-  async getView(viewId: string, options: RequestOptions = {}): Promise<View> {
+  getView(viewId: string, options: RequestOptions = {}): Promise<View> {
     return this.request<View>("GET", "/views/{view_id}", { pathParams: { view_id: viewId } }, options);
   }
 
   /** `DELETE /views/{view_id}` — remove a view and dependent data. */
-  async deleteView(viewId: string, options: RequestOptions = {}): Promise<void> {
+  deleteView(viewId: string, options: RequestOptions = {}): Promise<void> {
     return this.request<void>("DELETE", "/views/{view_id}", { pathParams: { view_id: viewId } }, options);
   }
 
   // -------------------------------------------------------- Collaborators ---
 
   /** `GET /{id}/collaborators` — users that can read or edit the story. */
-  async getStoryCollaborators(id: string, options: RequestOptions = {}): Promise<StoryCollaborator[]> {
-    return this.request<StoryCollaborator[]>("GET", "/{id}/collaborators", { pathParams: { id } }, options);
+  getStoryCollaborators(id: string, options: RequestOptions = {}): Promise<StoryCollaborator[]> {
+    return this.on<StoryCollaborator[]>("GET", "/{id}/collaborators", id, options);
   }
 
   /** `POST /{id}/collaborators` — add a collaborator to the story. */
-  async addStoryCollaborator(
+  addStoryCollaborator(
     id: string,
     body: AddNewCollaboratorRequest,
     options: RequestOptions = {}
   ): Promise<StoryCollaborator> {
-    return this.request<StoryCollaborator>("POST", "/{id}/collaborators", { pathParams: { id }, body }, options);
+    return this.on<StoryCollaborator>("POST", "/{id}/collaborators", id, options, { body });
   }
 
   /** `GET /{id}/collaborators/{story_collaborator_userid}` — access rights of one collaborator. */
-  async getStoryCollaborator(id: string, userId: string, options: RequestOptions = {}): Promise<StoryCollaborator> {
+  getStoryCollaborator(id: string, userId: string, options: RequestOptions = {}): Promise<StoryCollaborator> {
     return this.request<StoryCollaborator>(
       "GET",
       "/{id}/collaborators/{story_collaborator_userid}",
@@ -624,7 +652,7 @@ export class OrchidClient {
   }
 
   /** `PUT /{id}/collaborators/{story_collaborator_userid}` — edit access rights. */
-  async updateStoryCollaboratorPermissions(
+  updateStoryCollaboratorPermissions(
     id: string,
     userId: string,
     body: StoryCollaborator,
@@ -639,7 +667,7 @@ export class OrchidClient {
   }
 
   /** `DELETE /{id}/collaborators/{story_collaborator_userid}` — remove a collaborator. */
-  async removeStoryCollaborator(id: string, userId: string, options: RequestOptions = {}): Promise<void> {
+  removeStoryCollaborator(id: string, userId: string, options: RequestOptions = {}): Promise<void> {
     return this.request<void>(
       "DELETE",
       "/{id}/collaborators/{story_collaborator_userid}",
@@ -649,16 +677,16 @@ export class OrchidClient {
   }
 
   /** `POST /{id}/collaborators/inactive` — edit permissions of inactive users. */
-  async editInactiveCollaborator(
+  editInactiveCollaborator(
     id: string,
     body: ModifyInactiveCollaborator,
     options: RequestOptions = {}
   ): Promise<StoryCollaborator> {
-    return this.request<StoryCollaborator>("POST", "/{id}/collaborators/inactive", { pathParams: { id }, body }, options);
+    return this.on<StoryCollaborator>("POST", "/{id}/collaborators/inactive", id, options, { body });
   }
 
-  /** `GET /{id}/collaborators/authorize/{story_collaborator_userid}/{permissiontype}` — permission probe (204 = granted). */
-  async checkStoryAuthorization(
+  /** `GET /{id}/collaborators/authorize/{story_collaborator_userid}/{permissiontype}` — permission probe. */
+  checkStoryAuthorization(
     id: string,
     userId: string,
     permissionType: string,
@@ -673,7 +701,7 @@ export class OrchidClient {
   }
 
   /** `POST /collaborators` — bulk update collaborator metadata (admin only). */
-  async bulkUpdateCollaborators(
+  bulkUpdateCollaborators(
     body: CollaboratorBulkUpdateRequest,
     options: RequestOptions = {}
   ): Promise<PermissionType[]> {
@@ -681,174 +709,64 @@ export class OrchidClient {
   }
 
   /** `GET /permission_types` — list of possible permission types. */
-  async getPermissionTypes(options: RequestOptions = {}): Promise<PermissionType[]> {
+  getPermissionTypes(options: RequestOptions = {}): Promise<PermissionType[]> {
     return this.request<PermissionType[]>("GET", "/permission_types", {}, options);
   }
 
   // ----------------------------------------------------- Events & messages ---
 
   /** `GET /{id}/events` — events available to users of this story. */
-  async getStoryEvents(id: string, options: RequestOptions = {}): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/{id}/events", { pathParams: { id } }, options);
+  getStoryEvents(id: string, options: RequestOptions = {}): Promise<Event[]> {
+    return this.on<Event[]>("GET", "/{id}/events", id, options);
   }
 
   /** `POST /{id}/events` — manage story events. */
-  async manageStoryEvent(id: string, body: ManageEvent, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/{id}/events", { pathParams: { id }, body }, options);
+  manageStoryEvent(id: string, body: ManageEvent, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.on<JsonObject>("POST", "/{id}/events", id, options, { body });
   }
 
   /** `GET /{id}/messages` — conversation messages of this story. */
-  async getStoryMessages(id: string, options: RequestOptions = {}): Promise<Message[]> {
-    return this.request<Message[]>("GET", "/{id}/messages", { pathParams: { id } }, options);
+  getStoryMessages(id: string, options: RequestOptions = {}): Promise<Message[]> {
+    return this.on<Message[]>("GET", "/{id}/messages", id, options);
   }
 
   /** `POST /{id}/messages` — send a message to the story conversation. */
-  async postStoryMessage(id: string, message: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", "/{id}/messages", { pathParams: { id }, body: message }, options);
+  postStoryMessage(id: string, message: string, options: RequestOptions = {}): Promise<void> {
+    return this.on<void>("POST", "/{id}/messages", id, options, { body: message });
   }
 
   // --------------------------------------------------------------- Cache ---
 
   /** `POST /cache` — cache an html subdocument for later retrieval. */
-  async cacheSubdocument(body: CachePostRequest, options: RequestOptions = {}): Promise<void> {
+  cacheSubdocument(body: CachePostRequest, options: RequestOptions = {}): Promise<void> {
     return this.request<void>("POST", "/cache", { body }, options);
   }
 
   /** `GET /cache/{nonce}` — retrieve a cached html subdocument. */
-  async getCachedSubdocument(nonce: string, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>(
-      "GET",
-      "/cache/{nonce}",
-      { pathParams: { nonce }, responseKind: "text" },
-      options
-    );
+  getCachedSubdocument(nonce: string, options: RequestOptions = {}): Promise<string> {
+    return this.request<string>("GET", "/cache/{nonce}", { pathParams: { nonce }, responseKind: "text" }, options);
   }
 
   // ------------------------------------------------------------ Misc/spec ---
 
   /** `GET /environment/` — rendering metadata for client-side scripts. */
-  async getEnvironment(options: RequestOptions = {}): Promise<JsonObject> {
+  getEnvironment(options: RequestOptions = {}): Promise<JsonObject> {
     return this.request<JsonObject>("GET", "/environment/", {}, options);
   }
 
   /** `GET /no_tags_spec` — this specification with tags removed. */
-  async getSpecNoTags(options: RequestOptions = {}): Promise<JsonValue> {
+  getSpecNoTags(options: RequestOptions = {}): Promise<JsonValue> {
     return this.request<JsonValue>("GET", "/no_tags_spec", {}, options);
   }
 
   /** `GET /outline-schema/{schema_version}/story-outline.json` — outline JSON schema. */
-  async getStoryOutlineSchema(schemaVersion: string, options: RequestOptions = {}): Promise<JsonValue> {
+  getStoryOutlineSchema(schemaVersion: string, options: RequestOptions = {}): Promise<JsonValue> {
     return this.request<JsonValue>(
       "GET",
       "/outline-schema/{schema_version}/story-outline.json",
       { pathParams: { schema_version: schemaVersion } },
       options
     );
-  }
-
-  // -------------------------------------------------------------- Private ---
-
-  private async request<T>(method: string, path: string, spec: RequestSpec, options: RequestOptions = {}): Promise<T> {
-    const url = this.buildUrl(path, spec.pathParams ?? {}, spec.query ?? {});
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
-        headers.set("Accept", "application/json");
-
-        let body: BodyInit | undefined;
-        if (spec.form !== undefined) {
-          body = spec.form;
-        } else if (spec.body !== undefined) {
-          if (typeof spec.body === "string") {
-            body = spec.body;
-            headers.set("Content-Type", spec.contentType ?? "text/plain");
-          } else {
-            body = this.serializeBody(spec.body);
-            headers.set("Content-Type", spec.contentType ?? "application/json");
-          }
-        }
-
-        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
-        const kind = spec.responseKind ?? "auto";
-        const payload = await readResponse(response, kind);
-
-        if (response.ok) {
-          return payload as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, payload);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        if (error instanceof Error) {
-          throw new Error(this.redact(error.message));
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw new Error(this.redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-async function readResponse(response: Response, kind: ResponseKind): Promise<unknown> {
-  if (kind === "blob") {
-    return response.blob();
-  }
-  const text = await response.text();
-  if (kind === "text") {
-    return text;
-  }
-  if (text.length === 0) {
-    return undefined;
-  }
-  const contentType = response.headers.get("Content-Type") ?? "";
-  const looksJson = contentType.includes("json") || /^[[{]/.test(text.trim());
-  if (!looksJson) {
-    return text;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (response.ok) {
-      throw new ApiError("Malformed JSON response", response.status, text);
-    }
-    return text;
   }
 }
 
