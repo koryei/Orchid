@@ -16,7 +16,9 @@ import {
   type QueryParams,
   type RequestOptions,
 } from "./client";
+import { safeBody } from "./guard";
 import { TOOL_TABLE, type ToolRow } from "./tool-table";
+import { safeSet } from "./url";
 
 /** Body fields that the OpenAPI paths also accept as query parameters. */
 export const QUERY_FIELDS: ReadonlyArray<string> = ["MaxResults", "NextToken", "PageSize"];
@@ -31,13 +33,20 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: LakeFormationClient) => Promise<unknown>;
 }
 
-/** Copies defined entries of a validated tool input into the request body. */
+/**
+ * Copies defined entries of a validated tool input into the request body.
+ *
+ * Entries are written as own data properties and prototype-mutating keys are
+ * refused, so a hostile `__proto__` payload can never reach the transport as an
+ * inherited property.
+ */
 export function toRequestBody(input: JsonObject): JsonObject {
   const body: JsonObject = {};
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined) {
-      body[key] = value;
+    if (value === undefined) {
+      continue;
     }
+    safeSet(body, key, value);
   }
   return body;
 }
@@ -95,7 +104,7 @@ function buildTool(operationId: LakeFormationOperation, row: ToolRow): McpTool {
     path: `/${operationId}`,
     inputSchema: schema,
     handler: (input: unknown, client?: LakeFormationClient): Promise<unknown> => {
-      const parsed = schema.parse(input) as JsonObject;
+      const parsed = safeBody(schema.parse(input)) as JsonObject;
       const body = toRequestBody(parsed);
       return invokeOperation(client ?? getSharedClient(), operationId, body, {
         query: toQueryParams(body),

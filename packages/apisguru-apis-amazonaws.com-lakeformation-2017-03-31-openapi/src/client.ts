@@ -12,13 +12,14 @@
  * the constructor) and the MCP tool table. That keeps the minified bundle small
  * while preserving 100% endpoint parity.
  */
+import { redactSecrets, safeBody } from "./guard";
 import {
   DEFAULT_MAX_RETRIES,
   DEFAULT_TIMEOUT_MS,
   requestJson,
   type RetryPolicy,
 } from "./transport";
-import { appendQuery, resolveSameOrigin } from "./url";
+import { appendQuery, resolveSameOrigin, setSafeHeader } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -203,7 +204,10 @@ type SdkMethod = (input?: JsonObject, options?: RequestOptions) => Promise<JsonO
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in
  * {@link requestJson}; every endpoint method is installed from
- * {@link OPERATION_IDS}; credential refresh is single-flight.
+ * {@link OPERATION_IDS}; credential refresh is single-flight. Request bodies go
+ * through {@link safeBody} and headers through {@link setSafeHeader}, so
+ * prototype pollution, oversized payloads and CRLF injection are refused
+ * before anything reaches the network.
  */
 export class LakeFormationClient {
   private readonly baseUrl: string;
@@ -278,15 +282,20 @@ export class LakeFormationClient {
     options?: RequestOptions
   ): Promise<JsonObject> {
     const url = this.buildUrl(`/${operationId}`, options?.query);
-    const headers = new Headers(this.defaultHeaders);
-    headers.set("Content-Type", JSON_CONTENT_TYPE);
-    headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
+    const sanitized = safeBody(body);
+    const payload = JSON.stringify(sanitized);
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.defaultHeaders)) {
+      setSafeHeader(headers, key, value);
+    }
+    setSafeHeader(headers, "Content-Type", JSON_CONTENT_TYPE);
+    setSafeHeader(headers, "X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
     if (this.tokenProvider !== undefined) {
       const token = await this.getToken();
-      headers.set(AUTHORIZATION_HEADER, token.token);
+      setSafeHeader(headers, AUTHORIZATION_HEADER, token.token);
     }
     for (const [key, value] of Object.entries(options?.headers ?? {})) {
-      headers.set(key, value);
+      setSafeHeader(headers, key, value);
     }
     const policy: RetryPolicy = {
       fetchImpl: this.fetchImpl,
@@ -294,9 +303,9 @@ export class LakeFormationClient {
       timeoutMs: this.timeoutMs,
       signal: options?.signal ?? this.signal,
       makeError: (status, parsed) =>
-        new LakeFormationApiError(`HTTP ${status} for ${operationId}`, status, parsed),
+        new LakeFormationApiError(redactSecrets(`HTTP ${status} for ${operationId}`), status, parsed),
     };
-    const parsed = await requestJson(url, headers, JSON.stringify(body), policy);
+    const parsed = await requestJson(url, headers, payload, policy);
     return parsed as JsonObject;
   }
 }

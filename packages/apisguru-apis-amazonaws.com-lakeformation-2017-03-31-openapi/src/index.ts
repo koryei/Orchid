@@ -13,7 +13,26 @@ export {
   targetPath,
 } from "./client";
 
-export { appendQuery, expandPath, resolveSameOrigin } from "./url";
+export {
+  appendQuery,
+  assertSafeKey,
+  expandPath,
+  hasControlChars,
+  isDangerousKey,
+  resolveSameOrigin,
+  safeSet,
+  setSafeHeader,
+} from "./url";
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_NODES,
+  MAX_STRING_LENGTH,
+  redactSecrets,
+  safeBody,
+} from "./guard";
+
+export type { SafeValue } from "./guard";
 
 export {
   DEFAULT_MAX_RETRIES,
@@ -47,6 +66,7 @@ export type {
 
 export {
   MCP_TOOLS,
+  QUERY_FIELDS,
   callTool,
   findTool,
   getSharedClient,
